@@ -14,13 +14,14 @@ func _initialize() -> void:
 	stats = load("res://scripts/army_stats.gd")
 	_test_unit_catalog()
 	_test_hero_catalog()
+	_test_hero_portraits()
 	_test_morale()
 	_test_modifier_order()
 	_test_modifier_conditions()
 	_test_stat_bounds()
 	_test_army()
 	if failures == 0:
-		print("OK — factions, unités, héros, moral, bouclier, ordre des bonus et statistiques d’armée")
+		print("OK — factions, unités, héros, portraits, moral, bouclier, ordre des bonus et statistiques d’armée")
 	quit(failures)
 
 
@@ -68,6 +69,22 @@ func _test_hero_catalog() -> void:
 			_expect(not str(design.get(key, "")).is_empty(), "%s possède une fiche détaillant %s" % [hero_id, key])
 	for faction in hero_counts:
 		_expect(hero_counts[faction] >= 2, "%s possède au moins deux héros" % faction)
+
+
+func _test_hero_portraits() -> void:
+	var script_path := "res://scripts/hero_portraits.gd"
+	if not ResourceLoader.exists(script_path):
+		_expect(false, "Le chargeur de portraits est disponible")
+		return
+	var portraits: Script = load(script_path)
+	var fallback: Texture2D = portraits.texture_for("heros_inconnu")
+	_expect(fallback != null and fallback.get_size() == Vector2(320, 320),
+		"Un identifiant inconnu donne un portrait de repli de 320 × 320")
+	for hero_id in catalog.HEROES:
+		var portrait: Texture2D = portraits.texture_for(hero_id)
+		_expect(portrait != null and portrait != fallback and portrait.get_size() == Vector2(320, 320)
+			and portrait.resource_path == "res://assets/heroes/%s.svg" % hero_id,
+			"%s charge son propre portrait de 320 × 320" % hero_id)
 
 
 func _test_morale() -> void:
