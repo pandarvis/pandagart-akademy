@@ -33,6 +33,8 @@ const RESOURCE_EMBLEMS := {
 	"cristaux": preload("res://assets/resources/cristaux.svg"),
 	"pierre": preload("res://assets/resources/pierre.svg"),
 	"ecus": preload("res://assets/resources/ecus.svg"),
+	"vivres": preload("res://assets/resources/vivres.svg"),
+	"population": preload("res://assets/resources/population.svg"),
 }
 const ICONS := {
 	"brand": '<path d="M3 7c4-1 7 0 9 2 2-2 5-3 9-2v12c-4-1-7 0-9 2-2-2-5-3-9-2zM12 9v12M12 2v4M10 4h4"/>',

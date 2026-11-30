@@ -4,6 +4,8 @@ const Game = preload("res://main.tscn")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
+const Actions = preload("res://scripts/city_actions.gd")
+const Ui = preload("res://scripts/ui.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
@@ -276,6 +278,8 @@ func _run() -> void:
 	_expect(game.absence["finished"].size() == 1, "Un chantier arrivé à terme juste avant la pause apparaît au retour")
 	game.free()
 
+	var population_folder := _test_folder.path_join("population")
+	await _verify_population(population_folder, screenshot_dir)
 	var expansion_folder := _test_folder.path_join("expansion")
 	await _verify_expansion_session(expansion_folder, screenshot_dir)
 	var territory_folder := _test_folder.path_join("territoires")
@@ -286,13 +290,96 @@ func _run() -> void:
 	await _verify_finished_city(plan_folder, screenshot_dir)
 	await _verify_city_palettes(plan_folder, screenshot_dir)
 
-	for folder in [expansion_folder, sample_folder, plan_folder, territory_folder, valley_folder, _test_folder]:
+	for folder in [population_folder, expansion_folder, sample_folder, plan_folder, territory_folder, valley_folder, _test_folder]:
 		for file in ["a.json", "b.json"]:
 			DirAccess.remove_absolute(folder.path_join(file))
 		DirAccess.remove_absolute(folder)
 	if _failures == 0:
 		print("OK — interface, actions, relance et bilan d’absence")
 	quit(_failures)
+
+
+func _verify_population(folder: String, screenshot_dir: String) -> void:
+	var city := World.new(int(Time.get_unix_time_from_system()))
+	city.lots["clos"] = "jardin"
+	city.lot_levels["clos"] = 1
+	city.release_workers("serre", 2)
+	_expect(Store.new(folder).save(city), "La sauvegarde de la population est créée")
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	_expect(_find_label(game, "12 / 18") != null, "Le bandeau affiche les habitants et le logement")
+	_press(game, "Vivres")
+	_expect(_find_label(game, "0/h") != null, "Le compteur des vivres ouvre la production")
+	_press(game, "Population")
+	_expect(game._sheet_title.text == "Population", "Le compteur des habitants ouvre la fiche Population")
+	for caption in ["12 habitants", "18 places de logement", "8 habitants libres", "Réserves : 2,0 h", "Gisements"]:
+		_expect(_find_label(game, caption) != null, "La fiche Population affiche « %s »" % caption)
+	var deficit := _find_label(game, "−12 vivres/h")
+	_expect(deficit != null and deficit.get_theme_color("font_color") == Ui.ALERT, "Le déficit horaire est en alerte")
+	_expect(_find_label(game, "Sans vivres, des habitants partent toutes les 6 h.") != null,
+		"La fiche prévient des départs après épuisement des réserves")
+	await _capture(screenshot_dir, "mobile-population")
+	await process_frame
+	await process_frame
+	var viewport: Rect2 = game.get_viewport_rect()
+	_expect(viewport.size == Vector2(390, 844) and game._frame.get_combined_minimum_size().x <= viewport.size.x,
+		"Les sept compteurs et la navigation tiennent dans 390 px")
+	for node in [game.find_child("ResourceBar", true, false), game._sheet.surface, game.find_child("NavigationRail", true, false)]:
+		_expect(viewport.encloses(node.get_global_rect()), "Le portrait contient %s" % node.name)
+	for id in game._stock_labels:
+		_expect(game._stock_buttons[id].get_global_rect().encloses(game._stock_labels[id].get_global_rect()),
+			"Le nombre tient dans son compteur · " + id)
+	_expect(game._options.get_combined_minimum_size().x <= game._scroll.size.x
+		and game._scroll.get_h_scroll_bar().max_value <= game._scroll.get_h_scroll_bar().page,
+		"La fiche Population n’a aucun contenu à faire défiler horizontalement")
+	for action in ["Ajouter_serre", "Retirer_serre"]:
+		var button := game.find_child(action, true, false) as Button
+		_expect(button != null and button.size.x >= 44 and button.size.y >= 44, "Cible tactile d’au moins 44 px · " + action)
+
+	_press_worker(game, "Ajouter_serre", not screenshot_dir.is_empty())
+	_expect(game.world.worker_assignments().get("serre", 0) == 1 and game.world.production_rates()["vivres"] == 9.0,
+		"Affecter un habitant à la serre produit 9 vivres/h")
+	_expect(_find_label(game, "1 / 2 postes") != null and _find_label(game, "33 herbes/h · 9 vivres/h") != null,
+		"Les postes et les deux productions de la serre changent immédiatement")
+	_press_worker(game, "Ajouter_serre")
+	var surplus := _find_label(game, "+6 vivres/h")
+	_expect(surplus != null and surplus.get_theme_color("font_color") == Ui.MOSS and _find_label(game, "Réserves : 2,0 h") == null,
+		"Un excédent apparaît en vert et masque l’autonomie")
+	_press_worker(game, "Ajouter_serre")
+	_expect(game.world.worker_assignments().get("serre", 0) == 2 and _find_label(game, "Tous les postes sont occupés.") != null,
+		"Un poste plein refuse le troisième habitant et indique pourquoi")
+	_press_worker(game, "Retirer_serre")
+	_press_worker(game, "Retirer_serre")
+	_expect(game.world.worker_assignments().get("serre", 0) == 0 and game.world.production_rates()["vivres"] == 0.0
+		and _find_label(game, "0 herbes/h · 0 vivres/h") != null, "Libérer la serre ramène ses productions à zéro")
+	_press_worker(game, "Ajouter_clos")
+	_expect(game.world.worker_assignments().get("clos", 0) == 1 and game.world.production_rates()["vivres"] == 6.0
+		and _find_label(game, "18 herbes/h · 6 vivres/h") != null, "Le transfert vers la parcelle augmente la production du jardin")
+	game.world.population = 5
+	_press_worker(game, "Ajouter_serre")
+	_expect(game.world.worker_assignments().get("serre", 0) == 0 and _find_label(game, "Aucun habitant libre.") != null,
+		"Sans habitant libre, l’affectation est refusée et expliquée")
+	await process_frame
+	await process_frame
+	game.free()
+	root.content_scale_size = previous_canvas
+	root.size = previous_size
+
+
+func _press_worker(game: Control, action: String, touch := false) -> void:
+	var button := game.find_child(action, true, false) as Button
+	_expect(button != null and button.is_visible_in_tree() and not button.disabled, "Action disponible · " + action)
+	if button != null and not button.disabled:
+		if touch:
+			_touch_button(button)
+		else:
+			button.pressed.emit()
 
 
 func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
@@ -477,8 +564,33 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	valley.state = "connecting"
 	var neighbor := {"seat": 1, "online": true, "level": 1}
 	var report := {"finished": [], "rivals": []}
+	seat_world.population = 11
 	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, {})
+	_press(game, "Population")
+	_expect(_find_label(game, "11 habitants") != null and _find_label(game, "20 places de logement") != null,
+		"La fiche Population affiche la cité du joueur connecté")
+	_press_worker(game, "Retirer_serre")
+	_expect(valley.orders == [["release_worker", ["serre"]]] and game.world.worker_assignments()["serre"] == 2,
+		"Le retrait passe par la vallée et attend la réponse du serveur")
+	var release_result := Actions.perform(seat_world, "release_worker", ["serre"])
+	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, release_result)
+	_expect(release_result.get("ok", false) and _find_label(game, "−2 vivres/h") != null,
+		"La réponse du serveur actualise la production et le solde de la cité")
+	_press_worker(game, "Ajouter_serre")
+	_expect(valley.orders == [["release_worker", ["serre"]], ["assign_worker", ["serre"]]]
+		and game.world.worker_assignments()["serre"] == 1,
+		"L’affectation utilise le même chemin serveur")
+	var assign_result := Actions.perform(seat_world, "assign_worker", ["serre"])
+	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, assign_result)
+	_press_worker(game, "Ajouter_serre")
+	var refusal_result := Actions.perform(seat_world, "assign_worker", ["serre"])
+	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, refusal_result)
+	_expect(not refusal_result.get("ok", true) and _find_label(game, "Tous les postes sont occupés.") != null,
+		"Le refus d’un ordre d’affectation en vallée apparaît dans la fiche")
+	valley.orders.clear()
 	_press(game, "Territoires")
+	# Laisse les mesures différées des fiches de population se terminer avant la suite synchrone.
+	await process_frame
 	await process_frame
 	var atlas_view := game.find_child("CarteHexagonale", true, false) as HexAtlas
 	_expect(atlas_view != null, "La vallée réutilise la carte hexagonale du solo")
