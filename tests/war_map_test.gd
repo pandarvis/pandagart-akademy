@@ -244,6 +244,8 @@ func _test_bot_siege() -> void:
 	var conditions := func() -> bool: return not _war(first, id).get("zone", {}).is_empty()
 	await _refresh_at(host, clients, arrival + 24 * HOUR, func() -> bool: return _war(first, id).get("status") == "besieging")
 	_expect(not conditions.call(), "La pénalité commence après 24 h révolues")
+	# Libère de la place pour mesurer la production sous le malus, sous le plafond de stockage.
+	defender.resources["bois"] = 0.0
 	await _refresh_at(host, clients, arrival + 24 * HOUR + 1, conditions)
 	data = Territory.seat_view(host.territory_map, "1")
 	_expect(is_equal_approx(Territory.deposit(defender, "2:0", data)["production"], 0.75 * wood["production"]),

@@ -35,7 +35,7 @@ func _check_expansion(world) -> void:
 		for lot in group:
 			_expect(not world.lot_unlocked(lot), "La parcelle %s attend le prochain niveau" % lot)
 		for resource in world.resources:
-			world.resources[resource] = 1000.0
+			world.resources[resource] = 10000.0
 		var due: int = world.now + world.upgrade_duration("academie")
 		_expect(world.start_upgrade("academie"), "L’amélioration de l’académie démarre")
 		world.advance_to(due - 1)
@@ -111,7 +111,7 @@ func _check_legacy_save() -> void:
 func _check_full_city() -> void:
 	var world = World.new(START)
 	for resource in world.resources:
-		world.resources[resource] = 10000.0
+		world.resources[resource] = 15000.0
 	for level in range(1, 5):
 		_expect(world.start_upgrade("academie"), "L’académie atteint le niveau %s" % (level + 1))
 		world.advance_to(world.jobs["construction"]["end"])

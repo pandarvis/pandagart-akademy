@@ -96,7 +96,8 @@ func _test_refusal(city: World, id: String, reason: String) -> void:
 
 func _test_stacked_bonuses() -> void:
 	var city := World.new(START)
-	city.resources.merge({"bois": 300.0, "pierre": 100.0, "ecus": 50.0, "givre_de_scories": 1.0, "foudre_de_veine": 1.0}, true)
+	city.resources.merge({"bois": 500.0, "herbes": 300.0, "cristaux": 55.0, "pierre": 410.0,
+		"ecus": 320.0, "vivres": 200.0, "givre_de_scories": 5.0, "foudre_de_veine": 7.0}, true)
 	var rates := city.production_rates()
 	for id in [ECONOMY, "greffes_lunaires", "taille_de_carriere", "distillation_des_prismes", "registres_de_foire", "chartes_des_bourgs"]:
 		var result := city.start_research(id)

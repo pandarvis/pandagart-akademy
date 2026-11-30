@@ -173,6 +173,7 @@ func _fixture() -> World:
 
 func _check_hex_expansion() -> void:
 	var world := _fixture()
+	world.resources["bois"] = 1000.0
 	_expect(Territory.tile(world, "0:0").get("building") == "academie", "La capitale se trouve sur un hexagone")
 	_expect(not Territory.perform(world, ["claim", "2:0", "0:0"])["ok"], "Une case lointaine exige une frontière contiguë")
 	_expect(not Territory.perform(world, ["build", "1:0", "scierie"])["ok"], "Une exploitation demande la maîtrise de sa case")

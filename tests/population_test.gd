@@ -95,6 +95,8 @@ func _check_workers() -> void:
 	assignments["futaie"] = 99
 	_expect(crowded.worker_assignments()["futaie"] == 2, "La lecture des affectations ne permet pas de modifier les postes")
 	var wood_per_hour: float = crowded.production_rates()["bois"]
+	for resource: String in crowded.upgrade_cost("futaie"):
+		crowded.resources[resource] = crowded.upgrade_cost("futaie")[resource]
 	_expect(crowded.start_upgrade("futaie"), "Une cité aux effectifs complets peut améliorer un bâtiment")
 	crowded.advance_to(crowded.jobs["construction"]["end"])
 	_expect(crowded.worker_assignments()["futaie"] == 2 and crowded.production_rates()["bois"] > wood_per_hour,
