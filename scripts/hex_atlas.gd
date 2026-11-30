@@ -6,7 +6,6 @@ signal camera_changed(moved: bool)
 
 const Map = preload("res://scripts/territory_map.gd")
 const Territory = preload("res://scripts/territory.gd")
-const World = preload("res://scripts/world.gd")
 const Ui = preload("res://scripts/ui.gd")
 const Art = preload("res://scripts/hex_atlas_art.gd")
 const CELL := 64.0
@@ -20,6 +19,8 @@ const TERRAIN_COLORS := {
 }
 const ELEVATION := {"plaine": 3.5, "foret": 8.0, "colline": 22.0, "montagne": 33.0, "lande": 9.5, "eau": -10.0}
 const TERRITORY_TINTS := [Color("#eacc86"), Color("#82d1bd"), Color("#c7b2e7"), Color("#dfa690")]
+const SEAT_TINTS := {"1": Color("#eacc86"), "2": Color("#82d1bd")}
+const KINGDOM_TINT := Color("#d3accd")
 const REGIONS := [
 	[Vector2i(0, 0), "Val des Brumes"],
 	[Vector2i(-13, 9), "Marches du Couchant"], [Vector2i(15, -12), "Couronne des Silex"],
@@ -39,9 +40,10 @@ var _corners := PackedVector2Array()
 var _labels: Dictionary = {}
 var _nameplate: StyleBoxFlat
 var _data: Dictionary = {}
-var _frontier: Dictionary = {}
+var _claimable: Dictionary = {}
 var _protected: Dictionary = {}
 var _selected := ""
+var _seat := "1"
 var _stamp := -1
 var _center := Vector2.ZERO
 var _zoom := DEFAULT_ZOOM
@@ -61,34 +63,55 @@ func _ready() -> void:
 		var point := Vector2.from_angle(PI * float(i) / 3.0 - PI * 0.5) * CELL
 		_corners.append(point * Vector2(1.0, PITCH))
 	_terrain_mesh = _make_terrain()
-	for id in Map.KINGDOMS:
-		_make_label(id, Map.KINGDOMS[id][1], false)
-	_make_label(Map.ORIGIN, "Pandagart", true)
+	_sync_labels()
+	_center = _home_center()
 	resized.connect(_refresh)
 	_refresh()
 
 
-func sync(world: World, selected: String) -> void:
-	_data = Territory.state(world)
-	var stamp := hash([_data["tiles"], _data["claims"], _data["work"], _data["cities"].keys()])
-	if selected != _selected or stamp != _stamp:
+func sync(atlas: Dictionary, seat: String, selected: String) -> void:
+	_data = atlas
+	var queues := []
+	for player: Dictionary in atlas["seats"].values():
+		queues.append([player["capital"], player["claims"], player["work"]])
+	var stamp := hash([atlas["tiles"], atlas["cities"], atlas["kingdoms"], queues])
+	if selected != _selected or stamp != _stamp or seat != _seat:
 		_selected = selected
 		_stamp = stamp
-		_frontier.clear()
+		_seat = seat
+		_claimable.clear()
 		_protected.clear()
+		var data := Territory.seat_view(atlas, seat)
+		var pending := {}
+		for player: Dictionary in atlas["seats"].values():
+			for claim: Dictionary in player["claims"].values():
+				pending[claim["tile"]] = true
 		for id in _data["tiles"]:
-			var point := Map.coordinates(id)
-			if Territory.is_protected(world, id):
+			if Territory.is_protected_in(data, id):
 				_protected[id] = true
+			var owner: String = _data["tiles"][id]["city"]
+			if _data["cities"][owner]["seat"] != seat:
+				continue
+			var point := Map.coordinates(id)
 			for step: Vector2i in Map.NEIGHBORS:
 				var neighbor := Map.key(point + step)
-				if not _frontier.has(neighbor) and not Territory.claim_sources(world, neighbor).is_empty():
-					_frontier[neighbor] = true
+				if not _claimable.has(neighbor) and not pending.has(neighbor) and not Territory.claim_sources_in(data, neighbor).is_empty():
+					_claimable[neighbor] = true
+		if is_node_ready():
+			_sync_labels()
 		_refresh()
 
 
+func _home_center() -> Vector2:
+	if not _data.get("seats", {}).has("2"):
+		return Vector2.ZERO
+	var first := _surface(Map.coordinates(_data["seats"]["1"]["capital"]))
+	var second := _surface(Map.coordinates(_data["seats"]["2"]["capital"]))
+	return (first + second) * 0.5
+
+
 func reset_camera() -> void:
-	_center = Vector2.ZERO
+	_center = _home_center()
 	_zoom = DEFAULT_ZOOM
 	_refresh()
 
@@ -111,7 +134,7 @@ func restore_camera(saved: Vector3) -> void:
 
 
 func is_camera_offset() -> bool:
-	return _center.length_squared() > 1.0 or not is_equal_approx(_zoom, DEFAULT_ZOOM)
+	return _center.distance_squared_to(_home_center()) > 1.0 or not is_equal_approx(_zoom, DEFAULT_ZOOM)
 
 
 func focus_cell(id: String) -> void:
@@ -131,12 +154,32 @@ func cancel_gesture() -> void:
 	_dragged = false
 
 
-func _make_label(id: String, caption: String, own: bool) -> void:
+func _sync_labels() -> void:
+	var names := {}
+	for id in _data.get("kingdoms", {}):
+		names[id] = _data["kingdoms"][id]["name"]
+	for player: Dictionary in _data.get("seats", {}).values():
+		var capital: String = player["capital"]
+		names[capital] = _data["cities"][capital]["name"]
+	for id in _labels.keys():
+		if not names.has(id):
+			var marker: Button = _labels[id]
+			remove_child(marker)
+			marker.queue_free()
+			_labels.erase(id)
+	for id in names:
+		if _labels.has(id):
+			_labels[id].text = names[id]
+		else:
+			_make_label(id, names[id], _is_capital(id))
+
+
+func _make_label(id: String, caption: String, capital: bool) -> void:
 	var marker := Ui.button(caption)
 	marker.name = "Hexagone_" + id.replace(":", "_")
 	var face := Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 8, 0)
 	Ui.button_surfaces(marker, face, face)
-	marker.add_theme_font_size_override("font_size", 14 if own else 13)
+	marker.add_theme_font_size_override("font_size", 14 if capital else 13)
 	for property in Ui.BUTTON_TEXT_STATES:
 		marker.add_theme_color_override(property, Color.TRANSPARENT)
 	marker.custom_minimum_size.y = 44
@@ -194,7 +237,7 @@ func _refresh() -> void:
 		if marker.visible:
 			marker.size = marker.get_combined_minimum_size()
 			var position_x := clampf(point.x - marker.size.x * 0.5, 4, maxf(4, size.x - marker.size.x - 4))
-			var lane := 9.0 if id == Map.ORIGIN else -54.0 - 37.0 * _zoom
+			var lane := 9.0 if _is_capital(id) else -54.0 - 37.0 * _zoom
 			marker.position = Vector2(position_x, point.y + lane).round()
 	queue_redraw()
 	camera_changed.emit(is_camera_offset())
@@ -216,7 +259,7 @@ func _draw() -> void:
 	var cities: Dictionary = _data.get("cities", {})
 	if _zoom >= 0.36:
 		_draw_paths(visible)
-		_draw_frontier(visible, line)
+		_draw_claimable(visible, line)
 	var features := _features()
 	for id in ownership:
 		var cell: Dictionary = ownership[id]
@@ -239,10 +282,10 @@ func _draw() -> void:
 		var point := _surface(coords) if _zoom >= 0.23 else _position(coords)
 		if not visible.has_point(point):
 			continue
-		var tint := _owner_color(ownership[id]["city"]) if ownership.has(id) else Color("#d3accd")
+		var tint := _owner_color(ownership[id]["city"]) if ownership.has(id) else KINGDOM_TINT
 		if _zoom < 0.23:
 			draw_circle(point, 3.65 * line, tint)
-		elif cities.has(id) or Map.KINGDOMS.has(id):
+		elif cities.has(id) or _data.get("kingdoms", {}).has(id):
 			_art.settlement(point, tint, features[id])
 		else:
 			var cell: Dictionary = ownership[id]
@@ -251,29 +294,36 @@ func _draw() -> void:
 				var marker := point + Vector2(29, -18)
 				draw_circle(marker, 8.0, Color("#243d3c"))
 				draw_texture_rect(Ui.image("lock"), Rect2(marker - Vector2.ONE * 5.5, Vector2.ONE * 11.0), false, Ui.MOSS)
-	for claim: Dictionary in _data.get("claims", {}).values():
-		var id: String = claim["tile"]
-		var origin := _surface(Map.coordinates(id))
-		if visible.has_point(origin):
-			var progress := clampf(1.0 - float(claim["remaining"]) / Territory.claim_effort(id), 0.0, 1.0)
-			draw_arc(origin, 25.0, 0.0, TAU, 36, Color("#eacf8380"), 1.1 * line, true)
-			draw_arc(origin, 25.0, -PI / 2.0, TAU * progress - PI / 2.0, 42, Ui.GOLD, 2.5 * line, true)
-	for work: Dictionary in _data.get("work", {}).values():
-		var point := _surface(Map.coordinates(work["tile"]))
-		if visible.has_point(point):
-			draw_line(point + Vector2(-18, 18), point + Vector2(18, -18), Ui.GOLD, 1.8 * line, true)
-			draw_line(point + Vector2(-18, -18), point + Vector2(18, 18), Ui.GOLD, 1.8 * line, true)
+	for seat in _data.get("seats", {}):
+		var tint: Color = SEAT_TINTS[seat] if _data["seats"].has("2") else Ui.GOLD
+		_draw_orders(_data["seats"][seat], visible, line, tint)
 	draw_set_transform(Vector2.ZERO)
 	_draw_titles(cities)
 
 
+func _draw_orders(data: Dictionary, visible: Rect2, line: float, tint: Color) -> void:
+	for claim: Dictionary in data["claims"].values():
+		var id: String = claim["tile"]
+		var origin := _surface(Map.coordinates(id))
+		if visible.has_point(origin):
+			var progress := clampf(1.0 - float(claim["remaining"]) / Territory.claim_effort(id), 0.0, 1.0)
+			draw_arc(origin, 25.0, 0.0, TAU, 36, Color(tint, 0.5), 1.1 * line, true)
+			draw_arc(origin, 25.0, -PI / 2.0, TAU * progress - PI / 2.0, 42, tint, 2.5 * line, true)
+	for work: Dictionary in data["work"].values():
+		var point := _surface(Map.coordinates(work["tile"]))
+		if visible.has_point(point):
+			draw_line(point + Vector2(-18, 18), point + Vector2(18, -18), tint, 1.8 * line, true)
+			draw_line(point + Vector2(-18, -18), point + Vector2(18, 18), tint, 1.8 * line, true)
+
+
 func _features() -> Dictionary:
 	var result := {}
-	for id in Map.KINGDOMS:
-		result[id] = "cendres" if Map.KINGDOMS[id][0] == "cendres" else "cité"
+	var kingdoms: Dictionary = _data.get("kingdoms", {})
+	for id in kingdoms:
+		result[id] = "cendres" if kingdoms[id]["id"] == "cendres" else "cité"
 	var cities: Dictionary = _data.get("cities", {})
 	for id in cities:
-		result[id] = "academie" if id == Map.ORIGIN else "bourg"
+		result[id] = "academie" if _is_capital(id) else "bourg"
 	var plots: Dictionary = _data.get("tiles", {})
 	for id in plots:
 		var kind: String = plots[id]["building"]
@@ -302,8 +352,8 @@ func _feature_at(point: Vector2) -> String:
 	return ""
 
 
-func _draw_frontier(visible: Rect2, line: float) -> void:
-	for id in _frontier:
+func _draw_claimable(visible: Rect2, line: float) -> void:
+	for id in _claimable:
 		var point := _surface(Map.coordinates(id))
 		if visible.has_point(point):
 			draw_circle(point, 4.1 * line, Color("#e9cf92a5"))
@@ -398,7 +448,7 @@ func _draw_paths(visible: Rect2) -> void:
 
 
 func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line: float) -> void:
-	draw_colored_polygon(_hex(origin, 0.985), Color(tint, 0.10))
+	draw_colored_polygon(_hex(origin, 0.985), Color(tint, 0.24 if _data["seats"].has("2") else 0.10))
 	var coords := Map.coordinates(id)
 	for side in 6:
 		# With north at vertex zero, east is the second edge.
@@ -407,7 +457,7 @@ func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line:
 			var a := origin + _corners[side] * 0.985
 			var b := origin + _corners[(side + 1) % 6] * 0.985
 			draw_line(a, b, Color("#332e426e"), 3.5 * line, true)
-			draw_line(a, b, tint, 1.5 * line, true)
+			draw_line(a, b, tint, (2.1 if _data["seats"].has("2") else 1.5) * line, true)
 
 
 
@@ -426,16 +476,19 @@ func _draw_titles(cities: Dictionary) -> void:
 	for id in _labels:
 		var marker: Button = _labels[id]
 		if marker.visible:
-			_draw_name(marker.text, marker.get_rect().get_center(), Color("#ffedc8") if id == Map.ORIGIN else Color("#f3dcea"))
+			var color := Color("#ffedc8") if _is_capital(id) else Color("#f3dcea")
+			if _data["seats"].has("2"):
+				color = _owner_color(id) if _is_capital(id) else KINGDOM_TINT
+			_draw_name(marker.text, marker.get_rect().get_center(), color)
 	if _zoom < 0.47:
 		return
 	for id in cities:
-		if id == Map.ORIGIN:
+		if _is_capital(id):
 			continue
 		var target := screen_for_cell(id) + Vector2(0, 30)
 		if not Rect2(Vector2(12, 148), size - Vector2(24, 242)).has_point(target):
 			continue
-		_draw_name(cities[id]["name"], target, Color("#f9e9d1"))
+		_draw_name(cities[id]["name"], target, _owner_color(id) if _data["seats"].has("2") else Color("#f9e9d1"))
 
 
 func _draw_name(caption: String, target: Vector2, color: Color) -> void:
@@ -455,7 +508,14 @@ func _hex(point: Vector2, scale_factor: float, closed := false) -> PackedVector2
 
 
 func _owner_color(city: String) -> Color:
+	if _data.get("seats", {}).has("2"):
+		return SEAT_TINTS[_data["cities"][city]["seat"]]
 	return TERRITORY_TINTS[0] if city == Map.ORIGIN else TERRITORY_TINTS[1 + posmod(city.hash(), 3)]
+
+
+func _is_capital(id: String) -> bool:
+	var seat: String = _data.get("cities", {}).get(id, {}).get("seat", "")
+	return _data.get("seats", {}).get(seat, {}).get("capital", "") == id
 
 
 func _anchor() -> Vector2:
