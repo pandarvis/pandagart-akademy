@@ -31,6 +31,8 @@ Quand le terminal indique « vallée prête », laissez-le ouvert. Sur chaque ap
 
 Les deux joueurs parcourent la même carte hexagonale dans **Territoires**. Les terres de Pandagart sont dorées, celles de Lunargent sont vert jade et les cités bots sont mauves. Chaque joueur peut consulter les terres de son alliée en lecture seule et gérer ses propres cases et bourgs depuis leurs fiches. **Votre vallée** affiche la présence et le niveau d’académie de l’alliée. Le marché avec les cités du jeu et les batailles indépendantes sont accessibles. Utilisez la même version du jeu sur le serveur et les deux clients. Les caravanes entre alliés sont disponibles côté serveur.
 
+Clairval et le Val-du-Cerf rejoignent le Cercle de l’Aube, entre lumière et bois enchantés. Cendrecime et Brumelac relèvent du Pacte des Cendres, entre cendres et brumes. Haut-Regain et Silexbourg représentent les royaumes humains, entre terres agricoles et ateliers. Chaque cité garde sa spécialité tant que les gisements exploités dégagent un surplus, qui alimente son marché. Elle rattache au plus une case libre par jour, jusqu’à 18 en plus de sa capitale, en privilégiant les essences à huit cases ou moins. Les cités qui visent la même case le même jour sont départagées par coordonnées axiales croissantes. Un différend sur une essence laisse un grief. La production et les fortifications du siège réduisent la menace. Les mêmes règles s’appliquent en solo et en vallée, y compris au retour d’une absence.
+
 Le fichier `carte-vallee.json` dans le dossier du serveur contient `version` (3), la carte hexagonale (`map`), les deux sauvegardes de cité (`worlds`) et les échanges (`exchange`). Une écriture atomique enregistre ensemble les stocks, les chantiers, les caravanes en route et les réponses aux demandes. Une sauvegarde de version 1 ou 2 est chargée avec un registre d’échanges vide. En solo, la même structure de carte est enregistrée dans `strategy.territoires_hexagones`. Les clients et le serveur utilisent le protocole 5.
 
 L’ordre réseau `send_order("caravane", [destination, cargo, request_id])` débite la capitale du siège authentifié dès le départ. `destination` est l’identifiant hexagonal `q:r` de la capitale ou d’un bourg de l’alliée. `cargo` associe des clés de `world.resources` à des quantités de type `int` strictement positives, avec un plafond de 100 unités au total. Un bourg accepte uniquement `vivres`. Le trajet dure 68 secondes plus 9 secondes par case de distance hexagonale entre la capitale de départ et la destination. Le serveur livre aussi quand le destinataire est hors ligne et inscrit l’arrivée dans les deux chroniques.
@@ -87,6 +89,7 @@ godot --headless --path . --script res://tools/economy_audit.gd
 godot --headless --path . --script res://tests/deposit_test.gd
 godot --headless --path . --script res://tests/exchange_test.gd
 godot --headless --path . --script res://tests/bourg_test.gd
+godot --headless --path . --script res://tests/bot_test.gd
 ```
 
 Le test d’interface peut aussi s’exécuter en mode graphique avec un chemin de sortie après `--`. Il capture la vue portrait. Les licences des polices sont dans `assets/`. La licence de Godot et celle de ses composants accompagnent l’exécutable dans `build/`.
