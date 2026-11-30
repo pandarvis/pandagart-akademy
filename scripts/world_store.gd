@@ -1,6 +1,7 @@
 extends RefCounted
 
 const World = preload("res://scripts/world.gd")
+const TerritoryMigration = preload("res://scripts/territory_migration.gd")
 const SAVE_VERSION := 1
 const LOCK_EXPIRY := 60
 
@@ -14,7 +15,7 @@ func _init(folder := "user://") -> void:
 	_folder = folder
 
 
-func load_world(timestamp: int) -> RefCounted:
+func load_world(timestamp: int, solo := true) -> RefCounted:
 	var world := World.new(timestamp)
 	var checked := _read_disk(timestamp)
 	_revision = checked["revision"]
@@ -22,6 +23,8 @@ func load_world(timestamp: int) -> RefCounted:
 	read_only = checked["read_only"]
 	if checked.has("world"):
 		world = checked["world"]
+		if solo:
+			TerritoryMigration.migrate_solo(world, timestamp)
 	return world
 
 

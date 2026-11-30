@@ -140,14 +140,6 @@ static func map_state(world: World, at := -1) -> Dictionary:
 		atlas["cities"] = saved["cities"]
 		for settlement: Dictionary in atlas["cities"].values():
 			settlement["seat"] = "1"
-		return atlas
-	var previous: Variant = world.strategy_data.get("frontier")
-	var legacy: Dictionary = previous["claims"] if previous is Dictionary and previous.get("claims") is Dictionary else {}
-	for old_id in legacy:
-		if Map.LEGACY_OUTPOSTS.has(old_id) and legacy[old_id] is Dictionary and legacy[old_id].get("owner") == "1":
-			var id: String = Map.LEGACY_OUTPOSTS[old_id]
-			if not atlas["tiles"].has(id):
-				atlas["tiles"][id] = _plot(Map.ORIGIN)
 	return atlas
 
 

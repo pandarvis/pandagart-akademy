@@ -35,13 +35,6 @@ const LANDMARKS := {
 	"2:4": ["Ressac d’Argent", "lande", 2], "3:4": ["Cairn du Bout du Val", "montagne", 3],
 	"3:-1": ["Affleurement des Silex", "colline", 2],
 }
-const LEGACY_OUTPOSTS := {
-	"futaies_basses": "1:0", "prairie_lunaire": "2:1", "guet_roses": "-1:1", "silex_noirs": "3:-1",
-	"anse": "0:2", "tour_belette": "1:-2", "schiste": "2:-1", "pin": "-2:0", "pavot": "3:-2",
-	"ancienne_route": "-3:1", "colerive": "-2:1", "grange": "-1:2", "lueurs": "4:-2", "verre": "4:-3",
-	"vigie": "3:0", "mare": "2:3", "pont": "-1:4", "serres": "-2:5", "source": "-1:-3",
-	"cloche": "1:-4", "ressac": "2:4", "cairn": "3:4",
-}
 const RAID_SITES := ["2:0", "-3:1"]
 
 

@@ -8,19 +8,18 @@ const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Actions = preload("res://scripts/city_actions.gd")
-const Frontier = preload("res://scripts/frontier.gd")
 const Territory = preload("res://scripts/territory.gd")
+const TerritoryMigration = preload("res://scripts/territory_migration.gd")
 const PORT := 24422
-const PROTOCOL := 3
+const PROTOCOL := 4
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
 
 var state := "idle"
 var message := ""
 var snapshot: Dictionary = {}
 var neighbor: Dictionary = {}
-var frontier: Dictionary = {}
 var territory_map: Dictionary = {}
 var busy := false
 var _network: SceneMultiplayer
@@ -69,6 +68,8 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 		return ERR_FILE_CORRUPT
 	for seat in [1, 2]:
 		var world: World = _worlds[seat]
+		world.strategy_data.erase(Territory.KEY)
+		TerritoryMigration.clear_legacy(world)
 		Strategy.ensure(world)
 		Actions.advance(world, now, territory_map, str(seat))
 	if DirAccess.make_dir_recursive_absolute(folder) != OK or not _save_state(now):
@@ -86,30 +87,34 @@ func _load_state(folder: String, now: int) -> bool:
 	if not FileAccess.file_exists(_save_path):
 		for seat in [1, 2]:
 			var store := Store.new(folder.path_join("cite-%s" % seat))
-			var world: World = store.load_world(now)
+			var world: World = store.load_world(now, false)
 			if store.read_only:
 				return false
-			world.strategy_data.erase(Territory.KEY)
 			_worlds[seat] = world
-		frontier = Frontier.load_state(folder.path_join("territoires.json"), now)
 		territory_map = Territory.new_map(now, true)
-		return not frontier.is_empty()
+		return _migrate_outposts(TerritoryMigration.load_registry(folder), now)
 
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(_save_path))
-	if not data is Dictionary or data.get("version") != SAVE_VERSION or not data.get("worlds") is Dictionary:
+	if not data is Dictionary or not data.get("worlds") is Dictionary:
 		return false
-	if not Territory.valid_map(data.get("map"), ["1", "2"]) or not Frontier.valid_state(data.get("frontier")):
+	var version: Variant = data.get("version")
+	if (version != 1 and version != SAVE_VERSION) or not Territory.valid_map(data.get("map"), ["1", "2"]):
 		return false
 	for seat in [1, 2]:
 		var saved: Variant = data["worlds"].get(str(seat))
 		var world := World.new(now)
 		if not saved is Dictionary or not world.restore(saved):
 			return false
-		world.strategy_data.erase(Territory.KEY)
 		_worlds[seat] = world
 	territory_map = data["map"]
-	frontier = data["frontier"]
-	return true
+	if version == SAVE_VERSION:
+		return true
+	var key := TerritoryMigration.REGISTRY_KEY
+	return _migrate_outposts(data[key] if data.has(key) else TerritoryMigration.load_registry(folder), now)
+
+
+func _migrate_outposts(registry: Variant, now: int) -> bool:
+	return TerritoryMigration.migrate_valley(territory_map, registry, {"1": _worlds[1], "2": _worlds[2]}, now)
 
 
 func _save_state(now: int) -> bool:
@@ -121,8 +126,7 @@ func _save_state(now: int) -> bool:
 	var file := FileAccess.open(staged, FileAccess.WRITE)
 	if file == null:
 		return false
-	file.store_string(JSON.stringify({"version": SAVE_VERSION, "map": territory_map,
-		"worlds": worlds, "frontier": frontier}, "", false, true))
+	file.store_string(JSON.stringify({"version": SAVE_VERSION, "map": territory_map, "worlds": worlds}, "", false, true))
 	file.flush()
 	var written := file.get_error() == OK
 	file.close()
@@ -159,7 +163,6 @@ func leave() -> void:
 	_code_requested = ""
 	snapshot.clear()
 	neighbor.clear()
-	frontier.clear()
 	territory_map.clear()
 	busy = false
 
@@ -258,23 +261,15 @@ func _order(command: String, parameters: Array) -> void:
 	var report := _advance(seat)
 	var previous := world.snapshot()
 	var previous_map := territory_map.duplicate(true) if command == "territoire" else {}
-	var previous_frontier := frontier.duplicate(true) if command == "claim" else {}
 	var result: Dictionary
 	if command == "territoire":
 		result = Territory.perform_on_map(world, territory_map, str(seat), parameters)
-	elif command in ["claim", "harvest"]:
-		if parameters.size() != 1 or not parameters[0] is String:
-			result = {"ok": false, "message": "Paramètre territorial invalide."}
-		else:
-			result = Frontier.perform(frontier, world, str(seat), command, parameters[0])
 	else:
 		result = Actions.perform(world, command, parameters)
 	if result.get("ok", false) and not _save_state(world.now):
 		world.restore(previous)
 		if command == "territoire":
 			territory_map = previous_map
-		elif command == "claim":
-			frontier = previous_frontier
 		result = {"ok": false, "message": "Le serveur n’a pas pu enregistrer cet ordre."}
 	_send_snapshot(sender, report, result)
 
@@ -309,16 +304,15 @@ func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void
 	var world: World = _worlds[seat]
 	var neighbor_world: World = _worlds[other]
 	var summary := {"seat": other, "level": neighbor_world.building_level("academie"), "online": other in _seats.values()}
-	_deliver.rpc_id(sender, world.snapshot(), summary, frontier, territory_map, report, result)
+	_deliver.rpc_id(sender, world.snapshot(), summary, territory_map, report, result)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _deliver(data: Dictionary, other: Dictionary, outposts: Dictionary, atlas: Dictionary, report: Dictionary, result: Dictionary) -> void:
+func _deliver(data: Dictionary, other: Dictionary, atlas: Dictionary, report: Dictionary, result: Dictionary) -> void:
 	if state not in ["connecting", "connected"]:
 		return
 	snapshot = data
 	neighbor = other
-	frontier = outposts
 	territory_map = atlas
 	if not result.is_empty():
 		busy = false

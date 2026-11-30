@@ -477,7 +477,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	valley.state = "connecting"
 	var neighbor := {"seat": 1, "online": true, "level": 1}
 	var report := {"finished": [], "rivals": []}
-	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, {})
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
 	_press(game, "Territoires")
 	await process_frame
 	var atlas_view := game.find_child("CarteHexagonale", true, false) as HexAtlas
@@ -516,7 +516,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	game._choose_atlas_location("2:4")
 	_press(game, "Rattacher à Lunargent")
 	var refusal := "Cette parcelle vient d’être réservée."
-	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, {"ok": false, "message": refusal})
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": false, "message": refusal})
 	_expect(_find_label(game, refusal) != null, "Le refus exact du serveur apparaît dans la fiche")
 	game._choose_atlas_location("2:1")
 	_press(game, "Construire · Ferme")
@@ -542,17 +542,17 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	var refreshed := atlas.duplicate(true)
 	refreshed["cities"]["-1:1"]["name"] = "Bourg de la Source agrandi"
 	game._choose_atlas_location("-1:1")
-	valley._deliver(seat_world.snapshot(), neighbor, {}, refreshed, report, {})
+	valley._deliver(seat_world.snapshot(), neighbor, refreshed, report, {})
 	_expect(game._sheet_title.text == "Bourg de la Source agrandi" and game._hex_map == atlas_view,
 		"Un changement chez l’alliée actualise la fiche et conserve la caméra")
 	var ally_sheet: VBoxContainer = game._options
 	var tick := refreshed.duplicate(true)
 	tick["cities"]["-1:1"]["food"] = 91.0
-	valley._deliver(seat_world.snapshot(), neighbor, {}, tick, report, {})
+	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {})
 	_expect(game._options == ally_sheet and _find_label(game, "24 habitants · 91 vivres en réserve") != null,
 		"Un rafraîchissement du grenier met à jour la fiche sans remplacer ses contrôles")
 	_press(game, "Fermer")
-	valley._deliver(seat_world.snapshot(), neighbor, {}, tick, report, {"ok": false, "message": refusal})
+	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {"ok": false, "message": refusal})
 	_expect(_find_label(game, refusal) != null, "Le refus reste visible lorsque la fiche est fermée avant la réponse")
 	_press(game, "Votre vallée")
 	_press(game, "Revenir à la partie solo")
