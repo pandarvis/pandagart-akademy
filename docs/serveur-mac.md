@@ -1,0 +1,73 @@
+# Faire tourner la vallée sur le Mac mini
+
+## 1. Installer le serveur
+
+1. Sur le Mac mini, ouvre la session qui hébergera la vallée. Installe l’application **Godot 4 standard** dans **Applications**.
+2. Place le projet dans un dossier que tu peux garder au même endroit, par exemple `~/Jeux/Pandagart`. Ouvre `project.godot` dans Godot et attends la fin de l’import des ressources. Ferme l’ancien serveur manuel s’il tourne encore dans un Terminal.
+3. Depuis le dossier qui contient `project.godot`, lance cette commande dans Terminal, avec ton compte habituel et sans `sudo`.
+
+   ```bash
+   bash tools/macos/installer-serveur.sh
+   ```
+
+4. Saisis un code différent pour chaque cité, de 6 à 128 caractères. Les caractères saisis restent masqués. Garde les codes pour les iPhone. Si `PANDAGART_CITE_1` et `PANDAGART_CITE_2` sont déjà présentes dans l’environnement, le script utilise leurs valeurs.
+5. Attends que l’installateur confirme que la vallée est prête. Il affiche l’adresse IP locale du Mac et le port **UDP 24422**. Tu peux alors fermer Terminal. Si macOS demande une autorisation réseau, autorise les connexions entrantes pour Godot sur ton réseau domestique.
+
+Le fichier installé dans `~/Library/LaunchAgents/com.pandagart.vallee.plist` contient les codes en clair. Garde ce fichier privé.
+
+## 2. Vérifier le serveur et lire le journal
+
+Depuis le dossier du jeu, lance la commande suivante. Elle indique si Godot tourne et affiche l’adresse locale et les 20 dernières lignes du journal.
+
+```bash
+bash tools/macos/etat-serveur.sh
+```
+
+Pour suivre le journal en direct, utilise la commande ci-dessous. **Ctrl+C** quitte la lecture du journal.
+
+```bash
+tail -f "$HOME/Library/Logs/Pandagart/vallee.log"
+```
+
+« vallée prête » confirme le démarrage du serveur. Si l’installation dépasse le délai d’une minute, regarde les dernières erreurs du journal. Vérifie que le port UDP 24422 est libre et que ton compte peut écrire dans le dossier des sauvegardes. Pour vérifier l’accès depuis le réseau, connecte les deux iPhone au même réseau local que le Mac et rejoins la vallée depuis chaque iPhone. [Étapes sur les iPhone](ios.md#4-lancer-et-rejoindre-la-vallée)
+
+## 3. Faire repartir la vallée après un redémarrage
+
+macOS charge le LaunchAgent à l’ouverture de la session qui a installé le serveur. Tant que cette session reste ouverte, macOS relance Godot s’il s’arrête. Après un redémarrage, ouvre cette session pour que la vallée reparte. Pour que les iPhone puissent se connecter à tout moment, laisse le Mac éveillé et relié au réseau.
+
+Pour que cette étape se fasse toute seule sur macOS Ventura ou plus récent, va dans **Réglages Système → Utilisateurs et groupes → Se connecter automatiquement en tant que**. Sélectionne le compte qui héberge la vallée et saisis son mot de passe. Sur les anciennes versions de macOS, ce réglage se trouve dans **Préférences Système → Utilisateurs et groupes → Options de connexion**. FileVault ou une règle de gestion du Mac peuvent griser ce réglage. L’ouverture automatique donne accès à la session à toute personne qui peut redémarrer le Mac. [Guide Apple](https://support.apple.com/fr-fr/102316)
+
+Si tu veux démarrer sans ouvrir de session, un **LaunchDaemon** peut démarrer au niveau système après le démarrage de macOS. Sa mise en place demande des droits administrateur. Il faut configurer un compte de service et lui donner accès au projet, aux journaux et aux sauvegardes. Pour retrouver les parties existantes sous ce compte, copie le dossier `vallee` et indique son chemin absolu dans `PANDAGART_VALLEY_DIR`. Désinstalle le LaunchAgent avant de basculer pour libérer le port. Le disque doit être déverrouillé pour que macOS puisse démarrer. Les scripts de ce guide installent le LaunchAgent utilisateur. [Guide Apple sur launchd](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)
+
+Une fois le démarrage configuré, ferme les deux apps, redémarre le Mac, puis rejoins la vallée depuis les deux iPhone. Vérifie que chacun retrouve sa cité et sa progression. Si l’adresse a changé, relève la nouvelle avec le script d’état.
+
+## 4. Copier ou restaurer les sauvegardes
+
+Les deux cités et la carte partagée sont sauvegardées dans ce dossier du compte qui héberge le serveur. [Emplacement des données Godot](https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html)
+
+```text
+~/Library/Application Support/Godot/app_userdata/Pandagart Akademy/vallee
+```
+
+1. Demande aux deux joueurs de quitter la vallée, puis arrête le serveur avec la commande de désinstallation ci-dessous.
+2. Dans le Finder, appuie sur **Maj+Cmd+G** et colle le chemin ci-dessus. Copie le dossier `vallee` entier vers ton dossier de sauvegarde ou un disque externe.
+3. Pour restaurer une copie, arrête le serveur, renomme le dossier `vallee` actuel pour le garder de côté, puis place la copie au même emplacement sous le nom `vallee`.
+4. Relance l’installation avec les mêmes codes pour remettre la vallée en service.
+
+## 5. Mettre à jour après une nouvelle version du jeu
+
+1. Fais une copie des sauvegardes en suivant les étapes 1 et 2 ci-dessus.
+2. Mets le projet à jour, ouvre `project.godot` dans Godot et attends la fin de l’import.
+3. Relance `bash tools/macos/installer-serveur.sh` avec les mêmes codes, puis vérifie l’état et reconnecte les deux iPhone. Si tu as déplacé le projet ou remplacé Godot, l’installateur enregistre leurs nouveaux chemins.
+
+Tu peux aussi relancer l’installateur sur un serveur déjà installé. Il recharge le LaunchAgent avec les chemins et les codes saisis.
+
+## 6. Désinstaller
+
+Depuis le dossier du jeu, lance la commande suivante.
+
+```bash
+bash tools/macos/desinstaller-serveur.sh
+```
+
+Elle arrête le serveur et retire son démarrage automatique. Les sauvegardes et le journal restent sur le Mac. Si tu avais activé l’ouverture automatique de session pour la vallée, tu peux la désactiver dans **Utilisateurs et groupes**.

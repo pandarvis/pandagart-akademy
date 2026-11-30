@@ -26,16 +26,19 @@ Le préréglage cible l’iPhone en portrait et ajoute le message d’autorisati
 
 ## 4. Lancer et rejoindre la vallée
 
-1. Connecte le Mac mini et les deux iPhone au Wi-Fi de la maison. Sur le Mac, relève l’adresse IP locale dans **Réglages Système → Réseau → Wi-Fi → Détails → TCP/IP**. Elle ressemble par exemple à `192.168.1.25`.
-2. Ouvre un terminal dans le dossier contenant `project.godot`. Remplace les deux exemples par des codes distincts d’au moins six caractères, puis lance le serveur.
+1. Connecte le Mac mini et les deux iPhone au réseau de la maison. Installe le serveur et relève l’adresse IP locale affichée par l’installateur ou le script d’état. [Guide du serveur sur le Mac mini](serveur-mac.md)
+2. Sur le premier iPhone, ouvre **Territoires → Jouer à deux**, sélectionne **Cité 1**, saisis l’adresse IP du Mac et le premier code, puis touche **Rejoindre la vallée**. Sur le deuxième iPhone, fais de même avec **Cité 2** et le second code.
+3. Sur chaque iPhone, touche **Autoriser** quand iOS demande l’accès au réseau local. Si la première tentative échoue pendant l’affichage de la demande, touche à nouveau **Rejoindre la vallée** après l’avoir acceptée. Si tu as refusé, active **Pandagart Akademy** dans **Réglages → Confidentialité et sécurité → Réseau local**, puis réessaie. [Réglage du réseau local](https://support.apple.com/fr-fr/102229)
+4. Dans **Votre vallée**, vérifie que l’autre cité s’affiche en ligne. Sur chaque iPhone, ouvre une fiche et vérifie que les ressources et les onglets restent lisibles sous l’encoche ou la Dynamic Island et au-dessus de la barre d’accueil.
 
-   ```bash
-   export PANDAGART_CITE_1='ton-premier-code'
-   export PANDAGART_CITE_2='ton-second-code'
-   /Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --serve
-   ```
+### Dépannage avec un lancement manuel
 
-3. Laisse le terminal ouvert quand il affiche « vallée prête ». Si le pare-feu du Mac demande une autorisation, autorise les connexions entrantes pour Godot sur le réseau de la maison.
-4. Sur le premier iPhone, ouvre **Territoires → Jouer à deux**, sélectionne **Cité 1**, saisis l’adresse IP du Mac et le premier code, puis touche **Rejoindre la vallée**. Sur le deuxième iPhone, fais de même avec **Cité 2** et le second code.
-5. Sur chaque iPhone, touche **Autoriser** quand iOS demande l’accès au réseau local. Si la première tentative échoue pendant l’affichage de la demande, touche à nouveau **Rejoindre la vallée** après l’avoir acceptée. Si tu as refusé, active **Pandagart Akademy** dans **Réglages → Confidentialité et sécurité → Réseau local**, puis réessaie. [Réglage du réseau local](https://support.apple.com/fr-fr/102229)
-6. Dans **Votre vallée**, vérifie que l’autre cité s’affiche en ligne. Sur chaque iPhone, ouvre une fiche et vérifie que les ressources et les onglets restent lisibles sous l’encoche ou la Dynamic Island et au-dessus de la barre d’accueil.
+Si le LaunchAgent est installé, utilise d’abord le script de désinstallation pour libérer le port UDP 24422. Ouvre un terminal dans le dossier contenant `project.godot` et remplace les exemples par tes deux codes distincts d’au moins six caractères.
+
+```bash
+export PANDAGART_CITE_1='ton-premier-code'
+export PANDAGART_CITE_2='ton-second-code'
+/Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --serve
+```
+
+Quand le terminal affiche « vallée prête », laisse-le ouvert. Tu peux retrouver l’adresse IP du Mac dans **Réglages Système → Réseau**. Après le dépannage, arrête le serveur manuel avec **Ctrl+C** et relance l’installateur pour rétablir le démarrage automatique.
