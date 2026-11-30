@@ -1,0 +1,41 @@
+# Installer Pandagart Akademy sur les deux iPhone
+
+## 1. Préparer le Mac mini
+
+1. Installe **Godot 4.7.2 standard** (édition GDScript) dans **Applications**. Ouvre le fichier `project.godot` du dépôt.
+2. Dans Godot, ouvre **Éditeur → Gérer les modèles d’exportation**. Télécharge et installe les modèles **4.7.2.stable** de l’édition standard. Ce paquet contient les modèles iOS de développement et de production (`ios.zip`).
+3. Installe **Xcode** avec la prise en charge d’iOS. Lance-le une première fois pour accepter la licence et installer les composants demandés. Dans **Xcode → Settings → Accounts**, ajoute ton compte Apple. [Guide iOS de Godot](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html)
+
+Le compte gratuit suffit pour installer l’app directement depuis Xcode sur les deux iPhone. Xcode affiche **Personal Team**. Apple autorise jusqu’à trois appareils, et les profils expirent au bout de sept jours. Il faut alors reconstruire et réinstaller l’app sur chaque téléphone. [Limites du compte gratuit](https://developer.apple.com/help/account/basics/about-your-developer-account)
+
+L’abonnement annuel **Apple Developer Program** permet aussi l’installation directe. Il autorise jusqu’à 100 iPhone enregistrés par année d’abonnement. Il donne accès à TestFlight et à l’App Store. Pour une installation directe, pense à renouveler les profils de signature à leur expiration. [Limites des appareils enregistrés](https://developer.apple.com/help/account/devices/devices-overview)
+
+## 2. Exporter le projet Xcode
+
+1. Dans Godot, ouvre **Projet → Exporter** et sélectionne **iOS**. Dans **Application → App Store Team ID**, saisis le code de dix caractères de ton équipe Apple. Avec un compte payant, tu peux le trouver dans les détails de ton abonnement sur le site Apple Developer. Avec une **Personal Team**, tu peux créer un petit projet iOS temporaire dans Xcode, choisir ton équipe dans **Signing & Capabilities**, puis lire la valeur `DEVELOPMENT_TEAM` dans le fichier `project.pbxproj` de ce projet.
+2. Garde `com.pandagart.akademy` comme **Bundle Identifier**. Si Xcode indique qu’il est déjà pris, choisis un identifiant unique dans le préréglage Godot, puis réexporte. Utilise le même identifiant pour les deux téléphones.
+3. Laisse les champs de profil de signature vides pour que Xcode les gère. L’option **Export Project Only** est déjà activée. Clique sur **Exporter le projet** et choisis `build/ios/Pandagart.xcodeproj` dans un dossier `build/ios` vide. Ouvre ensuite ce fichier dans Xcode. [Export vers Xcode](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html)
+
+Le préréglage cible l’iPhone en portrait et ajoute le message d’autorisation dans `Info.plist`. Le jeu contacte directement l’adresse du Mac en ENet sur UDP 24422. Ce transport utilise l’autorisation réseau local d’iOS et ne demande pas d’exception ATS. [Réseau local](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) · [App Transport Security](https://developer.apple.com/documentation/security/preventing-insecure-network-connections)
+
+## 3. Signer et installer sur chaque iPhone
+
+1. Dans Xcode, sélectionne la cible **Pandagart**, ouvre **Signing & Capabilities** et coche **Automatically manage signing**. Dans **Team**, sélectionne l’équipe saisie dans Godot.
+2. Branche le premier iPhone au Mac, déverrouille-le et accepte **Faire confiance** si demandé. Si Xcode demande d’activer le mode développeur, ouvre **Réglages → Confidentialité et sécurité → Mode développeur** sur l’iPhone et suis les instructions de redémarrage. [Mode développeur sur iPhone](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
+3. Choisis l’iPhone comme destination en haut de Xcode et clique sur **Run** (▶). Attends que l’app s’ouvre. Recommence avec le second iPhone en le sélectionnant comme destination.
+
+## 4. Lancer et rejoindre la vallée
+
+1. Connecte le Mac mini et les deux iPhone au Wi-Fi de la maison. Sur le Mac, relève l’adresse IP locale dans **Réglages Système → Réseau → Wi-Fi → Détails → TCP/IP**. Elle ressemble par exemple à `192.168.1.25`.
+2. Ouvre un terminal dans le dossier contenant `project.godot`. Remplace les deux exemples par des codes distincts d’au moins six caractères, puis lance le serveur.
+
+   ```bash
+   export PANDAGART_CITE_1='ton-premier-code'
+   export PANDAGART_CITE_2='ton-second-code'
+   /Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --serve
+   ```
+
+3. Laisse le terminal ouvert quand il affiche « vallée prête ». Si le pare-feu du Mac demande une autorisation, autorise les connexions entrantes pour Godot sur le réseau de la maison.
+4. Sur le premier iPhone, ouvre **Territoires → Jouer à deux**, sélectionne **Cité 1**, saisis l’adresse IP du Mac et le premier code, puis touche **Rejoindre la vallée**. Sur le deuxième iPhone, fais de même avec **Cité 2** et le second code.
+5. Sur chaque iPhone, touche **Autoriser** quand iOS demande l’accès au réseau local. Si la première tentative échoue pendant l’affichage de la demande, touche à nouveau **Rejoindre la vallée** après l’avoir acceptée. Si tu as refusé, active **Pandagart Akademy** dans **Réglages → Confidentialité et sécurité → Réseau local**, puis réessaie. [Réglage du réseau local](https://support.apple.com/fr-fr/102229)
+6. Dans **Votre vallée**, vérifie que l’autre cité s’affiche en ligne. Sur chaque iPhone, ouvre une fiche et vérifie que les ressources et les onglets restent lisibles sous l’encoche ou la Dynamic Island et au-dessus de la barre d’accueil.

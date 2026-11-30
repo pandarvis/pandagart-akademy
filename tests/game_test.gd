@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Game = preload("res://main.tscn")
+const SafeArea = preload("res://scripts/safe_area.gd")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Strategy = preload("res://scripts/strategy.gd")
@@ -14,7 +15,26 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+func _verify_safe_area() -> void:
+	var screen := Vector2(390, 844)
+	_expect(SafeArea.margins(Rect2(0, 59, 390, 751), screen) == Vector4i(0, 59, 0, 34),
+		"La zone sûre portrait dégage les bords supérieur et inférieur")
+	_expect(SafeArea.margins(Rect2(12, 0, 356, 844), screen) == Vector4i(12, 0, 22, 0),
+		"Les marges latérales peuvent être asymétriques")
+	_expect(SafeArea.margins(Rect2(Vector2.ZERO, screen), screen) == Vector4i.ZERO,
+		"Un écran entièrement utilisable ne reçoit aucune marge de zone sûre")
+	_expect(SafeArea.margins(Rect2(), screen) == Vector4i.ZERO,
+		"Une zone sûre absente ne change pas la disposition")
+	var canvas_to_screen := Transform2D(Vector2(3, 0), Vector2(0, 3), Vector2(0, 30))
+	_expect(SafeArea.margins(Rect2(0, 177, 1170, 2253), Vector2(390, 824), canvas_to_screen)
+		== Vector4i(0, 49, 0, 24), "Le calcul tient compte de l’échelle et des bandes du viewport")
+	canvas_to_screen.origin = Vector2.ZERO
+	_expect(SafeArea.margins(Rect2(0, 1, 1170, 2530), screen, canvas_to_screen) == Vector4i(0, 1, 0, 1),
+		"Les marges fractionnaires sont arrondies vers l’intérieur de la zone sûre")
+
+
 func _run() -> void:
+	_verify_safe_area()
 	var screenshot_dir := ""
 	var arguments := OS.get_cmdline_user_args()
 	if arguments.size() > 0 and DisplayServer.get_name() != "headless":
