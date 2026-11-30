@@ -86,6 +86,7 @@ godot --headless --path . --script res://tests/research_test.gd
 godot --headless --path . --script res://tools/economy_audit.gd
 godot --headless --path . --script res://tests/deposit_test.gd
 godot --headless --path . --script res://tests/exchange_test.gd
+godot --headless --path . --script res://tests/bourg_test.gd
 godot --headless --path . --script res://tests/war_test.gd
 ```
 

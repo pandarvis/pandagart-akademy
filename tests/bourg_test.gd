@@ -1,0 +1,224 @@
+extends SceneTree
+
+const World = preload("res://scripts/world.gd")
+const Map = preload("res://scripts/territory_map.gd")
+const Session = preload("res://scripts/valley_session.gd")
+const Territory = preload("res://scripts/territory.gd")
+const START := 1_800_000_000
+const BOURG := "1:1"
+
+class TestHost extends Session:
+	func _timestamp() -> int:
+		return START
+
+var failures := 0
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	_check_rename_and_expansion()
+	_check_report()
+	_check_advice()
+	await _check_valley()
+	if failures == 0:
+		print("OK — nom, influence, rapport et conseils des bourgs par siège")
+	quit(failures)
+
+
+func _check_rename_and_expansion() -> void:
+	var world := World.new(START)
+	var atlas: Dictionary = Territory.map_state(world)
+	atlas["tiles"][BOURG] = _plot("0:0")
+	_expect(Territory.perform(world, ["build", BOURG, "prevot"])["ok"], "Le prévôt lance la fondation du bourg")
+	Territory.advance(world, START + 60)
+	_expect(Territory.perform(world, ["rename", BOURG, "                      Les   Prés  "])["ok"],
+		"Le prévôt peut renommer le bourg après normalisation des espaces")
+	_expect(Territory.city(world, BOURG).get("name") == "Les Prés", "Le nouveau nom est conservé dans la carte")
+	_expect(Territory.perform(world, ["rename", BOURG, "LES PRÉS"])["ok"], "Le bourg peut changer la casse de son propre nom")
+	for name: String in ["  ", "À", "a".repeat(25), "pAnDaGaRt", "clairval", "Nom\n", "Nom\u0085"]:
+		var result: Dictionary = Territory.perform(world, ["rename", BOURG, name])
+		_expect(not result["ok"] and not result["message"].is_empty(), "Le nom invalide est refusé avec un motif · " + name)
+	_expect(Territory.city(world, BOURG).get("name") == "LES PRÉS", "Les refus préservent le nom du bourg")
+	_expect(Territory.perform(world, ["rename", "0:0", "é".repeat(24)])["ok"], "La capitale accepte aussi un nom de 24 caractères")
+	_expect(Territory.perform(world, ["claim", "2:1", BOURG])["ok"], "Le bourg peut rattacher une case voisine")
+	Territory.advance(world, START + 120)
+	_expect(Territory.tile(world, "2:1").get("city") == BOURG, "La case rattachée revient au bourg")
+	_expect(BOURG in Territory.claim_sources(world, "3:1"), "Une case du bourg prolonge sa frontière au-delà de son centre")
+	_expect(Territory.perform(world, ["claim", "3:1", BOURG])["ok"], "Le bourg rayonne depuis sa nouvelle frontière")
+	atlas["tiles"]["-1:1"] = _plot("0:0")
+	_expect(Territory.perform(world, ["rename", "0:0", "Bourg de la Source"])["ok"]
+		and Territory.perform(world, ["build", "-1:1", "prevot"])["ok"], "Une autre fondation est possible après un renommage")
+	Territory.advance(world, START + 180)
+	_expect(Territory.city(world, "-1:1").get("name") != "Bourg de la Source"
+		and Territory.city(world, "0:0").get("name") == "Bourg de la Source",
+		"Un nouveau bourg reçoit un nom libre si son nom habituel est déjà pris")
+
+
+func _check_report() -> void:
+	var world := World.new(START)
+	var atlas: Dictionary = Territory.new_map(START, true)
+	_add_bourg(atlas, BOURG, "1")
+	atlas["tiles"]["1:0"] = _plot(BOURG, "scierie", 1)
+	atlas["tiles"]["7:-6"] = _plot(BOURG)
+	atlas["tiles"]["2:1"] = _plot("2:2")
+	world.bind_deposit_map(atlas, "1")
+	_expect(world.assign_workers("1:0", 2), "Deux habitants travaillent au bois du bourg")
+	var data: Dictionary = Territory.seat_view(atlas, "1")
+	var report: Dictionary = Territory.zone_report(world, BOURG, data)
+	var wood: Dictionary = report.get("deposits", {}).get("1:0", {})
+	_expect(wood.get("resource") == "bois" and wood.get("richness") == 13.0 and wood.get("slots") == 4
+		and wood.get("workers") == 2 and wood.get("production") == 26.0 and wood.get("city") == BOURG,
+		"Le rapport détaille le gisement exploité et le rattache au bourg")
+	_expect(report.get("deposits", {}).has("7:-6") and not report.get("deposits", {}).has("-22:0"),
+		"Le rapport suit toutes les terres du bourg dans un rayon limité")
+	_expect(report.get("essences", {}).get("8:-7", {}).get("resource") == "ambre_de_lisiere",
+		"Une essence dans le rayon d’une terre du bourg figure dans le rapport")
+	_expect(report.get("population") == 12 and report.get("workers") == 2 and report.get("unassigned") == 10,
+		"Le rapport compte les habitants du bourg et les postes occupés sur ses terres")
+	var food: Dictionary = report.get("food", {})
+	_expect(is_equal_approx(food.get("stock", 0.0), 39.2) and is_equal_approx(food.get("balance", 0.0), -7.84)
+		and is_equal_approx(food.get("hours", 0.0), 5.0), "Le rapport donne le stock, le solde horaire et l’autonomie")
+	Territory.perform_on_map(world, atlas, "1", ["specialty", BOURG, "vivres"])
+	var fed: Dictionary = Territory.zone_report(world, BOURG, data)
+	_expect(fed.get("food", {}).get("hours") == INF, "Un bourg excédentaire a une autonomie illimitée")
+	var threats: Array = report.get("threats", [])
+	_expect(_has_threat(threats, "kingdom", "2:-2"), "Une cité bot proche est signalée")
+	_expect(_has_threat(threats, "border", "2:1") and not _has_threat(threats, "border", "2:2"),
+		"Seules les cases adverses contiguës figurent dans les menaces de frontière")
+	_expect(_has_threat(threats, "raid", "2:0") and not _has_threat(threats, "raid", "-3:1"),
+		"Le rapport signale les sites de raid dans le rayon du bourg")
+	atlas["tiles"]["2:0"] = _plot(BOURG, "scierie", 1)
+	atlas["tiles"]["2:0"]["raid_at"] = START + 480
+	var raid := _find_threat(Territory.zone_report(world, BOURG, data)["threats"], "raid", "2:0")
+	_expect(not raid.has("raid_at"), "Un raid à venir reste inconnu sans tour de guet")
+	atlas["tiles"]["1:0"] = _plot(BOURG, "guet", 1)
+	raid = _find_threat(Territory.zone_report(world, BOURG, data)["threats"], "raid", "2:0")
+	_expect(raid.get("raid_at") == START + 480, "La tour de guet révèle la date du raid")
+
+
+func _check_advice() -> void:
+	var world := World.new(START)
+	var atlas: Dictionary = Territory.map_state(world)
+	_add_bourg(atlas, BOURG, "1")
+	atlas["tiles"]["1:0"] = _plot(BOURG)
+	var without_supply: Array = Territory.zone_advice(world, BOURG)
+	_expect(not without_supply.is_empty() and without_supply[0].get("order") == ["specialty", BOURG, "vivres"],
+		"Si le grenier de la capitale est trop bas, le premier conseil propose la spécialité vivres")
+	world.resources["vivres"] = 60.0
+	var advice: Array = Territory.zone_advice(world, BOURG)
+	_expect(advice.size() >= 3 and advice.size() <= 4, "Les conseils prioritaires tiennent en quatre entrées")
+	if advice.size() < 3:
+		return
+	_expect(advice[0].get("order") == ["supply", BOURG], "Les vivres à cinq heures d’autonomie passent en premier")
+	var staffing: Array = advice[1].get("order", [])
+	_expect(staffing.size() == 3 and staffing[0] == "workers" and int(staffing[2]) > 0,
+		"Les habitants sans poste déclenchent un conseil d’affectation")
+	var claim: Array = advice[2].get("order", [])
+	_expect(claim.size() == 3 and claim[0] == "claim" and claim[2] == BOURG
+		and Map.quality(Map.coordinates(claim[1])) == 3, "Un gisement riche et libre est proposé au bourg")
+	for item: Dictionary in advice:
+		_expect(not item.get("text", "").is_empty() and (item.has("order") != item.has("focus")),
+			"Chaque conseil contient du texte et une action exploitable")
+		if item.has("order"):
+			_expect(Territory.perform(world, item["order"])["ok"], "L’ordre conseillé peut être passé tel quel")
+		else:
+			_expect(Map.valid(item["focus"]), "La cible du conseil est une case de la carte")
+	var pending: Array = Territory.zone_advice(world, BOURG)
+	_expect(not pending.is_empty() and pending[0].get("focus") == BOURG,
+		"Un ravitaillement en cours est signalé sans proposer un doublon")
+	atlas["cities"][BOURG]["food"] = 150.0
+	for id in ["2:0", "3:0"]:
+		atlas["tiles"][id] = _plot(BOURG)
+	var well_fed: Array = Territory.zone_advice(world, BOURG)
+	_expect(well_fed.any(func(item: Dictionary) -> bool: return item.get("order") == ["specialty", BOURG, "bois"]),
+		"Trois forêts riches et une réserve suffisante motivent la spécialité bois")
+	Territory.perform(world, ["specialty", BOURG, "vivres"])
+	atlas["cities"][BOURG]["food"] = 31.0
+	var dependent_on_food: Array = Territory.zone_advice(world, BOURG)
+	_expect(not dependent_on_food.any(func(item: Dictionary) -> bool: return item.get("order") == ["specialty", BOURG, "bois"]),
+		"Le bois n’est pas conseillé si ce changement provoquerait une pénurie en moins de six heures")
+
+
+func _check_valley() -> void:
+	var folder := "res://bourg-valley-%s.tmp" % Time.get_ticks_usec()
+	var port := 32000 + randi_range(0, 9000)
+	var host := TestHost.new()
+	var client := Session.new()
+	root.add_child(host)
+	root.add_child(client)
+	var started := host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"])
+	_expect(started == OK, "Le serveur de la vallée démarre")
+	if started == OK:
+		_add_bourg(host.territory_map, BOURG, "1")
+		_add_bourg(host.territory_map, "2:1", "2")
+		host.territory_map["tiles"]["1:2"] = _plot("2:2")
+		host.territory_map["seats"]["1"]["claims"][BOURG] = {"tile": "2:0", "start": START, "remaining": 42.0}
+		client.join("127.0.0.1", port, 2, "forme-deux")
+		await _wait(func() -> bool: return client.state == "connected")
+		_expect(client.state == "connected", "Le siège 2 reçoit la carte de la vallée")
+		if client.state == "connected":
+			await _rename_valley(client, BOURG, "Secret", false)
+			await _rename_valley(client, "2:1", "pandagart", false)
+			await _rename_valley(client, "2:1", "Val d’Argent", true)
+			_expect(client.territory_map["cities"][BOURG]["name"] == "Bourg d’essai " + BOURG,
+				"Le nom de l’autre bourg demeure inchangé")
+			var world := World.new(START)
+			_expect(world.restore(client.snapshot), "Le client recharge le monde de son siège")
+			var data: Dictionary = Territory.seat_view(client.territory_map, "2")
+			_expect(Territory.zone_report(world, BOURG, data).is_empty()
+				and Territory.zone_advice(world, BOURG, data).is_empty(), "Le siège 2 n’obtient aucun détail sur le bourg du siège 1")
+			var advice: Array = Territory.zone_advice(world, "2:1", data)
+			_expect(Territory.zone_report(world, "2:1", data).get("name") == "Val d’Argent"
+				and not advice.is_empty(), "Le siège 2 voit le rapport et les conseils de son bourg renommé")
+			_expect(not advice.any(func(item: Dictionary) -> bool: return item.get("order") == ["claim", "2:0", "2:1"]),
+				"Le conseil de rattachement écarte les cases visées par l’autre siège")
+	client.free()
+	host.free()
+	DirAccess.remove_absolute(folder.path_join(Session.SAVE_FILE))
+	DirAccess.remove_absolute(folder)
+
+
+func _rename_valley(client: Session, id: String, name: String, accepted: bool) -> void:
+	var result := {}
+	var on_updated := func(update: Dictionary) -> void: result.merge(update["order"], true)
+	client.updated.connect(on_updated)
+	_expect(client.send_order("territoire", ["rename", id, name]), "Le client transmet l’ordre territorial")
+	await _wait(func() -> bool: return not result.is_empty())
+	client.updated.disconnect(on_updated)
+	_expect(result.get("ok") == accepted and not result.get("message", "").is_empty(), "Le serveur vérifie le siège et répond avec un message")
+
+
+func _wait(done: Callable) -> void:
+	var deadline := Time.get_ticks_msec() + 3000
+	while not done.call() and Time.get_ticks_msec() < deadline:
+		await process_frame
+
+
+func _add_bourg(atlas: Dictionary, id: String, seat: String) -> void:
+	atlas["cities"][id] = {"name": "Bourg d’essai " + id, "seat": seat, "population": 12,
+		"food": 39.2, "specialty": "equilibre", "hungry": false}
+	atlas["tiles"][id] = _plot(id, "prevot", 1)
+
+
+func _plot(city: String, building := "", level := 0) -> Dictionary:
+	return {"city": city, "building": building, "level": level}
+
+
+func _has_threat(threats: Array, kind: String, tile: String) -> bool:
+	return not _find_threat(threats, kind, tile).is_empty()
+
+
+func _find_threat(threats: Array, kind: String, tile: String) -> Dictionary:
+	for item: Dictionary in threats:
+		if item["kind"] == kind and item["tile"] == tile:
+			return item
+	return {}
+
+
+func _expect(condition: bool, message: String) -> void:
+	if not condition:
+		failures += 1
+		printerr("ÉCHEC — ", message)
