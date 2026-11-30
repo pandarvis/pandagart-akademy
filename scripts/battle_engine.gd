@@ -336,3 +336,36 @@ static func _scaled(value: float) -> int:
 static func _whole_units(value: int, divisor: int) -> int:
 	@warning_ignore("integer_division")
 	return value / divisor
+
+
+## Avance par échéance de frappe pour conserver les derniers événements, même
+## pendant un rattrapage hors ligne. La résolution reste celle de advance().
+static func advance_logged(state: Dictionary, seconds: float, journal: Array) -> void:
+	var remaining := roundi(seconds * 1000.0)
+	while remaining > 0 and state["status"] == "active":
+		var step := remaining
+		var before := {}
+		for role in ROLES:
+			var force: Dictionary = state["forces"][role]
+			step = _time_to_strike(force, _initiative_rate(force), step)
+			before[role] = [force["strikes"], force["hero_activations"], _living_count(force)]
+		advance(state, step / 1000.0)
+		remaining -= step
+		for index in ROLES.size():
+			var role: String = ROLES[index]
+			var enemy: String = ROLES[1 - index]
+			var force: Dictionary = state["forces"][role]
+			var struck: bool = force["strikes"] > before[role][0]
+			var activated: bool = force["hero_activations"] > before[role][1]
+			if struck or activated:
+				journal.append({"role": role, "struck": struck, "activated": activated,
+					"losses": int(before[enemy][2]) - _living_count(state["forces"][enemy])})
+				if journal.size() > 3:
+					journal.pop_front()
+
+
+static func _living_count(force: Dictionary) -> int:
+	var total := 0
+	for source in force["sources"].values():
+		total += _sum_counts(source["survivors"])
+	return total
