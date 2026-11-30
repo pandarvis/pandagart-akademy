@@ -1,0 +1,197 @@
+extends RefCounted
+## Les six cités partagent une échéance quotidienne, conservée dans la carte.
+
+const Map = preload("res://scripts/territory_map.gd")
+const DAY := 86_400
+const MAX_LAND := 18
+const ESSENCE_RADIUS := 8
+const DEFAULT_AGGRESSIVENESS := 0.12
+const NEEDS := {"bois": 16.0, "herbes": 12.0, "cristaux": 4.0, "pierre": 16.0, "vivres": 24.0, "fer": 9.0}
+const PRICES := {"bois": 7, "herbes": 4, "cristaux": 9, "pierre": 5, "vivres": 2, "fer": 6}
+
+
+static func ensure(atlas: Dictionary) -> void:
+	if not atlas.has("bots_at"):
+		var start := INF
+		for seat: Dictionary in atlas["seats"].values():
+			start = minf(start, seat["at"])
+		atlas["bots_at"] = int(start)
+	if not atlas.has("bot_tiles"):
+		atlas["bot_tiles"] = {}
+	for id: String in atlas["kingdoms"]:
+		var bot: Dictionary = atlas["kingdoms"][id]
+		if not bot.has("faction"):
+			bot["faction"] = _faction(bot["id"])
+		if not bot.has("aggressiveness"):
+			bot["aggressiveness"] = DEFAULT_AGGRESSIVENESS
+		if not bot.has("grievances"):
+			bot["grievances"] = {}
+		if not bot.has("balance"):
+			bot.merge(_economy(atlas, id, ""), true)
+
+
+static func next_tick(atlas: Dictionary) -> int:
+	return int(atlas["bots_at"]) + DAY
+
+
+static func _faction(city: String) -> String:
+	for spec: Array in Map.KINGDOMS.values():
+		if spec[0] == city:
+			return spec[2]
+	return "humains"
+
+
+## Les réservations des deux sièges sont protégées. Les intentions d’un jour
+## sont calculées ensemble, puis départagées par q et r croissants.
+static func advance(atlas: Dictionary, timestamp: int) -> void:
+	ensure(atlas)
+	var capitals: Array = atlas["kingdoms"].keys()
+	capitals.sort_custom(_axial_before)
+	var reserved := {}
+	for seat: Dictionary in atlas["seats"].values():
+		for claim: Dictionary in seat["claims"].values():
+			reserved[claim["tile"]] = true
+	var essences := Map.essence_deposits()
+	while next_tick(atlas) <= timestamp:
+		var at := next_tick(atlas)
+		var intentions := {}
+		for capital: String in capitals:
+			intentions[capital] = _plan_expansion(atlas, capital, reserved, essences)
+		for capital: String in capitals:
+			var id: String = intentions[capital].get("tile", "")
+			if not id.is_empty() and not atlas["bot_tiles"].has(id):
+				atlas["bot_tiles"][id] = capital
+		for capital: String in capitals:
+			var bot: Dictionary = atlas["kingdoms"][capital]
+			for essence: String in intentions[capital].get("essences", []):
+				var winner: String = atlas["bot_tiles"].get(essence, "")
+				if not winner.is_empty() and winner != capital:
+					bot["grievances"][essence] = {"against": winner, "at": at}
+			bot.merge(_economy(atlas, capital, bot["specialty"]), true)
+		atlas["bots_at"] = at
+
+
+static func market_balance(atlas: Dictionary, city: String, capital: String) -> Dictionary:
+	var kingdoms: Dictionary = atlas.get("kingdoms", {})
+	for id: String in kingdoms:
+		var bot: Dictionary = kingdoms[id]
+		if bot["id"] == city:
+			return bot["balance"] if bot.has("balance") else _economy(atlas, id, "")["balance"]
+	# Les appels de stratégie sans carte utilisent les gisements du site d’origine.
+	return _economy({}, capital, "")["balance"]
+
+
+## Menace normalisée pour le siège courant, dont les productions sont en unités par heure.
+static func threat(bot: Dictionary, production: Dictionary, defenses: int) -> float:
+	var output := 0.0
+	for good: String in NEEDS:
+		output += maxf(0.0, float(production.get(good, 0.0)))
+	output += maxf(0.0, float(production.get("ecus", 0.0)))
+	var aggression := clampf(float(bot.get("aggressiveness", DEFAULT_AGGRESSIVENESS)), 0.0, 1.0)
+	return aggression / (1.0 + output / 100.0 + 0.25 * maxi(0, defenses))
+
+
+static func _economy(atlas: Dictionary, capital: String, specialty: String) -> Dictionary:
+	var owned: Dictionary = atlas.get("bot_tiles", {})
+	var plots: Dictionary = atlas.get("tiles", {})
+	var kingdoms: Dictionary = atlas.get("kingdoms", Map.KINGDOMS)
+	# Deux équipes par case rattachée. Une équipe peut aussi récolter dans chaque
+	# gisement ordinaire libre du premier anneau de la capitale.
+	var sites := {capital: 2}
+	for id: String in owned:
+		if owned[id] == capital:
+			sites[id] = 2
+	var center := Map.coordinates(capital)
+	for step: Vector2i in Map.NEIGHBORS:
+		var id := Map.key(center + step)
+		if not owned.has(id) and not plots.has(id) and not kingdoms.has(id):
+			var deposit := Map.deposit(id)
+			if NEEDS.has(deposit.get("resource")):
+				sites[id] = 1
+	var production := {}
+	for id: String in sites:
+		var deposit := Map.deposit(id)
+		if not deposit.is_empty():
+			var resource: String = deposit["resource"]
+			production[resource] = float(production.get(resource, 0.0)) + int(sites[id]) * float(deposit["richness"])
+	if not NEEDS.has(specialty) or _specialty_profit(production, specialty) <= 0.0:
+		var best := -INF
+		for good: String in NEEDS:
+			var profit := _specialty_profit(production, good)
+			if profit > best:
+				best = profit
+				specialty = good
+	production[specialty] = 1.5 * float(production.get(specialty, 0.0))
+	var balance := {}
+	for good: String in NEEDS:
+		balance[good] = float(production.get(good, 0.0)) - NEEDS[good]
+	return {"specialty": specialty, "production": production, "balance": balance}
+
+
+static func _specialty_profit(production: Dictionary, good: String) -> float:
+	return (1.5 * float(production.get(good, 0.0)) - NEEDS[good]) * PRICES[good]
+
+
+static func _plan_expansion(atlas: Dictionary, capital: String, reserved: Dictionary, essences: Dictionary) -> Dictionary:
+	var owned: Dictionary = atlas["bot_tiles"]
+	var lands := [capital]
+	for id: String in owned:
+		if owned[id] == capital:
+			lands.append(id)
+	if lands.size() - 1 >= MAX_LAND:
+		return {}
+	lands.sort_custom(_axial_before)
+	var bot: Dictionary = atlas["kingdoms"][capital]
+	var center := Map.coordinates(capital)
+	var first_steps := {}
+	var frontier: Array[String] = []
+	var fallback := ""
+	var best := -INF
+	for id: String in lands:
+		for step: Vector2i in Map.NEIGHBORS:
+			var point := Map.coordinates(id) + step
+			var neighbor := Map.key(point)
+			if first_steps.has(neighbor) or Map.distance(point, center) > ESSENCE_RADIUS \
+					or not _free(atlas, reserved, neighbor):
+				continue
+			first_steps[neighbor] = neighbor
+			frontier.append(neighbor)
+			var deposit := Map.deposit(neighbor)
+			var score := float(deposit["richness"]) * (1.5 if deposit["resource"] == bot["specialty"] else 1.0)
+			if score > best:
+				best = score
+				fallback = neighbor
+	var targets := {}
+	for id: String in essences:
+		if Map.distance(Map.coordinates(id), center) <= ESSENCE_RADIUS and _free(atlas, reserved, id):
+			targets[id] = true
+	# Le parcours en largeur trouve les essences accessibles depuis la frontière.
+	# La plus proche guide le rattachement et les autres restent convoitées.
+	var coveted: Array[String] = []
+	var index := 0
+	while index < frontier.size() and not targets.is_empty():
+		var id := frontier[index]
+		index += 1
+		if targets.erase(id):
+			if coveted.is_empty():
+				fallback = first_steps[id]
+			coveted.append(id)
+		for step: Vector2i in Map.NEIGHBORS:
+			var point := Map.coordinates(id) + step
+			var neighbor := Map.key(point)
+			if not first_steps.has(neighbor) and Map.distance(point, center) <= ESSENCE_RADIUS \
+					and _free(atlas, reserved, neighbor):
+				first_steps[neighbor] = first_steps[id]
+				frontier.append(neighbor)
+	return {"tile": fallback, "essences": coveted}
+
+
+static func _free(atlas: Dictionary, reserved: Dictionary, id: String) -> bool:
+	return Map.valid(id) and not atlas["tiles"].has(id) and not atlas["kingdoms"].has(id) \
+		and not atlas["bot_tiles"].has(id) and not reserved.has(id) and Map.terrain(Map.coordinates(id)) != "eau"
+
+
+static func _axial_before(a: String, b: String) -> bool:
+	var first := Map.coordinates(a)
+	var second := Map.coordinates(b)
+	return first.y < second.y if first.x == second.x else first.x < second.x

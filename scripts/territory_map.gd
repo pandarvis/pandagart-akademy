@@ -15,9 +15,9 @@ const TERRAINS := {
 	"montagne": "Montagne", "lande": "Lande", "eau": "Eau",
 }
 const KINGDOMS := {
-	"-3:0": ["aube", "Clairval"], "2:-2": ["cendres", "Cendrecime"],
-	"-12:10": ["regain", "Haut-Regain"], "16:-14": ["silex", "Silexbourg"],
-	"14:6": ["brume", "Brumelac"], "-9:19": ["cerf", "Val-du-Cerf"],
+	"-3:0": ["aube", "Clairval", "aube"], "2:-2": ["cendres", "Cendrecime", "cendres"],
+	"-12:10": ["regain", "Haut-Regain", "humains"], "16:-14": ["silex", "Silexbourg", "humains"],
+	"14:6": ["brume", "Brumelac", "cendres"], "-9:19": ["cerf", "Val-du-Cerf", "aube"],
 }
 const LANDMARKS := {
 	"0:0": ["Pandagart", "colline", 2], "1:0": ["Bois des Lanternes", "foret", 3],

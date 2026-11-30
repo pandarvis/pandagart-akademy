@@ -3,6 +3,7 @@ extends RefCounted
 const Battle = preload("res://scripts/battle_engine.gd")
 const ArmyLoadout = preload("res://scripts/army_loadout.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
+const Bots = preload("res://scripts/bot_cities.gd")
 
 const BATTLE_LIMIT_SECONDS := 6 * 3600
 const ENCOUNTERS := {
@@ -35,13 +36,16 @@ const UNITS := {
 }
 
 const TRADE_GOODS := ["bois", "herbes", "cristaux", "pierre"]
+# Les vivres et le fer sont cotés par le modèle. La liste de l’interface
+# actuelle reste limitée aux ressources qu’elle sait afficher.
+const MARKET_GOODS := ["bois", "herbes", "cristaux", "pierre", "vivres", "fer"]
 const CITIES := {
-	"aube": {"name": "Clairval", "seconds": 28, "tax": 0.08, "storage": 36, "offset": 0,
-		"supply": {"bois": 13, "herbes": 28, "cristaux": 9, "pierre": 16},
-		"price": {"bois": 7, "herbes": 3, "cristaux": 10, "pierre": 5}},
-	"cendres": {"name": "Cendrecime", "seconds": 42, "tax": 0.13, "storage": 42, "offset": 2,
-		"supply": {"bois": 25, "herbes": 10, "cristaux": 18, "pierre": 29},
-		"price": {"bois": 4, "herbes": 5, "cristaux": 6, "pierre": 3}},
+	"aube": {"name": "Clairval", "tile": "-3:0", "seconds": 28, "tax": 0.08, "storage": 36, "offset": 0},
+	"cendres": {"name": "Cendrecime", "tile": "2:-2", "seconds": 42, "tax": 0.13, "storage": 42, "offset": 2},
+	"regain": {"name": "Haut-Regain", "tile": "-12:10", "seconds": 100, "tax": 0.09, "storage": 42, "offset": 1},
+	"silex": {"name": "Silexbourg", "tile": "16:-14", "seconds": 138, "tax": 0.10, "storage": 44, "offset": 3},
+	"brume": {"name": "Brumelac", "tile": "14:6", "seconds": 160, "tax": 0.12, "storage": 38, "offset": 4},
+	"cerf": {"name": "Val-du-Cerf", "tile": "-9:19", "seconds": 154, "tax": 0.08, "storage": 36, "offset": 5},
 }
 
 const MARKET_PERIOD := 90
@@ -71,8 +75,7 @@ static func ensure(world) -> void:
 			var finish := int(job["due_at"])
 			if not _number(started) or int(started) <= 0 or int(started) >= finish:
 				job["started_at"] = maxi(1, mini(world.now, finish - 1))
-	for city in CITIES:
-		_update_market(world, city)
+	sync_markets(world, world._deposit_map(), world.now)
 	_migrate_combat(world)
 
 
@@ -329,17 +332,19 @@ static func train_units(world, id: String, quantity: int = 1) -> Dictionary:
 
 
 static func trade_quote(world, city: String, good: String, quantity: int = 1) -> Dictionary:
-	if not CITIES.has(city) or not TRADE_GOODS.has(good):
+	if not CITIES.has(city) or not MARKET_GOODS.has(good):
 		return _failure("Destination ou marchandise inconnue.")
 	var spec: Dictionary = CITIES[city]
-	var market := _update_market(world, city)
+	var market := _update_market(world, city, world._deposit_map(), world.now)
 	var stock := int(market["stock"][good])
 	var market_level := clampi(world.building_level("marche"), 0, 10)
-	var storage := _market_storage(world, city)
-	var demand := storage - stock
+	var storage := int(spec["storage"])
+	var demand := maxi(0, storage - stock)
+	var balance := float(market["balance"][good])
 	var cycle := int(market["cycle"])
-	var season := float(SUPPLY_SWING[posmod(cycle + int(spec["offset"]) + TRADE_GOODS.find(good), SUPPLY_SWING.size())])
-	var reference := float(spec["price"][good]) * (1.0 + 0.6 * (0.5 - float(stock) / float(storage)) - season * 0.025)
+	var season := float(SUPPLY_SWING[posmod(cycle + int(spec["offset"]) + MARKET_GOODS.find(good), SUPPLY_SWING.size())])
+	var scarcity := clampf(-balance / 100.0, -0.3, 0.3)
+	var reference := float(Bots.PRICES[good]) * (1.0 + scarcity + 0.6 * (0.5 - float(stock) / storage) - season * 0.025)
 	var tax := maxf(0.03, float(spec["tax"]) - 0.01 * market_level)
 	var buy := ceili(reference * (1.0 + TRADE_SPREAD + tax))
 	var sell := maxi(1, floori(reference * (1.0 - TRADE_SPREAD - tax)))
@@ -359,7 +364,7 @@ static func trade_quote(world, city: String, good: String, quantity: int = 1) ->
 		message = "Toutes les caravanes sont en route."
 	return {"ok": valid_quantity, "message": message, "city": city, "good": good, "quantity": quantity,
 		"buy": buy, "sell": sell, "buy_total": buy * priced_quantity, "sell_total": sell * priced_quantity,
-		"stock": stock, "demand": demand, "capacity": capacity, "seconds": seconds, "tax": tax,
+		"stock": stock, "demand": demand, "balance": balance, "capacity": capacity, "seconds": seconds, "tax": tax,
 		"max_buy": max_buy, "max_sell": max_sell, "open_routes": open_routes, "route_limit": route_limit}
 
 
@@ -424,8 +429,7 @@ static func advance(world, _since: int) -> Array:
 					world.resources["ecus"] = float(world.resources["ecus"]) + total
 					detail = "Vente de %s × %s pour %s écus." % [quantity, good, total]
 				events.append(world.record("commerce", "Retour de %s" % CITIES[job["city"]]["name"], detail, due_at))
-	for city in CITIES:
-		_update_market(world, city)
+	sync_markets(world, world._deposit_map(), world.now)
 	return events
 
 
@@ -460,35 +464,44 @@ static func _faster(seconds: int, level: int, benefit: float) -> int:
 	return ceili(seconds * maxf(0.4, 1.0 - maxi(0, level) * benefit))
 
 
-static func _market_storage(world, city: String) -> int:
-	var rank := clampi(int(world.rivals.get(city, {}).get("level", 1)), 1, 30)
-	return int(CITIES[city]["storage"]) + rank - 1
+## Les villes des joueurs conservent leurs stocks et leurs contrats par siège.
+## Leurs marchés lisent tous le même solde de production de chaque cité bot.
+static func sync_markets(world, atlas: Dictionary, timestamp: int) -> void:
+	if not world.strategy_data.get("markets") is Dictionary:
+		return
+	for city: String in CITIES:
+		_update_market(world, city, atlas, timestamp)
 
 
-static func _update_market(world, city: String) -> Dictionary:
+static func _update_market(world, city: String, atlas: Dictionary, timestamp: int) -> Dictionary:
 	var markets: Dictionary = world.strategy_data["markets"]
 	var spec: Dictionary = CITIES[city]
-	var cycle := floori(float(world.now) / MARKET_PERIOD)
+	var cycle := floori(float(timestamp) / MARKET_PERIOD)
 	var market: Variant = markets.get(city)
 	if not market is Dictionary or not market.get("stock") is Dictionary or not _number(market.get("cycle")):
 		market = {"cycle": cycle, "stock": {}}
 		markets[city] = market
+	var balance: Variant = market.get("balance")
+	# Un client de vallée reçoit les soldes avec les stocks, sans lier sa carte
+	# au monde local. Les anciennes sauvegardes recalculent ces soldes.
+	if not atlas.is_empty() or not balance is Dictionary or MARKET_GOODS.any(func(good: String) -> bool:
+			return not _number(balance.get(good))):
+		balance = Bots.market_balance(atlas, city, spec["tile"])
+	market["balance"] = balance.duplicate()
 	var changes := mini(maxi(0, cycle - int(market["cycle"])), 30)
-	var storage := _market_storage(world, city)
-	for index in TRADE_GOODS.size():
-		var good: String = TRADE_GOODS[index]
-		var phase := posmod(cycle + int(spec["offset"]) + index, SUPPLY_SWING.size())
-		@warning_ignore("integer_division")
-		var rank_supply := (storage - int(spec["storage"])) / 2
-		var target := clampi(int(spec["supply"][good]) + int(SUPPLY_SWING[phase]) + rank_supply, 0, storage)
+	var storage := int(spec["storage"])
+	for good: String in MARKET_GOODS:
+		# Une petite réserve garde les achats d’appoint possibles, même en déficit.
+		var target := clampi(10 + roundi(float(balance[good]) * 0.5), 1, storage - 2)
 		var old: Variant = market["stock"].get(good)
 		var result := target
 		if _number(old):
-			result = clampi(int(old), 0, storage)
+			# Les anciens marchés pouvaient gagner 29 places avec leur rang.
+			result = clampi(int(old), 0, storage + 29)
 			var adjustment := clampi(target - result, -changes * 3, changes * 3)
 			result += adjustment
 		market["stock"][good] = result
-	market["cycle"] = cycle
+	market["cycle"] = maxi(int(market["cycle"]), cycle)
 	return market
 
 
@@ -511,7 +524,7 @@ static func _valid_training(job: Variant) -> bool:
 
 
 static func _valid_shipment(job: Variant) -> bool:
-	if not job is Dictionary or not CITIES.has(job.get("city")) or not TRADE_GOODS.has(job.get("good")):
+	if not job is Dictionary or not CITIES.has(job.get("city")) or not MARKET_GOODS.has(job.get("good")):
 		return false
 	if not _number(job.get("due_at")) or not _number(job.get("quantity")) or not _number(job.get("unit_price")) or not _number(job.get("total")):
 		return false

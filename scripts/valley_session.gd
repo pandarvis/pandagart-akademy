@@ -10,6 +10,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Map = preload("res://scripts/territory_map.gd")
+const Bots = preload("res://scripts/bot_cities.gd")
 const TerritoryMigration = preload("res://scripts/territory_migration.gd")
 const PORT := 24422
 const PROTOCOL := 5
@@ -74,10 +75,12 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 	if not _load_state(folder, now):
 		peer.close()
 		return ERR_FILE_CORRUPT
+	Bots.ensure(territory_map)
 	for seat in [1, 2]:
 		var world: World = _worlds[seat]
 		world.strategy_data.erase(Territory.KEY)
 		TerritoryMigration.clear_legacy(world)
+		world.bind_deposit_map(territory_map, str(seat))
 		Strategy.ensure(world)
 	if DirAccess.make_dir_recursive_absolute(folder) != OK or _advance_valley(now, true).is_empty():
 		peer.close()
@@ -484,6 +487,28 @@ func _advance_valley(now: int, starting := false) -> Dictionary:
 
 
 func _advance_cities(at: int) -> Dictionary:
+	Bots.ensure(territory_map)
+	if Bots.next_tick(territory_map) > at:
+		return _advance_seats(at)
+	var reports := {1: _empty_report(), 2: _empty_report()}
+	var before := {1: _worlds[1].resources.duplicate(), 2: _worlds[2].resources.duplicate()}
+	var tick := Bots.next_tick(territory_map)
+	while tick <= at:
+		_merge_reports(reports, _advance_seats(tick))
+		Bots.advance(territory_map, tick)
+		for seat in [1, 2]:
+			Strategy.sync_markets(_worlds[seat], territory_map, tick)
+		tick = Bots.next_tick(territory_map)
+	if int(territory_map["bots_at"]) < at:
+		_merge_reports(reports, _advance_seats(at))
+	for seat in [1, 2]:
+		for resource in World.RESOURCE_NAMES:
+			reports[seat]["gains"][resource] = maxi(0, floori(_worlds[seat].resources[resource] + 0.000001) \
+				- floori(before[seat][resource] + 0.000001))
+	return reports
+
+
+func _advance_seats(at: int) -> Dictionary:
 	return {1: Actions.advance(_worlds[1], at, territory_map, "1"),
 		2: Actions.advance(_worlds[2], at, territory_map, "2")}
 
