@@ -7,7 +7,7 @@ const Combat = preload("res://scripts/combat.gd")
 const Territory = preload("res://scripts/territory.gd")
 const ARITY := {"upgrade": 1, "build": 2, "train_mage": 0, "pledge": 1, "patrol": 1,
 	"train_hero": 1, "select_hero": 1, "train_unit": 1, "trade": 4,
-	"start_battle": 1, "battle_order": 1, "end_battle": 0}
+	"start_battle": 1, "battle_order": 1, "end_battle": 0, "assign_worker": 1, "release_worker": 1}
 
 
 static func advance(world: World, timestamp: int, atlas := {}, seat := "1") -> Dictionary:
@@ -46,10 +46,26 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 		"trade": return Strategy.dispatch_trade(world, args[0], args[1], args[2], args[3])
 		"start_battle": return {"ok": _start_battle(world, args[0])}
 		"battle_order": return {"ok": _battle_order(world, args[0])}
+		"assign_worker": return _assign_worker(world, args[0])
+		"release_worker":
+			if world.release_workers(args[0], 1):
+				return {"ok": true}
+			return {"ok": false, "message": "Aucun habitant affecté ici."}
 		"end_battle":
 			var state: Dictionary = world.strategy_data.get("combat", {})
 			return {"ok": state.get("status", "") in ["victory", "defeat"] and world.strategy_data.erase("combat")}
 	return {"ok": false}
+
+
+static func _assign_worker(world: World, site: String) -> Dictionary:
+	if world.assign_workers(site, 1):
+		return {"ok": true}
+	var slots := world.worker_slots(site)
+	if slots == 0:
+		return {"ok": false, "message": "Ce bâtiment n’a aucun poste."}
+	if world.worker_assignments().get(site, 0) >= slots:
+		return {"ok": false, "message": "Tous les postes sont occupés."}
+	return {"ok": false, "message": "Aucun habitant libre."}
 
 
 static func _start_battle(world: World, site: String) -> bool:

@@ -47,7 +47,7 @@ var _valley_address := ""
 var _valley_code := ""
 var _valley_seat := 1
 var _remote_feedback := ""
-var _remote_order_failed := false
+var _order_failed := false
 var _ally_summary: Dictionary = {}
 var _remote_territory: Dictionary = {}
 var _atlas_selected := ""
@@ -68,6 +68,7 @@ var _city_offset := Vector3.ZERO
 var _city_zoom := CityStage.DEFAULT_ZOOM
 var _sheet: Ui.Motion.DetailSheet
 var _sheet_title: Label
+var _population_feedback: Label
 var _sheet_context := ""
 var _nav_cursor: Panel
 var _nav_cursor_target := Rect2()
@@ -350,8 +351,8 @@ func _receive_valley(response: Dictionary) -> void:
 	else:
 		_note_completion(response["report"])
 		if not result.is_empty():
-			_remote_order_failed = not result.get("ok", false)
-			_feedback = result.get("message", "Cet ordre n’est plus disponible." if _remote_order_failed else _remote_feedback)
+			_order_failed = not result.get("ok", false)
+			_feedback = result.get("message", "Cet ordre n’est plus disponible." if _order_failed else _remote_feedback)
 		if redraw:
 			_render(true)
 		else:
@@ -499,6 +500,9 @@ func _build_shell() -> void:
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.follow_focus = true
 	sheet_content.add_child(_scroll)
+	_population_feedback = Ui.label("", 14, Ui.ALERT, false, true)
+	_population_feedback.hide()
+	sheet_content.add_child(_population_feedback)
 
 	var nav_rail := Ui.panel(Ui.dock_surface(20, 5, 4))
 	nav_rail.name = "NavigationRail"
@@ -534,9 +538,11 @@ func _build_resource_bar(parent: Container) -> void:
 	parent.add_child(bar)
 	var counters := Ui.row(2)
 	bar.add_child(counters)
-	for id in World.RESOURCE_NAMES:
-		var resource := Ui.button(World.RESOURCE_NAMES[id])
-		resource.custom_minimum_size = Vector2(62, 48)
+	var names := World.RESOURCE_NAMES.merged({"vivres": "Vivres", "population": "Population"})
+	for id in names:
+		var resource := Ui.button(names[id])
+		resource.clip_text = true
+		resource.custom_minimum_size = Vector2(44, 49)
 		resource.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		resource.add_theme_font_size_override("font_size", 12)
 		for state in Ui.BUTTON_TEXT_STATES:
@@ -547,14 +553,15 @@ func _build_resource_bar(parent: Container) -> void:
 		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		resource.add_child(center)
 		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		var line := Ui.row(3)
-		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		center.add_child(line)
-		var emblem := Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 24)
+		var face := Ui.stack(0)
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		center.add_child(face)
+		var emblem := Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 23)
 		emblem.name = "ResourceEmblem"
-		line.add_child(emblem)
-		var stock := Ui.label("0", 16)
-		line.add_child(stock)
+		face.add_child(emblem)
+		var stock := Ui.label("0", 15)
+		stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		face.add_child(stock)
 		_stock_labels[id] = stock
 		_stock_buttons[id] = resource
 
@@ -623,6 +630,8 @@ func _select_view(next: String) -> void:
 
 func _dismiss_details() -> void:
 	if not _resource_open.is_empty():
+		if _resource_open == "population":
+			_feedback = ""
 		_resource_open = ""
 		_render(false)
 	elif view == "territoires":
@@ -638,6 +647,8 @@ func _dismiss_details() -> void:
 
 
 func _select_resource(id: String) -> void:
+	if id == "population" or _resource_open == "population":
+		_feedback = ""
 	_resource_open = "" if _resource_open == id else id
 	_render(false)
 
@@ -658,7 +669,9 @@ func _render(keep_scroll: bool) -> void:
 		_options = Ui.stack(7)
 		_options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_scroll.add_child(_options)
-		if not _resource_open.is_empty():
+		if _resource_open == "population":
+			_show_population()
+		elif not _resource_open.is_empty():
 			_show_resource(_resource_open)
 		else:
 			match view:
@@ -668,6 +681,8 @@ func _render(keep_scroll: bool) -> void:
 				"expéditions": _show_expeditions()
 				"chronique": _show_journal()
 		var room := 280.0 if view == "cité" else (540.0 if view == "chronique" else 460.0)
+		if _resource_open == "population":
+			room = 510.0
 		room = minf(room, size.y * 0.63)
 		_scroll.custom_minimum_size.y = minf(room, 156.0) if view == "cité" else room
 		_fit_sheet.call_deferred(weakref(_options), room, old_scroll)
@@ -835,10 +850,10 @@ func _visit_site(id: String, mode := "") -> void:
 
 
 func _show_resource(id: String) -> void:
-	_sheet_title.text = World.RESOURCE_NAMES[id]
+	_sheet_title.text = _stock_buttons[id].text
 	var line := Ui.row(12)
 	_options.add_child(line)
-	line.add_child(Ui.icon(id, 26, _resource_color(id)))
+	line.add_child(Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 26) if id == "vivres" else Ui.icon(id, 26, _resource_color(id)))
 	var stock := Ui.label("", 16, Ui.TEXT)
 	stock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -851,11 +866,112 @@ func _show_resource(id: String) -> void:
 	gain.add_child(Ui.label("Production", 12, Ui.MUTED))
 	_live_updates.append(func() -> void:
 		stock.text = "%s en réserve" % _number(world.resources[id])
-		flow.text = "+%s/h" % _number(_resource_rates()[id], true))
+		var rate: float = world.production_rates()[id] if id == "vivres" else _resource_rates()[id]
+		flow.text = "%s%s/h" % ["" if id == "vivres" and rate == 0.0 else "+", _number(rate, true)])
 	if id in ["bois", "herbes"]:
 		var visit := Ui.button("Voir la futaie" if id == "bois" else "Voir la serre lunaire")
 		_options.add_child(visit)
 		visit.pressed.connect(_visit_site.bind("futaie" if id == "bois" else "serre"))
+
+
+func _show_population() -> void:
+	_sheet_title.text = "Population"
+	var panel := Ui.panel(Ui.box(Ui.SURFACE, Ui.LINE, 12, 10, 8))
+	_options.add_child(panel)
+	var summary := Ui.stack(4)
+	panel.add_child(summary)
+	var measures := Ui.row(8)
+	summary.add_child(measures)
+	var residents := Ui.stack(2)
+	residents.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	measures.add_child(residents)
+	var inhabitants := Ui.label("", 19)
+	var housing := Ui.label("", 13, Ui.MUTED)
+	var available := Ui.label("", 14, Ui.MOSS)
+	for label in [inhabitants, housing, available]:
+		residents.add_child(label)
+	var food := Ui.stack(1)
+	measures.add_child(food)
+	food.add_child(Ui.label("Solde de vivres", 13, Ui.MUTED))
+	var balance := Ui.label("", 19)
+	var reserves := Ui.label("", 13, Ui.ALERT)
+	food.add_child(balance)
+	food.add_child(reserves)
+	var warning := Ui.label("Sans vivres, des habitants partent toutes les 6 h.", 13, Ui.ALERT, false, true)
+	summary.add_child(warning)
+	_live_updates.append(func() -> void:
+		inhabitants.text = "%s habitants" % world.population
+		housing.text = "%s places de logement" % world.housing_capacity()
+		var free_workers := world.free_workers()
+		available.text = "1 habitant libre" if free_workers == 1 else "%s habitants libres" % free_workers
+		var net := world.food_balance_per_hour()
+		var sign_text := "−" if net < 0 else ("+" if net > 0 else "")
+		balance.text = "%s%s vivres/h" % [sign_text, _number(absf(net))]
+		balance.add_theme_color_override("font_color", Ui.ALERT if net < 0 else (Ui.MOSS if net > 0 else Ui.TEXT))
+		reserves.visible = net < 0
+		warning.visible = net < 0 and world.population > World.MIN_POPULATION
+		if net < 0:
+			var hours := world.food_reserve_hours()
+			var time := "< 0,1" if hours > 0.0 and hours < 0.1 else ("%.1f" % hours).replace(".", ",")
+			reserves.text = "Réserves : %s h" % time)
+
+	_options.add_child(Ui.label("Main-d’œuvre", 24, Ui.TEXT, true))
+	for site in World.BUILDINGS.keys() + World.LOTS.keys():
+		var slots := world.worker_slots(site)
+		if slots > 0:
+			_add_worker_row(site, slots)
+	_options.add_child(Ui.rule())
+	_options.add_child(Ui.label("Gisements", 24, Ui.TEXT, true))
+	_options.add_child(Ui.label("Bientôt : envoyer des hommes sur les cases de la carte.", 13, Ui.MUTED, false, true))
+
+
+func _add_worker_row(site: String, slots: int) -> void:
+	var spec: Dictionary = World.BUILDINGS.get(site, World.LOT_BUILDINGS.get(world.lots.get(site, ""), {}))
+	var panel := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 10, 8, 5))
+	_options.add_child(panel)
+	var line := Ui.row(6)
+	panel.add_child(line)
+	var description := Ui.stack(1)
+	description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(description)
+	description.add_child(Ui.label(spec["name"], 16, Ui.TEXT, false, true))
+	var staffing := Ui.label("", 13, Ui.MUTED)
+	description.add_child(staffing)
+	var production := Ui.label("", 13, Ui.MOSS, false, true)
+	description.add_child(production)
+	var release := Ui.button("−")
+	release.name = "Retirer_" + site
+	release.accessibility_name = "Retirer un habitant · " + spec["name"]
+	release.pressed.connect(_apply.bind(["release_worker", site]))
+	var assign := Ui.button("+")
+	assign.name = "Ajouter_" + site
+	assign.accessibility_name = "Affecter un habitant · " + spec["name"]
+	assign.pressed.connect(_apply.bind(["assign_worker", site]))
+	for button in [release, assign]:
+		button.custom_minimum_size = Vector2(50, 50)
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		button.add_theme_font_size_override("font_size", 22)
+		line.add_child(button)
+	_live_updates.append(func() -> void:
+		var workers: int = world.worker_assignments().get(site, 0)
+		staffing.text = "%s / %s postes" % [workers, slots]
+		production.text = _worker_production(site, spec, workers, slots))
+
+
+func _worker_production(site: String, spec: Dictionary, workers: int, slots: int) -> String:
+	var outputs := PackedStringArray()
+	if spec.has("resource"):
+		var id: String = spec["resource"]
+		# Ventile le rendement de World.production_rates() pour un seul site.
+		var level := pow(world.building_level(site), World.PRODUCTION_LEVEL_EXPONENT)
+		var staffing := pow(float(workers) / slots, World.PRODUCTION_STAFFING_EXPONENT)
+		var rate: float = spec["rate"] * level * staffing
+		if id == "herbes":
+			rate *= 1.0 + 0.08 * world.building_level("grenier")
+		outputs.append("%s %s/h" % [_number(rate, true), World.RESOURCE_NAMES[id].to_lower()])
+	if spec.has("food_per_worker"):
+		outputs.append("%s vivres/h" % (workers * int(spec["food_per_worker"])))
+	return " · ".join(outputs)
 
 
 func _show_city() -> void:
@@ -1087,7 +1203,7 @@ func _heading(title: String, text: String) -> void:
 	if not text.is_empty():
 		headline.add_child(Ui.label(text, 15, Ui.MUTED, false, true))
 	if not _feedback.is_empty():
-		headline.add_child(Ui.label(_feedback, 14, Ui.ALERT if _remote_order_failed else Ui.MOSS, false, true))
+		headline.add_child(Ui.label(_feedback, 14, Ui.ALERT if _order_failed else Ui.MOSS, false, true))
 	if headline.get_child_count() > 0:
 		_options.add_child(headline)
 	else:
@@ -1194,20 +1310,21 @@ func _resource_color(id: String) -> Color:
 
 
 func _apply(order: Array, feedback := "") -> void:
-	_remote_order_failed = false
+	_order_failed = false
 	if _remote_play:
 		if _valley.send_order(order[0], order.slice(1)):
 			_remote_feedback = feedback
 			_feedback = "Ordre envoyé à la vallée…"
 		elif _valley.state != "connected":
 			_feedback = "Reconnectez-vous à la vallée pour donner un ordre."
-			_remote_order_failed = true
+			_order_failed = true
 		_render(true)
 		return
 	var report := _advance_world(_timestamp())
 	_note_completion(report)
 	var territorial_order: bool = order[0] == "territoire"
 	var result := Territory.perform(world, order.slice(1)) if territorial_order else Actions.perform(world, order[0], order.slice(1))
+	_order_failed = not result.get("ok", false)
 	var pending_territory: bool = territorial_order and result.get("ok", false) and order[1] != "specialty"
 	_feedback = "" if pending_territory else result.get("message", feedback if result.get("ok", false) else "")
 	if result.get("ok", false) or not report["finished"].is_empty() or not report["rivals"].is_empty():
@@ -1372,11 +1489,21 @@ func _update_live() -> void:
 	if is_instance_valid(_hex_map):
 		_hex_map.sync(_territory_map(), _territory_seat(), _atlas_selected)
 	for id in _stock_labels:
+		if id == "population":
+			var housing := world.housing_capacity()
+			_stock_labels[id].text = "%s / %s" % [world.population, housing]
+			_stock_buttons[id].accessibility_name = "Population, %s habitants, %s places de logement" % [world.population, housing]
+			continue
 		var stock := _number(world.resources[id])
 		_stock_labels[id].text = stock
-		_stock_buttons[id].accessibility_name = "%s, %s en réserve" % [World.RESOURCE_NAMES[id], stock]
+		_stock_buttons[id].accessibility_name = "%s, %s en réserve" % [_stock_buttons[id].text, stock]
+	_population_feedback.visible = _resource_open == "population" and not _feedback.is_empty()
+	if _population_feedback.visible:
+		_population_feedback.text = _feedback
+		_population_feedback.add_theme_color_override("font_color", Ui.ALERT if _order_failed else Ui.MOSS)
 	if _remote_play:
-		var show_refusal := _remote_order_failed and not _feedback.is_empty() and (not _sheet.visible or not _resource_open.is_empty())
+		var show_refusal := _order_failed and not _feedback.is_empty() and (not _sheet.visible
+			or (not _resource_open.is_empty() and _resource_open != "population"))
 		_status.visible = _valley.state != "connected" or show_refusal
 		_status.text = _feedback if show_refusal else "Vallée hors connexion"
 	elif not demo_city:
