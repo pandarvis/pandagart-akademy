@@ -2,12 +2,29 @@ extends RefCounted
 
 const BUILDINGS := {
 	"futaie": {"name": "Futaie", "description": "Des arbres enchantés fournissent le bois de la cité.", "resource": "bois", "rate": 78, "cost": {"bois": 30, "herbes": 12}, "duration": 45},
-	"serre": {"name": "Serre lunaire", "description": "Les plantes rares servent aux potions et aux rituels.", "resource": "herbes", "rate": 58, "cost": {"bois": 40, "herbes": 8}, "duration": 60},
+	"serre": {"name": "Serre lunaire", "description": "Les plantes rares servent aux potions et aux rituels.", "resource": "herbes", "rate": 58, "food_per_worker": 9, "cost": {"bois": 40, "herbes": 8}, "duration": 60},
 	"atelier": {"name": "Atelier d’alchimie", "description": "Les alchimistes affinent des cristaux de magie brute.", "resource": "cristaux", "rate": 12, "cost": {"bois": 50, "herbes": 30}, "duration": 90},
 	"academie": {"name": "Académie", "description": "L’académie forme les mages et dissipe le voile qui recouvre la cité.", "cost": {"bois": 65, "herbes": 32, "cristaux": 4}, "duration": 120},
 }
-const STARTING_RESOURCES := {"bois": 105.0, "herbes": 72.0, "cristaux": 8.0, "pierre": 0.0, "ecus": 0.0}
+const STARTING_FOOD_STOCK := 24.0
+const STARTING_RESOURCES := {"bois": 105.0, "herbes": 72.0, "cristaux": 8.0, "pierre": 0.0, "ecus": 0.0, "vivres": STARTING_FOOD_STOCK}
+# La barre de ressources actuelle lit cette liste. Les vivres sont exposés par le modèle.
 const RESOURCE_NAMES := {"bois": "Bois", "herbes": "Herbes", "cristaux": "Cristaux", "pierre": "Pierre", "ecus": "Écus"}
+const SECONDS_PER_HOUR := 3600
+const STARTING_POPULATION := 12
+const MIN_POPULATION := 2
+const LEGACY_FREE_RESIDENTS := 6
+const BASE_HOUSING := 6
+const HOUSING_PER_ACADEMY_LEVEL := 4
+const HOUSING_PER_PRODUCTION_POST := 1
+const WORKER_SLOTS_PER_LEVEL := 2
+const PRODUCTION_LEVEL_EXPONENT := 0.9
+const PRODUCTION_STAFFING_EXPONENT := 0.8
+const FOOD_PER_RESIDENT := 1
+const GROWTH_FOOD_RESERVE := 12
+const POPULATION_STEP := SECONDS_PER_HOUR
+const SHORTAGE_STEP := 6 * SECONDS_PER_HOUR
+const DEPARTURE_RATIO := 0.07
 const LOTS := {
 	"clos": "Le Clos des Lanternes",
 	"belvedere": "Le Belvédère",
@@ -29,7 +46,7 @@ const LOT_REQUIREMENTS := {
 const HARVEST_LOTS := ["clos", "rives", "estacade", "coteau"]
 const HARVEST_BUILDINGS := ["jardin", "observatoire", "scierie", "carriere"]
 const LOT_BUILDINGS := {
-	"jardin": {"name": "Jardin des simples", "description": "Un jardin d’herbes à potions bordé de petites haies.", "resource": "herbes", "rate": 32, "cost": {"bois": 28, "herbes": 12}, "duration": 70},
+	"jardin": {"name": "Jardin des simples", "description": "Un jardin d’herbes à potions bordé de petites haies.", "resource": "herbes", "rate": 32, "food_per_worker": 6, "cost": {"bois": 28, "herbes": 12}, "duration": 70},
 	"observatoire": {"name": "Étude des astres", "description": "Une coupole légère pour recueillir la poussière des étoiles.", "resource": "cristaux", "rate": 7, "cost": {"bois": 34, "herbes": 19}, "duration": 100},
 	"scierie": {"name": "Scierie du Val", "description": "La roue du moulin actionne les scies qui fournissent du bois à la cité.", "resource": "bois", "rate": 52, "cost": {"bois": 42, "herbes": 14}, "duration": 85},
 	"carriere": {"name": "Carrière de pierre-lune", "description": "Des tailleurs de pierre approvisionnent les chantiers fortifiés.", "resource": "pierre", "rate": 45, "cost": {"bois": 54, "herbes": 21}, "duration": 100, "academy": 2},
@@ -55,6 +72,11 @@ const MAX_LOG := 36
 
 var now: int
 var resources := STARTING_RESOURCES.duplicate()
+var population := STARTING_POPULATION
+# Une clé désigne un site précis : bâtiment de fondation, parcelle ou, plus tard, case q:r.
+var _worker_assignments: Dictionary = {}
+# Secondes consécutives de croissance (positives) ou de pénurie (négatives).
+var _population_progress := 0
 var levels := {"futaie": 1, "serre": 1, "atelier": 1, "academie": 1}
 var lots: Dictionary = {}
 var lot_levels: Dictionary = {}
@@ -70,6 +92,7 @@ func _init(timestamp: int) -> void:
 	now = timestamp
 	for lot in LOTS:
 		lots[lot] = ""
+	_worker_assignments = _worker_positions(levels, lots, lot_levels)
 	for id in FACTIONS:
 		rivals[id] = {"level": 1, "next": now + FACTIONS[id]["first"]}
 	_log("cité", "Fondation de Pandagart", "Les premiers apprentis arrivent dans la vallée.", now)
@@ -77,18 +100,93 @@ func _init(timestamp: int) -> void:
 
 func production_rates() -> Dictionary:
 	var rates := {}
-	for resource in RESOURCE_NAMES:
+	for resource in STARTING_RESOURCES:
 		rates[resource] = 0.0
-	for id in BUILDINGS:
-		var spec: Dictionary = BUILDINGS[id]
+	for id in _worker_assignments:
+		var workers: int = _worker_assignments[id]
+		var spec := _site_spec(id, lots)
+		var level := building_level(id)
+		# Les productions sont nulles sans personnel. À plein effectif, le rendement historique s’applique.
 		if spec.has("resource"):
-			rates[spec["resource"]] += float(spec["rate"]) * pow(float(levels[id]), 0.9)
-	for lot in lot_levels:
-		var spec: Dictionary = LOT_BUILDINGS[lots[lot]]
-		if spec.has("resource"):
-			rates[spec["resource"]] += float(spec["rate"]) * pow(float(lot_levels[lot]), 0.9)
+			var staffed_fraction := float(workers) / _slots_for(spec, level)
+			# Un chantier améliore aussi le rendement des ouvriers déjà sur place.
+			var productivity := pow(float(level), PRODUCTION_LEVEL_EXPONENT) * pow(staffed_fraction, PRODUCTION_STAFFING_EXPONENT)
+			rates[spec["resource"]] += float(spec["rate"]) * productivity
+		rates["vivres"] += int(spec.get("food_per_worker", 0)) * workers
 	rates["herbes"] *= 1.0 + 0.08 * building_level("grenier")
 	return rates
+
+
+func housing_capacity() -> int:
+	return _housing(int(levels["academie"]), _worker_positions(levels, lots, lot_levels))
+
+
+func free_workers() -> int:
+	return population - _worker_total(_worker_assignments)
+
+
+func worker_assignments() -> Dictionary:
+	return _worker_assignments.duplicate()
+
+
+func worker_slots(site: String) -> int:
+	return _slots_for(_site_spec(site, lots), building_level(site))
+
+
+func assign_workers(site: String, count: int) -> bool:
+	var assigned: int = _worker_assignments.get(site, 0)
+	if count <= 0 or count > free_workers() or count > worker_slots(site) - assigned:
+		return false
+	_worker_assignments[site] = assigned + count
+	return true
+
+
+func release_workers(site: String, count: int) -> bool:
+	var assigned: int = _worker_assignments.get(site, 0)
+	if count <= 0 or count > assigned:
+		return false
+	if count == assigned:
+		_worker_assignments.erase(site)
+	else:
+		_worker_assignments[site] = assigned - count
+	return true
+
+
+func food_balance_per_hour() -> float:
+	return float(production_rates()["vivres"]) - population * FOOD_PER_RESIDENT
+
+
+func food_reserve_hours() -> float:
+	var balance := food_balance_per_hour()
+	return float(resources["vivres"]) / -balance if balance < 0.0 else INF
+
+
+static func _site_spec(site: String, layout: Dictionary) -> Dictionary:
+	return BUILDINGS.get(site, LOT_BUILDINGS.get(layout.get(site, ""), {}))
+
+
+static func _slots_for(spec: Dictionary, level: int) -> int:
+	return level * WORKER_SLOTS_PER_LEVEL if spec.has("resource") or spec.has("food_per_worker") else 0
+
+
+static func _worker_positions(core: Dictionary, layout: Dictionary, plots: Dictionary) -> Dictionary:
+	var positions := {}
+	for site in BUILDINGS.keys() + LOTS.keys():
+		var count := _slots_for(_site_spec(site, layout), int(core.get(site, plots.get(site, 0))))
+		if count > 0:
+			positions[site] = count
+	return positions
+
+
+static func _worker_total(assignments: Dictionary) -> int:
+	var total := 0
+	for count in assignments.values():
+		total += int(count)
+	return total
+
+
+static func _housing(academy: int, positions: Dictionary) -> int:
+	return BASE_HOUSING + academy * HOUSING_PER_ACADEMY_LEVEL + _worker_total(positions) * HOUSING_PER_PRODUCTION_POST
 
 
 func city_stage() -> String:
@@ -328,7 +426,7 @@ func advance_to(timestamp: int) -> Dictionary:
 			detail = "%s étapes de développement. Le dernier projet a ouvert %s." % [steps, projects[(int(rival["level"]) - 2) % projects.size()]]
 		report["rivals"].append(_log("territoire", title, detail, int(rival["next"]) - period))
 
-	for id in RESOURCE_NAMES:
+	for id in STARTING_RESOURCES:
 		report["gains"][id] = maxi(0, floori(resources[id] + 0.000001) - floori(before[id] + 0.000001))
 	return report
 
@@ -336,7 +434,8 @@ func advance_to(timestamp: int) -> Dictionary:
 func snapshot() -> Dictionary:
 	return {"now": now, "resources": resources.duplicate(), "levels": levels.duplicate(), "lots": lots.duplicate(),
 		"lot_levels": lot_levels.duplicate(), "mages": mages, "allegiance": allegiance, "jobs": jobs.duplicate(true),
-		"rivals": rivals.duplicate(true), "chronicle": chronicle.duplicate(true), "strategy": strategy_data.duplicate(true)}
+		"rivals": rivals.duplicate(true), "chronicle": chronicle.duplicate(true), "strategy": strategy_data.duplicate(true),
+		"population": population, "worker_assignments": worker_assignments(), "population_progress": _population_progress}
 
 
 func restore(data: Dictionary) -> bool:
@@ -352,8 +451,8 @@ func restore(data: Dictionary) -> bool:
 	if not data["allegiance"].is_empty() and not FACTIONS.has(data["allegiance"]):
 		return false
 	var restored_resources := {}
-	for id in RESOURCE_NAMES:
-		var fallback: Variant = STARTING_RESOURCES[id] if id == "pierre" or id == "ecus" else null
+	for id in STARTING_RESOURCES:
+		var fallback: Variant = STARTING_RESOURCES[id] if id in ["pierre", "ecus", "vivres"] else null
 		var stock: Variant = data["resources"].get(id, fallback)
 		if not valid_number(stock) or float(stock) < 0.0:
 			return false
@@ -402,8 +501,33 @@ func restore(data: Dictionary) -> bool:
 			return false
 		if not entry.get("title") is String or not entry.get("detail") is String or not valid_number(entry.get("at")):
 			return false
+	var positions := _worker_positions(data["levels"], restored_lots, restored_lot_levels)
+	var housing := _housing(int(data["levels"]["academie"]), positions)
+	var restored_population := mini(housing, maxi(STARTING_POPULATION, _worker_total(positions) + LEGACY_FREE_RESIDENTS))
+	var restored_assignments := positions
+	var restored_progress := 0
+	if data.has("population"):
+		var residents: Variant = data["population"]
+		var assignments: Variant = data.get("worker_assignments")
+		var progress: Variant = data.get("population_progress", 0)
+		if not _integer_in_range(residents, MIN_POPULATION, housing) or not assignments is Dictionary:
+			return false
+		if not _integer_in_range(progress, 1 - SHORTAGE_STEP, POPULATION_STEP - 1):
+			return false
+		restored_population = int(residents)
+		restored_progress = int(progress)
+		restored_assignments = {}
+		for site in assignments:
+			if not _integer_in_range(assignments[site], 1, positions.get(site, 0)):
+				return false
+			restored_assignments[site] = int(assignments[site])
+		if _worker_total(restored_assignments) > restored_population:
+			return false
 	now = int(data["now"])
 	resources = restored_resources
+	population = restored_population
+	_worker_assignments = restored_assignments
+	_population_progress = restored_progress
 	levels = data["levels"].duplicate()
 	lots = restored_lots
 	lot_levels = restored_lot_levels
@@ -419,6 +543,10 @@ func restore(data: Dictionary) -> bool:
 
 static func valid_number(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value))
+
+
+static func _integer_in_range(value: Variant, lower: int, upper: int) -> bool:
+	return valid_number(value) and value >= lower and value <= upper and int(value) == value
 
 
 func _valid_job(category: String, id: String) -> bool:
@@ -438,32 +566,103 @@ func _schedule(category: String, id: String, price: Dictionary, duration: int) -
 
 
 func _produce_until(timestamp: int) -> void:
-	var hours := float(timestamp - now) / 3600.0
-	if hours > 0:
+	if timestamp <= now:
+		return
+	# Une unité interne vaut 1/3600 de vivres : les flux entiers par heure s’intègrent
+	# exactement, même si les appels s’arrêtent entre deux seuils démographiques.
+	var stock := roundi(float(resources["vivres"]) * SECONDS_PER_HOUR)
+	var growth_stock := GROWTH_FOOD_RESERVE * SECONDS_PER_HOUR
+	var housing := housing_capacity()
+	while now < timestamp:
 		var rates := production_rates()
-		for resource in rates:
+		var balance := int(rates["vivres"]) - population * FOOD_PER_RESIDENT
+		var seconds := timestamp - now
+		var trend := 0
+		if balance > 0 and population < housing:
+			if stock >= growth_stock:
+				trend = 1
+			else:
+				seconds = mini(seconds, _seconds_to_threshold(growth_stock - stock, balance))
+		elif balance < 0 and population > MIN_POPULATION:
+			if stock == 0:
+				trend = -1
+			else:
+				seconds = mini(seconds, _seconds_to_threshold(stock, -balance))
+
+		if _population_progress * trend <= 0:
+			_population_progress = 0
+		var period := POPULATION_STEP if trend > 0 else SHORTAGE_STEP
+		if trend != 0:
+			seconds = mini(seconds, period - absi(_population_progress))
+		var hours := float(seconds) / SECONDS_PER_HOUR
+		for resource in RESOURCE_NAMES:
 			resources[resource] = float(resources[resource]) + hours * rates[resource]
-	now = timestamp
+		stock = maxi(0, stock + balance * seconds)
+		now += seconds
+		_population_progress += trend * seconds
+		if absi(_population_progress) == period:
+			_change_population(trend)
+			_population_progress = 0
+	resources["vivres"] = float(stock) / SECONDS_PER_HOUR
+
+
+static func _seconds_to_threshold(distance: int, speed: int) -> int:
+	@warning_ignore("integer_division")
+	return (distance - 1) / speed + 1
+
+
+func _change_population(trend: int) -> void:
+	if trend > 0:
+		population += 1
+		return
+	var departures := maxi(1, ceili(population * DEPARTURE_RATIO))
+	population = maxi(MIN_POPULATION, population - departures)
+	var surplus := -free_workers()
+	if surplus <= 0:
+		return
+	# On conserve les postes vivriers tant que les départs peuvent être absorbés ailleurs.
+	var sites := _worker_assignments.keys()
+	sites.sort()
+	for food_jobs in [false, true]:
+		for site in sites:
+			if _site_spec(site, lots).has("food_per_worker") != food_jobs:
+				continue
+			var count := mini(surplus, int(_worker_assignments[site]))
+			release_workers(site, count)
+			surplus -= count
+			if surplus == 0:
+				return
+
+
+func _staff_new_posts(site: String, previous_slots: int) -> void:
+	# Le chantier pourvoit les nouveaux postes si possible. Les anciennes vacances restent libres.
+	var opened := worker_slots(site) - previous_slots
+	if opened > 0:
+		assign_workers(site, mini(opened, free_workers()))
 
 
 func _finish(category: String, id: String) -> Dictionary:
 	match category:
 		"construction":
+			var site := construction_site(id)
+			var previous_slots := worker_slots(site)
 			if not BUILDINGS.has(id):
-				var lot := construction_site(id)
-				if not lots[lot].is_empty():
-					lot_levels[lot] = int(lot_levels[lot]) + 1
-					var detail := "Niveau %s atteint sur le terrain « %s »." % [lot_levels[lot], LOTS[lot]]
+				if not lots[site].is_empty():
+					lot_levels[site] = int(lot_levels[site]) + 1
+					_staff_new_posts(site, previous_slots)
+					var detail := "Niveau %s atteint sur le terrain « %s »." % [lot_levels[site], LOTS[site]]
 					return _log("cité", "Amélioration · " + construction_name(id), detail, now)
-				lots[lot] = id.get_slice("/", 1)
-				lot_levels[lot] = 1
-				return _log("cité", "Construction · " + construction_name(id), "Chantier achevé sur le terrain « %s »." % LOTS[lot], now)
+				lots[site] = id.get_slice("/", 1)
+				lot_levels[site] = 1
+				_staff_new_posts(site, previous_slots)
+				return _log("cité", "Construction · " + construction_name(id), "Chantier achevé sur le terrain « %s »." % LOTS[site], now)
 			var unveiled := PackedStringArray()
 			if id == "academie":
 				for lot in LOTS:
 					if LOT_REQUIREMENTS[lot] == int(levels[id]) + 1 and not lot_unlocked(lot):
 						unveiled.append(LOTS[lot])
 			levels[id] = int(levels[id]) + 1
+			_staff_new_posts(site, previous_slots)
 			var detail := "Niveau %s atteint." % levels[id]
 			if not unveiled.is_empty():
 				detail += " Le voile se lève sur %s." % ", ".join(unveiled)
