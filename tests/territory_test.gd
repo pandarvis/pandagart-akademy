@@ -2,6 +2,7 @@ extends SceneTree
 
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
+const Map = preload("res://scripts/territory_map.gd")
 const START := 1_800_000_000
 var failures := 0
 var Territory: GDScript
@@ -14,11 +15,14 @@ func _initialize() -> void:
 		return
 	Territory = load("res://scripts/territory.gd")
 	_check_shared_format()
-	_check_frontier()
+	_check_hex_expansion()
 	_check_damage()
 	_check_borough()
-	_check_legacy_and_clock()
+	_check_offline_clock()
 	_check_old_hex_save()
+	_check_partly_migrated_solo(false)
+	_check_partly_migrated_solo(true)
+	_check_legacy_compensation()
 	if failures == 0:
 		print("OK — cases, influence locale, chantier, fortin, bourgs et recherche hors ligne")
 	quit(failures)
@@ -36,17 +40,127 @@ func _check_shared_format() -> void:
 
 func _check_old_hex_save() -> void:
 	var saved := World.new(START).snapshot()
+	saved["resources"]["bois"] = 123.5
+	saved["strategy"]["frontier"] = {"epoch": START - 3600, "claims": {
+		"futaies_basses": {"owner": "1", "at": START - 3600},
+		"prairie_lunaire": {"owner": "1", "at": START - 1800},
+		"schiste": {"owner": "1", "at": START - 1800},
+	}}
+	saved["strategy"]["frontier_harvest"] = {"futaies_basses": START - 1800}
 	saved["strategy"]["territoires_hexagones"] = {
-		"at": START, "population_at": START + 3600, "claims": {}, "supplies": {},
+		"at": START, "population_at": START + 3600, "supplies": {},
+		"claims": {"0:0": {"tile": "1:-1", "start": START, "remaining": 500.0}},
 		"research": {}, "surveyed": false,
-		"work": {"0:0": {"tile": "1:0", "kind": "scierie", "action": "build", "start": START, "end": START + 40}},
-		"cities": {"0:0": {"name": "Pandagart", "population": 24, "food": 68.0, "specialty": "equilibre", "hungry": false}},
-		"tiles": {"0:0": {"city": "0:0", "building": "academie", "level": 1}, "1:0": {"city": "0:0", "building": "", "level": 0}},
+		"work": {"1:1": {"tile": "1:0", "kind": "scierie", "action": "build", "start": START, "end": START + 40}},
+		"cities": {
+			"0:0": {"name": "Pandagart", "population": 24, "food": 68.0, "specialty": "equilibre", "hungry": false},
+			"1:1": {"name": "Bourg du Gué", "population": 12, "food": 150.0, "specialty": "equilibre", "hungry": false},
+		},
+		"tiles": {
+			"0:0": {"city": "0:0", "building": "academie", "level": 1},
+			"0:1": {"city": "0:0", "building": "ferme", "level": 1},
+			"1:0": {"city": "1:1", "building": "", "level": 0},
+			"1:1": {"city": "1:1", "building": "prevot", "level": 1},
+		},
 	}
-	var restored := World.new(START)
-	_expect(restored.restore(JSON.parse_string(JSON.stringify(saved))), "La sauvegarde solo hexagonale existante est lisible")
+	var folder := _write_legacy_solo(saved)
+	var store := Store.new(folder)
+	var restored: World = store.load_world(START)
+	var atlas: Dictionary = restored.strategy_data.get("territoires_hexagones", {})
+	_expect(Territory.valid_map(atlas, ["1"]), "Le chargement solo convertit la carte au format partagé")
+	_expect(restored.resources["bois"] == 123.5, "La migration conserve le stock solo")
+	_expect(not restored.strategy_data.has("frontier") and not restored.strategy_data.has("frontier_harvest"),
+		"Le chargement retire les anciennes données du registre solo")
+	var occupied: Dictionary = Territory.tile(restored, "1:0")
+	_expect(occupied.get("city") == "1:1" and occupied.get("building") == "" and occupied.get("level") == 0,
+		"La migration préserve la parcelle déjà occupée et son chantier")
+	_expect(Territory.tile(restored, "2:-1").get("city") == "0:0", "L’avant-poste en conflit rejoint la case libre la plus proche")
+	_expect(Territory.tile(restored, "2:1").get("city") == "0:0", "Un avant-poste rejoint son hexagone de référence")
+	_expect(Territory.tile(restored, "2:0").get("city") == "0:0",
+		"Un avant-poste déplacé par la migration d’un autre avant-poste reçoit lui aussi une case")
 	_tick(restored, 40)
 	_expect(Territory.tile(restored, "1:0").get("building") == "scierie", "L’ancien chantier reprend après le chargement")
+	_expect(Territory.perform(restored, ["build", "2:1", "ferme"])["ok"], "Une case migrée accepte un ordre hexagonal")
+	_expect(store.save(restored), "La sauvegarde solo réécrit la carte migrée")
+	var reopened: World = Store.new(folder).load_world(restored.now)
+	_expect(Territory.map_state(reopened) == JSON.parse_string(JSON.stringify(Territory.map_state(restored), "", false, true)),
+		"La relance n’ajoute aucune autre case")
+	_remove_solo_save(folder)
+
+
+func _check_partly_migrated_solo(shared: bool) -> void:
+	var saved := World.new(START).snapshot()
+	var atlas: Dictionary = Territory.new_map(START)
+	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "scierie", "level": 1}
+	saved["strategy"]["territoires_hexagones"] = atlas if shared else _old_solo_map(atlas)
+	saved["strategy"]["frontier"] = {"epoch": START - 3600, "claims": {
+		"futaies_basses": {"owner": "1", "at": START - 3600},
+		"prairie_lunaire": {"owner": "1", "at": START - 1800},
+	}}
+	var folder := _write_legacy_solo(saved)
+	var restored: World = Store.new(folder).load_world(START)
+	var tiles: Dictionary = Territory.map_state(restored)["tiles"]
+	_expect(tiles.size() == atlas["tiles"].size() + 1 and tiles.get("1:0", {}).get("building") == "scierie",
+		"Une case déjà reprise dans la carte partagée conserve son bâtiment sans être attribuée deux fois")
+	_expect(tiles.get("2:1", {}).get("city") == "0:0", "Un avant-poste absent de la carte partagée est repris")
+	_remove_solo_save(folder)
+
+
+func _check_legacy_compensation() -> void:
+	var saved := World.new(START).snapshot()
+	var atlas: Dictionary = Territory.new_map(START)
+	atlas["cities"]["1:1"] = atlas["cities"]["0:0"].duplicate()
+	atlas["cities"]["1:1"]["name"] = "Bourg du Gué"
+	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
+	atlas["tiles"]["1:0"] = {"city": "1:1", "building": "scierie", "level": 1}
+	for q in range(-Map.RADIUS, Map.RADIUS + 1):
+		for r in range(-Map.RADIUS, Map.RADIUS + 1):
+			var cell := Vector2i(q, r)
+			var id := Map.key(cell)
+			if Map.distance(cell) <= Map.RADIUS and Map.terrain(cell) != "eau" \
+					and not atlas["tiles"].has(id) and not atlas["kingdoms"].has(id):
+				atlas["tiles"][id] = {"city": "0:0", "building": "", "level": 0}
+	saved["strategy"]["territoires_hexagones"] = atlas
+	saved["strategy"]["frontier"] = {"epoch": START, "claims": {"futaies_basses": {"owner": "1", "at": START}}}
+	var folder := _write_legacy_solo(saved)
+	var store := Store.new(folder)
+	var restored: World = store.load_world(START + 60)
+	_expect(restored.resources["ecus"] == saved["resources"]["ecus"] + 25, "Une carte pleine compense l’avant-poste en écus")
+	_expect(Territory.map_state(restored) == JSON.parse_string(JSON.stringify(atlas)), "La compensation préserve toutes les cases")
+	_expect(restored.chronicle.any(func(entry: Dictionary) -> bool: return "25 écus" in entry["detail"] and entry["at"] == START + 60),
+		"La compensation apparaît dans la chronique")
+	_expect(store.save(restored), "Le paiement de la compensation est sauvegardé")
+	var reopened: World = Store.new(folder).load_world(START)
+	_expect(reopened.resources["ecus"] == restored.resources["ecus"], "La compensation ne se répète pas à la relance")
+	_remove_solo_save(folder)
+
+
+func _old_solo_map(atlas: Dictionary) -> Dictionary:
+	var old_map: Dictionary = atlas["seats"]["1"].duplicate()
+	old_map.erase("capital")
+	old_map["tiles"] = atlas["tiles"].duplicate(true)
+	old_map["cities"] = atlas["cities"].duplicate(true)
+	for city: Dictionary in old_map["cities"].values():
+		city.erase("seat")
+	return old_map
+
+
+func _write_legacy_solo(saved: Dictionary) -> String:
+	var folder := "user://territory-legacy-test-%s" % Time.get_ticks_usec()
+	_expect(DirAccess.make_dir_recursive_absolute(folder) == OK, "Le dossier de sauvegarde solo est accessible")
+	var file := FileAccess.open(folder.path_join("a.json"), FileAccess.WRITE)
+	if file == null:
+		_expect(false, "Le test peut écrire la sauvegarde solo historique")
+	else:
+		file.store_string(JSON.stringify({"version": 1, "revision": 1, "world": saved}))
+		file.close()
+	return folder
+
+
+func _remove_solo_save(folder: String) -> void:
+	for slot in ["a.json", "b.json"]:
+		DirAccess.remove_absolute(folder.path_join(slot))
+	DirAccess.remove_absolute(folder)
 
 
 func _fixture() -> World:
@@ -57,7 +171,7 @@ func _fixture() -> World:
 	return world
 
 
-func _check_frontier() -> void:
+func _check_hex_expansion() -> void:
 	var world := _fixture()
 	_expect(Territory.tile(world, "0:0").get("building") == "academie", "La capitale se trouve sur un hexagone")
 	_expect(not Territory.perform(world, ["claim", "2:0", "0:0"])["ok"], "Une case lointaine exige une frontière contiguë")
@@ -80,9 +194,7 @@ func _check_frontier() -> void:
 	var restored: World = Store.new(folder).load_world(world.now)
 	_expect(Territory.tile(restored, "1:0").get("building") == "scierie", "La relance retrouve le bâtiment et sa case")
 	_expect(Territory.is_protected(restored, "1:0"), "La relance reconstruit la protection")
-	for slot in ["a.json", "b.json"]:
-		DirAccess.remove_absolute(folder.path_join(slot))
-	DirAccess.remove_absolute(folder)
+	_remove_solo_save(folder)
 
 
 func _check_damage() -> void:
@@ -145,11 +257,7 @@ func _check_borough() -> void:
 	_expect(Territory.city(world, "1:1")["population"] > 0, "Une ferme et le ravitaillement permettent un repeuplement")
 
 
-func _check_legacy_and_clock() -> void:
-	var world := World.new(START)
-	world.strategy_data["frontier"] = {"claims": {"futaies_basses": {"owner": "1", "at": START - 3600}}}
-	Territory.prepare(world, START)
-	_expect(Territory.tile(world, "1:0").get("city") == "0:0", "Un avant-poste d’une ancienne sauvegarde reste détenu")
+func _check_offline_clock() -> void:
 	var offline := _fixture()
 	_claim(offline, "1:0")
 	_build(offline, "1:0", "scierie")

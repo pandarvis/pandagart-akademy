@@ -1,8 +1,8 @@
 extends SceneTree
 
-const Frontier = preload("res://scripts/frontier.gd")
 const World = preload("res://scripts/world.gd")
 const Session = preload("res://scripts/valley_session.gd")
+const Territory = preload("res://scripts/territory.gd")
 
 class TestHost extends Session:
 	var clock := 1_800_000_000
@@ -18,11 +18,13 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	_check_harvest()
+	await _check_legacy_save("embedded")
+	await _check_legacy_save("standalone")
+	await _check_legacy_save("external")
 	await _check_hex_map()
 	var folder := "user://valley-test-%s" % Time.get_ticks_usec()
 	var port := 32000 + randi_range(0, 9000)
-	var host: Node = Session.new()
+	var host := TestHost.new()
 	host.name = "Host"
 	root.add_child(host)
 	_expect(host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"]) == OK, "Le serveur démarre")
@@ -47,18 +49,13 @@ func _run() -> void:
 	second.refresh()
 	await _wait(func() -> bool: return first.neighbor.get("online", false) and second.neighbor.get("online", false))
 	_expect(first.neighbor.get("online") and second.neighbor.get("online"), "Chaque client voit l’autre en ligne")
-	if not first.get("frontier") is Dictionary:
-		_expect(false, "La carte du monde est partagée entre les deux clients")
-		quit(failures)
-		return
-	first.send_order("claim", ["futaies_basses"])
-	await _wait(func() -> bool: return not first.busy)
+	await _hex_order(first, ["claim", "1:0", "0:0"], true)
+	host.clock += 60
 	second.refresh()
-	await _wait(func() -> bool: return second.frontier.get("claims", {}).has("futaies_basses"))
-	_expect(second.frontier.get("claims", {}).get("futaies_basses", {}).get("owner") == "1", "La revendication apparaît chez l’allié")
-	second.send_order("claim", ["futaies_basses"])
-	await _wait(func() -> bool: return not second.busy)
-	_expect(second.frontier.get("claims", {}).get("futaies_basses", {}).get("owner") == "1", "Un allié ne peut pas prendre le territoire du premier joueur")
+	await _wait(func() -> bool: return second.snapshot["now"] == host.clock)
+	_expect(_tile_seat(second.territory_map, "1:0") == "1", "Le rattachement apparaît chez l’allié")
+	await _hex_order(second, ["claim", "1:0", "2:2"], false)
+	_expect(_tile_seat(second.territory_map, "1:0") == "1", "Un allié ne peut pas prendre la case du premier joueur")
 	var rejected: Node = Session.new()
 	root.add_child(rejected)
 	rejected.join("127.0.0.1", port, 1, "code-errone")
@@ -67,8 +64,10 @@ func _run() -> void:
 	rejected.free()
 	first.free()
 	second.free()
+	var clock := host.clock
 	host.free()
-	var reopened: Node = Session.new()
+	var reopened := TestHost.new()
+	reopened.clock = clock
 	root.add_child(reopened)
 	_expect(reopened.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"]) == OK, "Le serveur peut redémarrer")
 	first = Session.new()
@@ -76,7 +75,7 @@ func _run() -> void:
 	first.join("127.0.0.1", port, 1, "forme-une")
 	await _wait(func() -> bool: return first.state == "connected")
 	_expect(first.snapshot.get("jobs", {}).get("construction", {}).get("id") == "academie", "Le chantier est retrouvé sur le serveur après relance")
-	_expect(first.frontier.get("claims", {}).get("futaies_basses", {}).get("owner") == "1", "Le territoire reste contrôlé après redémarrage")
+	_expect(_tile_seat(first.territory_map, "1:0") == "1", "La case reste contrôlée après redémarrage")
 	first.free()
 	reopened.free()
 	_remove_save(folder)
@@ -221,18 +220,82 @@ func _wait(condition: Callable) -> void:
 		await process_frame
 
 
-func _check_harvest() -> void:
-	var city := World.new(1_800_000_000)
-	var state := Frontier.new_state(city.now)
-	var id := "futaies_basses"
-	_expect(Frontier.perform(state, city, "1", "claim", id)["ok"], "Un joueur peut contrôler un site de niveau 1")
-	_expect(not Frontier.perform(state, city, "1", "harvest", id)["ok"], "La première récolte attend son premier cycle")
-	city.now += Frontier.PERIOD * 2
-	var prior: float = city.resources["bois"]
-	_expect(not Frontier.perform(state, city, "2", "harvest", id)["ok"], "L’allié ne peut pas retirer la récolte d’un autre")
-	_expect(Frontier.perform(state, city, "1", "harvest", id)["ok"] and city.resources["bois"] == prior + 22,
-		"Deux cycles donnent la quantité attendue")
-	_expect(not Frontier.perform(state, city, "1", "harvest", id)["ok"], "La récolte n’est créditée qu’une fois")
+func _check_legacy_save(source: String) -> void:
+	var folder := "user://valley-legacy-test-%s" % Time.get_ticks_usec()
+	var path := folder.path_join(Session.SAVE_FILE)
+	var host := TestHost.new()
+	var now := host.clock
+	var legacy := {"epoch": now - 60, "claims": {
+		"prairie_lunaire": {"owner": "2", "at": now - 60},
+		"futaies_basses": {"owner": "1", "at": now - 50},
+	}}
+	var atlas := Territory.new_map(now, true)
+	var occupied := {"city": "2:2", "building": "scierie", "level": 1}
+	var standalone := source == "standalone"
+	_expect(DirAccess.make_dir_recursive_absolute(folder) == OK, "Le dossier de sauvegarde serveur est accessible")
+	if source != "embedded":
+		_write_json(folder.path_join("territoires.json"), legacy)
+	if not standalone:
+		var worlds := {}
+		for seat in ["1", "2"]:
+			var saved := World.new(now).snapshot()
+			saved["strategy"]["frontier_harvest"] = {"futaies_basses": now - 25}
+			saved["strategy"]["frontier"] = {"epoch": now, "claims": {}}
+			worlds[seat] = saved
+		atlas["tiles"]["1:0"] = occupied
+		atlas["seats"]["1"]["claims"]["0:0"] = {"tile": "1:-1", "start": now, "remaining": 40.0}
+		var old_save := {"version": 1, "map": atlas, "worlds": worlds}
+		if source == "embedded":
+			old_save["frontier"] = legacy
+		_write_json(path, old_save)
+	var port := 32000 + randi_range(0, 9000)
+	root.add_child(host)
+	var started := host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"])
+	_expect(started == OK, "Le serveur charge l’ancienne sauvegarde %s" % source)
+	if started != OK:
+		host.free()
+		_remove_save(folder)
+		return
+	var client := Session.new()
+	root.add_child(client)
+	client.join("127.0.0.1", port, 1, "forme-une")
+	await _wait(func() -> bool: return client.state == "connected")
+	_expect(client.state == "connected", "Un client peut rejoindre la vallée migrée")
+	var migrated := client.territory_map
+	_expect(_tile_seat(migrated, "1:0" if standalone else "1:1") == "1", "Le premier avant-poste rejoint la case libre attendue")
+	_expect(_tile_seat(migrated, "2:1") == "2", "Le second avant-poste appartient au siège 2")
+	if not standalone:
+		var plot: Dictionary = migrated.get("tiles", {}).get("1:0", {})
+		_expect(_tile_seat(migrated, "1:0") == "2" and plot.get("building") == "scierie" and plot.get("level") == 1,
+			"Le bâtiment déjà présent reste au siège 2")
+		_expect(not migrated.get("tiles", {}).has("1:-1"), "Une case en cours de rattachement reste réservée")
+	var strategy: Dictionary = client.snapshot.get("strategy", {})
+	_expect(client.get("frontier") == null and not strategy.has("frontier") and not strategy.has("frontier_harvest"),
+		"Le client reçoit la carte et une sauvegarde débarrassée de l’ancien registre")
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	_expect(saved.get("version") == 2 and not saved.has("frontier"), "La carte migrée est enregistrée en version 2")
+	client.free()
+	host.free()
+	host = TestHost.new()
+	root.add_child(host)
+	_expect(host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"]) == OK, "La sauvegarde migrée est relue")
+	var reopened: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	_expect(reopened == saved, "La relance n’applique pas une seconde migration")
+	host.free()
+	_remove_save(folder)
+
+
+func _tile_seat(atlas: Dictionary, id: String) -> String:
+	var city: String = atlas.get("tiles", {}).get(id, {}).get("city", "")
+	return atlas.get("cities", {}).get(city, {}).get("seat", "")
+
+
+func _write_json(path: String, data: Dictionary) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	_expect(file != null, "Le test peut écrire " + path.get_file())
+	if file != null:
+		file.store_string(JSON.stringify(data))
+		file.close()
 
 
 func _expect(condition: bool, message: String) -> void:

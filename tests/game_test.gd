@@ -565,7 +565,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	var neighbor := {"seat": 1, "online": true, "level": 1}
 	var report := {"finished": [], "rivals": []}
 	seat_world.population = 11
-	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, {})
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
 	_press(game, "Population")
 	_expect(_find_label(game, "11 habitants") != null and _find_label(game, "20 places de logement") != null,
 		"La fiche Population affiche la cité du joueur connecté")
@@ -573,7 +573,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_expect(valley.orders == [["release_worker", ["serre"]]] and game.world.worker_assignments()["serre"] == 2,
 		"Le retrait passe par la vallée et attend la réponse du serveur")
 	var release_result := Actions.perform(seat_world, "release_worker", ["serre"])
-	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, release_result)
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, release_result)
 	_expect(release_result.get("ok", false) and _find_label(game, "−2 vivres/h") != null,
 		"La réponse du serveur actualise la production et le solde de la cité")
 	_press_worker(game, "Ajouter_serre")
@@ -581,10 +581,10 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 		and game.world.worker_assignments()["serre"] == 1,
 		"L’affectation utilise le même chemin serveur")
 	var assign_result := Actions.perform(seat_world, "assign_worker", ["serre"])
-	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, assign_result)
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, assign_result)
 	_press_worker(game, "Ajouter_serre")
 	var refusal_result := Actions.perform(seat_world, "assign_worker", ["serre"])
-	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, refusal_result)
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, refusal_result)
 	_expect(not refusal_result.get("ok", true) and _find_label(game, "Tous les postes sont occupés.") != null,
 		"Le refus d’un ordre d’affectation en vallée apparaît dans la fiche")
 	valley.orders.clear()
@@ -628,7 +628,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	game._choose_atlas_location("2:4")
 	_press(game, "Rattacher à Lunargent")
 	var refusal := "Cette parcelle vient d’être réservée."
-	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, {"ok": false, "message": refusal})
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": false, "message": refusal})
 	_expect(_find_label(game, refusal) != null, "Le refus exact du serveur apparaît dans la fiche")
 	game._choose_atlas_location("2:1")
 	_press(game, "Construire · Ferme")
@@ -654,17 +654,17 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	var refreshed := atlas.duplicate(true)
 	refreshed["cities"]["-1:1"]["name"] = "Bourg de la Source agrandi"
 	game._choose_atlas_location("-1:1")
-	valley._deliver(seat_world.snapshot(), neighbor, {}, refreshed, report, {})
+	valley._deliver(seat_world.snapshot(), neighbor, refreshed, report, {})
 	_expect(game._sheet_title.text == "Bourg de la Source agrandi" and game._hex_map == atlas_view,
 		"Un changement chez l’alliée actualise la fiche et conserve la caméra")
 	var ally_sheet: VBoxContainer = game._options
 	var tick := refreshed.duplicate(true)
 	tick["cities"]["-1:1"]["food"] = 91.0
-	valley._deliver(seat_world.snapshot(), neighbor, {}, tick, report, {})
+	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {})
 	_expect(game._options == ally_sheet and _find_label(game, "24 habitants · 91 vivres en réserve") != null,
 		"Un rafraîchissement du grenier met à jour la fiche sans remplacer ses contrôles")
 	_press(game, "Fermer")
-	valley._deliver(seat_world.snapshot(), neighbor, {}, tick, report, {"ok": false, "message": refusal})
+	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {"ok": false, "message": refusal})
 	_expect(_find_label(game, refusal) != null, "Le refus reste visible lorsque la fiche est fermée avant la réponse")
 	_press(game, "Votre vallée")
 	_press(game, "Revenir à la partie solo")
