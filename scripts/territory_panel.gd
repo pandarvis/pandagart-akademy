@@ -13,6 +13,7 @@ var _settlement_id := ""
 var _settlement_title: Label
 var _settlement_kind: Label
 var _settlement_feedback: Label
+var _caravan_notice: Label
 var _settlement_cell: Button
 var _rename: Button
 var _rename_row: HBoxContainer
@@ -76,6 +77,9 @@ func mount_settlement() -> void:
 	_rename_row.hide()
 	_settlement_feedback = Ui.label("", 14, Ui.MOSS)
 	layout.add_child(_settlement_feedback)
+	_caravan_notice = Ui.label("", 14, Ui.MOSS, false, true)
+	_caravan_notice.hide()
+	layout.add_child(_caravan_notice)
 
 	_settlement_scroll = ScrollContainer.new()
 	_settlement_scroll.name = "ContenuBourg"
@@ -87,6 +91,11 @@ func mount_settlement() -> void:
 
 func settlement_open() -> bool:
 	return _settlement_view.visible
+
+
+func show_caravan_notice(message: String) -> void:
+	_caravan_notice.text = message
+	_caravan_notice.visible = not message.is_empty()
 
 
 func fit_keyboard(height: int) -> void:
@@ -134,7 +143,10 @@ func present_settlement(id: String, keep_scroll: bool) -> void:
 	_settlement_scroll.set_deferred("scroll_vertical", old_scroll)
 	if not mine:
 		_settlement_body.add_child(Ui.label("%s habitants" % int(city["population"]), 18))
-		_settlement_body.add_child(Ui.label("Lecture seule", 14, Ui.MUTED))
+		if not capital and _game._remote_play and _game._valley.state == "connected":
+			_game._add_caravan_button(_settlement_body, id)
+		else:
+			_settlement_body.add_child(Ui.label("Lecture seule", 14, Ui.MUTED))
 		return
 
 	var world: World = _game.world
@@ -510,6 +522,8 @@ func _show_ally(id: String, terrain: String, plot: Dictionary, owner: Dictionary
 	_game._heading(owner["name"] if is_city else Map.title(id), "%s · %s" % [terrain, status])
 	_game._options.add_child(Ui.label("Lecture seule", 14, Ui.MUTED))
 	if is_city:
+		if id != capital and _game._remote_play and _game._valley.state == "connected":
+			_game._add_caravan_button(_game._options, id)
 		var census := Ui.label("", 15, Ui.TEXT)
 		_game._options.add_child(census)
 		_game._live_updates.append(func() -> void:

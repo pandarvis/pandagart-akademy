@@ -15,9 +15,12 @@ const HexAtlas = preload("res://scripts/hex_atlas.gd")
 const Territory = preload("res://scripts/territory.gd")
 const TerritoryPanel = preload("res://scripts/territory_panel.gd")
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
+const HexMap = preload("res://scripts/territory_map.gd")
 
 const TABS := {"cité": "Cité", "territoires": "Territoires", "marché": "Marché", "expéditions": "Expéditions", "chronique": "Chronique"}
 const BUILDING_ICONS := {"futaie": "bois", "serre": "herbes", "atelier": "atelier", "academie": "academie"}
+const CARAVAN_ARRIVAL_TITLE := "Caravane arrivée · "
+const CARAVAN_DELIVERY_PREFIX := "Livraison depuis "
 
 var save_folder := "user://"
 var demo_city := false
@@ -47,6 +50,7 @@ var _remote_play := false
 var _valley_address := ""
 var _valley_code := ""
 var _valley_seat := 1
+var _valley_reconnecting := false
 var _remote_feedback := ""
 var _order_failed := false
 var _ally_summary: Dictionary = {}
@@ -54,6 +58,20 @@ var _remote_territory: Dictionary = {}
 var _valley_renames: Array[Dictionary] = []
 var _atlas_selected := ""
 var _atlas_cell_only := false
+var _caravans: Array = []
+var _caravan_snapshot_tick := 0
+var _caravan_countdowns: Dictionary = {}
+var _caravan_open := false
+var _caravan_destination := ""
+var _caravan_cargo: Dictionary = {}
+var _caravan_id := ""
+var _caravan_manifest: Array = []
+var _caravan_waiting := false
+var _caravan_retry := false
+var _caravan_result: Dictionary = {}
+var _caravan_transport_error := ""
+var _caravan_arrivals: Array[String] = []
+var _caravan_arrival_until := 0
 
 var _frame: MarginContainer
 var _stage: Control
@@ -86,6 +104,12 @@ var _activity_progress: ProgressBar
 var _activity_open: Button
 var _reset_map: Button
 var _status: Label
+var _caravan_notice: PanelContainer
+var _caravan_notice_text: Label
+var _caravan_footer: VBoxContainer
+var _caravan_total: Label
+var _caravan_submit: Button
+var _caravan_feedback: Label
 var _scroll: ScrollContainer
 var _options: VBoxContainer
 var _summary: PanelContainer
@@ -139,6 +163,7 @@ func _process(delta: float) -> void:
 	_clock = 0.0
 	if _remote_play:
 		_valley.refresh()
+		_update_caravan_time()
 		return
 	var report := _advance_world(_timestamp())
 	if not report["finished"].is_empty() or not report["rivals"].is_empty():
@@ -151,9 +176,14 @@ func _process(delta: float) -> void:
 
 
 func _note_completion(report: Dictionary) -> void:
-	if not report["finished"].is_empty():
-		_latest_completion = report["finished"].back()["title"]
+	var finished: Array = report["finished"]
+	for index in range(finished.size() - 1, -1, -1):
+		var event: Dictionary = finished[index]
+		if _remote_play and _is_caravan_arrival(event):
+			continue
+		_latest_completion = event["title"]
 		_completion_until = world.now + 14
+		break
 
 
 func _notification(what: int) -> void:
@@ -224,6 +254,7 @@ func _start_valley_server() -> void:
 
 func _open_valley_panel() -> void:
 	_atlas_selected = ""
+	_caravan_open = false
 	_valley_panel = true
 	_render(false)
 
@@ -232,23 +263,33 @@ func _show_valley() -> void:
 	var connected := _valley.state == "connected"
 	_heading("Vallée à deux", "Cité %s · votre progression est enregistrée sur le serveur." % _valley_seat if connected
 		else "Rejoignez le serveur du foyer avec le code de votre cité.")
-	if connected:
-		var other := 3 - _valley_seat
+	if _remote_play and connected:
 		var presence := "En ligne" if _ally_summary.get("online", false) else "Hors connexion"
-		_entry("Cité alliée %s" % other, "%s · Académie niveau %s" % [presence, _ally_summary.get("level", 1)], "academie")
-	else:
+		var capital := _ally_capital()
+		_entry(_map_city_name(capital), "%s · Académie niveau %s" % [presence, _ally_summary.get("level", 1)], "academie")
+		_add_caravan_button(_options)
+	if _remote_play:
+		var message := _caravan_feedback_text()
+		if not message.is_empty():
+			var feedback := Ui.label(message, 14, Ui.MUTED if _caravan_waiting else Ui.ALERT)
+			Ui.single_line(feedback)
+			_options.add_child(feedback)
+		elif _caravan_result.get("ok", false):
+			_options.add_child(Ui.label("Envoi confirmé", 14, Ui.MOSS))
+		_show_caravans()
+	if not connected:
 		var connecting := _valley.state == "connecting"
 		var seats := Ui.row(8)
 		_options.add_child(seats)
 		for seat in [1, 2]:
 			var choose := Ui.button("Cité %s" % seat, _valley_seat == seat)
 			choose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			choose.disabled = connecting
+			choose.disabled = connecting or _remote_play
 			choose.pressed.connect(func() -> void:
 				_valley_seat = seat
 				_render(true))
 			seats.add_child(choose)
-		var address := _valley_field("Adresse du Mac mini", _valley_address, false, connecting)
+		var address := _valley_field("Adresse du Mac mini", _valley_address, false, connecting or _remote_play)
 		address.text_changed.connect(func(value: String) -> void: _valley_address = value)
 		var code := _valley_field("Code de la cité", _valley_code, true, connecting)
 		code.text_changed.connect(func(value: String) -> void: _valley_code = value)
@@ -299,6 +340,16 @@ func _join_valley() -> void:
 
 func _leave_valley() -> void:
 	_valley.leave()
+	_valley_reconnecting = false
+	_caravan_open = false
+	_caravan_waiting = false
+	_caravan_retry = false
+	_caravan_manifest = []
+	_caravan_result.clear()
+	_caravan_transport_error = ""
+	_caravan_arrivals.clear()
+	_caravan_arrival_until = 0
+	_caravans.clear()
 	_ally_summary.clear()
 	_remote_territory.clear()
 	_valley_renames.clear()
@@ -325,16 +376,22 @@ func _valley_status_changed() -> void:
 	if _built:
 		if _valley.state != "connected":
 			_territory_panel.finish_rename(false)
+			_valley_reconnecting = _remote_play
+			_caravan_waiting = false
+			_caravan_retry = not _caravan_manifest.is_empty()
 		_render(true)
 
 
 func _receive_valley(response: Dictionary) -> void:
 	var data: Dictionary = _valley.snapshot
 	var result: Dictionary = response["order"]
+	var caravan_result := not String(result.get("request_id", "")).is_empty()
 	var first := not _remote_play
+	var routes: Array = data.get("caravans", [])
 	var viewing_territory := view in ["territoires", "chronique"] or (view == "cité" and _inspect_visible
 		and selected_site == "academie" and academy_mode == "recherche")
-	var redraw := first or not result.is_empty() or (_valley_panel and _ally_summary != _valley.neighbor)
+	var redraw := first or _valley_reconnecting or not result.is_empty() or (_valley_panel and _ally_summary != _valley.neighbor)
+	redraw = redraw or (_valley_panel and _caravans != routes)
 	redraw = redraw or (viewing_territory and _territory_changed(_valley.territory_map))
 	for key in ["levels", "lots", "lot_levels", "jobs", "rivals", "chronicle"]:
 		redraw = redraw or world.get(key) != data.get(key)
@@ -352,6 +409,7 @@ func _receive_valley(response: Dictionary) -> void:
 	redraw = redraw or previous_strategy != incoming_strategy or previous_battle.is_empty() != incoming_battle.is_empty() \
 		or previous_battle.has("report") != incoming_battle.has("report")
 	var target := World.new(_timestamp()) if first else world
+	var previous_chronicle := world.chronicle.duplicate()
 	if not target.restore(data):
 		_valley.leave()
 		_valley.message = "La vallée a envoyé une sauvegarde illisible."
@@ -364,6 +422,9 @@ func _receive_valley(response: Dictionary) -> void:
 	_remote_territory = _valley.territory_map.duplicate()
 	target.bind_deposit_map(_remote_territory, str(_valley_seat))
 	Strategy.ensure(target)
+	_caravans = routes.duplicate(true)
+	_caravan_snapshot_tick = Time.get_ticks_msec()
+	_valley_reconnecting = false
 	if first:
 		_save()
 		_remote_play = true
@@ -376,15 +437,342 @@ func _receive_valley(response: Dictionary) -> void:
 		_select_view("cité")
 		_hex_camera = Vector3.ZERO
 	else:
+		_note_caravan_arrivals(previous_chronicle)
 		_note_completion(response["report"])
-		if not result.is_empty():
+		var followed_caravan := caravan_result and _finish_caravan(result)
+		if not caravan_result and not result.is_empty():
 			_order_failed = not result.get("ok", false)
 			_feedback = result.get("message", "Cet ordre n’est plus disponible." if _order_failed else _remote_feedback)
 			_territory_panel.finish_rename(not _order_failed)
 		if redraw:
-			_render(true)
+			_render(not followed_caravan)
 		else:
 			_update_live()
+	if _caravan_retry and _valley.state == "connected" and not _valley.busy:
+		_caravan_retry = false
+		_send_caravan()
+
+
+func _ally_capital() -> String:
+	return _remote_territory["seats"][str(3 - _valley_seat)]["capital"]
+
+
+func _map_city_name(id: String) -> String:
+	return _remote_territory["cities"].get(id, {}).get("name", id)
+
+
+func _add_caravan_button(parent: Container, destination := "") -> void:
+	var button := Ui.button("Envoyer une caravane", true)
+	button.pressed.connect(_open_caravan.bind(destination))
+	parent.add_child(button)
+
+
+func _open_caravan(destination: String) -> void:
+	if not _remote_play or _valley.state != "connected":
+		return
+	var resume: bool = (not _caravan_cargo.is_empty() and not _caravan_result.get("ok", true)
+		and (destination.is_empty() or destination == _caravan_destination))
+	if _caravan_manifest.is_empty() and not resume:
+		_caravan_id = Crypto.new().generate_random_bytes(16).hex_encode()
+		_caravan_destination = _ally_capital() if destination.is_empty() else destination
+		_caravan_cargo.clear()
+		_caravan_result.clear()
+		_caravan_transport_error = ""
+	_caravan_open = true
+	_render(false)
+
+
+func _show_caravan() -> void:
+	_sheet_title.text = "Envoyer une caravane"
+	var capital := _ally_capital()
+	var allied_seat := str(3 - _valley_seat)
+	var cities: Dictionary = _remote_territory["cities"]
+	var destinations: Array[String] = [capital]
+	var bourgs: Array[String] = []
+	for id: String in cities:
+		if id != capital and cities[id]["seat"] == allied_seat:
+			bourgs.append(id)
+	bourgs.sort_custom(func(a: String, b: String) -> bool:
+		return String(cities[a]["name"]).naturalnocasecmp_to(cities[b]["name"]) < 0)
+	destinations.append_array(bourgs)
+	if _caravan_destination not in destinations:
+		if _caravan_manifest.is_empty():
+			_edit_caravan()
+			_caravan_destination = capital
+		else:
+			destinations.append(_caravan_destination)
+
+	var picker := OptionButton.new()
+	picker.name = "DestinationCaravane"
+	picker.accessibility_name = "Destination de la caravane"
+	picker.custom_minimum_size.y = 46
+	picker.fit_to_longest_item = false
+	picker.clip_text = true
+	for id in destinations:
+		picker.add_item(_map_city_name(id) + (" · Capitale" if id == capital else ""))
+	picker.select(destinations.find(_caravan_destination))
+	picker.item_selected.connect(func(index: int) -> void: _choose_caravan_destination(destinations[index]))
+	_options.add_child(picker)
+	_live_updates.append(func() -> void: picker.disabled = not _caravan_manifest.is_empty())
+
+	var origin: String = _remote_territory["seats"][_territory_seat()]["capital"]
+	var distance := HexMap.distance(HexMap.coordinates(origin), HexMap.coordinates(_caravan_destination))
+	var duration := Valley.CARAVAN_BASE_SECONDS + distance * Valley.CARAVAN_SECONDS_PER_HEX
+	_options.add_child(Ui.label("Trajet estimé · " + _duration(duration), 14, Ui.GOLD))
+	if _caravan_destination != capital:
+		var reserve := Ui.label("", 14, Ui.MOSS, false, true)
+		_options.add_child(reserve)
+		var bourg := _caravan_destination
+		_live_updates.append(func() -> void:
+			reserve.text = _caravan_food_reserve(bourg)
+			reserve.visible = not reserve.text.is_empty())
+		_add_caravan_resource("vivres")
+	else:
+		_add_caravan_resource("bois")
+		_add_caravan_resource("vivres")
+		for resource: String in world.resources:
+			if resource not in ["bois", "vivres"]:
+				_add_caravan_resource(resource)
+
+
+func _choose_caravan_destination(destination: String) -> void:
+	if not _caravan_manifest.is_empty() or destination == _caravan_destination:
+		return
+	_edit_caravan()
+	_caravan_destination = destination
+	if destination != _ally_capital():
+		var food: int = _caravan_cargo.get("vivres", 0)
+		_caravan_cargo.clear()
+		if food > 0:
+			_caravan_cargo["vivres"] = food
+	_render(false)
+
+
+func _caravan_food_reserve(id: String) -> String:
+	var city: Dictionary = _remote_territory["cities"].get(id, {})
+	if not city.has("food"):
+		return ""
+	var data := Territory.seat_view(_remote_territory, str(3 - _valley_seat))
+	var food := Territory.food(world, id, data)
+	if not food.has("balance"):
+		return ""
+	var stock := float(city["food"])
+	var balance := float(food["balance"])
+	if balance >= 0.0:
+		return "Les réserves de %s se maintiennent" % city["name"]
+	var hours := _decimal(snappedf(stock / -balance, 0.1))
+	var caption: String = city["name"]
+	var subject := "Le " + caption if caption.begins_with("Bourg ") else caption
+	return "%s a %s h de vivres" % [subject, hours]
+
+
+func _add_caravan_resource(resource: String) -> void:
+	var row := Ui.row(4)
+	row.name = "Caravane_" + resource
+	_options.add_child(row)
+	var resource_name := world.resource_name(resource)
+	var title := Ui.label(resource_name, 14, Ui.TEXT, false, true)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(title)
+	var less := _caravan_step(row, "−", resource, -1)
+	var quantity := Ui.label("", 15, Ui.GOLD)
+	quantity.custom_minimum_size.x = 28
+	quantity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	quantity.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(quantity)
+	var more := _caravan_step(row, "+", resource, 1)
+	var ten := _caravan_step(row, "+10", resource, 10)
+	var twenty_five := _caravan_step(row, "+25", resource, 25)
+	_live_updates.append(func() -> void:
+		var amount: int = _caravan_cargo.get(resource, 0)
+		quantity.text = str(amount)
+		quantity.accessibility_name = "%s unités de %s" % [amount, resource_name.to_lower()]
+		var locked := not _caravan_manifest.is_empty()
+		less.disabled = locked or amount == 0
+		more.disabled = locked or _caravan_room(resource) == 0
+		ten.disabled = more.disabled
+		twenty_five.disabled = more.disabled)
+
+
+func _caravan_step(parent: Container, caption: String, resource: String, step: int) -> Button:
+	var button := Ui.button(caption)
+	button.custom_minimum_size.x = 44
+	button.add_theme_font_size_override("font_size", 14)
+	button.accessibility_name = "%s %s · %s" % [
+		"Retirer" if step < 0 else "Ajouter", absi(step), world.resource_name(resource)]
+	button.pressed.connect(_adjust_caravan_cargo.bind(resource, step))
+	parent.add_child(button)
+	return button
+
+
+func _caravan_load() -> int:
+	var total := 0
+	for amount: int in _caravan_cargo.values():
+		total += amount
+	return total
+
+
+func _caravan_room(resource: String) -> int:
+	var available := floori(float(world.resources[resource]) + 0.000001) - int(_caravan_cargo.get(resource, 0))
+	return maxi(0, mini(available, Valley.CARAVAN_CAPACITY - _caravan_load()))
+
+
+func _adjust_caravan_cargo(resource: String, step: int) -> void:
+	if not _caravan_manifest.is_empty():
+		return
+	var current: int = _caravan_cargo.get(resource, 0)
+	var amount := maxi(0, current + mini(step, _caravan_room(resource)))
+	if amount == current:
+		return
+	_edit_caravan()
+	if amount == 0:
+		_caravan_cargo.erase(resource)
+	else:
+		_caravan_cargo[resource] = amount
+	for update in _live_updates:
+		update.call()
+	_update_caravan_footer()
+
+
+func _edit_caravan() -> void:
+	if not _caravan_result.is_empty():
+		# Le serveur mémorise aussi les refus. Un autre chargement est une nouvelle demande.
+		_caravan_id = Crypto.new().generate_random_bytes(16).hex_encode()
+		_caravan_result.clear()
+	_caravan_transport_error = ""
+
+
+func _send_caravan() -> void:
+	if not _remote_play or _caravan_waiting or _caravan_cargo.is_empty():
+		return
+	var retry := not _caravan_manifest.is_empty()
+	if not retry:
+		_caravan_manifest = [_caravan_destination, _caravan_cargo.duplicate(), _caravan_id]
+	_caravan_waiting = true
+	_caravan_transport_error = ""
+	if not _valley.send_order("caravane", _caravan_manifest):
+		_caravan_waiting = false
+		if not retry:
+			_caravan_manifest = []
+		_caravan_transport_error = "L’envoi n’a pas abouti. Réessayez."
+	for update in _live_updates:
+		update.call()
+	_update_caravan_footer()
+
+
+func _finish_caravan(result: Dictionary) -> bool:
+	if _caravan_manifest.is_empty() or result["request_id"] != _caravan_id:
+		return false
+	_caravan_manifest = []
+	_caravan_waiting = false
+	_caravan_retry = false
+	_caravan_result = result
+	if not result.get("ok", false):
+		return false
+	_caravan_cargo.clear()
+	if not _caravan_open:
+		return false
+	_caravan_open = false
+	_atlas_selected = ""
+	_valley_panel = true
+	return true
+
+
+func _show_caravans() -> void:
+	_options.add_child(Ui.label("Caravanes en route", 25, Ui.TEXT, true))
+	if _caravans.is_empty():
+		_options.add_child(Ui.label("Aucune caravane en route", 14, Ui.MUTED))
+		return
+	var routes := _caravans.duplicate()
+	routes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["due_at"] < b["due_at"])
+	for route: Dictionary in routes:
+		var card := Ui.panel(Ui.box(Ui.HUD, Ui.EDGE, 10, 9, 6))
+		_options.add_child(card)
+		var row := Ui.row(8)
+		card.add_child(row)
+		var words := Ui.stack(2)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(words)
+		var direction := "Reçue" if int(route["to_seat"]) == _valley_seat else "Envoyée"
+		words.add_child(Ui.label("%s · %s" % [direction, _map_city_name(route["destination"])], 16, Ui.TEXT, false, true))
+		var goods := PackedStringArray()
+		var cargo: Dictionary = route["cargo"]
+		for resource: String in cargo:
+			goods.append("%s %s" % [int(cargo[resource]), world.resource_name(resource).to_lower()])
+		words.add_child(Ui.label(", ".join(goods), 14, Ui.MUTED, false, true))
+		var clock := Ui.label("", 14, Ui.GOLD)
+		clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(clock)
+		_caravan_countdowns[clock] = int(route["due_at"])
+
+
+func _note_caravan_arrivals(previous: Array) -> void:
+	var received_titles := {}
+	for city: Dictionary in _remote_territory["cities"].values():
+		if city["seat"] == _territory_seat():
+			received_titles[CARAVAN_ARRIVAL_TITLE + String(city["name"])] = true
+	for entry: Dictionary in world.chronicle:
+		if previous.has(entry):
+			previous.erase(entry)
+			continue
+		if not received_titles.has(entry["title"]) or not _is_caravan_arrival(entry):
+			continue
+		var detail: String = entry["detail"]
+		var split := detail.rsplit(" · ", true, 1)
+		if split.size() != 2:
+			continue
+		var goods := PackedStringArray()
+		for item in split[1].trim_suffix(".").split(", "):
+			var amount := item.split(" × ", false, 1)
+			if amount.size() == 2:
+				goods.append("%s %s" % [amount[0], amount[1].to_lower()])
+		if not goods.is_empty():
+			_caravan_arrivals.append("Caravane de %s arrivée : %s" % [
+				split[0].trim_prefix(CARAVAN_DELIVERY_PREFIX), ", ".join(goods)])
+
+
+func _is_caravan_arrival(event: Dictionary) -> bool:
+	return event.get("category") == "commerce" and String(event.get("title", "")).begins_with(CARAVAN_ARRIVAL_TITLE) \
+		and String(event.get("detail", "")).begins_with(CARAVAN_DELIVERY_PREFIX)
+
+
+func _update_caravan_time() -> void:
+	var ticks := Time.get_ticks_msec()
+	var server_now := world.now + floori((ticks - _caravan_snapshot_tick) / 1000.0)
+	for clock: Label in _caravan_countdowns:
+		var remaining: int = _caravan_countdowns[clock] - server_now
+		clock.text = _duration(remaining)
+	if ticks >= _caravan_arrival_until:
+		var notice := ""
+		if not _caravan_arrivals.is_empty():
+			notice = _caravan_arrivals.pop_front()
+			_caravan_arrival_until = ticks + 8000
+		_caravan_notice_text.text = notice
+		_caravan_notice.visible = not notice.is_empty()
+	_territory_panel.show_caravan_notice(_caravan_notice_text.text)
+
+
+func _caravan_feedback_text() -> String:
+	if _caravan_waiting:
+		return "Envoi en cours…"
+	if not _caravan_transport_error.is_empty():
+		return _caravan_transport_error
+	if not _caravan_result.get("ok", true):
+		return _caravan_result.get("message", "Cet envoi a été refusé.")
+	return ""
+
+
+func _update_caravan_footer() -> void:
+	if not _caravan_footer.visible:
+		return
+	_caravan_total.text = "%s / %s" % [_caravan_load(), Valley.CARAVAN_CAPACITY]
+	_caravan_total.accessibility_name = "Chargement · " + _caravan_total.text
+	_caravan_submit.disabled = _caravan_waiting or _valley.state != "connected" or _valley.busy or _caravan_cargo.is_empty()
+	_caravan_feedback.text = _caravan_feedback_text()
+	_caravan_feedback.visible = not _caravan_feedback.text.is_empty()
+	_caravan_feedback.add_theme_color_override("font_color", Ui.MUTED if _caravan_waiting else Ui.ALERT)
+	Ui.single_line(_caravan_feedback)
 
 
 func _note_valley_renames(atlas: Dictionary, timestamp: int) -> void:
@@ -477,6 +865,13 @@ func _build_shell() -> void:
 	_status = Ui.label("Ville de démonstration" if demo_city else "", 12, Ui.MUTED if demo_city else Ui.ALERT, false, true)
 	shell.add_child(_status)
 
+	_caravan_notice = Ui.panel(Ui.box(Color("#233b38f6"), Color("#648771"), 11, 9, 6))
+	_caravan_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_caravan_notice.hide()
+	shell.add_child(_caravan_notice)
+	_caravan_notice_text = Ui.label("", 14, Ui.MOSS, false, true)
+	_caravan_notice.add_child(_caravan_notice_text)
+
 	_summary = Ui.panel(Ui.box(Color("#233b38f6"), Color("#648771"), 11, 9, 4))
 	_summary.visible = false
 	shell.add_child(_summary)
@@ -539,6 +934,21 @@ func _build_shell() -> void:
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.follow_focus = true
 	sheet_content.add_child(_scroll)
+	_caravan_footer = Ui.stack(4)
+	_caravan_footer.hide()
+	sheet_content.add_child(_caravan_footer)
+	var caravan_actions := Ui.row(8)
+	_caravan_footer.add_child(caravan_actions)
+	_caravan_total = Ui.label("", 17, Ui.GOLD)
+	_caravan_total.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	caravan_actions.add_child(_caravan_total)
+	_caravan_submit = Ui.button("Envoyer", true)
+	_caravan_submit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_caravan_submit.pressed.connect(_send_caravan)
+	caravan_actions.add_child(_caravan_submit)
+	_caravan_feedback = Ui.label("", 14, Ui.ALERT)
+	_caravan_feedback.hide()
+	_caravan_footer.add_child(_caravan_feedback)
 	_population_feedback = Ui.label("", 14, Ui.ALERT, false, true)
 	_population_feedback.hide()
 	sheet_content.add_child(_population_feedback)
@@ -675,6 +1085,7 @@ func _select_view(next: String) -> void:
 		return
 	strategy_panels.close_hero_gallery()
 	view = next
+	_caravan_open = false
 	if view == "chronique":
 		_recap_read = true
 	_inspect_visible = false
@@ -690,6 +1101,10 @@ func _dismiss_details() -> void:
 		_resource_open = ""
 		_render(false)
 	elif view == "territoires":
+		if _caravan_open:
+			_caravan_open = false
+			_render(false)
+			return
 		_atlas_selected = ""
 		_valley_panel = false
 		_feedback = ""
@@ -712,16 +1127,20 @@ func _render(keep_scroll: bool) -> void:
 	var had_sheet := _sheet.visible
 	var old_scroll := _scroll.scroll_vertical if keep_scroll else 0
 	_live_updates.clear()
+	_caravan_countdowns.clear()
 	_update_stage()
 
+	var composing := view == "territoires" and _caravan_open and _resource_open.is_empty()
+	_sheet_title.add_theme_font_size_override("font_size", 30 if composing else 34)
 	var settlement := ""
-	if view == "territoires" and not _atlas_cell_only and not _valley_panel and _resource_open.is_empty():
+	if view == "territoires" and not composing and not _atlas_cell_only and not _valley_panel and _resource_open.is_empty():
 		if _territory_map()["cities"].has(_atlas_selected):
 			settlement = _atlas_selected
 	_territory_panel.present_settlement(settlement, keep_scroll)
 	_frame.visible = settlement.is_empty()
+	_caravan_footer.visible = composing
 	_sheet.present(not _resource_open.is_empty() or (view == "cité" and _inspect_visible)
-		or (view == "territoires" and settlement.is_empty() and (_valley_panel or not _atlas_selected.is_empty()))
+		or (view == "territoires" and settlement.is_empty() and (composing or _valley_panel or not _atlas_selected.is_empty()))
 		or view in ["marché", "expéditions", "chronique"])
 	if _sheet.visible:
 		if _options != null:
@@ -768,7 +1187,7 @@ func _detail_context() -> String:
 		return _resource_open
 	match view:
 		"cité": return selected_site + "/" + academy_mode
-		"territoires": return "vallée" if _valley_panel else _atlas_selected
+		"territoires": return "caravane" if _caravan_open else ("vallée" if _valley_panel else _atlas_selected)
 		"marché": return view + "/" + strategy_panels.market_city
 		"expéditions": return view + "/" + selected_expedition
 	return view
@@ -1162,7 +1581,7 @@ func _capital_name() -> String:
 
 
 func _choose_atlas_location(id: String) -> void:
-	if _valley_panel:
+	if _valley_panel or _caravan_open:
 		return
 	_atlas_selected = id
 	_atlas_cell_only = false
@@ -1172,6 +1591,7 @@ func _choose_atlas_location(id: String) -> void:
 
 func _open_deposit_cell(id: String) -> void:
 	_resource_open = ""
+	_caravan_open = false
 	_valley_panel = false
 	_atlas_selected = id
 	_atlas_cell_only = true
@@ -1185,6 +1605,9 @@ func _open_deposit_cell(id: String) -> void:
 
 
 func _show_atlas_selection() -> void:
+	if _caravan_open:
+		_show_caravan()
+		return
 	if _valley_panel:
 		_show_valley()
 		return
@@ -1620,6 +2043,7 @@ func _update_live() -> void:
 			return
 	if is_instance_valid(_hex_map):
 		_hex_map.sync(_territory_map(), _territory_seat(), _atlas_selected)
+		_hex_map.sync_caravans(_caravans)
 	var has_essences := false
 	for id in _stock_labels:
 		if id == "population":
@@ -1651,6 +2075,8 @@ func _update_live() -> void:
 		_status.text = "Sauvegarde précédente récupérée" if store.recovered else "Sauvegarde locale indisponible"
 	for update in _live_updates:
 		update.call()
+	_update_caravan_footer()
+	_update_caravan_time()
 	_update_activity()
 
 

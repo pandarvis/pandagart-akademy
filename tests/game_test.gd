@@ -296,6 +296,7 @@ func _run() -> void:
 	await _verify_bourg_sheet(bourg_folder, screenshot_dir)
 	var valley_folder := _test_folder.path_join("vallee")
 	await _verify_valley_territory_game(valley_folder, screenshot_dir)
+	await _verify_valley_caravans(valley_folder, screenshot_dir)
 	var plan_folder := _test_folder.path_join("plan-complet")
 	await _verify_finished_city(plan_folder, screenshot_dir)
 	await _verify_city_palettes(plan_folder, screenshot_dir)
@@ -1222,6 +1223,189 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_expect(_find_button(game, "Rattacher à Pandagart") != null, "Quitter la vallée restaure les actions de la carte solo")
 	game.free()
 	root.content_scale_aspect = aspect
+
+
+func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
+	var canvas := root.content_scale_size
+	var window := root.size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	game._valley.free()
+	var valley := RecordingValley.new()
+	game.add_child(valley)
+	game._valley = valley
+	valley.updated.connect(game._receive_valley)
+	valley.status_changed.connect(game._valley_status_changed)
+	_press(game, "Territoires")
+	_press(game, "Jouer à deux")
+	_expect(_find_button(game, "Envoyer une caravane") == null
+		and _find_label(game, "Caravanes en route") == null, "Les caravanes entre alliées sont absentes du solo")
+
+	var city := World.new(game.world.now)
+	Strategy.ensure(city)
+	city.resources["bois"] = 150.0
+	city.resources["vivres"] = 150.0
+	var atlas := Territory.new_map(city.now, true)
+	atlas["cities"]["1:1"] = atlas["cities"]["2:2"].duplicate()
+	atlas["cities"]["1:1"].merge({"name": "Bourg du Gué", "population": 10, "food": 19.6}, true)
+	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
+	var neighbor := {"seat": 2, "online": true, "level": 1}
+	var report := {"finished": [], "rivals": []}
+	valley.state = "connecting"
+	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
+	_press(game, "Territoires")
+	_press(game, "Votre vallée")
+	var compose := _find_button(game, "Envoyer une caravane")
+	_expect(compose != null, "Votre vallée ouvre l’envoi à l’alliée")
+	if compose == null:
+		game.free()
+		root.content_scale_size = canvas
+		root.size = window
+		return
+	compose.pressed.emit()
+	var destinations := game.find_child("DestinationCaravane", true, false) as OptionButton
+	_expect(destinations != null and destinations.item_count == 2
+		and destinations.get_item_text(0).contains("Lunargent")
+		and destinations.get_item_text(1).contains("Bourg du Gué"),
+		"L’envoi propose la capitale et le bourg alliés")
+	if destinations != null and destinations.item_count == 2:
+		destinations.item_selected.emit(1)
+		_expect(game.find_child("Caravane_bois", true, false) == null,
+			"Choisir le bourg retire les sélecteurs des autres ressources")
+		destinations = game.find_child("DestinationCaravane", true, false) as OptionButton
+		destinations.item_selected.emit(0)
+	await process_frame
+	await process_frame
+	_expect(game.get_viewport_rect().size == Vector2(390, 844)
+		and game.get_viewport_rect().encloses(game._sheet.surface.get_global_rect())
+		and game._options.get_combined_minimum_size().x <= game._scroll.size.x,
+		"L’envoi reste dans les limites du portrait 390 × 844")
+	if game.find_child("Caravane_bois", true, false) != null:
+		var wood: Node = game.find_child("Caravane_bois", true, false)
+		for i in range(3):
+			_press(wood, "+25")
+		var food: Node = game.find_child("Caravane_vivres", true, false)
+		_press(food, "+25")
+		var more_food := _find_button(food, "+10")
+		_expect(_find_label(game, "100 / 100") != null and more_food != null and more_food.disabled,
+			"Les raccourcis respectent le plafond commun de 100")
+		_press(food, "−")
+		_press(food, "+10")
+		_expect(_find_label(game, "100 / 100") != null, "Un raccourci se limite à la dernière place disponible")
+		await _capture(screenshot_dir, "mobile-caravane-envoi")
+		var submit := _find_button(game, "Envoyer")
+		_expect(submit != null and not submit.disabled, "Un chargement valide peut être envoyé")
+		if submit != null:
+			submit.pressed.emit()
+			submit.pressed.emit()
+			_expect(submit.disabled and valley.orders.size() == 1, "Le double appui ne lance qu’un ordre en attente")
+			if not valley.orders.is_empty():
+				var order: Array = valley.orders.front()
+				var request_id: String = order[1][2]
+				_expect(order[0] == "caravane" and order[1][0] == "2:2"
+					and order[1][1] == {"bois": 75, "vivres": 25} and not request_id.is_empty(),
+					"L’ordre contient la destination, le chargement entier et l’identifiant client")
+				valley.state = "failed"
+				valley.status_changed.emit()
+				_press(game, "Votre vallée")
+				valley.state = "connecting"
+				valley._deliver(city.snapshot(), neighbor, atlas, report, {})
+				_expect(valley.orders.size() == 2 and valley.orders.back() == order,
+					"La reconnexion réexpédie le même chargement avec le même identifiant")
+				var refusal := "Les ressources à la capitale sont insuffisantes."
+				valley._deliver(city.snapshot(), neighbor, atlas, report,
+					{"ok": false, "request_id": request_id, "message": refusal})
+				var feedback := _find_label(game, refusal)
+				_expect(feedback != null and feedback.autowrap_mode == TextServer.AUTOWRAP_OFF,
+					"Le refus du serveur apparaît sur une ligne après reconnexion")
+				_press(game, "Envoyer une caravane")
+				_expect(_find_label(game, refusal) != null, "Le formulaire reprend le chargement refusé")
+				_press(game, "Envoyer")
+				_expect(valley.orders.size() == 3 and valley.orders.back() == order,
+					"Un nouvel appui sur le même chargement réutilise la demande")
+				valley._deliver(city.snapshot(), neighbor, atlas, report,
+					{"ok": false, "request_id": request_id, "message": refusal})
+	else:
+		_expect(false, "Le formulaire de la capitale propose le bois")
+
+	_press(game, "Fermer")
+	_press(game, "Retour aux territoires")
+	game._choose_atlas_location("1:1")
+	_press(game, "Envoyer une caravane")
+	destinations = game.find_child("DestinationCaravane", true, false) as OptionButton
+	_expect(destinations != null and destinations.selected == 1
+		and _find_label(game, "Le Bourg du Gué a 3 h de vivres") != null
+		and _find_label(game, "Trajet estimé · 1 min 26 s") != null,
+		"La fiche du bourg présélectionne sa destination, son autonomie et sa durée")
+	_expect(game.find_child("Caravane_bois", true, false) == null
+		and game.find_child("Caravane_vivres", true, false) != null, "Un bourg reçoit uniquement les vivres")
+	await _capture(screenshot_dir, "mobile-caravane-bourg")
+	var incoming := {"request_id": "arrivee", "from_seat": 2, "to_seat": 1,
+		"origin": "2:2", "destination": "0:0", "cargo": {"bois": 30, "vivres": 20},
+		"started_at": city.now - 59, "due_at": city.now + 45}
+	var outgoing := {"request_id": "depart", "from_seat": 1, "to_seat": 2,
+		"origin": "0:0", "destination": "1:1", "cargo": {"vivres": 25},
+		"started_at": city.now - 24, "due_at": city.now + 62}
+	var data := city.snapshot()
+	data["caravans"] = [incoming, outgoing]
+	var food_row: Node = game.find_child("Caravane_vivres", true, false)
+	if food_row != null:
+		_press(food_row, "+25")
+		_press(game, "Envoyer")
+	var send := valley.orders.back() as Array if not valley.orders.is_empty() else []
+	if send.size() == 2 and send[0] == "caravane" and send[1][0] == "1:1":
+		outgoing["request_id"] = send[1][2]
+		_expect(send[1][1] == {"vivres": 25} and outgoing["request_id"] != valley.orders.front()[1][2],
+			"Un nouvel envoi au bourg possède son propre identifiant")
+		valley._deliver(data, neighbor, atlas, report, {"ok": true, "request_id": outgoing["request_id"],
+			"message": "Caravane en route vers Bourg du Gué.", "due_at": outgoing["due_at"]})
+	else:
+		_expect(false, "Le bourg peut recevoir un nouvel envoi")
+		_press(game, "Fermer")
+		_press(game, "Fermer")
+		_press(game, "Votre vallée")
+		valley._deliver(data, neighbor, atlas, report, {})
+	_expect(_find_label(game, "Caravanes en route") != null
+		and _find_label(game, "Reçue · Pandagart") != null
+		and _find_label(game, "30 bois, 20 vivres") != null
+		and _find_label(game, "45 s") != null
+		and _find_label(game, "Envoyée · Bourg du Gué") != null,
+		"Le suivi montre les trajets reçus et envoyés, leur destination, leur contenu et leur échéance")
+	_expect(game._hex_map._caravan_destinations == {"0:0": true, "1:1": true},
+		"La carte indique les deux destinations")
+	await _capture(screenshot_dir, "mobile-caravanes-en-route")
+	_press(game, "Retour aux territoires")
+	await _capture(screenshot_dir, "mobile-caravane-carte")
+	_press(game, "Votre vallée")
+	city.now += 1
+	data = city.snapshot()
+	data["caravans"] = [incoming, outgoing]
+	valley._deliver(data, neighbor, atlas, report, {})
+	_expect(_find_label(game, "44 s") != null, "Le compte à rebours suit l’horloge du serveur")
+	city.now += 44
+	var arrival := city.record("commerce", "Caravane arrivée · Pandagart",
+		"Livraison depuis Lunargent · 30 × Bois, 20 × Vivres.")
+	data = city.snapshot()
+	data["caravans"] = [outgoing]
+	valley._deliver(data, neighbor, atlas, {"finished": [arrival], "rivals": []}, {})
+	_expect(_find_label(game, "Caravane de Lunargent arrivée : 30 bois, 20 vivres") != null
+		and _find_label(game, "Reçue · Pandagart") == null,
+		"L’arrivée retire le trajet et prévient le destinataire")
+	await _capture(screenshot_dir, "mobile-caravane-arrivee")
+	city.now += 17
+	var delivered := city.record("commerce", "Caravane arrivée · Bourg du Gué",
+		"Livraison depuis Pandagart · 25 × Vivres.")
+	valley._deliver(city.snapshot(), neighbor, atlas, {"finished": [delivered], "rivals": []}, {})
+	_press(game, "Chronique")
+	_expect(game._caravan_arrivals.is_empty() and _find_label(game, "Caravane arrivée · Bourg du Gué") != null,
+		"L’expéditeur retrouve la livraison dans la chronique sans notification")
+	game.free()
+	root.content_scale_size = canvas
+	root.size = window
 
 
 func _map_gestures(game: Control) -> void:
