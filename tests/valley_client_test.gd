@@ -41,11 +41,12 @@ func _run() -> void:
 		_finish("Le chantier de la cité %s n’est pas confirmé par le serveur." % seat)
 		return
 	_press(game, "Territoires")
-	if seat == 1:
-		(game.find_child("Carte_futaies_basses", true, false) as Button).pressed.emit()
-		_press(game, "Installer un avant-poste")
-	if not await _wait(func() -> bool: return game._remote_frontier.get("claims", {}).get("futaies_basses", {}).get("owner") == "1"):
-		_finish("Le client %s ne voit pas l’avant-poste partagé." % seat)
+	var shared_claim := _shared_claim.bind(game)
+	if seat == 1 and not shared_claim.call():
+		game._choose_atlas_location("1:0")
+		_press(game, "Rattacher à Pandagart")
+	if not await _wait(shared_claim):
+		_finish("Le client %s ne voit pas le rattachement partagé du Bois des Lanternes." % seat)
 		return
 	# Give both clients time to receive the shared state.
 	await create_timer(1.2).timeout
@@ -61,6 +62,14 @@ func _run() -> void:
 	DirAccess.remove_absolute(folder)
 	print("OK — cité ", seat, " · connexion, chantier ", target, ", territoire partagé et retour au solo")
 	quit(0)
+
+
+func _shared_claim(game: Control) -> bool:
+	var atlas: Dictionary = game._valley.territory_map
+	var seat: Dictionary = atlas.get("seats", {}).get("1", {})
+	var claim: Dictionary = seat.get("claims", {}).get("0:0", {})
+	var tile: Dictionary = atlas.get("tiles", {}).get("1:0", {})
+	return claim.get("tile") == "1:0" or tile.get("city") == "0:0"
 
 
 func _press(node: Node, caption: String) -> void:

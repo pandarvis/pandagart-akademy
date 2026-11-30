@@ -6,6 +6,15 @@ const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
+const HexAtlas = preload("res://scripts/hex_atlas.gd")
+const HexMap = preload("res://scripts/territory_map.gd")
+
+class RecordingValley extends "res://scripts/valley_session.gd":
+	var orders: Array = []
+
+	func send_order(command: String, parameters: Array) -> bool:
+		orders.append([command, parameters])
+		return true
 
 var _failures := 0
 var _test_folder := "user://game-test-%s" % Time.get_ticks_usec()
@@ -271,11 +280,13 @@ func _run() -> void:
 	await _verify_expansion_session(expansion_folder, screenshot_dir)
 	var territory_folder := _test_folder.path_join("territoires")
 	await _verify_territory_game(territory_folder, screenshot_dir)
+	var valley_folder := _test_folder.path_join("vallee")
+	await _verify_valley_territory_game(valley_folder, screenshot_dir)
 	var plan_folder := _test_folder.path_join("plan-complet")
 	await _verify_finished_city(plan_folder, screenshot_dir)
 	await _verify_city_palettes(plan_folder, screenshot_dir)
 
-	for folder in [expansion_folder, sample_folder, plan_folder, territory_folder, _test_folder]:
+	for folder in [expansion_folder, sample_folder, plan_folder, territory_folder, valley_folder, _test_folder]:
 		for file in ["a.json", "b.json"]:
 			DirAccess.remove_absolute(folder.path_join(file))
 		DirAccess.remove_absolute(folder)
@@ -427,6 +438,129 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 			"La fiche de bourg tient dans le format portrait compact")
 		await _capture(screenshot_dir, "mobile-bourg-compact")
 	game.free()
+
+
+func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> void:
+	var aspect := root.content_scale_aspect
+	if not screenshot_dir.is_empty():
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+		root.size = Vector2i(390, 844)
+		await process_frame
+	for script_name in ["world_atlas.gd", "region_map.gd"]:
+		_expect(not FileAccess.file_exists("res://scripts/" + script_name), "Ancienne carte retirée · " + script_name)
+		_expect(not FileAccess.get_file_as_string("res://scripts/game.gd").contains(script_name),
+			"Ancienne carte absente du client · " + script_name)
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	game._valley.free()
+	var valley := RecordingValley.new()
+	game.add_child(valley)
+	game._valley = valley
+	valley.updated.connect(game._receive_valley)
+	game._valley_seat = 2
+	var seat_world := World.new(game.world.now)
+	Strategy.ensure(seat_world)
+	seat_world.levels["academie"] = 2
+	var atlas := Territory.new_map(seat_world.now, true)
+	var cities: Dictionary = atlas["cities"]
+	var tiles: Dictionary = atlas["tiles"]
+	cities["-1:1"] = cities["0:0"].duplicate()
+	cities["-1:1"]["name"] = "Bourg de la Source"
+	tiles["-1:1"] = {"city": "-1:1", "building": "prevot", "level": 1}
+	cities["1:1"] = cities["2:2"].duplicate()
+	cities["1:1"]["name"] = "Bourg du Gué"
+	tiles["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
+	tiles["2:1"] = {"city": "2:2", "building": "", "level": 0}
+	tiles["3:1"] = {"city": "2:2", "building": "guet", "level": 1, "damaged": true}
+	valley.state = "connecting"
+	var neighbor := {"seat": 1, "online": true, "level": 1}
+	var report := {"finished": [], "rivals": []}
+	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, {})
+	_press(game, "Territoires")
+	await process_frame
+	var atlas_view := game.find_child("CarteHexagonale", true, false) as HexAtlas
+	_expect(atlas_view != null, "La vallée réutilise la carte hexagonale du solo")
+	if atlas_view == null:
+		game.free()
+		root.content_scale_aspect = aspect
+		return
+	var gold: Color = atlas_view._owner_color("0:0")
+	var jade: Color = atlas_view._owner_color("2:2")
+	_expect(gold != jade and atlas_view._owner_color("-1:1") == gold and atlas_view._owner_color("1:1") == jade,
+		"Les capitales et les bourgs héritent de la couleur fixe de leur siège")
+	var mine := _find_label(game, "Mes terres")
+	var ally := _find_label(game, "Terres de l’alliée")
+	var bots := _find_label(game, "Cités bots")
+	_expect(mine != null and mine.get_theme_color("font_color") == jade and ally != null
+		and ally.get_theme_color("font_color") == gold and bots != null,
+		"La légende présente les deux sièges du point de vue du siège 2 et les cités bots")
+	var features: Dictionary = atlas_view._features()
+	for id in HexMap.KINGDOMS:
+		_expect(features.has(id), "Cité bot sur la carte commune · " + HexMap.KINGDOMS[id][1])
+	_expect(features.get("2:2") == "academie" and features.get("1:1") == "bourg", "La deuxième capitale et son bourg sont visibles")
+	await _capture(screenshot_dir, "mobile-vallee-a-deux")
+	if not screenshot_dir.is_empty():
+		_map_gestures(game)
+		_press(game, "Recentrer")
+
+	game._choose_atlas_location("-1:1")
+	_expect(game._sheet_title.text == "Bourg de la Source" and _find_button(game, "Recherche") == null
+		and _find_button(game, "Envoyer 30 vivres") == null and _find_button(game, "Améliorer") == null,
+		"La fiche d’un bourg allié permet de le consulter sans y donner d’ordre")
+	game._choose_atlas_location("0:0")
+	_expect(_find_button(game, "Entrer dans la cité") == null and _find_button(game, "Financer la recherche") == null,
+		"La capitale alliée est en lecture seule")
+
+	game._choose_atlas_location("2:4")
+	_press(game, "Rattacher à Lunargent")
+	var refusal := "Cette parcelle vient d’être réservée."
+	valley._deliver(seat_world.snapshot(), neighbor, {}, atlas, report, {"ok": false, "message": refusal})
+	_expect(_find_label(game, refusal) != null, "Le refus exact du serveur apparaît dans la fiche")
+	game._choose_atlas_location("2:1")
+	_press(game, "Construire · Ferme")
+	game._choose_atlas_location("2:3")
+	_press(game, "Améliorer")
+	game._choose_atlas_location("3:1")
+	_press(game, "Réparer")
+	game._choose_atlas_location("1:1")
+	_press(game, "Recherche")
+	_expect(_find_label(game, "Depuis le grenier de Lunargent") != null, "Le ravitaillement part de la capitale du siège 2")
+	_press(game, "Envoyer 30 vivres")
+	game._choose_atlas_location("2:2")
+	_press(game, "Financer la recherche")
+	_expect(valley.orders == [
+		["territoire", ["claim", "2:4", "2:2"]], ["territoire", ["build", "2:1", "ferme"]],
+		["territoire", ["upgrade", "2:3"]], ["territoire", ["repair", "3:1"]],
+		["territoire", ["specialty", "1:1", "recherche"]], ["territoire", ["supply", "1:1"]],
+		["territoire", ["research"]],
+	], "Les sept actions de territoire appellent send_order avec leurs paramètres")
+	_expect(tiles["2:1"]["building"].is_empty() and atlas["seats"]["2"]["claims"].is_empty(),
+		"Les commandes du client ne modifient pas la carte du serveur")
+
+	var refreshed := atlas.duplicate(true)
+	refreshed["cities"]["-1:1"]["name"] = "Bourg de la Source agrandi"
+	game._choose_atlas_location("-1:1")
+	valley._deliver(seat_world.snapshot(), neighbor, {}, refreshed, report, {})
+	_expect(game._sheet_title.text == "Bourg de la Source agrandi" and game._hex_map == atlas_view,
+		"Un changement chez l’alliée actualise la fiche et conserve la caméra")
+	var ally_sheet: VBoxContainer = game._options
+	var tick := refreshed.duplicate(true)
+	tick["cities"]["-1:1"]["food"] = 91.0
+	valley._deliver(seat_world.snapshot(), neighbor, {}, tick, report, {})
+	_expect(game._options == ally_sheet and _find_label(game, "24 habitants · 91 vivres en réserve") != null,
+		"Un rafraîchissement du grenier met à jour la fiche sans remplacer ses contrôles")
+	_press(game, "Fermer")
+	valley._deliver(seat_world.snapshot(), neighbor, {}, tick, report, {"ok": false, "message": refusal})
+	_expect(_find_label(game, refusal) != null, "Le refus reste visible lorsque la fiche est fermée avant la réponse")
+	_press(game, "Votre vallée")
+	_press(game, "Revenir à la partie solo")
+	_press(game, "Territoires")
+	game._choose_atlas_location("1:0")
+	_expect(_find_button(game, "Rattacher à Pandagart") != null, "Quitter la vallée restaure les actions de la carte solo")
+	game.free()
+	root.content_scale_aspect = aspect
 
 
 func _map_gestures(game: Control) -> void:
