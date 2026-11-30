@@ -7,6 +7,14 @@ static func has_movement() -> bool:
 		and DisplayServer.accessibility_should_reduce_animation() != 1)
 
 
+static func reveal_detail(content: Control) -> void:
+	if not has_movement():
+		return
+	content.modulate.a = 0.72
+	content.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT) \
+		.tween_property(content, "modulate:a", 1.0, 0.22)
+
+
 class SoftButton extends Button:
 	var wash_style: StyleBoxFlat
 	var _wash: Panel
