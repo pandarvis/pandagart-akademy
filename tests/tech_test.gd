@@ -41,7 +41,7 @@ func _test_technologies() -> void:
 		_expect(not World.RESOURCE_NAMES.has(id) and not str(essences[id]["name"]).is_empty(),
 			"%s est une essence distincte et nommée" % id)
 	var technologies: Dictionary = tech.TECHNOLOGIES
-	var resources := World.RESOURCE_NAMES.merged(essences)
+	var resources := World.STARTING_RESOURCES.merged(essences)
 	var finished := {}
 	var branches := {}
 	var uses_essence := false

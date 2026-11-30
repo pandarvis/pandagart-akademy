@@ -314,8 +314,19 @@ static func _building_price(existing: Dictionary, action: String, kind: String) 
 	var factor := 0.55 if action == "repair" else (pow(1.65, level) if action == "upgrade" else 1.0)
 	for resource in price:
 		price[resource] = ceili(float(price[resource]) * factor)
+	if action == "upgrade" and level >= 2:
+		price["pierre"] = 4 * level * level
+		price["ecus"] = 5 * level * level
 	if action == "upgrade" and kind == "fortin":
-		price["pierre"] = 8 * level
+		price["pierre"] = maxi(int(price.get("pierre", 0)), 8 * level)
+		if level >= 3:
+			price["fer"] = 8 * level
+		if level >= 4:
+			price["givre_de_scories"] = 3
+	if action == "upgrade" and kind == "guet" and level >= 3:
+		price["ambre_de_lisiere"] = level
+		if level >= 4:
+			price["foudre_de_veine"] = 2
 	return price
 
 
@@ -352,6 +363,16 @@ static func _building_blocker(data: Dictionary, world: World, action: String, id
 			maximum = mini(maximum, _city_level(data, world, existing["city"], 0))
 		if int(existing["level"]) >= maximum:
 			return "Améliorez d’abord le centre de la ville."
+		if existing["building"] in ["fortin", "guet"] and int(existing["level"]) >= 3:
+			# Les frais de la cité sont affichés par l’action. Signale les
+			# matériaux spécialisés que cette liste ne contient pas.
+			var missing: PackedStringArray = []
+			var price := _building_price(existing, action, "")
+			for resource: String in price:
+				if not World.RESOURCE_NAMES.has(resource) and not world.can_afford({resource: price[resource]}):
+					missing.append("%s %s" % [ceili(price[resource] - float(world.resources[resource])), world.resource_name(resource)])
+			if not missing.is_empty():
+				return "À réunir · " + ", ".join(missing)
 	return ""
 
 

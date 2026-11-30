@@ -14,6 +14,14 @@ const STARTING_RESOURCES := {"bois": 105.0, "herbes": 72.0, "cristaux": 8.0, "pi
 # La barre de ressources actuelle lit cette liste. Les vivres, le fer et les essences sont exposés par le modèle.
 const RESOURCE_NAMES := {"bois": "Bois", "herbes": "Herbes", "cristaux": "Cristaux", "pierre": "Pierre", "ecus": "Écus"}
 const SECONDS_PER_HOUR := 3600
+const MAX_BUILDING_LEVEL := 5
+# Indexés par niveau actuel, de 1 à 4. La durée de base dépend du bâtiment.
+const UPGRADE_COST_FACTORS := [1.0, 7.0, 28.0, 145.0]
+const UPGRADE_TIME_FACTORS := [1, 72, 420, 1340]
+const BASE_STORAGE := {"bois": 3000, "herbes": 2400, "pierre": 1900,
+	"ecus": 1400, "cristaux": 600, "vivres": 750, "fer": 100}
+const ESSENCE_STORAGE := 16
+const STORAGE_GROWTH := 1.6
 const FOOD_RATE_SCALE := 1000
 const STARTING_POPULATION := 12
 const MIN_POPULATION := 2
@@ -359,9 +367,18 @@ func upgrade_cost(id: String) -> Dictionary:
 		return {}
 	var spec: Dictionary = BUILDINGS[id] if BUILDINGS.has(id) else LOT_BUILDINGS[lots[id]]
 	var price := {}
-	var factor := pow(1.46, float(level) - (1.0 if BUILDINGS.has(id) else 0.0))
+	var tier := mini(level, MAX_BUILDING_LEVEL - 1)
+	var factor: float = UPGRADE_COST_FACTORS[tier - 1]
+	if tier == 1 and LOTS.has(id):
+		factor = 1.46
 	for resource in spec["cost"]:
 		price[resource] = ceili(spec["cost"][resource] * factor)
+	# Les grands travaux font travailler la carrière, le marché et l’alchimie.
+	if tier >= 2:
+		price["pierre"] = price.get("pierre", 0) + ceili(spec["duration"] * factor * 0.25)
+		price["ecus"] = price.get("ecus", 0) + ceili(spec["duration"] * factor * 0.12)
+	if tier >= 3:
+		price["cristaux"] = price.get("cristaux", 0) + ceili(spec["duration"] * factor * 0.025)
 	return price
 
 
@@ -370,10 +387,17 @@ func upgrade_duration(id: String) -> int:
 	if level == 0 or (not BUILDINGS.has(id) and not LOTS.has(id)):
 		return 0
 	var spec: Dictionary = BUILDINGS[id] if BUILDINGS.has(id) else LOT_BUILDINGS[lots[id]]
-	var factor := pow(1.58, float(level) - (1.0 if BUILDINGS.has(id) else 0.0))
+	var factor := float(UPGRADE_TIME_FACTORS[mini(level, MAX_BUILDING_LEVEL - 1) - 1])
+	if level == 1 and LOTS.has(id):
+		factor = 1.58
 	if id == "academie":
 		factor *= _time_multiplier("bibliotheque", 0.12)
 	return ceili(spec["duration"] * factor)
+
+
+func storage_capacity(id: String) -> int:
+	var rank := clampi(building_level("academie"), 1, MAX_BUILDING_LEVEL)
+	return ceili(BASE_STORAGE.get(id, ESSENCE_STORAGE) * pow(STORAGE_GROWTH, rank - 1))
 
 
 func can_afford(price: Dictionary) -> bool:
@@ -454,7 +478,7 @@ func _has_legacy_layout(pending: String) -> bool:
 
 func start_upgrade(id: String) -> bool:
 	var duration := upgrade_duration(id)
-	if duration == 0:
+	if duration == 0 or building_level(id) >= MAX_BUILDING_LEVEL:
 		return false
 	var target: String = id if BUILDINGS.has(id) else id + "/" + String(lots[id])
 	return _schedule("construction", target, upgrade_cost(id), duration)
@@ -781,6 +805,7 @@ func _produce_until(timestamp: int) -> void:
 	# fractionnaires de guerre entre deux seuils démographiques.
 	var stock_scale := FOOD_RATE_SCALE * SECONDS_PER_HOUR
 	var stock := roundi(float(resources["vivres"]) * stock_scale)
+	var storage := storage_capacity("vivres") * stock_scale
 	var growth_stock := GROWTH_FOOD_RESERVE * stock_scale
 	var housing := housing_capacity()
 	while now < timestamp:
@@ -811,8 +836,10 @@ func _produce_until(timestamp: int) -> void:
 		var hours := float(seconds) / SECONDS_PER_HOUR
 		for resource in rates:
 			if resource != "vivres":
-				resources[resource] = float(resources[resource]) + hours * rates[resource]
-		stock = maxi(0, stock + balance * seconds)
+				var current := float(resources[resource])
+				resources[resource] = minf(current + hours * rates[resource], maxf(current, storage_capacity(resource)))
+		# Une réserve héritée ou livrée au-delà du plafond reste disponible.
+		stock = clampi(stock + balance * seconds, 0, maxi(stock, storage))
 		now += seconds
 		_population_progress += trend * seconds
 		if absi(_population_progress) == period:

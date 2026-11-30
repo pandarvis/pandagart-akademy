@@ -13,7 +13,7 @@ const RAID_COOLDOWN := 30 * DAY
 const RAID_FORCE := {"garde": 18, "fusilier": 6}
 const GARRISON := {"garde": 6}
 const NEEDS := {"bois": 16.0, "herbes": 12.0, "cristaux": 4.0, "pierre": 16.0, "vivres": 24.0, "fer": 9.0}
-const PRICES := {"bois": 7, "herbes": 4, "cristaux": 9, "pierre": 5, "vivres": 2, "fer": 6}
+const PRICES := {"bois": 7, "herbes": 4, "cristaux": 9, "pierre": 6, "vivres": 2, "fer": 8}
 
 
 static func ensure(atlas: Dictionary) -> void:

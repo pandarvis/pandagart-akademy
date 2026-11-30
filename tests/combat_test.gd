@@ -4,6 +4,7 @@ const World = preload("res://scripts/world.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
+const Tech = preload("res://scripts/tech_catalog.gd")
 const START := 1_800_000_000
 const SIX_HOURS := 6 * 3600
 
@@ -139,11 +140,14 @@ func _check_technology() -> void:
 	var normal := _city({"eclaireur": 6})
 	var researched := _city({"eclaireur": 6})
 	researched.resources["ecus"] = 20
+	for resource: String in Tech.TECHNOLOGIES["signaux_de_lisiere"]["cost"]:
+		researched.resources[resource] += Tech.TECHNOLOGIES["signaux_de_lisiere"]["cost"][resource]
 	_expect(researched.start_research("manoeuvres_de_place")["ok"], "La recherche militaire peut être acquise")
 	Actions.advance(researched, START + 120)
 	_expect(researched.start_research("signaux_de_lisiere")["ok"], "Les signaux de lisière succèdent aux manœuvres")
-	Actions.advance(researched, START + 300)
-	Actions.advance(normal, START + 300)
+	var due := START + 120 + int(Tech.TECHNOLOGIES["signaux_de_lisiere"]["duration"])
+	Actions.advance(researched, due)
+	Actions.advance(normal, due)
 	for city in [normal, researched]:
 		Actions.perform(city, "start_battle", ["foret"])
 		Actions.advance(city, START + SIX_HOURS)
