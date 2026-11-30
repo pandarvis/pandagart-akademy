@@ -35,6 +35,8 @@ var _terrain_mesh: ArrayMesh
 var _colors_table: Dictionary = {}
 var _terrain_table: Dictionary = {}
 var _heights: Dictionary = {}
+var _essence_deposits := Map.essence_deposits()
+var _deposit_markers: Dictionary[String, Rect2] = {}
 var _art: Art
 var _corners := PackedVector2Array()
 var _labels: Dictionary = {}
@@ -137,9 +139,9 @@ func is_camera_offset() -> bool:
 	return _center.distance_squared_to(_home_center()) > 1.0 or not is_equal_approx(_zoom, DEFAULT_ZOOM)
 
 
-func focus_cell(id: String) -> void:
-	_center = _surface(Map.coordinates(id))
+func focus_cell(id: String, placement := Vector2(0.50, 0.47)) -> void:
 	_zoom = maxf(_zoom, DEFAULT_ZOOM)
+	_center = _surface(Map.coordinates(id)) + (_anchor() - size * placement) / _view_scale()
 	_refresh()
 
 
@@ -253,8 +255,10 @@ func _draw() -> void:
 	draw_set_transform_matrix(scene)
 	var line := 1.0 / _zoom
 	var visible := Rect2(_world(Vector2.ZERO), size / scale_vector).grow(CELL * 1.35)
+	var cells: Array[Vector2i] = []
 	if _zoom >= 0.23:
-		_draw_nearby(visible, line)
+		cells = _visible_cells(visible)
+		_draw_nearby(cells, line)
 	var ownership: Dictionary = _data.get("tiles", {})
 	var cities: Dictionary = _data.get("cities", {})
 	if _zoom >= 0.36:
@@ -298,7 +302,41 @@ func _draw() -> void:
 		var tint: Color = SEAT_TINTS[seat] if _data["seats"].has("2") else Ui.GOLD
 		_draw_orders(_data["seats"][seat], visible, line, tint)
 	draw_set_transform(Vector2.ZERO)
+	_draw_deposits(cells, ownership, cities)
 	_draw_titles(cities)
+
+
+func _draw_deposits(cells: Array[Vector2i], ownership: Dictionary, cities: Dictionary) -> void:
+	_deposit_markers.clear()
+	var viewport := Rect2(Vector2.ZERO, size).grow(18)
+	if _zoom >= 0.38:
+		for coord in cells:
+			if _terrain_table[coord] == "eau":
+				continue
+			var id := Map.key(coord)
+			if _essence_deposits.has(id):
+				continue
+			# Le bas de la case laisse libres le repère de rattachement et les toits.
+			var offset := Vector2(26, 22)
+			if cities.has(id):
+				offset = Vector2(39, -5)
+			var point := _screen(_surface(coord) + offset)
+			if viewport.has_point(point):
+				_draw_deposit_marker(point, id, Map.deposit(id)["resource"], ownership)
+	for id in _essence_deposits:
+		var point := screen_for_cell(id)
+		if _zoom >= 0.38:
+			point += Vector2(26, 22) * _view_scale()
+		if viewport.has_point(point):
+			_draw_deposit_marker(point, id, _essence_deposits[id]["resource"], ownership)
+
+
+func _draw_deposit_marker(point: Vector2, id: String, resource: String, ownership: Dictionary) -> void:
+	var tint := _owner_color(ownership[id]["city"]) if ownership.has(id) else Color.TRANSPARENT
+	if _data.get("kingdoms", {}).has(id):
+		tint = KINGDOM_TINT
+	var radius := _art.deposit(point, resource, tint, _zoom)
+	_deposit_markers[id] = Rect2(point - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
 
 
 func _draw_orders(data: Dictionary, visible: Rect2, line: float, tint: Color) -> void:
@@ -366,7 +404,7 @@ func _draw_claimable(visible: Rect2, line: float) -> void:
 				marker + Vector2(6, 5)]), Ui.ALERT)
 
 
-func _draw_nearby(visible: Rect2, line: float) -> void:
+func _visible_cells(visible: Rect2) -> Array[Vector2i]:
 	var distance := CELL * 1.5 * PITCH
 	var top := floori(visible.position.y / distance) - 1
 	var bottom := ceili(visible.end.y / distance) + 1
@@ -375,9 +413,13 @@ func _draw_nearby(visible: Rect2, line: float) -> void:
 		var left := floori(visible.position.x / (SQRT_THREE * CELL) - r * 0.5) - 1
 		var right := ceili(visible.end.x / (SQRT_THREE * CELL) - r * 0.5) + 1
 		for q in range(maxi(left, maxi(-Map.RADIUS, -r - Map.RADIUS)), mini(right, mini(Map.RADIUS, Map.RADIUS - r)) + 1):
-			var coord := Vector2i(q, r)
-			cells.append(coord)
-			_draw_landform(coord, line)
+			cells.append(Vector2i(q, r))
+	return cells
+
+
+func _draw_nearby(cells: Array[Vector2i], line: float) -> void:
+	for coord in cells:
+		_draw_landform(coord, line)
 	if _zoom >= 0.37:
 		for coord in cells:
 			var id := Map.key(coord)
@@ -660,6 +702,10 @@ func _pointer(point: Vector2, down: bool) -> void:
 	_pointer_down = false
 	if _dragged:
 		return
+	for id in _deposit_markers:
+		if _deposit_markers[id].has_point(point):
+			location_selected.emit(id)
+			return
 	var structure := _feature_at(_world(point))
 	if not structure.is_empty():
 		location_selected.emit(structure)

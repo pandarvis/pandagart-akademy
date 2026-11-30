@@ -6,12 +6,38 @@ const STONE := Color("#c1bbb1")
 const SLATE := Color("#53647a")
 const TIMBER := Color("#ac8262")
 const WINDOW := Color("#ffe2a4")
+const Ui = preload("res://scripts/ui.gd")
+const ESSENCE_LIGHT := {
+	"ambre_de_lisiere": Color("#ffd183"),
+	"givre_de_scories": Color("#caf2f5"),
+	"foudre_de_veine": Color("#e1c4ff"),
+}
 
 var _canvas: CanvasItem
 
 
 func _init(canvas: CanvasItem) -> void:
 	_canvas = canvas
+
+
+func deposit(point: Vector2, resource: String, owner: Color, zoom: float) -> float:
+	var controlled := owner.a > 0.0
+	var rare := ESSENCE_LIGHT.has(resource)
+	var diameter := clampf(zoom * (24.0 if controlled else 20.0), 11.0, 27.0)
+	if rare:
+		diameter = maxf(13.0, diameter + 3.0)
+	var radius := diameter * 0.49
+	if rare:
+		var light: Color = ESSENCE_LIGHT[resource]
+		_canvas.draw_circle(point, radius + 6.0, Color(light, 0.12), true, -1, true)
+		_canvas.draw_circle(point, radius + 3.0, Color(light, 0.30), true, -1, true)
+	_canvas.draw_circle(point, radius, Color("#243337e8") if controlled or rare else Color("#24333794"), true, -1, true)
+	if controlled:
+		_canvas.draw_arc(point, radius, 0.0, TAU, 22, Color(owner, 0.83), 1.0, true)
+	_canvas.draw_texture_rect(Ui.RESOURCE_EMBLEMS[resource],
+		Rect2(point - Vector2.ONE * diameter * 0.5, Vector2.ONE * diameter), false,
+		Color.WHITE if controlled or rare else Color(1.0, 1.0, 1.0, 0.78))
+	return radius
 
 
 func ground_detail(p: Vector2, axial: Vector2i, terrain: String, tint: Color, occupied: bool) -> void:
