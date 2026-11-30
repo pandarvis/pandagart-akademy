@@ -22,9 +22,13 @@ static func requested() -> bool:
 
 static func create_world(timestamp: int) -> World:
 	var city := World.new(timestamp)
-	city.levels = {"futaie": 3, "serre": 3, "atelier": 3, "academie": 5}
-	city.resources = {"bois": 2400.0, "herbes": 1800.0, "cristaux": 460.0, "pierre": 600.0, "ecus": 220.0}
-	city.lots.merge(BUILDING_PLAN, true)
+	var state := city.snapshot()
+	state["levels"] = {"futaie": 3, "serre": 3, "atelier": 3, "academie": 5}
+	state["resources"].merge({"bois": 2400.0, "herbes": 1800.0, "cristaux": 460.0, "pierre": 600.0, "ecus": 220.0}, true)
+	state["lots"].merge(BUILDING_PLAN, true)
 	for lot in BUILDING_PLAN:
-		city.lot_levels[lot] = 2
+		state["lot_levels"][lot] = 2
+	# Comme une ancienne cité, la démonstration démarre avec tous ses postes déjà pourvus.
+	state.erase("population")
+	city.restore(state)
 	return city
