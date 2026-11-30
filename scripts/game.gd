@@ -3,6 +3,7 @@ extends Control
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Ui = preload("res://scripts/ui.gd")
+const SafeArea = preload("res://scripts/safe_area.gd")
 const RegionMap = preload("res://scripts/region_map.gd")
 const CityStage = preload("res://scripts/city_stage.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
@@ -159,6 +160,7 @@ func _notification(what: int) -> void:
 			_save()
 		NOTIFICATION_APPLICATION_RESUMED:
 			_background = false
+			SafeArea.apply(self)
 			if _remote_play:
 				_valley.refresh()
 				return
@@ -374,6 +376,8 @@ func _build_shell() -> void:
 	_frame = MarginContainer.new()
 	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["left", "top", "right", "bottom"]:
+		_frame.add_theme_constant_override("margin_" + side, 10)
 	add_child(_frame)
 	var shell := Ui.stack(7)
 	shell.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -564,23 +568,7 @@ func _build_activity(parent: Container) -> void:
 
 
 func _resize() -> void:
-	var canvas := get_viewport_rect().size
-	var safe := DisplayServer.get_display_safe_area()
-	var window_size := Vector2(get_window().size)
-	var scale_factor := canvas / window_size.maxf(1.0)
-	var top := 10
-	var bottom := 10
-	var left := 10
-	var right := 10
-	if OS.has_feature("mobile") and safe.has_area():
-		top += maxi(0, roundi(float(safe.position.y) * scale_factor.y))
-		left += maxi(0, roundi(float(safe.position.x) * scale_factor.x))
-		bottom += maxi(0, roundi((window_size.y - safe.end.y) * scale_factor.y))
-		right += maxi(0, roundi((window_size.x - safe.end.x) * scale_factor.x))
-	_frame.add_theme_constant_override("margin_left", left)
-	_frame.add_theme_constant_override("margin_right", right)
-	_frame.add_theme_constant_override("margin_top", top)
-	_frame.add_theme_constant_override("margin_bottom", bottom)
+	SafeArea.apply(self)
 	_render(true)
 
 
@@ -644,7 +632,7 @@ func _render(keep_scroll: bool) -> void:
 				"expéditions": _show_expeditions()
 				"chronique": _show_journal()
 		var room := 280.0 if view == "cité" else (540.0 if view == "chronique" else 460.0)
-		room = minf(room, get_viewport_rect().size.y * 0.63)
+		room = minf(room, size.y * 0.63)
 		_scroll.custom_minimum_size.y = minf(room, 156.0) if view == "cité" else room
 		_fit_sheet.call_deferred(weakref(_options), room, old_scroll)
 		var context := _detail_context()

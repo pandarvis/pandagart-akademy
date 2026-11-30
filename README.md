@@ -47,9 +47,7 @@ Ouvrez ensuite `http://ADRESSE_IP_DU_PC:8765/` dans Safari sur l’iPhone connec
 
 ## Essai natif sur iPhone
 
-Ouvrez le projet sur le Mac mini avec Godot standard et Xcode. Installez les modèles d’export correspondant à Godot, créez un préréglage iOS dans **Projet → Exporter**, puis renseignez l’identifiant de l’équipe et de l’app. Exportez le projet Xcode. Dans Xcode, sélectionnez le compte et l’iPhone dans les réglages de signature et lancez **Run**. L’interface a été vérifiée en portrait sur Windows. La compilation et l’installation sur un iPhone restent à vérifier sur le Mac.
-
-Pour la vallée à deux, renseignez aussi `NSLocalNetworkUsageDescription` dans le projet Xcode exporté, par exemple « Pandagart se connecte au Mac mini pour rejoindre votre vallée privée. » Au premier essai, acceptez l’accès au réseau local sur chaque iPhone. [Guide d’export iOS de Godot](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html) · [Accès au réseau local sur iOS](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
+Le préréglage **iOS** prépare le projet Xcode. Le [guide d’installation sur les deux iPhone](docs/ios.md) détaille la signature, l’autorisation du réseau local et la connexion à la vallée.
 
 ## Vérifier
 
