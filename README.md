@@ -89,7 +89,14 @@ godot --headless --path . --script res://tools/economy_audit.gd
 godot --headless --path . --script res://tests/deposit_test.gd
 godot --headless --path . --script res://tests/exchange_test.gd
 godot --headless --path . --script res://tests/bourg_test.gd
+godot --headless --path . --script res://tests/war_test.gd
 godot --headless --path . --script res://tests/bot_test.gd
 ```
 
 Le test d’interface peut aussi s’exécuter en mode graphique avec un chemin de sortie après `--`. Il capture la vue portrait. Les licences des polices sont dans `assets/`. La licence de Godot et celle de ses composants accompagnent l’exécutable dans `build/`.
+
+## Modèle de guerre
+
+`war_march.gd` calcule le trajet le plus rapide sur la grille axiale à partir d’une fonction de coût par case. Les coûts par défaut vont de 1 h en plaine à 3 h en montagne. L’eau bloque le passage. Un guet intact sur la case ou un fortin intact sur la case ou dans une voisine de la même ville quadruple le temps d’entrée.
+
+`war_siege.gd` travaille sur un instantané fourni par l’appelant. La marche s’arrête à la première case ennemie. La bataille suspend sa production et, au-delà de 24 h, réduit de 25 % la production des voisines du même propriétaire. Le modèle expose les pertes d’une évacuation, le retour des habitants à leur cité et le transfert de propriété après une victoire. Une déroute ramène les troupes vivantes, blessés compris, au point de départ. En expédition commune, les deux contingents contournent les cases ennemies jusqu’à leur objectif et partagent le contexte de combat de l’armée de tête. Le bilan conserve leurs effectifs initiaux par provenance. Les marches, les renforts et les retours se sauvegardent en JSON et avancent à la milliseconde.

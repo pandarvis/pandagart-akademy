@@ -14,6 +14,7 @@ const Valley = preload("res://scripts/valley_session.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
 const Territory = preload("res://scripts/territory.gd")
 const TerritoryPanel = preload("res://scripts/territory_panel.gd")
+const TechCatalog = preload("res://scripts/tech_catalog.gd")
 
 const TABS := {"cité": "Cité", "territoires": "Territoires", "marché": "Marché", "expéditions": "Expéditions", "chronique": "Chronique"}
 const BUILDING_ICONS := {"futaie": "bois", "serre": "herbes", "atelier": "atelier", "academie": "academie"}
@@ -70,6 +71,8 @@ var _sheet: Ui.Motion.DetailSheet
 var _sheet_title: Label
 var _population_feedback: Label
 var _sheet_context := ""
+var _sheet_ceiling := 0.0
+var _sheet_scroll_restore := -1
 var _nav_cursor: Panel
 var _nav_cursor_target := Rect2()
 var _nav_slide: Tween
@@ -88,6 +91,8 @@ var _summary_text: Label
 var _tab_buttons: Dictionary = {}
 var _stock_buttons: Dictionary = {}
 var _stock_labels: Dictionary = {}
+var _essence_row: HBoxContainer
+var _population_deposit_ids: Array = []
 var _live_updates: Array[Callable] = []
 
 
@@ -343,10 +348,11 @@ func _receive_valley(response: Dictionary) -> void:
 		_valley.message = "La vallée a envoyé une sauvegarde illisible."
 		_render(true)
 		return
-	Strategy.ensure(target)
 	_ally_summary = _valley.neighbor.duplicate()
 	# Keep the last received map visible if the transport clears its snapshot on disconnect.
 	_remote_territory = _valley.territory_map.duplicate()
+	target.bind_deposit_map(_remote_territory, str(_valley_seat))
+	Strategy.ensure(target)
 	if first:
 		_save()
 		_remote_play = true
@@ -513,6 +519,7 @@ func _build_shell() -> void:
 	_population_feedback = Ui.label("", 14, Ui.ALERT, false, true)
 	_population_feedback.hide()
 	sheet_content.add_child(_population_feedback)
+	_frame.minimum_size_changed.connect(_queue_sheet_fit)
 
 	var nav_rail := Ui.panel(Ui.dock_surface(20, 5, 4))
 	nav_rail.name = "NavigationRail"
@@ -546,34 +553,47 @@ func _build_resource_bar(parent: Container) -> void:
 	var bar := Ui.panel(Ui.dock_surface(17, 5, 2))
 	bar.name = "ResourceBar"
 	parent.add_child(bar)
+	var rows := Ui.stack(2)
+	bar.add_child(rows)
 	var counters := Ui.row(2)
-	bar.add_child(counters)
-	var names := World.RESOURCE_NAMES.merged({"vivres": "Vivres", "population": "Population"})
-	for id in names:
-		var resource := Ui.button(names[id])
-		resource.clip_text = true
-		resource.custom_minimum_size = Vector2(44, 49)
+	rows.add_child(counters)
+	for id in World.RESOURCE_NAMES.keys() + ["fer", "vivres", "population"]:
+		_add_resource_counter(counters, id)
+	_essence_row = Ui.row(4)
+	_essence_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_essence_row.hide()
+	rows.add_child(_essence_row)
+	for id in TechCatalog.ESSENCES:
+		_add_resource_counter(_essence_row, id, true)
+
+
+func _add_resource_counter(parent: HBoxContainer, id: String, essence := false) -> void:
+	var resource := Ui.button("Population" if id == "population" else world.resource_name(id))
+	resource.clip_text = true
+	resource.custom_minimum_size = Vector2(86, 44) if essence else Vector2(38, 49)
+	if not essence:
 		resource.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		resource.add_theme_font_size_override("font_size", 12)
-		for state in Ui.BUTTON_TEXT_STATES:
-			resource.add_theme_color_override(state, Color.TRANSPARENT)
-		counters.add_child(resource)
-		resource.pressed.connect(_select_resource.bind(id))
-		var center := CenterContainer.new()
-		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		resource.add_child(center)
-		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		var face := Ui.stack(0)
-		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		center.add_child(face)
-		var emblem := Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 23)
-		emblem.name = "ResourceEmblem"
-		face.add_child(emblem)
-		var stock := Ui.label("0", 15)
-		stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		face.add_child(stock)
-		_stock_labels[id] = stock
-		_stock_buttons[id] = resource
+	resource.add_theme_font_size_override("font_size", 12)
+	for state in Ui.BUTTON_TEXT_STATES:
+		resource.add_theme_color_override(state, Color.TRANSPARENT)
+	parent.add_child(resource)
+	resource.pressed.connect(_select_resource.bind(id))
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resource.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var face: BoxContainer = Ui.row(3) if essence else Ui.stack(0)
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(face)
+	var emblem := Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 23)
+	emblem.name = "ResourceEmblem"
+	face.add_child(emblem)
+	var stock := Ui.label("0", 14 if essence else 13)
+	stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	face.add_child(stock)
+	_stock_labels[id] = stock
+	_stock_buttons[id] = resource
 
 
 func _add_scrim() -> void:
@@ -698,12 +718,11 @@ func _render(keep_scroll: bool) -> void:
 		if _resource_open == "population":
 			room = 510.0
 		room = minf(room, size.y * 0.63)
+		_sheet_ceiling = room
 		_scroll.custom_minimum_size.y = minf(room, 156.0) if view == "cité" else room
-		var content: WeakRef = weakref(_options)
 		if battle_sheet and Strategy.battle_active(world):
-			_options.minimum_size_changed.connect(func() -> void:
-				_fit_sheet(content, room, _scroll.scroll_vertical))
-		_fit_sheet.call_deferred(content, room, old_scroll)
+			_options.minimum_size_changed.connect(_queue_sheet_fit)
+		_queue_sheet_fit(old_scroll)
 		var context := _detail_context()
 		if had_sheet and context != _sheet_context and DisplayServer.get_name() != "headless":
 			_options.modulate.a = 0.50
@@ -725,14 +744,27 @@ func _detail_context() -> String:
 	return view
 
 
-func _fit_sheet(reference: WeakRef, ceiling: float, previous_scroll: int) -> void:
-	# The wrapped labels report their real height once the scroll container has laid them out.
-	await get_tree().process_frame
-	var content := reference.get_ref() as VBoxContainer
-	if content == null or content != _options or not _sheet.visible:
+func _queue_sheet_fit(previous_scroll := -1) -> void:
+	if not _sheet.visible or not is_inside_tree():
 		return
-	_scroll.custom_minimum_size.y = minf(ceiling, content.get_combined_minimum_size().y + 6.0)
-	_scroll.set_deferred("scroll_vertical", previous_scroll)
+	if previous_scroll >= 0:
+		_sheet_scroll_restore = previous_scroll
+	# The wrapped labels report their real height once the scroll container has laid them out.
+	var frame := get_tree().process_frame
+	if not frame.is_connected(_fit_sheet):
+		frame.connect(_fit_sheet, CONNECT_ONE_SHOT)
+
+
+func _fit_sheet() -> void:
+	var previous_scroll := _sheet_scroll_restore
+	_sheet_scroll_restore = -1
+	if not _sheet.visible:
+		return
+	var chrome := _frame.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y
+	var available := maxf(0.0, floorf(size.y - chrome))
+	_scroll.custom_minimum_size.y = minf(minf(available, _sheet_ceiling), _options.get_combined_minimum_size().y + 6.0)
+	if previous_scroll >= 0:
+		_scroll.set_deferred("scroll_vertical", previous_scroll)
 
 
 func _update_stage() -> void:
@@ -872,7 +904,7 @@ func _show_resource(id: String) -> void:
 	_sheet_title.text = _stock_buttons[id].text
 	var line := Ui.row(12)
 	_options.add_child(line)
-	line.add_child(Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 26) if id == "vivres" else Ui.icon(id, 26, _resource_color(id)))
+	line.add_child(Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 26))
 	var stock := Ui.label("", 16, Ui.TEXT)
 	stock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -884,9 +916,12 @@ func _show_resource(id: String) -> void:
 	gain.add_child(flow)
 	gain.add_child(Ui.label("Production", 12, Ui.MUTED))
 	_live_updates.append(func() -> void:
-		stock.text = "%s en réserve" % _number(world.resources[id])
-		var rate: float = world.production_rates()[id] if id == "vivres" else _resource_rates()[id]
-		flow.text = "%s%s/h" % ["" if id == "vivres" and rate == 0.0 else "+", _number(rate, true)])
+		var essence := TechCatalog.ESSENCES.has(id)
+		var amount: float = world.resources[id]
+		stock.text = "%s en réserve" % (_decimal(amount) if essence else _number(amount))
+		var rate: float = _resource_rates()[id]
+		var output := _decimal(rate) if essence else _number(rate, true)
+		flow.text = "%s%s/h" % ["" if id == "vivres" and rate == 0.0 else "+", output])
 	if id in ["bois", "herbes"]:
 		var visit := Ui.button("Voir la futaie" if id == "bois" else "Voir la serre lunaire")
 		_options.add_child(visit)
@@ -941,7 +976,20 @@ func _show_population() -> void:
 			_add_worker_row(site, slots)
 	_options.add_child(Ui.rule())
 	_options.add_child(Ui.label("Gisements", 24, Ui.TEXT, true))
-	_options.add_child(Ui.label("Bientôt : envoyer des hommes sur les cases de la carte.", 13, Ui.MUTED, false, true))
+	var deposits := _exploited_deposits()
+	_population_deposit_ids = deposits.keys()
+	_population_deposit_ids.sort()
+	if deposits.is_empty():
+		_options.add_child(Ui.label("Aucun gisement exploité.", 13, Ui.MUTED))
+		var visit := Ui.button("Voir les gisements sur la carte", false, "territoires")
+		visit.pressed.connect(_open_deposit_cell.bind(""))
+		_options.add_child(visit)
+	for id in _population_deposit_ids:
+		_territory_panel.show_deposit(id, deposits[id], true)
+
+
+func _exploited_deposits() -> Dictionary:
+	return Territory.exploited_deposits(world, "", Territory.seat_view(_territory_map(), _territory_seat()))
 
 
 func _add_worker_row(site: String, slots: int) -> void:
@@ -958,18 +1006,11 @@ func _add_worker_row(site: String, slots: int) -> void:
 	description.add_child(staffing)
 	var production := Ui.label("", 13, Ui.MOSS, false, true)
 	description.add_child(production)
-	var release := Ui.button("−")
-	release.name = "Retirer_" + site
-	release.accessibility_name = "Retirer un habitant · " + spec["name"]
+	var release := Ui.worker_button(site, spec["name"], -1)
 	release.pressed.connect(_apply.bind(["release_worker", site]))
-	var assign := Ui.button("+")
-	assign.name = "Ajouter_" + site
-	assign.accessibility_name = "Affecter un habitant · " + spec["name"]
+	var assign := Ui.worker_button(site, spec["name"], 1)
 	assign.pressed.connect(_apply.bind(["assign_worker", site]))
 	for button in [release, assign]:
-		button.custom_minimum_size = Vector2(50, 50)
-		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		button.add_theme_font_size_override("font_size", 22)
 		line.add_child(button)
 	_live_updates.append(func() -> void:
 		var workers: int = world.worker_assignments().get(site, 0)
@@ -985,8 +1026,7 @@ func _worker_production(site: String, spec: Dictionary, workers: int, slots: int
 		var level := pow(world.building_level(site), World.PRODUCTION_LEVEL_EXPONENT)
 		var staffing := pow(float(workers) / slots, World.PRODUCTION_STAFFING_EXPONENT)
 		var rate: float = spec["rate"] * level * staffing
-		if id == "herbes":
-			rate *= 1.0 + 0.08 * world.building_level("grenier")
+		rate *= world.production_multipliers().get(id, 1.0)
 		outputs.append("%s %s/h" % [_number(rate, true), World.RESOURCE_NAMES[id].to_lower()])
 	if spec.has("food_per_worker"):
 		outputs.append("%s vivres/h" % (workers * int(spec["food_per_worker"])))
@@ -1094,6 +1134,19 @@ func _choose_atlas_location(id: String) -> void:
 	_render(false)
 
 
+func _open_deposit_cell(id: String) -> void:
+	_resource_open = ""
+	_valley_panel = false
+	_atlas_selected = id
+	_feedback = ""
+	if view == "territoires":
+		_render(false)
+	else:
+		_select_view("territoires")
+	if not id.is_empty():
+		_hex_map.focus_cell(id, Vector2(0.50, 0.30))
+
+
 func _show_atlas_selection() -> void:
 	if _valley_panel:
 		_show_valley()
@@ -1109,6 +1162,8 @@ func _show_atlas_selection() -> void:
 
 func _show_factions() -> void:
 	_heading(World.FACTIONS[selected_faction]["city"], "Cité voisine")
+	var data := Territory.seat_view(_territory_map(), _territory_seat())
+	_territory_panel.show_deposit(_atlas_selected, Territory.deposit(world, _atlas_selected, data))
 	var selector := Ui.row(7)
 	_options.add_child(selector)
 	for id in World.FACTIONS:
@@ -1215,7 +1270,10 @@ func _heading(title: String, text: String) -> void:
 	if not text.is_empty():
 		headline.add_child(Ui.label(text, 15, Ui.MUTED, false, true))
 	if not _feedback.is_empty():
-		headline.add_child(Ui.label(_feedback, 14, Ui.ALERT if _order_failed else Ui.MOSS, false, true))
+		var feedback := Ui.label(_feedback, 14, Ui.ALERT if _order_failed else Ui.MOSS, false, true)
+		if _order_failed:
+			Ui.single_line(feedback)
+		headline.add_child(feedback)
 	if headline.get_child_count() > 0:
 		_options.add_child(headline)
 	else:
@@ -1505,21 +1563,35 @@ func _update_activity() -> void:
 
 
 func _update_live() -> void:
+	if _resource_open == "population":
+		var ids := _exploited_deposits().keys()
+		ids.sort()
+		if ids != _population_deposit_ids:
+			_render(true)
+			return
 	if is_instance_valid(_hex_map):
 		_hex_map.sync(_territory_map(), _territory_seat(), _atlas_selected)
+	var has_essences := false
 	for id in _stock_labels:
 		if id == "population":
 			var housing := world.housing_capacity()
 			_stock_labels[id].text = "%s / %s" % [world.population, housing]
 			_stock_buttons[id].accessibility_name = "Population, %s habitants, %s places de logement" % [world.population, housing]
 			continue
-		var stock := _number(world.resources[id])
+		var amount: float = world.resources[id]
+		var essence := TechCatalog.ESSENCES.has(id)
+		if essence:
+			_stock_buttons[id].visible = amount > 0.0
+			has_essences = has_essences or amount > 0.0
+		var stock := _decimal(amount) if essence else _number(amount)
 		_stock_labels[id].text = stock
 		_stock_buttons[id].accessibility_name = "%s, %s en réserve" % [_stock_buttons[id].text, stock]
+	_essence_row.visible = has_essences
 	_population_feedback.visible = _resource_open == "population" and not _feedback.is_empty()
 	if _population_feedback.visible:
 		_population_feedback.text = _feedback
 		_population_feedback.add_theme_color_override("font_color", Ui.ALERT if _order_failed else Ui.MOSS)
+		Ui.single_line(_population_feedback)
 	if _remote_play:
 		var show_refusal := _order_failed and not _feedback.is_empty() and (not _sheet.visible
 			or (not _resource_open.is_empty() and _resource_open != "population"))
@@ -1539,6 +1611,15 @@ func _resource_rates() -> Dictionary:
 	for resource in territorial_rates:
 		rates[resource] += territorial_rates[resource]
 	return rates
+
+
+func _decimal(value: float) -> String:
+	if value >= 10000.0:
+		return _number(value)
+	if value > 0.0 and value < 0.001:
+		return "< 0,001"
+	return ("%.3f" % value).rstrip("0").trim_suffix(".").replace(".", ",")
+
 
 func _cost(values: Dictionary) -> String:
 	var parts := PackedStringArray()
