@@ -292,13 +292,16 @@ func _run() -> void:
 	await _verify_expansion_session(expansion_folder, screenshot_dir)
 	var territory_folder := _test_folder.path_join("territoires")
 	await _verify_territory_game(territory_folder, screenshot_dir)
+	var bourg_folder := _test_folder.path_join("bourg")
+	await _verify_bourg_sheet(bourg_folder, screenshot_dir)
 	var valley_folder := _test_folder.path_join("vallee")
 	await _verify_valley_territory_game(valley_folder, screenshot_dir)
 	var plan_folder := _test_folder.path_join("plan-complet")
 	await _verify_finished_city(plan_folder, screenshot_dir)
 	await _verify_city_palettes(plan_folder, screenshot_dir)
 
-	for folder in [population_folder, deposits_folder, heroes_folder, expansion_folder, sample_folder, plan_folder, territory_folder, valley_folder, _test_folder]:
+	for folder in [population_folder, deposits_folder, heroes_folder, expansion_folder, sample_folder,
+			plan_folder, territory_folder, bourg_folder, valley_folder, _test_folder]:
 		for file in ["a.json", "b.json"]:
 			DirAccess.remove_absolute(folder.path_join(file))
 		DirAccess.remove_absolute(folder)
@@ -837,6 +840,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Envoyer 30 vivres")
 	_expect(Territory.state(game.world)["supplies"].has("1:1")
 		and is_equal_approx(game.world.resources["vivres"], food_before - 30.0), "Le ravitaillement débite le grenier de la cité")
+	_press(game, "Fermer")
 	_press(game, "Cité")
 	_press_site(game, "academie")
 	_press(game, "Recherche")
@@ -846,7 +850,6 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	game._render(true)
 	_expect(Territory.state(game.world)["surveyed"], "Le bourg savant achève la recherche avant le délai normal")
 	_press(game, "Territoires")
-	_press(game, "Fermer")
 	await _capture(screenshot_dir, "mobile-territoires-developpes")
 	if not screenshot_dir.is_empty():
 		root.size = Vector2i(360, 780)
@@ -858,6 +861,118 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 			"La fiche de bourg tient dans le format portrait compact")
 		await _capture(screenshot_dir, "mobile-bourg-compact")
 	game.free()
+
+
+func _verify_bourg_sheet(folder: String, screenshot_dir: String) -> void:
+	var canvas := root.content_scale_size
+	var window := root.size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
+	var seeded := World.new(int(Time.get_unix_time_from_system()))
+	seeded.resources["vivres"] = 68.0
+	var atlas := Territory.map_state(seeded)
+	atlas["cities"]["1:1"] = {"name": "Bourg du Gué", "seat": "1", "population": 12,
+		"food": 12.0, "specialty": "equilibre", "hungry": false}
+	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
+	atlas["tiles"]["1:0"] = {"city": "1:1", "building": "", "level": 0}
+	atlas["tiles"]["7:-6"] = {"city": "1:1", "building": "", "level": 0}
+	_expect(Store.new(folder).save(seeded), "Le rapport utilise un bourg avec une essence dans sa zone")
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	_press(game, "Territoires")
+	await process_frame
+	await process_frame
+	var map: HexAtlas = game._hex_map
+	var point := map.get_global_transform_with_canvas() * map.screen_for_cell("1:1")
+	_atlas_finger(0, true, point)
+	_atlas_finger(0, false, point)
+	await process_frame
+	var sheet := game.find_child("FicheBourg", true, false) as Control
+	_expect(sheet != null and sheet.visible and _find_label(sheet, "Bourg du Gué") != null
+		and not game._sheet.visible, "Toucher le bourg ouvre sa fiche plein écran")
+	if sheet == null:
+		game.free()
+		root.content_scale_size = canvas
+		root.size = window
+		return
+	_expect(game.get_viewport_rect().size == Vector2(390, 844)
+		and sheet.get_global_rect() == game.get_viewport_rect(), "La fiche couvre le portrait de 390 × 844")
+	var scroll := sheet.find_child("ContenuBourg", true, false) as ScrollContainer
+	_expect(scroll != null and scroll.get_child(0).get_combined_minimum_size().x <= scroll.size.x,
+		"Le contenu tient en largeur sans défilement horizontal")
+	_expect(_find_label(sheet, "Rapport de zone") != null and _find_label(sheet, "Gisements") != null
+		and _find_label(sheet, "Bois des Lanternes") != null and _find_label(sheet, "Vivres") != null
+		and _find_label(sheet, "Menaces connues") != null and _find_label(sheet, "Essences proches") != null
+		and _find_label(sheet, "Site de raid · Lisière des Maraudeurs") != null
+		and _find_label(sheet, "Cité bot · Cendrecime") != null, "Le rapport présente les gisements, les vivres, les essences et les menaces")
+	await _capture(screenshot_dir, "mobile-bourg-conseils")
+	if scroll != null and not screenshot_dir.is_empty():
+		scroll.scroll_vertical = int(_find_label(sheet, "Rapport de zone").position.y)
+		await _capture(screenshot_dir, "mobile-bourg-rapport")
+		scroll.scroll_vertical = 0
+
+	_press(sheet, "Renommer")
+	var input := sheet.find_child("NomDuBourg", true, false) as LineEdit
+	_expect(input != null and input.has_focus() and input.virtual_keyboard_enabled, "Le champ de nom ouvre la saisie")
+	if input != null:
+		input.text = "pAnDaGaRt"
+		input.text_submitted.emit(input.text)
+		var error := _find_label(sheet, "Une autre cité porte déjà ce nom.")
+		_expect(error != null and error.autowrap_mode == TextServer.AUTOWRAP_OFF and input.visible
+			and Territory.city(game.world, "1:1")["name"] == "Bourg du Gué",
+			"Un doublon conserve la saisie et affiche le refus sur une ligne")
+		await _capture(screenshot_dir, "mobile-bourg-renommer")
+		game._territory_panel.fit_keyboard(340)
+		await process_frame
+		await process_frame
+		var submit := _find_button(sheet, "Valider")
+		_expect(is_equal_approx(sheet.get_global_rect().end.y, 504.0)
+			and sheet.get_global_rect().encloses(input.get_global_rect()) and submit != null
+			and sheet.get_global_rect().encloses(submit.get_global_rect()),
+			"Le formulaire tient au-dessus d’un clavier simulé de 340 px")
+		game._territory_panel.fit_keyboard(0)
+		input.text = "Les Prés d’Or"
+		_press(sheet, "Valider")
+		var marker := map.find_child("Hexagone_1_1", true, false) as Button
+		_expect(marker != null and marker.text == "Les Prés d’Or" and _find_label(sheet, "Les Prés d’Or") != null,
+			"La carte et le titre affichent le nom accepté")
+
+	var advice := sheet.find_child("ConseilsBourg", true, false)
+	if advice != null:
+		_press(advice, "Ravitailler")
+		advice = sheet.find_child("ConseilsBourg", true, false)
+		_expect(Territory.state(game.world)["supplies"].has("1:1")
+			and _find_button(advice, "Ravitailler") == null, "Le conseil envoie les vivres et se met à jour")
+		var before := map.camera_state()
+		_press(advice, "Voir sur la carte")
+		_expect(not sheet.visible and game._sheet.visible and game._atlas_selected == "1:1"
+			and not map.camera_state().is_equal_approx(before)
+			and map.screen_for_cell("1:1").is_equal_approx(map.size * Vector2(0.50, 0.30)),
+			"Le conseil de suivi centre la carte et ouvre la case du bourg")
+	else:
+		_expect(false, "La fiche affiche les actions des conseils")
+
+	game._choose_atlas_location("2:1")
+	_expect(_find_button(game, "Rattacher à Les Prés d’Or") != null, "La liste de rattachement reprend le nouveau nom")
+	_press(game, "Chronique")
+	_expect(_find_label(game, "La ville s’appelle désormais Les Prés d’Or.") != null, "La chronique indique le renommage")
+	_press(game, "Territoires")
+	game._choose_atlas_location("0:0")
+	_press(sheet, "Renommer")
+	if input != null:
+		input.text = "W".repeat(24)
+		_press(sheet, "Valider")
+	await process_frame
+	await process_frame
+	var capital: String = Territory.city(game.world, "0:0")["name"]
+	var title := _find_label(sheet, capital)
+	_expect(capital == "W".repeat(24) and title != null and sheet.get_global_rect().encloses(title.get_global_rect()),
+		"La capitale accepte un titre de 24 caractères larges dans le portrait")
+	game.free()
+	root.content_scale_size = canvas
+	root.size = window
 
 
 func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> void:
@@ -893,6 +1008,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	tiles["-1:1"] = {"city": "-1:1", "building": "prevot", "level": 1}
 	cities["1:1"] = cities["2:2"].duplicate()
 	cities["1:1"]["name"] = "Bourg du Gué"
+	cities["1:1"]["food"] = 12.0
 	cities["2:2"]["food"] = seat_world.resources["vivres"]
 	tiles["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
 	tiles["2:1"] = {"city": "2:2", "building": "", "level": 0}
@@ -954,9 +1070,10 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 		_press(game, "Recentrer")
 
 	game._choose_atlas_location("-1:1")
-	_expect(game._sheet_title.text == "Bourg de la Source" and _find_button(game, "Recherche") == null
-		and _find_button(game, "Envoyer 30 vivres") == null and _find_button(game, "Améliorer") == null
-		and _find_label(game, "Vivres") != null and _find_button(game, "+") == null and _find_button(game, "−") == null,
+	var bourg_sheet := game.find_child("FicheBourg", true, false) as Control
+	_expect(bourg_sheet != null and bourg_sheet.visible and _find_label(game, "Bourg de la Source") != null
+		and _find_label(game, "24 habitants") != null and _find_button(game, "Renommer") == null
+		and _find_label(game, "Conseils") == null and _find_label(game, "Rapport de zone") == null,
 		"La fiche d’un bourg allié permet de le consulter sans y donner d’ordre")
 	game._choose_atlas_location("0:0")
 	_expect(_find_button(game, "Entrer dans la cité") == null and _find_button(game, "Financer la recherche") == null,
@@ -1038,18 +1155,63 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_expect(tiles["2:1"]["building"].is_empty() and atlas["seats"]["2"]["claims"].is_empty(),
 		"Les commandes du client ne modifient pas la carte du serveur")
 
+	game._choose_atlas_location("1:1")
+	var advice := game.find_child("ConseilsBourg", true, false)
+	if advice != null:
+		_expect(_find_label(game, "Frontière alliée · Pandagart") != null,
+			"Le rapport du siège 2 voit la frontière avec les terres de l’alliée")
+		_press(advice, "Ravitailler")
+		_expect(valley.orders.back() == ["territoire", ["supply", "1:1"]]
+			and not atlas["seats"]["2"]["supplies"].has("1:1"),
+			"Le conseil de la vallée attend la réponse du serveur")
+		var supply_result := Territory.perform_on_map(seat_world, atlas, "2", ["supply", "1:1"])
+		valley._deliver(seat_world.snapshot(), neighbor, atlas, report, supply_result)
+		_expect(supply_result["ok"] and _find_button(game, "Ravitailler") == null,
+			"Le rapport du siège 2 réagit au ravitaillement confirmé")
+	else:
+		_expect(false, "Le bourg du siège courant a des conseils en vallée")
+
+	_press(game, "Renommer")
+	var rename := game.find_child("NomDuBourg", true, false) as LineEdit
+	if rename != null and rename.is_visible_in_tree():
+		rename.text = "pandagart"
+		_press(game, "Valider")
+		_expect(valley.orders.back() == ["territoire", ["rename", "1:1", "pandagart"]]
+			and not rename.editable and _find_label(game, "Bourg du Gué") != null,
+			"Le renommage est transmis et attend le nom du serveur")
+		var duplicate := Territory.perform_on_map(seat_world, atlas, "2", ["rename", "1:1", "pandagart"])
+		valley._deliver(seat_world.snapshot(), neighbor, atlas, report, duplicate)
+		_expect(not duplicate["ok"] and rename.editable and _find_label(game, duplicate["message"]) != null,
+			"Un doublon en vallée affiche le refus du serveur et réactive la saisie")
+		rename.text = "Haute Rive"
+		_press(game, "Valider")
+		# L’instantané RPC suivant possède ses propres dictionnaires.
+		atlas = atlas.duplicate(true)
+		var renamed := Territory.perform_on_map(seat_world, atlas, "2", ["rename", "1:1", "Haute Rive"])
+		valley._deliver(seat_world.snapshot(), neighbor, atlas, report, renamed)
+		_expect(renamed["ok"] and not rename.is_visible_in_tree() and _find_label(game, "Haute Rive") != null,
+			"La fiche reprend le nom confirmé par la vallée")
+		_press(game, "Fermer")
+		_press(game, "Chronique")
+		_expect(_find_label(game, "La ville s’appelle désormais Haute Rive.") != null,
+			"La chronique de la vallée indique le renommage confirmé")
+		_press(game, "Territoires")
+		atlas_view = game._hex_map
+	else:
+		_expect(false, "Le bourg du siège courant peut être renommé en vallée")
+
 	var refreshed := atlas.duplicate(true)
 	refreshed["cities"]["-1:1"]["name"] = "Bourg de la Source agrandi"
 	game._choose_atlas_location("-1:1")
 	valley._deliver(seat_world.snapshot(), neighbor, refreshed, report, {})
-	_expect(game._sheet_title.text == "Bourg de la Source agrandi" and game._hex_map == atlas_view,
+	_expect(_find_label(game, "Bourg de la Source agrandi") != null and game._hex_map == atlas_view,
 		"Un changement chez l’alliée actualise la fiche et conserve la caméra")
-	var ally_sheet: VBoxContainer = game._options
+	var ally_population := _find_label(game, "24 habitants")
 	var tick := refreshed.duplicate(true)
 	tick["cities"]["-1:1"]["food"] = 91.0
 	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {})
-	_expect(game._options == ally_sheet and _find_label(game, "24 habitants · 91 vivres en réserve") != null,
-		"Un rafraîchissement du grenier met à jour la fiche sans remplacer ses contrôles")
+	_expect(ally_population != null and _find_label(game, "24 habitants") == ally_population,
+		"Un rafraîchissement du grenier ne remplace pas les contrôles de la fiche en lecture seule")
 	_press(game, "Fermer")
 	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {"ok": false, "message": refusal})
 	_expect(_find_label(game, refusal) != null, "Le refus reste visible lorsque la fiche est fermée avant la réponse")

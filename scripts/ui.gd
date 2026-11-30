@@ -181,6 +181,25 @@ static func worker_button(site: String, site_name: String, count: int) -> Button
 	return result
 
 
+static func name_field() -> LineEdit:
+	var input := LineEdit.new()
+	input.name = "NomDuBourg"
+	input.placeholder_text = "Nom de la ville"
+	input.accessibility_name = input.placeholder_text
+	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	input.custom_minimum_size.y = 46
+	input.virtual_keyboard_enabled = true
+	input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_DEFAULT
+	input.keep_editing_on_text_submit = true
+	input.add_theme_stylebox_override("normal", box(HUD, EDGE, 8, 10, 5))
+	input.add_theme_stylebox_override("focus", box(Color.TRANSPARENT, MOSS, 8, 10, 5, 2))
+	input.add_theme_color_override("font_color", TEXT)
+	input.add_theme_color_override("font_placeholder_color", MUTED)
+	input.add_theme_color_override("selection_color", DOCK_SELECTED)
+	input.add_theme_color_override("caret_color", GOLD)
+	return input
+
+
 static func single_line(control: Label) -> void:
 	control.autowrap_mode = TextServer.AUTOWRAP_OFF
 	control.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
