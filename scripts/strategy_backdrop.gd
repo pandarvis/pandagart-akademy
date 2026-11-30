@@ -1,4 +1,5 @@
 extends Control
+## Illustrated backdrop for the market, expeditions and journal.
 
 const Ui = preload("res://scripts/ui.gd")
 const POINTS := {
@@ -13,7 +14,7 @@ const RIVER := [
 	Vector2(0.55, 0.49), Vector2(0.52, 0.57), Vector2(0.58, 0.70), Vector2(0.66, 0.84), Vector2(0.62, 1.08),
 ]
 
-var mode := "territoires"
+var expeditions := false
 var markers: Dictionary = {}
 
 
@@ -53,7 +54,7 @@ func _draw() -> void:
 			continue
 		_draw_tree(pos * size, random.randf_range(3.0, 8.0), Color("#6b8c71"))
 
-	var locations: Array = ["aube", "pandagart", "cendres"] if mode == "territoires" else ["foret", "pandagart", "tour"]
+	var locations: Array = ["foret", "pandagart", "tour"] if expeditions else ["aube", "pandagart", "cendres"]
 	for index in locations.size() - 1:
 		_draw_route(POINTS[locations[index]] * size, POINTS[locations[index + 1]] * size)
 	draw_arc(size * Vector2(0.90, 0.12), 15.0, 0.0, TAU, 36, Color("#ac9770"), 1.0, true)

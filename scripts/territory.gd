@@ -33,7 +33,7 @@ const ORDER_ARITY := {"claim": 3, "build": 3, "upgrade": 2, "repair": 2, "specia
 
 
 static func prepare(world: World, at: int) -> Dictionary:
-	return _view(map_state(world, at), "1")
+	return seat_view(map_state(world, at), "1")
 
 
 static func new_map(at: int, with_ally := false) -> Dictionary:
@@ -151,7 +151,7 @@ static func map_state(world: World, at := -1) -> Dictionary:
 	return atlas
 
 
-static func _view(atlas: Dictionary, seat: String) -> Dictionary:
+static func seat_view(atlas: Dictionary, seat: String) -> Dictionary:
 	var data: Dictionary = atlas["seats"][seat].duplicate()
 	data["seat"] = seat
 	for key in ["tiles", "cities", "kingdoms"]:
@@ -172,10 +172,10 @@ static func city(world: World, id: String) -> Dictionary:
 
 
 static func claim_sources(world: World, id: String) -> Array[String]:
-	return _claim_sources(state(world), id)
+	return claim_sources_in(state(world), id)
 
 
-static func _claim_sources(data: Dictionary, id: String) -> Array[String]:
+static func claim_sources_in(data: Dictionary, id: String) -> Array[String]:
 	var choices: Array[String] = []
 	if not Map.valid(id) or data["kingdoms"].has(id) or data["tiles"].has(id) or Map.terrain(Map.coordinates(id)) == "eau":
 		return choices
@@ -187,8 +187,8 @@ static func _claim_sources(data: Dictionary, id: String) -> Array[String]:
 	return choices
 
 
-static func pressure(world: World, city_id: String, id: String, academy := 0) -> float:
-	return _pressure(state(world), world, city_id, id, academy)
+static func pressure(world: World, city_id: String, id: String, academy := 0, data := {}) -> float:
+	return _pressure(state(world) if data.is_empty() else data, world, city_id, id, academy)
 
 
 static func _pressure(data: Dictionary, world: World, city_id: String, id: String, academy: int) -> float:
@@ -212,16 +212,20 @@ static func claim_effort(id: String) -> float:
 	return 38.0 + minf(Map.distance(Map.coordinates(id)) * 2.0, 95.0) + (12.0 if grounds == "montagne" else 0.0)
 
 
-static func is_protected(world: World, id: String) -> bool:
-	return _nearby_building(state(world), id, "fortin")
+static func is_protected(world: World, id: String, data := {}) -> bool:
+	return is_protected_in(state(world) if data.is_empty() else data, id)
 
 
-static func has_watch(world: World, id: String) -> bool:
-	return _nearby_building(state(world), id, "guet")
+static func is_protected_in(data: Dictionary, id: String) -> bool:
+	return _nearby_building(data, id, "fortin")
 
 
-static func build_options(world: World, id: String) -> Array[String]:
-	return _build_options(state(world)["tiles"].get(id, {}), id)
+static func has_watch(world: World, id: String, data := {}) -> bool:
+	return _nearby_building(state(world) if data.is_empty() else data, id, "guet")
+
+
+static func build_options(world: World, id: String, data := {}) -> Array[String]:
+	return _build_options((state(world) if data.is_empty() else data)["tiles"].get(id, {}), id)
 
 
 static func _build_options(existing: Dictionary, id: String) -> Array[String]:
@@ -235,8 +239,8 @@ static func _build_options(existing: Dictionary, id: String) -> Array[String]:
 	return options
 
 
-static func building_price(world: World, action: String, id: String, kind := "") -> Dictionary:
-	return _building_price(tile(world, id), action, kind)
+static func building_price(world: World, action: String, id: String, kind := "", data := {}) -> Dictionary:
+	return _building_price((state(world) if data.is_empty() else data)["tiles"].get(id, {}), action, kind)
 
 
 static func _building_price(existing: Dictionary, action: String, kind: String) -> Dictionary:
@@ -255,8 +259,8 @@ static func _building_price(existing: Dictionary, action: String, kind: String) 
 	return price
 
 
-static func building_duration(world: World, action: String, id: String, kind := "") -> int:
-	return _building_duration(tile(world, id), action, kind)
+static func building_duration(world: World, action: String, id: String, kind := "", data := {}) -> int:
+	return _building_duration((state(world) if data.is_empty() else data)["tiles"].get(id, {}), action, kind)
 
 
 static func _building_duration(existing: Dictionary, action: String, kind: String) -> int:
@@ -268,8 +272,8 @@ static func _building_duration(existing: Dictionary, action: String, kind: Strin
 	return seconds
 
 
-static func building_blocker(world: World, action: String, id: String) -> String:
-	return _building_blocker(state(world), world, action, id)
+static func building_blocker(world: World, action: String, id: String, data := {}) -> String:
+	return _building_blocker(state(world) if data.is_empty() else data, world, action, id)
 
 
 static func _building_blocker(data: Dictionary, world: World, action: String, id: String) -> String:
@@ -291,13 +295,16 @@ static func _building_blocker(data: Dictionary, world: World, action: String, id
 	return ""
 
 
-static func food(world: World, city_id: String) -> Dictionary:
-	return _economy(state(world), world.building_level("academie"), world.building_level("grenier")).get(city_id, {})
+static func food(world: World, city_id: String, data := {}) -> Dictionary:
+	return _economy(state(world) if data.is_empty() else data, world.building_level("academie"),
+		world.building_level("grenier")).get(city_id, {})
 
 
-static func yield_rates(world: World) -> Dictionary:
+static func yield_rates(world: World, data := {}) -> Dictionary:
 	var result := {"bois": 0.0, "pierre": 0.0}
-	for rates: Dictionary in _economy(state(world), world.building_level("academie"), world.building_level("grenier")).values():
+	var economy := _economy(state(world) if data.is_empty() else data, world.building_level("academie"),
+		world.building_level("grenier"))
+	for rates: Dictionary in economy.values():
 		for resource in result:
 			result[resource] += float(rates[resource])
 	return result
@@ -307,8 +314,8 @@ static func base_research_rate() -> float:
 	return 0.66
 
 
-static func research_rate(world: World) -> float:
-	return _research_rate(state(world))
+static func research_rate(world: World, data := {}) -> float:
+	return _research_rate(state(world) if data.is_empty() else data)
 
 
 static func _research_rate(data: Dictionary) -> float:
@@ -334,7 +341,7 @@ static func perform_on_map(world: World, atlas: Dictionary, seat: String, order:
 	for argument in order:
 		if not argument is String or argument.length() > 32:
 			return _failure("Paramètre territorial invalide.")
-	var data := _view(atlas, seat)
+	var data := seat_view(atlas, seat)
 	var capital: String = data["capital"]
 	var id: String = order[1] if order.size() > 1 else capital
 	if not Map.valid(id):
@@ -349,7 +356,7 @@ static func perform_on_map(world: World, atlas: Dictionary, seat: String, order:
 			var city_id: String = order[2]
 			if not _owns_city(data, city_id):
 				return _failure("Cette ville ne relève pas de votre siège.")
-			if city_id not in _claim_sources(data, id):
+			if city_id not in claim_sources_in(data, id):
 				return _failure("La case doit être neutre et toucher le territoire de la ville.")
 			if data["claims"].has(city_id):
 				return _failure("Cette ville étend déjà sa frontière.")
@@ -405,7 +412,7 @@ static func advance(world: World, timestamp: int) -> Array[Dictionary]:
 
 
 static func advance_on_map(world: World, atlas: Dictionary, seat: String, timestamp: int) -> Array[Dictionary]:
-	var data := _view(atlas, seat)
+	var data := seat_view(atlas, seat)
 	var events: Array[Dictionary] = []
 	var current := int(data["at"])
 	if timestamp <= current:
@@ -474,20 +481,21 @@ static func advance_on_map(world: World, atlas: Dictionary, seat: String, timest
 	return events
 
 
-static func activity_rows(world: World) -> Array[Dictionary]:
-	var data := state(world)
+static func activity_rows(world: World, data := {}) -> Array[Dictionary]:
+	if data.is_empty():
+		data = state(world)
 	var jobs: Array[Dictionary] = []
 	for city_id in data["claims"]:
 		var claim: Dictionary = data["claims"][city_id]
-		var end := _estimate(world.now, claim["remaining"], pressure(world, city_id, claim["tile"]))
+		var end := _estimate(world.now, claim["remaining"], _pressure(data, world, city_id, claim["tile"], 0))
 		jobs.append(_activity(claim, end, "Influence · " + Map.title(claim["tile"])))
 	for job: Dictionary in data["work"].values():
 		jobs.append(_activity(job, job["end"], String(BUILDINGS[job["kind"]]["name"]) + " · Chantier"))
 	for job: Dictionary in data["supplies"].values():
-		jobs.append(_activity(job, job["end"], "Ravitaillement · " + String(city(world, job["tile"])["name"])))
+		jobs.append(_activity(job, job["end"], "Ravitaillement · " + String(data["cities"][job["tile"]]["name"])))
 	if not data["research"].is_empty():
 		var research: Dictionary = data["research"]
-		jobs.append(_activity(research, _estimate(world.now, research["remaining"], research_rate(world)), "Cartographie runique"))
+		jobs.append(_activity(research, _estimate(world.now, research["remaining"], _research_rate(data)), "Cartographie runique"))
 	return jobs
 
 

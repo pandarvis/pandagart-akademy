@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 240 240">
+  <title>Liora Sèveclaire</title>
+  <defs>
+    <linearGradient id="fond" x2="0" y2="1"><stop stop-color="#647b6f"/><stop offset="1" stop-color="#1b3036"/></linearGradient>
+    <linearGradient id="jonc" x2="1" y2="1"><stop stop-color="#b5bd8b"/><stop offset=".58" stop-color="#758e71"/><stop offset="1" stop-color="#3b5f53"/></linearGradient>
+    <linearGradient id="peau" x2="1" y2="1"><stop stop-color="#dbae85"/><stop offset=".56" stop-color="#a16b56"/><stop offset="1" stop-color="#6e4949"/></linearGradient>
+  </defs>
+  <path fill="url(#fond)" d="M0 0h240v240H0z"/>
+  <path fill="#425b59" stroke="#90a592" stroke-width="1.5" d="M35 220V115Q37 60 120 19q83 41 85 96v105z"/>
+  <path fill="#9d9a73" opacity=".43" d="M46 220V115Q49 66 120 31q71 35 74 84v105z"/>
+  <path d="M120 32v186M46 119h148M51 92l69 37 69-37M72 61l48 48 48-48" fill="none" stroke="#d1bb89" stroke-width="1.5" opacity=".45"/>
+  <path fill="#e1c991" opacity=".64" d="m49 94 3 8 8 3-8 3-3 8-3-8-8-3 8-3zm144-30 2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>
+  <path fill="#8da17c" opacity=".6" d="M28 178q2-36 19-53-4 22-18 40m6-10q-8-26-18-27 4 18 18 27zm167 22q6-32 22-44-4 20-21 36m6-19q-4-29-18-35 3 22 17 35z"/>
+  <!-- Lin écru sous la pèlerine de joncs -->
+  <path fill="#2d392f" stroke="#2b3735" stroke-width="4" d="M20 240 29 194q5-31 34-48l34-15 33-5q37 1 61 24l21 32 12 58z"/>
+  <path fill="#c8b99a" d="m24 240 9-44q5-28 33-46l36-14 28-6q31 3 53 24 24 17 33 86z"/>
+  <path fill="#ece0ba" d="M35 197q13-19 35-20l18 13 3 31-9 19H31zm66-12 21-4 17 13 10 46h-45z"/>
+  <path fill="#a28d7e" d="m157 183 27-16 20 24 9 49h-43l9-21-19-6zM68 201l10 6-3 15-18 1-3-13z"/>
+  <path d="m58 207 11-2 7 4-2 12-15 1-3-10z" fill="none" stroke="#735d58" stroke-width="1.1" stroke-dasharray="2 2"/>
+  <path fill="url(#jonc)" stroke="#455e50" stroke-width="2.4" d="M34 180q20-36 59-42l26-11 24 2q34 4 53 27 9 12 10 26-21 17-64 20-45 3-78-7z"/>
+  <path fill="#72916e" d="M35 179q33 14 67 15l41-2q43-6 61-16l3 5q-20 18-65 21-46 4-80-8z"/>
+  <path fill="none" stroke="#456853" stroke-width="2" d="M40 172q30 10 66 12 58 2 95-15m-151-8q42 14 74 12 41-1 67-14m-126-9q32 11 62 12 30 1 53-11m-97-9q42 17 81 0"/>
+  <path d="m44 178 17-13 22-9 21-13m-45 44 14-14 28-15 12-14m-41 47 15-16 21-11 14-17m-36 47 14-13 21-13 10-18m-29 46 14-13 17-13 6-17m-21 44 12-13 14-13 5-12m-16 38 14-15 11-11 3-11m-12 35 13-13 10-10 3-8m-9 29 12-11 8-10m-6 16 11-12" fill="none" stroke="#c3ca92" stroke-width="1.7" opacity=".83"/>
+  <path d="M38 182q30 15 71 17 61 0 95-18" fill="none" stroke="#d0c595" stroke-width="1.5" stroke-dasharray="4 2"/>
+  <!-- Nuque inclinée et regard à hauteur du blessé -->
+  <path fill="#754e43" d="m125 101 27-4 1 24 14 16-23 23-22-21 6-19z"/>
+  <path fill="#b28061" d="m126 115 18 6 9-2 9 13-19 22-12-17z"/>
+  <path fill="#46332f" stroke="#332c30" stroke-width="3" d="M89 77q-4-28 23-40 24-11 48 4 20 11 22 39 5 20-12 40l-17-12-40 15z"/>
+  <path fill="url(#peau)" d="M100 62q13-21 44-15l23 20-4 20 6 11-9 6q-4 22-22 26-21-1-36-25l-6-15-6-5q-6-9 2-13l9 4z"/>
+  <path fill="#92574e" d="m149 62 14 6-3 20 8 10-9 5-5 16-13 10-14-1-9-5 20-3 9-8 1-12-6-6 5-12z"/>
+  <path fill="#daa27a" d="M108 74q8-11 24-10l11 8-6 7-14-3-13 5zm4 21q9-6 21 1l-9 9-8-2zm38-8 3-2 11 13-7 1z"/>
+  <path fill="#4a3431" d="M97 80q-10-10-6-24 7-18 29-23 25-6 45 9 15 13 14 28l-8 15-6-5-3-12q-19-1-29-14-14 10-30 12l2 19z"/>
+  <path fill="#715147" d="M92 65q3-23 30-29 26-5 44 11-22-8-37 3-13 8-37 15zm49-13q10-6 22 2 11 7 11 17-10-5-20-10z"/>
+  <path d="M97 60q11-11 29-17m-20 10q16-10 27-10m12 6q13 2 23 14" fill="none" stroke="#a27e69" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M109 82q10-5 21 0m18 0q5-4 11-3" fill="none" stroke="#513535" stroke-width="2.5" stroke-linecap="round"/>
+  <path fill="#e7c2a2" d="M110 87q9-5 20 0-7 6-16 4zm38 0q6-5 12-4-2 6-11 7z"/>
+  <path fill="#465447" d="M121 84q7-1 7 4-1 4-6 4-4-1-1-8zm34-1 4-1q2 5-2 7-4 0-2-6z"/>
+  <path d="M109 87q10-4 20 0m19 0q6-5 12-4m-16 4q-3 8-2 12l4 4 7-2m-16 10q8 3 16-2m-13 7 5 1" fill="none" stroke="#684443" stroke-width="1.4" stroke-linecap="round"/>
+  <path d="m116 95 1 1m3-2 1 1m4-1 1 1m31-2 2-1" stroke="#f0b987" stroke-width="1.3" stroke-linecap="round"/>
+  <!-- Tresse lourde rabattue sur l’épaule, avec mèche argentée -->
+  <path fill="#47342f" stroke="#393334" stroke-width="2.2" d="M92 81q-11 20-1 32-8 13-1 22-10 12-2 23-10 12-3 23-2 9 4 15l-6 12 11 9 7-9-4-11q8-7 6-18 10-9 5-20 8-10 1-20 8-12-2-21 5-20-9-32z"/>
+  <path fill="#796052" d="M92 87q8 5 10 14-1 6-7 13-8-10-3-27zm6 32q15 4 7 16-7-2-12-8zm-5 12q-11 10 2 21l8-8q-8-4-10-13zm7 19q13 8 1 19l-10-6zm-7 18q-12 5-3 17l8-5zm4 17q10 6-4 12l-4-5z"/>
+  <path d="M93 89q-6 13 5 24l7 10q3 5-7 15l-5 5q-3 5 7 13t-5 17l-5 8q-2 3 4 9" fill="none" stroke="#cfcec0" stroke-width="3" stroke-linecap="round"/>
+  <path d="m87 199 12 1m-13 4 13 1" stroke="#d3bd81" stroke-width="2"/>
+  <!-- Grelot emmailloté, tubes numérotés et carnet maculé -->
+  <path fill="#695546" d="m129 151 20 1 9 9-8 19-17-1-8-10z"/>
+  <path fill="#c3bd91" d="m127 153 7 8 18 5-5 6-20-6zm5 15 19 5-3 7-16-2z"/>
+  <path fill="#c6a674" d="M141 160q2-7 8-2l5 8-9 4z"/>
+  <path d="m146 164 5-3" stroke="#6b5543" stroke-width="1.4"/>
+  <path fill="#765742" stroke="#403b34" stroke-width="2" d="m156 210 38-20 20 9 9 41h-61z"/>
+  <path fill="#c1a17a" d="m158 210 37-18 15 8-2 9-39 16z"/>
+  <path fill="#698b8e" stroke="#405c63" stroke-width="1.2" d="m171 225-9-22 8-3 10 22zm11-4-8-25 8-3 9 24zm11-5-7-24 8-3 8 23z"/>
+  <path d="m170 218-5-13m16 9-4-15m16 11-4-16" stroke="#c0e0df" stroke-width="2" stroke-linecap="round"/>
+  <path d="m170 214 2 4m9-10 1-1 2 3-2 2m9-9 3-1-1 2 2 1-2 2" fill="none" stroke="#36565e" stroke-width="1" stroke-linecap="round"/>
+  <path fill="#846d52" stroke="#4e483c" stroke-width="1.6" d="m132 215 26 3-5 22h-27z"/>
+  <path fill="#ddd0a7" d="m134 216 23 3-1 4-23-3z"/>
+  <path fill="#789063" d="m137 224 6 3 2 5-4 4-8-3 4-3z"/>
+  <path fill="none" stroke="#d7bb8d" opacity=".56" d="M4 20V4h16m200 0h16v16M4 220v16h16m200 0h16v-16"/>
+</svg>

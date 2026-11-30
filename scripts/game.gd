@@ -4,17 +4,14 @@ const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Ui = preload("res://scripts/ui.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
-const RegionMap = preload("res://scripts/region_map.gd")
+const StrategyBackdrop = preload("res://scripts/strategy_backdrop.gd")
 const CityStage = preload("res://scripts/city_stage.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const StrategyPanels = preload("res://scripts/strategy_panels.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Valley = preload("res://scripts/valley_session.gd")
-const Frontier = preload("res://scripts/frontier.gd")
-const Atlas = preload("res://scripts/world_atlas.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
-const HexMap = preload("res://scripts/territory_map.gd")
 const Territory = preload("res://scripts/territory.gd")
 const TerritoryPanel = preload("res://scripts/territory_panel.gd")
 
@@ -50,20 +47,23 @@ var _valley_address := ""
 var _valley_code := ""
 var _valley_seat := 1
 var _remote_feedback := ""
+var _remote_order_failed := false
 var _ally_summary: Dictionary = {}
-var _remote_frontier: Dictionary = {}
+var _remote_territory: Dictionary = {}
 var _atlas_selected := ""
 
 var _frame: MarginContainer
 var _stage: Control
 var _stage_view := ""
 var _city: CityStage
-var _atlas: Atlas
 var _hex_map: HexAtlas
 var _hex_camera := Vector3.ZERO
 var _territory_panel: TerritoryPanel
 var _atlas_bar: HBoxContainer
 var _atlas_valley: Button
+var _atlas_legend: PanelContainer
+var _own_legend: Label
+var _ally_legend: Label
 var _city_offset := Vector3.ZERO
 var _city_zoom := CityStage.DEFAULT_ZOOM
 var _sheet: Ui.Motion.DetailSheet
@@ -290,7 +290,7 @@ func _join_valley() -> void:
 func _leave_valley() -> void:
 	_valley.leave()
 	_ally_summary.clear()
-	_remote_frontier.clear()
+	_remote_territory.clear()
 	_atlas_selected = ""
 	_valley_code = ""
 	_valley_panel = false
@@ -305,6 +305,7 @@ func _leave_valley() -> void:
 		_catch_up()
 		_save()
 		_select_view("cité")
+		_hex_camera = Vector3.ZERO
 	else:
 		_render(false)
 
@@ -318,8 +319,10 @@ func _receive_valley(response: Dictionary) -> void:
 	var data: Dictionary = _valley.snapshot
 	var result: Dictionary = response["order"]
 	var first := not _remote_play
-	var redraw := first or not result.is_empty() or ((_valley_panel or _atlas_selected in ["1", "2"]) and _ally_summary != _valley.neighbor) \
-		or (view == "territoires" and _remote_frontier != _valley.frontier)
+	var viewing_territory := view == "territoires" or (view == "cité" and _inspect_visible
+		and selected_site == "academie" and academy_mode == "recherche")
+	var redraw := first or not result.is_empty() or (_valley_panel and _ally_summary != _valley.neighbor)
+	redraw = redraw or (viewing_territory and _territory_changed(_valley.territory_map))
 	for key in ["levels", "lots", "lot_levels", "jobs", "rivals", "chronicle"]:
 		redraw = redraw or world.get(key) != data.get(key)
 	redraw = redraw or world.strategy_data != data.get("strategy")
@@ -331,7 +334,8 @@ func _receive_valley(response: Dictionary) -> void:
 		return
 	Strategy.ensure(target)
 	_ally_summary = _valley.neighbor.duplicate()
-	_remote_frontier = _valley.frontier.duplicate(true)
+	# Keep the last received map visible if the transport clears its snapshot on disconnect.
+	_remote_territory = _valley.territory_map.duplicate()
 	if first:
 		_save()
 		_remote_play = true
@@ -342,14 +346,44 @@ func _receive_valley(response: Dictionary) -> void:
 		_latest_completion = ""
 		_completion_until = 0
 		_select_view("cité")
+		_hex_camera = Vector3.ZERO
 	else:
 		_note_completion(response["report"])
 		if not result.is_empty():
-			_feedback = result.get("message", _remote_feedback if result.get("ok", false) else "Cet ordre n’est plus disponible.")
+			_remote_order_failed = not result.get("ok", false)
+			_feedback = result.get("message", "Cet ordre n’est plus disponible." if _remote_order_failed else _remote_feedback)
 		if redraw:
 			_render(true)
 		else:
 			_update_live()
+
+
+func _territory_changed(atlas: Dictionary) -> bool:
+	for key in ["tiles", "kingdoms"]:
+		if _remote_territory.get(key) != atlas.get(key):
+			return true
+	var cities: Dictionary = atlas["cities"]
+	var previous_cities: Dictionary = _remote_territory["cities"]
+	if cities.size() != previous_cities.size():
+		return true
+	for id in cities:
+		var former: Dictionary = previous_cities.get(id, {})
+		for key in ["name", "seat", "population", "specialty"]:
+			if former.get(key) != cities[id].get(key):
+				return true
+	for seat in atlas["seats"]:
+		var player: Dictionary = atlas["seats"][seat]
+		var previous: Dictionary = _remote_territory["seats"][seat]
+		for key in ["capital", "work", "supplies", "surveyed"]:
+			if previous[key] != player[key]:
+				return true
+		if previous["research"].is_empty() != player["research"].is_empty() or previous["claims"].size() != player["claims"].size():
+			return true
+		for city in player["claims"]:
+			if player["claims"][city]["tile"] != previous["claims"].get(city, {}).get("tile"):
+				return true
+	# Food and progress values update the open sheet in place during each refresh.
+	return false
 
 
 func _build_shell() -> void:
@@ -386,6 +420,19 @@ func _build_shell() -> void:
 	_atlas_valley.visible = not demo_city and not OS.has_feature("web")
 	_atlas_valley.pressed.connect(_open_valley_panel)
 	_atlas_bar.add_child(_atlas_valley)
+	_atlas_legend = Ui.panel(Ui.box(Ui.HUD, Ui.EDGE, 8, 8, 4))
+	_atlas_legend.hide()
+	shell.add_child(_atlas_legend)
+	var legend := Ui.row(8)
+	legend.alignment = BoxContainer.ALIGNMENT_CENTER
+	_atlas_legend.add_child(legend)
+	_own_legend = Ui.label("Mes terres", 13)
+	_ally_legend = Ui.label("Terres de l’alliée", 13)
+	legend.add_child(_own_legend)
+	legend.add_child(Ui.label("·", 13, Ui.MUTED))
+	legend.add_child(_ally_legend)
+	legend.add_child(Ui.label("·", 13, Ui.MUTED))
+	legend.add_child(Ui.label("Cités bots", 13, HexAtlas.KINGDOM_TINT))
 
 	_status = Ui.label("Ville de démonstration" if demo_city else "", 12, Ui.MUTED if demo_city else Ui.ALERT, false, true)
 	shell.add_child(_status)
@@ -418,14 +465,11 @@ func _build_shell() -> void:
 	_reset_map.pressed.connect(func() -> void:
 		if is_instance_valid(_city):
 			_city.reset_camera()
-		else:
-			var atlas := _current_atlas()
-			if atlas == null:
-				return
-			if atlas.is_camera_offset():
-				atlas.reset_camera()
+		elif is_instance_valid(_hex_map):
+			if _hex_map.is_camera_offset():
+				_hex_map.reset_camera()
 			else:
-				atlas.show_overview())
+				_hex_map.show_overview())
 	shell.add_child(_reset_map)
 
 	_build_activity(shell)
@@ -584,6 +628,7 @@ func _dismiss_details() -> void:
 	elif view == "territoires":
 		_atlas_selected = ""
 		_valley_panel = false
+		_feedback = ""
 		_render(false)
 	elif view != "cité":
 		_select_view("cité")
@@ -660,7 +705,7 @@ func _update_stage() -> void:
 	if _stage_view == view and is_instance_valid(_city):
 		_sync_city()
 		return
-	if _stage_view == view and _current_atlas() != null:
+	if _stage_view == view and is_instance_valid(_hex_map):
 		return
 	if is_instance_valid(_city):
 		_city_offset = _city.camera_offset()
@@ -672,7 +717,6 @@ func _update_stage() -> void:
 		layer.queue_free()
 	_stage_view = view
 	_city = null
-	_atlas = null
 	_hex_map = null
 	if view == "cité":
 		_city = CityStage.new()
@@ -691,25 +735,19 @@ func _update_stage() -> void:
 		_city.set_camera_view(_city_offset, _city_zoom)
 		return
 	if view == "territoires":
-		if _remote_play:
-			_atlas = Atlas.new()
-			_atlas.sync(_frontier_state(), world.now, _frontier_seat(), true)
-		else:
-			_hex_map = HexAtlas.new()
-			_hex_map.sync(world, _atlas_selected)
-		var atlas := _current_atlas()
-		atlas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		atlas.location_selected.connect(_choose_atlas_location)
-		atlas.camera_changed.connect(func(moved: bool) -> void:
+		_hex_map = HexAtlas.new()
+		_hex_map.sync(_territory_map(), _territory_seat(), _atlas_selected)
+		_hex_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_hex_map.location_selected.connect(_choose_atlas_location)
+		_hex_map.camera_changed.connect(func(moved: bool) -> void:
 			_reset_map.text = "Recentrer" if moved else "Vue d’ensemble"
 			_reset_map.visible = view == "territoires" and not _sheet.visible)
-		_stage.add_child(atlas)
-		if is_instance_valid(_hex_map):
-			_hex_map.restore_camera(_hex_camera)
+		_stage.add_child(_hex_map)
+		_hex_map.restore_camera(_hex_camera)
 		return
 
-	var map := RegionMap.new()
-	map.mode = "expéditions" if view == "expéditions" else "territoires"
+	var map := StrategyBackdrop.new()
+	map.expeditions = view == "expéditions"
 	map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stage.add_child(map)
@@ -730,12 +768,6 @@ func _update_stage() -> void:
 		_add_marker(map, "foret", "Les Lanternes", selected_expedition == "foret", _choose_expedition.bind("foret"))
 		_add_marker(map, "tour", "Tour du Voile", selected_expedition == "tour", _choose_expedition.bind("tour"))
 	map.update_layout()
-
-
-func _current_atlas() -> Control:
-	if is_instance_valid(_hex_map):
-		return _hex_map
-	return _atlas if is_instance_valid(_atlas) else null
 
 
 func _sync_city() -> void:
@@ -769,15 +801,11 @@ func _add_marker(map: Control, id: String, caption: String, active: bool, action
 		marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _choose_faction(id: String) -> void:
-	selected_faction = id
-	_atlas_selected = id
-	if not _remote_play:
-		for cell in HexMap.KINGDOMS:
-			if HexMap.KINGDOMS[cell][0] == id:
-				_atlas_selected = cell
-				break
-	_feedback = ""
-	_render(true)
+	var kingdoms: Dictionary = _territory_map()["kingdoms"]
+	for cell in kingdoms:
+		if kingdoms[cell]["id"] == id:
+			_choose_atlas_location(cell)
+			return
 
 
 func _choose_expedition(id: String) -> void:
@@ -847,9 +875,8 @@ func _show_city() -> void:
 				strategy_panels.show_units()
 				return
 			"recherche":
-				if not _remote_play:
-					_territory_panel.show_research()
-					return
+				_territory_panel.show_research()
+				return
 	_add_site_construction(id)
 	var effect := "+2 places pour la formation"
 	var state := "Niveau %s" % int(world.levels[id])
@@ -870,10 +897,9 @@ func _show_city() -> void:
 		_entry("Former à l’académie", "%s sur %s places" % [trained, world.mage_capacity()], "academie")
 		_priced_action(_options, "Former un mage", World.TRAINING_COST, world.training_duration(), ["train_mage"],
 			_training_blocker, "Un apprenti commence sa formation.")
-		if not _remote_play:
-			var research := Ui.button("Recherche", false, "academie")
-			research.pressed.connect(_choose_site.bind("academie", "recherche"))
-			_options.add_child(research)
+		var research := Ui.button("Recherche", false, "academie")
+		research.pressed.connect(_choose_site.bind("academie", "recherche"))
+		_options.add_child(research)
 
 
 func _show_lot() -> void:
@@ -917,11 +943,11 @@ func _show_lot() -> void:
 		_options.add_child(Ui.rule())
 
 
-func _frontier_state() -> Dictionary:
-	return _remote_frontier
+func _territory_map() -> Dictionary:
+	return _remote_territory if _remote_play else Territory.map_state(world)
 
 
-func _frontier_seat() -> String:
+func _territory_seat() -> String:
 	return str(_valley_seat) if _remote_play else "1"
 
 
@@ -929,12 +955,6 @@ func _choose_atlas_location(id: String) -> void:
 	if _valley_panel:
 		return
 	_atlas_selected = id
-	if not _remote_play and HexMap.KINGDOMS.has(id):
-		var kingdom: Array = HexMap.KINGDOMS[id]
-		if World.FACTIONS.has(kingdom[0]):
-			selected_faction = kingdom[0]
-	if World.FACTIONS.has(id):
-		selected_faction = id
 	_feedback = ""
 	_render(false)
 
@@ -944,55 +964,12 @@ func _show_atlas_selection() -> void:
 		_show_valley()
 		return
 	var id := _atlas_selected
-	if not _remote_play:
-		if HexMap.KINGDOMS.has(id) and World.FACTIONS.has(HexMap.KINGDOMS[id][0]):
-			_show_factions()
-		else:
-			_territory_panel.show_cell(id)
-		return
-	if World.FACTIONS.has(id):
+	var kingdom: String = _territory_map()["kingdoms"].get(id, {}).get("id", "")
+	if World.FACTIONS.has(kingdom):
+		selected_faction = kingdom
 		_show_factions()
-	elif Frontier.CITIES.has(id):
-		var name: String = Frontier.CITIES[id][0]
-		if id == _frontier_seat():
-			_heading(name, "Votre cité · Académie niveau %s" % world.building_level("academie"))
-			var home := Ui.button("Entrer dans la cité", true)
-			home.pressed.connect(_select_view.bind("cité"))
-			_options.add_child(home)
-		elif id in ["1", "2"]:
-			_heading(name, "Cité alliée · Académie niveau %s" % _ally_summary.get("level", 1))
-			_options.add_child(Ui.label("En ligne" if _ally_summary.get("online", false) else "Hors connexion", 15, Ui.MOSS))
-		else:
-			_heading(name, "Cité indépendante")
-			_options.add_child(Ui.label("Rang %s · Sa population se développe au fil du temps." %
-				Frontier.rank(_frontier_state(), id, world.now), 15, Ui.MOSS, false, true))
-	elif Frontier.SITES.has(id):
-		_show_atlas_site(id)
-
-
-func _show_atlas_site(id: String) -> void:
-	var site: Array = Frontier.SITES[id]
-	var state := _frontier_state()
-	var holder := Frontier.owner(state, id, world.now)
-	var caption := "Territoire neutre" if holder.is_empty() else "Contrôlé par " + String(Frontier.CITIES[holder][0])
-	_heading(site[0], caption)
-	var good: String = World.RESOURCE_NAMES[site[2]].to_lower()
-	_entry("%s %s par cycle" % [site[3], good], "Une récolte se constitue toutes les trois minutes.", site[2])
-	if holder.is_empty():
-		var claim := Ui.button("Installer un avant-poste", true)
-		claim.disabled = world.building_level("academie") < int(site[4])
-		claim.pressed.connect(_apply.bind(["claim", id]))
-		_options.add_child(claim)
-		if claim.disabled:
-			_options.add_child(Ui.label("Académie niveau %s requise." % site[4], 14, Ui.MUTED))
-	elif holder == _frontier_seat():
-		var harvest := Ui.button("Récolter", true)
-		harvest.pressed.connect(_apply.bind(["harvest", id]))
-		_options.add_child(harvest)
-		_live_updates.append(func() -> void:
-			var quantity := Frontier.harvest_due(_frontier_state(), world, id)
-			harvest.disabled = quantity == 0
-			harvest.text = "Récolter %s %s" % [quantity, good] if quantity > 0 else "Récolte en cours")
+	else:
+		_territory_panel.show_cell(id)
 
 
 func _show_factions() -> void:
@@ -1110,7 +1087,7 @@ func _heading(title: String, text: String) -> void:
 	if not text.is_empty():
 		headline.add_child(Ui.label(text, 15, Ui.MUTED, false, true))
 	if not _feedback.is_empty():
-		headline.add_child(Ui.label(_feedback, 14, Ui.MOSS, false, true))
+		headline.add_child(Ui.label(_feedback, 14, Ui.ALERT if _remote_order_failed else Ui.MOSS, false, true))
 	if headline.get_child_count() > 0:
 		_options.add_child(headline)
 	else:
@@ -1217,12 +1194,14 @@ func _resource_color(id: String) -> Color:
 
 
 func _apply(order: Array, feedback := "") -> void:
+	_remote_order_failed = false
 	if _remote_play:
 		if _valley.send_order(order[0], order.slice(1)):
 			_remote_feedback = feedback
 			_feedback = "Ordre envoyé à la vallée…"
 		elif _valley.state != "connected":
 			_feedback = "Reconnectez-vous à la vallée pour donner un ordre."
+			_remote_order_failed = true
 		_render(true)
 		return
 	var report := _advance_world(_timestamp())
@@ -1279,9 +1258,13 @@ func _sync_navigation() -> void:
 	_sync_nav_cursor.call_deferred()
 	_atlas_bar.visible = view == "territoires"
 	_atlas_valley.text = "Votre vallée" if _remote_play else "Jouer à deux"
-	var atlas := _current_atlas()
-	_reset_map.visible = not _sheet.visible and ((is_instance_valid(_city) and _city.is_camera_offset()) or atlas != null)
-	_reset_map.text = "Vue d’ensemble" if atlas != null and not atlas.is_camera_offset() else "Recentrer"
+	_atlas_legend.visible = _atlas_bar.visible and _remote_play
+	if _atlas_legend.visible:
+		_own_legend.add_theme_color_override("font_color", HexAtlas.SEAT_TINTS[_territory_seat()])
+		_ally_legend.add_theme_color_override("font_color", HexAtlas.SEAT_TINTS[str(3 - _valley_seat)])
+	var has_hex := is_instance_valid(_hex_map)
+	_reset_map.visible = not _sheet.visible and ((is_instance_valid(_city) and _city.is_camera_offset()) or has_hex)
+	_reset_map.text = "Vue d’ensemble" if has_hex and not _hex_map.is_camera_offset() else "Recentrer"
 	_summary.visible = not absence.is_empty() and not _recap_read and view == "cité" and not _sheet.visible
 	if _summary.visible:
 		var events: int = absence["finished"].size() + absence["rivals"].size()
@@ -1321,8 +1304,7 @@ func _next_activity() -> Dictionary:
 			"start": training["started_at"], "end": training["due_at"]})
 	for trip in world.strategy_data["shipments"]:
 		jobs.append({"category": "caravane", "id": trip["city"], "start": trip["started_at"], "end": trip["due_at"]})
-	if not _remote_play:
-		jobs.append_array(Territory.activity_rows(world))
+	jobs.append_array(Territory.activity_rows(world, Territory.seat_view(_territory_map(), _territory_seat())))
 	var earliest := {}
 	for job in jobs:
 		if earliest.is_empty() or int(job["end"]) < int(earliest["end"]):
@@ -1387,17 +1369,16 @@ func _update_activity() -> void:
 
 
 func _update_live() -> void:
-	if is_instance_valid(_atlas):
-		_atlas.sync(_frontier_state(), world.now, _frontier_seat(), _remote_play)
 	if is_instance_valid(_hex_map):
-		_hex_map.sync(world, _atlas_selected)
+		_hex_map.sync(_territory_map(), _territory_seat(), _atlas_selected)
 	for id in _stock_labels:
 		var stock := _number(world.resources[id])
 		_stock_labels[id].text = stock
 		_stock_buttons[id].accessibility_name = "%s, %s en réserve" % [World.RESOURCE_NAMES[id], stock]
 	if _remote_play:
-		_status.visible = _valley.state != "connected"
-		_status.text = "Vallée hors connexion"
+		var show_refusal := _remote_order_failed and not _feedback.is_empty() and (not _sheet.visible or not _resource_open.is_empty())
+		_status.visible = _valley.state != "connected" or show_refusal
+		_status.text = _feedback if show_refusal else "Vallée hors connexion"
 	elif not demo_city:
 		_status.visible = not _save_ok or store.recovered
 		_status.text = "Sauvegarde précédente récupérée" if store.recovered else "Sauvegarde locale indisponible"
@@ -1408,10 +1389,9 @@ func _update_live() -> void:
 
 func _resource_rates() -> Dictionary:
 	var rates := world.production_rates()
-	if not _remote_play:
-		var territorial_rates := Territory.yield_rates(world)
-		for resource in territorial_rates:
-			rates[resource] += territorial_rates[resource]
+	var territorial_rates := Territory.yield_rates(world, Territory.seat_view(_territory_map(), _territory_seat()))
+	for resource in territorial_rates:
+		rates[resource] += territorial_rates[resource]
 	return rates
 
 func _cost(values: Dictionary) -> String:

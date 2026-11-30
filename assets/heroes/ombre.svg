@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 240 240">
+  <title>Sélène Pasdombre</title>
+  <defs>
+    <linearGradient id="fond" x2="0" y2="1"><stop stop-color="#685461"/><stop offset="1" stop-color="#231e2b"/></linearGradient>
+    <linearGradient id="laine" x2="1" y2="1"><stop stop-color="#78616e"/><stop offset=".50" stop-color="#49384b"/><stop offset="1" stop-color="#2d2635"/></linearGradient>
+    <linearGradient id="peau" x2="1" y2="1"><stop stop-color="#edbc9e"/><stop offset=".53" stop-color="#af7b70"/><stop offset="1" stop-color="#795364"/></linearGradient>
+  </defs>
+  <path fill="url(#fond)" d="M0 0h240v240H0z"/>
+  <path fill="#423743" stroke="#99716c" stroke-width="1.5" d="m120 17 89 56 10 101-99 54-99-54L31 73z"/>
+  <path fill="#5c464d" opacity=".8" d="m120 30 78 50 9 88-87 48-87-48 9-88z"/>
+  <path d="M32 75h177M26 139h188M120 32 46 168l74 47 74-47z" fill="none" stroke="#ab8071" stroke-width="1.3" opacity=".45"/>
+  <g fill="#c18d76"><circle cx="32" cy="76" r="2.5"/><circle cx="208" cy="76" r="2.5"/><circle cx="26" cy="137" r="2"/><circle cx="214" cy="137" r="2"/><circle cx="120" cy="23" r="2"/></g>
+  <!-- Le buste est en retrait, la tête et le mantelet suivent le même biais -->
+  <path fill="#2b2533" stroke="#292531" stroke-width="4" d="M20 240 36 192q14-34 51-51l29-21 45 4q46 10 60 41l14 75z"/>
+  <path fill="#635260" d="M25 240 41 195q16-34 49-50l28-22 44 6q41 9 56 39l11 72z"/>
+  <path fill="#51404d" d="M27 240q19-39 47-61l52-40 29 1-27 53 24 47zm163-67 27-4 12 71h-57z"/>
+  <path fill="#806558" d="M49 222q16-40 53-62l-10 34-24 46H40zm95-36 19-17 10 21-4 50h-18l7-21z"/>
+  <path fill="url(#laine)" stroke="#332b39" stroke-width="2.6" d="M72 150q29-32 54-36l37 9q44 14 57 42l-16 29-20-10-25 34q-3-31-13-49l-20 1-22-21-46 28z"/>
+  <path fill="#836456" d="M140 166q14 15 18 42l2 10 25-35 19 11 15-29-12 11-27-4-20 22-8-29z"/>
+  <path d="m78 156 37-26m-26 26 21-14m48 64 22-31 24 14 11-22m-81-1q18 17 21 41M64 183l-17 24" fill="none" stroke="#b19a88" stroke-width="1.25" stroke-dasharray="3 3" opacity=".82"/>
+  <path fill="#352b39" d="m82 240 34-72 7 11-28 61zm40 0 11-38 10-7-10 45z"/>
+  <path fill="#dbcaab" d="m100 198 7-5 5 5-6 7zm-8 17 6-5 5 5-6 7zm-8 17 6-4 5 4-6 6z"/>
+  <path d="m104 197 3 2m-11 15 3 2m-11 15 3 2" stroke="#6e5657" stroke-width="1.2"/>
+  <!-- Capuchon étroit, tresse rase au-dessus de l’oreille droite -->
+  <path fill="#322738" stroke="#2b2633" stroke-width="3" d="M79 126q3-28 12-51 9-21 29-31 20-10 49-19l22 28 12 30-7 32-19 35-45 21-19-14-36 2z"/>
+  <path fill="url(#laine)" d="M82 124q8-30 14-47 10-24 28-29l44-19 19 27 12 26-7 32-16 29-41 22-21-16-32 6z"/>
+  <path fill="#987881" d="M96 78q10-21 29-29l42-19 7 9-41 14-19 20-12 34-18 17zm81-35 12 15 8 24-7 13-4-26z"/>
+  <path fill="#292530" d="M97 125q5-40 27-60 12-17 46-23 27 32 19 57l-14 40-40 17-17-10-23 1z"/>
+  <path fill="#79545c" d="m126 103 32 4 2 17 11 14-35 14-16-10 8-20z"/>
+  <path fill="url(#peau)" d="M123 71q19-16 36-16l16 16-2 17 7 12-7 4q-3 15-13 22l-13 3-17-6-10-18q-10 0-13-10-3-9 5-12l8 3z"/>
+  <path fill="#9b6970" d="M163 62q9 8 9 15l-1 10 9 13-8 4-6 15-9 8-13 1-9-5 18-3 5-11-3-8 6-14z"/>
+  <path fill="#dca990" d="m125 84 8-9 14-3 5 7-9 7-11-1zm5 13 12-4 11 2-7 8-11 1zm36-9 3 1 8 10-5 1z"/>
+  <path fill="#422e3b" d="M104 92q-1-15 12-25 15-11 35-12l14 1-8 10q-22 0-35 21l-5 13-6-10z"/>
+  <path fill="none" stroke="#bc967f" stroke-width="2" d="M110 87q7-15 22-22t29-8"/>
+  <path fill="none" stroke="#71525b" stroke-width="2.3" stroke-linecap="round" d="m112 82 6 1m-2-6 7 1m-2-6 7 1m-2-6 8 1m-3-5 7 2m0-4 6 2m0-4 6 3m0-5 6 2"/>
+  <path fill="#7e545d" d="M110 94q4-5 9 3l-1 4-4-2v-3z"/>
+  <path d="M130 84q9-2 20 1m12-2 9-3" fill="none" stroke="#52323e" stroke-width="2.5" stroke-linecap="round"/>
+  <path fill="#eed3af" d="M131 89q10-4 19 0-6 6-16 3zm31-2q3-4 10-4-1 6-9 7z"/>
+  <path fill="#4a3b46" d="M142 87q7-2 7 2-1 4-5 4-3-1-2-6zm25-4 4-1q3 4-2 6-3 0-2-5z"/>
+  <path d="m131 89 9-3 10 2m12-1 5-4 5-1m-14 8-2 9 3 3 6-2m-15 12 7-2 8-1m-11 7 6-1" fill="none" stroke="#68424e" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M90 122q7-31 20-47m63-35q9 10 11 23m5 8 5 12-5 22-14 31-37 23" fill="none" stroke="#a28084" stroke-width="1.2" stroke-linecap="round"/>
+  <path fill="#983f3d" stroke="#422b37" stroke-width="1.7" d="m119 145 12-6 11 9-10 13-13-4z"/>
+  <path d="m122 149 8-6 8 6-8 8z" fill="none" stroke="#e0a17a" stroke-width="1.6"/>
+  <!-- Index tendu et bague au miroir fendu -->
+  <path fill="#55404b" stroke="#322a36" stroke-width="2.5" d="M59 240q-12-19 4-37l33-24 24 17-18 25-19 19z"/>
+  <path fill="#a18473" d="m82 191 14-12 23 16-8 11zm-16 42 17-21-5 15-10 13z"/>
+  <path fill="#b18476" stroke="#5d424e" stroke-width="2" stroke-linejoin="round" d="m97 181 13-6 10-13 15-5 15 4q5 3 1 6l-12 1-7 5 21 5 8 6q2 5-3 6l-13-4 7 5q3 5-2 6l-13-6 9 8q2 4-3 5l-13-7-16-3-8 3z"/>
+  <path fill="#dcaa8e" d="m108 180 13-15 14-5 15 2 1 3-13 1-9 7 8 5 18 5 3 4-16-3-15-6-4 8-10 4z"/>
+  <path d="m126 178 1 7 11 5m-6-16-7-1m-6 12 8 5 7 3m-29-11 4 10" fill="none" stroke="#805664" stroke-width="1.25" stroke-linecap="round"/>
+  <path fill="#aa7769" stroke="#613e4e" stroke-width="1.2" d="m136 156 5 1-2 12-5-1z"/>
+  <path fill="#cbccbf" stroke="#e1ae8d" stroke-width="1.3" d="m134 155 4-4 7 2 1 5-5 4-6-2z"/>
+  <path d="m138 152 2 4-2 2 3 3" fill="none" stroke="#534757" stroke-width="1"/>
+  <path fill="none" stroke="#bc9184" opacity=".55" d="M4 20V4h16m200 0h16v16M4 220v16h16m200 0h16v-16"/>
+</svg>

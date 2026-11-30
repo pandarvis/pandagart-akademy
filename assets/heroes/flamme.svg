@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 240 240">
+  <title>Maëlys Braisevive</title>
+  <defs>
+    <linearGradient id="fond" x2="0" y2="1"><stop stop-color="#647b6f"/><stop offset="1" stop-color="#1b3036"/></linearGradient>
+    <linearGradient id="laine" x2="1" y2="1"><stop stop-color="#fff0cf"/><stop offset=".62" stop-color="#c1b19a"/><stop offset="1" stop-color="#77676a"/></linearGradient>
+    <linearGradient id="peau" x2="1" y2="1"><stop stop-color="#ffd1a2"/><stop offset=".65" stop-color="#c77d5e"/><stop offset="1" stop-color="#895452"/></linearGradient>
+  </defs>
+  <path fill="url(#fond)" d="M0 0h240v240H0z"/>
+  <!-- Baie de vitrail de Clairval -->
+  <path fill="#425b59" stroke="#90a592" stroke-width="1.5" d="M35 220V115Q37 60 120 19q83 41 85 96v105z"/>
+  <path fill="#9d9a73" opacity=".43" d="M46 220V115Q49 66 120 31q71 35 74 84v105z"/>
+  <path d="M120 32v186M46 119h148M51 92l69 37 69-37M72 61l48 48 48-48" fill="none" stroke="#d1bb89" stroke-width="1.5" opacity=".45"/>
+  <path fill="#f3ce88" d="m49 94 3 8 8 3-8 3-3 8-3-8-8-3 8-3zm147-33 2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>
+  <path fill="#dbb57c" opacity=".65" d="m56 70 3 3-3 3-3-3zm137 50 2 2-2 2-2-2z"/>
+  <!-- La laine claire et les deux pans courts -->
+  <path fill="#1d2730" stroke="#1b262f" stroke-width="4" d="M1 240q5-40 23-68 14-21 56-29l18-14 40-5 23 14q40 1 61 24l17 78z"/>
+  <path fill="url(#laine)" d="M7 240q7-42 24-63 13-16 60-29l17 4 20 24-17 64zm141 0-20-64 8-25 16-9q43 1 62 25l19 73z"/>
+  <path fill="#aa8d77" d="M26 184 45 172 35 220 56 240H7zm136-39 24 6 17 26-28-15-11 38-23-20zm53 24 18 71h-27l-12-47z"/>
+  <path fill="#414b5b" d="m83 149 17-17 25 30-13 30-25-25-13 1zm55-22 21 12-5 23-20 23-9-23z"/>
+  <path fill="#2b3441" d="m83 149 17-17 6 19-16 17-16 1zm64-17 12 7-5 23-14 9z"/>
+  <path fill="#69524c" d="m81 174 8 4 23 26-4 17-22-17zm74-8 9-5-2 17-17 32-6-14z"/>
+  <path d="M76 157q-23 4-41 19m132-25q23 3 38 16M49 172q-2 24-13 47m153-52 8 29" fill="none" stroke="#a8754d" stroke-width="1.6" stroke-dasharray="3 3"/>
+  <path fill="#4d3938" d="m108 193 30-4 29 51h-66z"/>
+  <path fill="#805444" d="m116 199 17-2 19 43h-20l-5-23-5 23h-15z"/>
+  <path fill="#38272d" d="m62 214 66 9 59-15 3 12-62 15-67-11z"/>
+  <path fill="#c89657" d="m116 221 19 1 3 12-19 2zm4 4 2 7 11-2-1-5z" fill-rule="evenodd"/>
+  <path fill="#f9de9d" d="m62 187 4-7 4 7-4 7z"/>
+  <path fill="#8c6b59" d="m62 187 4 4 4-4-4 7z"/>
+  <!-- Nuque et visage penchés vers le feu -->
+  <path fill="#9b5b50" d="m100 105 27-1 13 29 3 10-18 25-27-23 7-15z"/>
+  <path fill="#d79470" d="m109 126 21 9 8-5 5 13-18 17-15-13z"/>
+  <path fill="#292a32" stroke="#26303a" stroke-width="3" d="M86 91Q78 66 95 50q11-15 44-12 27 1 34 22l-5 28-23 35-40-7z"/>
+  <path fill="url(#peau)" d="M100 72q17-21 49-18l14 16-1 18 6 13-6 5-5 19q-4 11-16 11l-23-8-16-18-8-9-6-3-2-10q0-9 12-5z"/>
+  <path fill="#ae6557" d="M151 68q11 11 8 21l8 13-8 3-5 17-11 13-16-4-9-7 22-4 6-12-5-7 7-9-4-10z"/>
+  <path fill="#f4b888" d="m108 83 11-9 22-3-3 8-19 4-8 9zm8 18 11-4 11 2-8 8-13 3zm35-13 5 1 8 11-6 1z"/>
+  <path fill="#704747" d="M91 87q7-2 10 8l-1 6-5-3 1-4z"/>
+  <path fill="#ba7461" d="M98 103q8 5 13 13l-9-3z"/>
+  <path fill="#2c2830" d="M91 82q-6-17 7-30 15-20 47-15 23 4 26 21-4 11-14 14l-2-12q-23 10-45 9l-7 18-3 13-5-17z"/>
+  <path fill="#4c3b42" d="M93 72q6-23 30-28 25-6 40 7-18-4-33 4-21 3-37 17z"/>
+  <path d="M94 78q10-14 24-18m-15-6q15-9 29-8m-31 26-5 11m9-13-5 15" fill="none" stroke="#755052" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M111 87q9-6 24-5m14 2 4-2 6 1" fill="none" stroke="#382832" stroke-width="3" stroke-linecap="round"/>
+  <path d="m155 80 2-2m-5 2 1-3" stroke="#b65c42" stroke-width="1.1" stroke-linecap="round"/>
+  <path fill="#fbdbb5" d="M113 92q10-6 20-3-7 7-16 5zm35-2q6-4 12-2-3 6-11 4z"/>
+  <path fill="#473533" d="M124 87q7-2 6 4-1 4-6 3-3-2 0-7zm29 0 5-1q2 5-4 6-3-1-1-5z"/>
+  <path d="m114 92 7-3 12-1m15 2 5-3 7 1m-15 4q-3 8-2 10l5 2m4 0 3-1" fill="none" stroke="#603b3e" stroke-width="1.3" stroke-linecap="round"/>
+  <path fill="#a85650" d="M136 114q7-3 18-4-1 8-9 9z"/>
+  <path d="M136 114q9 0 17-3" fill="none" stroke="#673d42" stroke-width="1.7" stroke-linecap="round"/>
+  <path d="m139 121 8 1m-31-16 2-1m3 2 2-1m4 0 2-1" fill="none" stroke="#f3ac83" stroke-width="1.2" stroke-linecap="round"/>
+  <!-- Pince de foyer en cuivre bosselé, le long de la hanche -->
+  <path d="M47 249 56 212q0-4-4-10l-3-11q2-6 6 0l6 10 5-9q5-3 5 3l-5 12q-4 7-8 42" fill="#744b42" stroke="#302a32" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="m51 238 8-27m-7-19 6 9m5 3 5-8" stroke="#de9a65" stroke-width="2.3" stroke-linecap="round"/>
+  <circle cx="60" cy="210" r="3" fill="#e1ae76"/>
+  <!-- Paume ouverte et gant de protection, liseré incandescent -->
+  <path fill="#3c3540" stroke="#322c36" stroke-width="3" stroke-linejoin="round" d="M226 230q-22 9-39-5l-13-7-21-6q-8-4-7-7 2-4 12-1l-17-10q-7-5-4-9 3-3 10 1l14 8-12-12q-7-7-3-10 3-2 9 3l17 13 10 3-5-8q-4-7 1-10 3-2 8 4l16 16 15 3z"/>
+  <path fill="#69504b" d="m141 187 24 12 15 2-17-9-13-14q-4-6 1-3l21 16 13 3-5-15 5 1 17 17 9 1 6 23q-12 7-26 1l-15-8-23-6q-5-3 1-3l22 4-21-12z"/>
+  <path d="m157 192 10 6 16 4 7 8m-12-13 9 3 6 7m-29 1 12 3 10 6m14-20 4 14 5 7" fill="none" stroke="#b28b6e" stroke-width="1.3" stroke-dasharray="2 2" stroke-linecap="round"/>
+  <path fill="#78443a" d="m205 193 15-4 13 36-16 7z"/>
+  <path d="m210 193 12 35m-7-37 12 35" stroke="#e67948" stroke-width="2"/>
+  <path fill="#ffc47d" d="m181 158 3-8 4 7-4 5zm18 15 3-6 2 6-3 3zm-64-6 2-5 2 4-2 4z"/>
+  <path fill="none" stroke="#d7bb8d" opacity=".56" d="M4 20V4h16m200 0h16v16M4 220v16h16m200 0h16v-16"/>
+</svg>
