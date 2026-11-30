@@ -8,7 +8,7 @@ const ESSENCES := {
 }
 
 # Durées en secondes. Les coûts mélangent les ressources de la cité et les
-# essences. Les effets économiques décrivent un bonus de production à venir.
+# essences. Les effets économiques décrivent un bonus de production de la cité.
 # Les effets militaires suivent le format de army_stats.gd.
 const TECHNOLOGIES := {
 	"manoeuvres_de_place": {

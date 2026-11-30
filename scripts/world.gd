@@ -1,5 +1,7 @@
 extends RefCounted
 
+const TechCatalog = preload("res://scripts/tech_catalog.gd")
+
 const BUILDINGS := {
 	"futaie": {"name": "Futaie", "description": "Des arbres enchantés fournissent le bois de la cité.", "resource": "bois", "rate": 78, "cost": {"bois": 30, "herbes": 12}, "duration": 45},
 	"serre": {"name": "Serre lunaire", "description": "Les plantes rares servent aux potions et aux rituels.", "resource": "herbes", "rate": 58, "food_per_worker": 9, "cost": {"bois": 40, "herbes": 8}, "duration": 60},
@@ -8,7 +10,7 @@ const BUILDINGS := {
 }
 const STARTING_FOOD_STOCK := 24.0
 const STARTING_RESOURCES := {"bois": 105.0, "herbes": 72.0, "cristaux": 8.0, "pierre": 0.0, "ecus": 0.0, "vivres": STARTING_FOOD_STOCK}
-# La barre de ressources actuelle lit cette liste. Les vivres sont exposés par le modèle.
+# La barre de ressources actuelle lit cette liste. Les vivres et les essences sont exposés par le modèle.
 const RESOURCE_NAMES := {"bois": "Bois", "herbes": "Herbes", "cristaux": "Cristaux", "pierre": "Pierre", "ecus": "Écus"}
 const SECONDS_PER_HOUR := 3600
 const STARTING_POPULATION := 12
@@ -86,10 +88,14 @@ var jobs: Dictionary = {}
 var rivals: Dictionary = {}
 var chronicle: Array = []
 var strategy_data: Dictionary = {}
+var _acquired_technologies: Array[String] = []
+var _research: Dictionary = {}
 
 
 func _init(timestamp: int) -> void:
 	now = timestamp
+	for essence in TechCatalog.ESSENCES:
+		resources[essence] = 0.0
 	for lot in LOTS:
 		lots[lot] = ""
 	_worker_assignments = _worker_positions(levels, lots, lot_levels)
@@ -100,7 +106,7 @@ func _init(timestamp: int) -> void:
 
 func production_rates() -> Dictionary:
 	var rates := {}
-	for resource in STARTING_RESOURCES:
+	for resource in STARTING_RESOURCES.keys() + TechCatalog.ESSENCES.keys():
 		rates[resource] = 0.0
 	for id in _worker_assignments:
 		var workers: int = _worker_assignments[id]
@@ -114,7 +120,74 @@ func production_rates() -> Dictionary:
 			rates[spec["resource"]] += float(spec["rate"]) * productivity
 		rates["vivres"] += int(spec.get("food_per_worker", 0)) * workers
 	rates["herbes"] *= 1.0 + 0.08 * building_level("grenier")
+	# Les pourcentages de recherche s’additionnent par ressource, puis multiplient le rendement des ouvriers après le grenier.
+	var research_bonus := {}
+	for id in _acquired_technologies:
+		for effect: Dictionary in TechCatalog.TECHNOLOGIES[id].get("economic_effects", []):
+			var resource: String = effect["resource"]
+			research_bonus[resource] = research_bonus.get(resource, 0.0) + effect["percent"]
+	for resource in research_bonus:
+		rates[resource] *= 1.0 + float(research_bonus[resource]) / 100.0
 	return rates
+
+
+func resource_name(id: String) -> String:
+	if TechCatalog.ESSENCES.has(id):
+		return TechCatalog.ESSENCES[id]["name"]
+	return "Vivres" if id == "vivres" else RESOURCE_NAMES.get(id, "")
+
+
+func acquired_technologies() -> Array[String]:
+	return _acquired_technologies.duplicate()
+
+
+func military_technologies() -> Array[String]:
+	var military: Array[String] = []
+	for id in _acquired_technologies:
+		if TechCatalog.TECHNOLOGIES[id]["branch"] == "militaire":
+			military.append(id)
+	return military
+
+
+func research_in_progress() -> Dictionary:
+	return _research.duplicate()
+
+
+func can_research(id: String) -> bool:
+	return _research_blocker(id).is_empty() and can_afford(TechCatalog.TECHNOLOGIES[id]["cost"])
+
+
+func start_research(id: String) -> Dictionary:
+	var blocker := _research_blocker(id)
+	if not blocker.is_empty():
+		return {"ok": false, "message": blocker}
+	var spec: Dictionary = TechCatalog.TECHNOLOGIES[id]
+	if not spend(spec["cost"]):
+		return {"ok": false, "message": "Ressources insuffisantes."}
+	# L’arbre de la cité avance à une seconde par seconde réelle. Les bourgs accélèrent la cartographie territoriale.
+	var due_at := now + int(spec["duration"])
+	_research = {"id": id, "start": now, "end": due_at}
+	return {"ok": true, "message": "Recherche lancée · " + spec["name"], "due_at": due_at}
+
+
+func _research_blocker(id: String) -> String:
+	if not TechCatalog.TECHNOLOGIES.has(id):
+		return "Recherche inconnue."
+	if id in _acquired_technologies:
+		return "Recherche déjà acquise."
+	if not _research.is_empty():
+		return "Une recherche est déjà en cours."
+	var missing := _missing_prerequisite(id, _acquired_technologies)
+	if not missing.is_empty():
+		return "Prérequis manquant · " + TechCatalog.TECHNOLOGIES[missing]["name"]
+	return ""
+
+
+static func _missing_prerequisite(id: String, acquired: Array[String]) -> String:
+	for prerequisite: String in TechCatalog.TECHNOLOGIES[id]["prerequisites"]:
+		if prerequisite not in acquired:
+			return prerequisite
+	return ""
 
 
 func housing_capacity() -> int:
@@ -395,10 +468,12 @@ func advance_to(timestamp: int) -> Dictionary:
 		return report
 
 	var before := resources.duplicate()
-	while not jobs.is_empty():
+	while not jobs.is_empty() or not _research.is_empty():
 		var next: int = timestamp + 1
 		for job in jobs.values():
 			next = mini(next, int(job["end"]))
+		if not _research.is_empty():
+			next = mini(next, _research["end"])
 		if next > timestamp:
 			break
 		next = maxi(next, now)
@@ -407,6 +482,11 @@ func advance_to(timestamp: int) -> Dictionary:
 			if int(jobs[category]["end"]) <= now:
 				report["finished"].append(_finish(category, jobs[category]["id"]))
 				jobs.erase(category)
+		if not _research.is_empty() and _research["end"] <= now:
+			var id: String = _research["id"]
+			_acquired_technologies.append(id)
+			_research.clear()
+			report["finished"].append(_log("recherche", "Recherche achevée · " + TechCatalog.TECHNOLOGIES[id]["name"], "La cité maîtrise cette technologie.", now))
 	_produce_until(timestamp)
 
 	for id in FACTIONS:
@@ -426,7 +506,7 @@ func advance_to(timestamp: int) -> Dictionary:
 			detail = "%s étapes de développement. Le dernier projet a ouvert %s." % [steps, projects[(int(rival["level"]) - 2) % projects.size()]]
 		report["rivals"].append(_log("territoire", title, detail, int(rival["next"]) - period))
 
-	for id in STARTING_RESOURCES:
+	for id in STARTING_RESOURCES.keys() + TechCatalog.ESSENCES.keys():
 		report["gains"][id] = maxi(0, floori(resources[id] + 0.000001) - floori(before[id] + 0.000001))
 	return report
 
@@ -435,7 +515,8 @@ func snapshot() -> Dictionary:
 	return {"now": now, "resources": resources.duplicate(), "levels": levels.duplicate(), "lots": lots.duplicate(),
 		"lot_levels": lot_levels.duplicate(), "mages": mages, "allegiance": allegiance, "jobs": jobs.duplicate(true),
 		"rivals": rivals.duplicate(true), "chronicle": chronicle.duplicate(true), "strategy": strategy_data.duplicate(true),
-		"population": population, "worker_assignments": worker_assignments(), "population_progress": _population_progress}
+		"population": population, "worker_assignments": worker_assignments(), "population_progress": _population_progress,
+		"acquired_technologies": acquired_technologies(), "research": research_in_progress()}
 
 
 func restore(data: Dictionary) -> bool:
@@ -457,6 +538,35 @@ func restore(data: Dictionary) -> bool:
 		if not valid_number(stock) or float(stock) < 0.0:
 			return false
 		restored_resources[id] = float(stock)
+	for essence in TechCatalog.ESSENCES:
+		var stock: Variant = data["resources"].get(essence, 0.0)
+		if not valid_number(stock) or float(stock) < 0.0:
+			return false
+		restored_resources[essence] = float(stock)
+	var saved_technologies: Variant = data.get("acquired_technologies", [])
+	var saved_research: Variant = data.get("research", {})
+	if not saved_technologies is Array or not saved_research is Dictionary:
+		return false
+	var restored_technologies: Array[String] = []
+	for id in saved_technologies:
+		if not id is String or not TechCatalog.TECHNOLOGIES.has(id) or id in restored_technologies:
+			return false
+		if not _missing_prerequisite(id, restored_technologies).is_empty():
+			return false
+		restored_technologies.append(id)
+	var restored_research := {}
+	if not saved_research.is_empty():
+		var id: Variant = saved_research.get("id")
+		if not id is String or not TechCatalog.TECHNOLOGIES.has(id) or id in restored_technologies:
+			return false
+		if not _missing_prerequisite(id, restored_technologies).is_empty():
+			return false
+		var saved_now := int(data["now"])
+		var start: Variant = saved_research.get("start")
+		var end: Variant = saved_research.get("end")
+		if not _integer_in_range(start, 1, saved_now) or not valid_number(end) or int(end) != end or end <= saved_now:
+			return false
+		restored_research = {"id": id, "start": int(start), "end": int(end)}
 	for id in BUILDINGS:
 		var level: Variant = data["levels"].get(id)
 		if not valid_number(level) or int(level) < 1:
@@ -525,6 +635,8 @@ func restore(data: Dictionary) -> bool:
 			return false
 	now = int(data["now"])
 	resources = restored_resources
+	_acquired_technologies = restored_technologies
+	_research = restored_research
 	population = restored_population
 	_worker_assignments = restored_assignments
 	_population_progress = restored_progress
