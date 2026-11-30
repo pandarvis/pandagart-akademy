@@ -629,6 +629,7 @@ func _select_view(next: String) -> void:
 		if next in ["cité", "territoires"] or not _resource_open.is_empty():
 			_dismiss_details()
 		return
+	strategy_panels.close_hero_gallery()
 	view = next
 	if view == "chronique":
 		_recap_read = true
@@ -709,6 +710,7 @@ func _render(keep_scroll: bool) -> void:
 			_options.create_tween().tween_property(_options, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		_sheet_context = context
 	_sync_navigation()
+	strategy_panels.refresh_hero_gallery()
 	_update_live()
 
 
@@ -1317,9 +1319,14 @@ func _apply(order: Array, feedback := "") -> void:
 		if _valley.send_order(order[0], order.slice(1)):
 			_remote_feedback = feedback
 			_feedback = "Ordre envoyé à la vallée…"
-		elif _valley.state != "connected":
-			_feedback = "Reconnectez-vous à la vallée pour donner un ordre."
+		else:
 			_order_failed = true
+			if _valley.state != "connected":
+				_feedback = "Reconnectez-vous à la vallée pour donner un ordre."
+			elif _valley.busy:
+				_feedback = "Un autre ordre est en cours."
+			else:
+				_feedback = "L’ordre n’a pas pu être envoyé. Réessayez."
 		_render(true)
 		return
 	var report := _advance_world(_timestamp())

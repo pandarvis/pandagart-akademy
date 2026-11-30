@@ -6,12 +6,17 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const Portraits = preload("res://scripts/hero_portraits.gd")
+const HeroGallery = preload("res://scripts/hero_gallery.gd")
 
 var market_city := "aube"
 var _good := "bois"
 var _quantity := 1
 var _reinforcements_open := false
 var _deployment := {}
+var _hero_gallery: HeroGallery
+var _hero_page := ""
+var _choosing_hero := false
+var _requested_hero := ""
 var _host: Control
 
 
@@ -35,27 +40,121 @@ func _select_academy_tab(tab: String) -> void:
 
 
 func show_heroes() -> void:
-	var world := _world()
-	for id in Strategy.HEROES:
-		var spec: Dictionary = Strategy.HEROES[id]
-		var state := Strategy.hero_status(world, id)
-		_host._options.add_child(Ui.rule())
-		var details := "%s · %s" % [spec["role"], spec["description"]]
-		var entry: VBoxContainer = _host._entry(spec["name"], details, "academie")
-		if state["selected"]:
-			entry.add_child(Ui.label(state["message"], 14, Ui.MOSS))
-		elif state["trained"]:
-			var deploy := Ui.button("Choisir " + String(spec["name"]).get_slice(" ", 0))
-			deploy.disabled = not state["can_select"]
-			entry.add_child(deploy)
-			deploy.pressed.connect(_host._apply.bind(["select_hero", id]))
-			if deploy.disabled:
-				entry.add_child(Ui.label(state["message"], 13, Ui.MUTED, false, true))
-		elif state["training"]:
-			_countdown(entry, "Formation", state["due_at"])
-		else:
-			_host._priced_action(entry, "Former " + String(spec["name"]).get_slice(" ", 0), spec["cost"], state["seconds"],
-				["train_hero", id], _hero_blocker.bind(id), "La formation du héros commence.")
+	_add_hero_choice(_host._options, "Ouvrir la galerie des héros", false)
+
+
+func _add_hero_choice(parent: Container, caption: String, choosing: bool) -> void:
+	var id := Strategy.selected_hero(_world())
+	var hero: Dictionary = Catalog.HEROES.get(id, {})
+	var row := Ui.row(10)
+	parent.add_child(row)
+	if not id.is_empty():
+		var portrait := Ui.texture_icon(Portraits.texture_for(id), 62)
+		portrait.name = "PortraitChef"
+		portrait.accessibility_name = hero["name"]
+		row.add_child(portrait)
+	var words := Ui.stack(4)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(words)
+	words.add_child(Ui.label(hero.get("name", "Héros à former"), 24, Ui.TEXT, true, true))
+	if not choosing and not id.is_empty():
+		words.add_child(Ui.label(Strategy.hero_status(_world(), id)["message"], 14, Ui.MOSS, false, true))
+	var open := Ui.button(caption)
+	open.pressed.connect(_open_hero_gallery.bind(choosing))
+	words.add_child(open)
+
+
+func _open_hero_gallery(choosing: bool) -> void:
+	if _hero_gallery == null:
+		_hero_gallery = HeroGallery.new()
+		_host.add_child(_hero_gallery)
+		_hero_gallery.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_hero_gallery.hero_opened.connect(_open_hero_detail)
+		_hero_gallery.back_requested.connect(_back_from_heroes)
+	_choosing_hero = choosing
+	_hero_page = ""
+	_host._feedback = ""
+	_host._render(true)
+
+
+func _open_hero_detail(id: String) -> void:
+	_hero_page = id
+	_host._feedback = ""
+	_host._render(true)
+
+
+func _back_from_heroes() -> void:
+	if _hero_page.is_empty():
+		close_hero_gallery()
+	else:
+		_hero_page = ""
+	_host._feedback = ""
+	_host._render(true)
+
+
+func close_hero_gallery() -> void:
+	if _hero_gallery == null:
+		return
+	_host.remove_child(_hero_gallery)
+	_hero_gallery.queue_free()
+	_hero_gallery = null
+	_requested_hero = ""
+	_host._frame.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+	if _host._sheet.visible:
+		_host._sheet.surface.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
+
+
+func refresh_hero_gallery() -> void:
+	if _hero_gallery == null:
+		return
+	var selected := Strategy.selected_hero(_world())
+	if not _requested_hero.is_empty() and _requested_hero == selected:
+		close_hero_gallery()
+		return
+	if not _requested_hero.is_empty() and _host._remote_play and _host._valley.state != "connected":
+		_host._feedback = _host._valley.message
+		_host._order_failed = true
+	if _host._order_failed:
+		_requested_hero = ""
+	_host._frame.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	_host._sheet.surface.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	var footer := _hero_gallery.display(_hero_page, selected, _choosing_hero)
+	if not _hero_page.is_empty():
+		_hero_actions(footer, _hero_page)
+
+
+func _hero_actions(footer: VBoxContainer, id: String) -> void:
+	if not Strategy.HEROES.has(id):
+		footer.add_child(Ui.label("Réservé aux Royaumes humains", 16, Ui.MUTED, false, true))
+		return
+	if not _host._feedback.is_empty():
+		footer.add_child(Ui.label(_host._feedback, 15, Ui.ALERT if _host._order_failed else Ui.MOSS, false, true))
+	var state := Strategy.hero_status(_world(), id)
+	var spec: Dictionary = Strategy.HEROES[id]
+	var first_name := String(spec["name"]).get_slice(" ", 0)
+	if state["selected"]:
+		footer.add_child(Ui.label(state["message"], 16, Ui.MOSS, false, true))
+		if _choosing_hero:
+			var keep := Ui.button("Garder " + first_name, true)
+			footer.add_child(keep)
+			keep.pressed.connect(func() -> void:
+				close_hero_gallery()
+				_host._render(true))
+	elif state["trained"]:
+		var deploy := Ui.button("Choisir " + first_name, true)
+		deploy.disabled = not state["can_select"] or not _requested_hero.is_empty()
+		footer.add_child(deploy)
+		deploy.pressed.connect(func() -> void:
+			if _choosing_hero:
+				_requested_hero = id
+			_host._apply(["select_hero", id]))
+		if not state["can_select"]:
+			footer.add_child(Ui.label(state["message"], 14, Ui.MUTED, false, true))
+	elif state["training"]:
+		_countdown(footer, "Formation", state["due_at"])
+	else:
+		_host._priced_action(footer, "Former " + first_name, spec["cost"], state["seconds"],
+			["train_hero", id], _hero_blocker.bind(id), "La formation du héros commence.")
 
 
 func _hero_blocker(id: String) -> String:
@@ -193,8 +292,8 @@ func add_battle_entry(site: String) -> void:
 	_host._entry(encounter["enemy"], _unit_list(encounter["units"]), "expéditions")
 	parent.add_child(Ui.label("Butin · " + _host._cost(world.expedition_reward(site)), 14, Ui.MOSS, false, true))
 	parent.add_child(Ui.rule())
-	var leader: String = Catalog.HEROES.get(hero, {}).get("name", "Héros à former")
-	_host._entry("Votre armée", leader, "academie")
+	parent.add_child(Ui.label("Votre armée", 27, Ui.TEXT, true))
+	_add_hero_choice(parent, "Choisir un héros" if hero.is_empty() else "Changer de héros", true)
 	var selection := Strategy.army(world)
 	for id in selection:
 		if int(selection[id]) > 0:

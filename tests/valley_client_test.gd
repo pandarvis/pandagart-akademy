@@ -34,6 +34,9 @@ func _run() -> void:
 	if not await _wait(func() -> bool: return game._remote_play and game._ally_summary.get("online", false)):
 		_finish("La cité %s ne voit pas son alliée. %s" % [seat, game._valley.message])
 		return
+	if not game._valley.snapshot.get("caravans") is Array:
+		_finish("La cité %s ne reçoit pas la liste des caravanes du protocole 5." % seat)
+		return
 	var target := "academie" if seat == 1 else "atelier"
 	(game.find_child("site_" + target, true, false) as Button).pressed.emit()
 	_press(game, "Améliorer")
