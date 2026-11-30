@@ -1,0 +1,231 @@
+extends SceneTree
+
+const World = preload("res://scripts/world.gd")
+const Session = preload("res://scripts/valley_session.gd")
+const Territory = preload("res://scripts/territory.gd")
+const CODES := ["forme-une", "forme-deux"]
+const START := 1_800_000_000
+
+class TestHost extends Session:
+	var clock := 0
+
+	func _timestamp() -> int:
+		return clock
+
+var failures := 0
+var folder := "res://.godot/exchange-test-%s" % Time.get_ticks_usec()
+var port := 32000 + randi_range(0, 9000)
+var host: TestHost
+var first: Session
+var second: Session
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	if _seed_valley() and _start_host(START):
+		first = _client(1)
+		second = _client(2)
+		if _expect(await _wait(func() -> bool: return first.state == "connected" and second.state == "connected"),
+				"Les deux sièges se connectent à la vallée"):
+			await _check_exchange()
+	_finish()
+
+
+func _check_exchange() -> void:
+	await _check_refusals()
+	var args := ["2:2", {"fer": 18}, "premier-trajet"]
+	var accepted := await _order(first, "caravane", args)
+	if not _expect(accepted.get("ok") == true, "La caravane vers la capitale alliée est acceptée"):
+		return
+	var due := START + 68 + 4 * 9
+	_expect(accepted.get("due_at") == due and accepted.get("request_id") == "premier-trajet",
+		"La réponse identifie la demande et donne l’échéance à quatre cases")
+	_expect(first.snapshot["resources"]["fer"] == 32, "Le fer est débité dès le départ")
+	var expected := [{"request_id": "premier-trajet", "from_seat": 1, "to_seat": 2,
+		"origin": "0:0", "destination": "2:2", "cargo": {"fer": 18}, "started_at": START, "due_at": due}]
+	_expect(first.snapshot.get("caravans") == expected, "Le départ et le chargement sont visibles chez l’expéditeur")
+	await _refresh(second)
+	_expect(second.snapshot.get("caravans") == expected and second.snapshot["resources"]["fer"] == 0,
+		"Le destinataire voit la caravane sans recevoir le fer avant l’arrivée")
+	_expect(await _order(first, "caravane", args) == accepted, "La demande répétée renvoie la réponse initiale")
+	_expect(first.snapshot["resources"]["fer"] == 32 and first.snapshot.get("caravans") == expected,
+		"Une seule caravane et un seul débit pour le même identifiant")
+
+	first.free()
+	second.free()
+	host.free()
+	if not _start_host(due - 1):
+		return
+	first = _client(1)
+	if not _expect(await _wait(func() -> bool: return first.state == "connected"), "L’expéditeur se reconnecte"):
+		return
+	_expect(first.snapshot.get("caravans") == expected, "La caravane est encore en route après redémarrage")
+	_expect(await _order(first, "caravane", args) == accepted and first.snapshot["resources"]["fer"] == 32,
+		"La réponse et le débit unique survivent au redémarrage")
+	host.clock = due
+	_expect(await _wait(func() -> bool: return _saved_iron("2") == 18),
+		"Le serveur enregistre la livraison à l’échéance alors que le destinataire est hors ligne")
+	await _refresh(first)
+	second = _client(2)
+	if not _expect(await _wait(func() -> bool: return second.state == "connected"), "Le destinataire se reconnecte"):
+		return
+	_expect(second.snapshot["resources"]["fer"] == 18, "Le destinataire retrouve la livraison à sa reconnexion")
+	for client in [first, second]:
+		_expect(client.snapshot.get("caravans") == [] and _arrival_count(client, due) == 1,
+			"La livraison quitte la liste des trajets et figure une fois dans chaque chronique")
+	_expect(await _order(first, "caravane", ["2:2", {"fer": 5}, "premier-trajet"]) == accepted,
+		"L’identifiant déjà traité renvoie la réponse initiale même si le contenu change")
+	await _refresh(second)
+	_expect(first.snapshot["resources"]["fer"] == 32 and second.snapshot["resources"]["fer"] == 18,
+		"Répéter l’ordre après livraison préserve les deux stocks")
+	await _check_bourg()
+
+
+func _check_refusals() -> void:
+	var stock: Dictionary = first.snapshot["resources"].duplicate()
+	var invalid := [
+		["2:2", {"fer": 51}, "stock"],
+		["2:2", {"fer": 1.5}, "fraction"],
+		["2:2", {"fer": 0}, "zero"],
+		["2:2", {"fer": -3}, "negatif"],
+		["2:2", {"fer": "3"}, "texte"],
+		["2:2", {}, "vide"],
+		["2:2", {"argent": 1}, "ressource"],
+		["2:2", {"bois": 100, "fer": 1}, "plafond"],
+		["0:0", {"fer": 4}, "propre-capitale"],
+		["2:-2", {"fer": 4}, "royaume"],
+		["2:1", {"fer": 4}, "bourg-fer"],
+	]
+	for args: Array in invalid:
+		var result := await _order(first, "caravane", args)
+		_expect(result.get("ok") == false and result.get("message", "") != "", "Refus motivé · %s" % args[2])
+		_expect(first.snapshot["resources"] == stock and first.snapshot.get("caravans") == [],
+			"Le refus ne débite rien et ne crée aucun trajet · %s" % args[2])
+	var refused := await _order(first, "caravane", invalid[0])
+	_expect(await _order(first, "caravane", ["2:2", {"fer": 1}, "stock"]) == refused,
+		"Le siège retrouve aussi le résultat d’une demande refusée")
+	var staged := folder.path_join(Session.SAVE_FILE + ".next")
+	_expect(DirAccess.make_dir_absolute(staged) == OK, "Le test bloque temporairement l’écriture de la réservation")
+	var failed_write := await _order(first, "caravane", ["2:2", {"fer": 18}, "premier-trajet"])
+	DirAccess.remove_absolute(staged)
+	_expect(failed_write.get("ok") == false and first.snapshot["resources"] == stock and first.snapshot.get("caravans") == [],
+		"Un échec d’écriture annule la réservation et permet de réessayer avec le même identifiant")
+
+
+func _check_bourg() -> void:
+	var due := host.clock + 68 + 3 * 9
+	var accepted := await _order(first, "caravane", ["2:1", {"vivres": 12}, "vivres"])
+	if not _expect(accepted.get("ok") == true and accepted.get("due_at") == due,
+			"Le bourg allié peut recevoir des vivres et détermine la durée du trajet"):
+		return
+	var reverse := await _order(second, "caravane", ["0:0", {"fer": 3}, "vivres"])
+	_expect(reverse.get("ok") == true and second.snapshot.get("caravans", []).size() == 2,
+		"Les identifiants sont propres au siège et les deux sens sont visibles")
+	host.clock = due - 1
+	await _refresh(second)
+	var before := float(second.territory_map["cities"]["2:1"]["food"])
+	var capital := float(second.snapshot["resources"]["vivres"])
+	var staged := folder.path_join(Session.SAVE_FILE + ".next")
+	_expect(DirAccess.make_dir_absolute(staged) == OK, "Le test bloque temporairement l’écriture de l’arrivée")
+	host.clock = due
+	await _refresh(second)
+	_expect(second.territory_map["cities"]["2:1"]["food"] == before and _arrival_count(second, due) == 0
+		and second.snapshot.get("caravans", []).size() == 2, "Une écriture impossible laisse le bourg et le trajet intacts")
+	DirAccess.remove_absolute(staged)
+	await _refresh(second)
+	var after := float(second.territory_map["cities"]["2:1"]["food"])
+	_expect(absf(after - before - 12) < 0.02 and _arrival_count(second, due) == 1,
+		"Les vivres de la caravane sont ajoutés une fois au stock local du bourg")
+	_expect(absf(float(second.snapshot["resources"]["vivres"]) - capital) < 0.02,
+		"Le grenier de la capitale alliée suit son évolution ordinaire")
+	await _refresh(second)
+	_expect(second.territory_map["cities"]["2:1"]["food"] == after, "Une actualisation ne redélivre pas les vivres")
+
+
+func _seed_valley() -> bool:
+	if not _expect(DirAccess.make_dir_recursive_absolute(folder) == OK, "Le dossier de test est créé"):
+		return false
+	var sender := World.new(START)
+	sender.resources["fer"] = 50.0
+	var atlas := Territory.new_map(START, true)
+	atlas["cities"]["2:1"] = {"seat": "2", "name": "Bourg Lunaire", "population": 12, "food": 150.0, "specialty": "equilibre"}
+	atlas["tiles"]["2:1"] = {"city": "2:1", "building": "prevot", "level": 1}
+	var file := FileAccess.open(folder.path_join(Session.SAVE_FILE), FileAccess.WRITE)
+	if not _expect(file != null, "Une sauvegarde version 2 sans échanges est créée"):
+		return false
+	file.store_string(JSON.stringify({"version": 2, "map": atlas,
+		"worlds": {"1": sender.snapshot(), "2": World.new(START).snapshot()}}))
+	file.close()
+	return true
+
+
+func _start_host(at: int) -> bool:
+	host = TestHost.new()
+	host.clock = at
+	root.add_child(host)
+	return _expect(host.serve("127.0.0.1", port, folder, PackedStringArray(CODES)) == OK, "Le serveur ENet ouvre la sauvegarde")
+
+
+func _client(seat: int) -> Session:
+	var client := Session.new()
+	root.add_child(client)
+	client.join("127.0.0.1", port, seat, CODES[seat - 1])
+	return client
+
+
+func _order(client: Session, family: String, args: Array) -> Dictionary:
+	var response := {}
+	var collect := func(update: Dictionary) -> void: response.merge(update["order"], true)
+	client.updated.connect(collect)
+	if _expect(client.send_order(family, args), "L’ordre part sur le réseau"):
+		_expect(await _wait(func() -> bool: return not response.is_empty()), "Le serveur répond à l’ordre")
+	client.updated.disconnect(collect)
+	return response
+
+
+func _refresh(client: Session) -> void:
+	var replies := []
+	var collect := func(update: Dictionary) -> void: replies.append(update)
+	client.updated.connect(collect)
+	client.refresh()
+	_expect(await _wait(func() -> bool: return not replies.is_empty()), "Le client reçoit une actualisation")
+	client.updated.disconnect(collect)
+
+
+func _saved_iron(seat: String) -> float:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join(Session.SAVE_FILE)))
+	return float(data["worlds"][seat]["resources"]["fer"]) if data is Dictionary else -1.0
+
+
+func _arrival_count(client: Session, due: int) -> int:
+	return client.snapshot["chronicle"].filter(func(event: Dictionary) -> bool:
+		return event["category"] == "commerce" and event["at"] == due).size()
+
+
+func _wait(condition: Callable) -> bool:
+	var deadline := Time.get_ticks_msec() + 3000
+	while not condition.call() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	return condition.call()
+
+
+func _expect(condition: bool, label: String) -> bool:
+	if not condition:
+		failures += 1
+		printerr("ÉCHEC — ", label)
+	return condition
+
+
+func _finish() -> void:
+	for node in [first, second, host]:
+		if is_instance_valid(node):
+			node.free()
+	DirAccess.remove_absolute(folder.path_join(Session.SAVE_FILE + ".next"))
+	DirAccess.remove_absolute(folder.path_join(Session.SAVE_FILE))
+	DirAccess.remove_absolute(folder)
+	if failures == 0:
+		print("OK — caravanes entre alliés, idempotence, reprise, livraison hors ligne et ravitaillement")
+	quit(failures)
