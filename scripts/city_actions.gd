@@ -12,12 +12,13 @@ const ARITY := {"upgrade": 1, "build": 2, "train_mage": 0, "pledge": 1, "patrol"
 static func advance(world: World, timestamp: int, atlas := {}, seat := "1") -> Dictionary:
 	var since := world.now
 	var before := world.resources.duplicate()
-	var events := Territory.advance_on_map(world, Territory.map_state(world) if atlas.is_empty() else atlas, seat, timestamp)
+	var events: Array[Dictionary] = []
+	var map := Territory.map_state(world) if atlas.is_empty() else atlas
 	var battle_end := Strategy.advance_battle(world, timestamp)
-	var report := world.advance_to(battle_end if battle_end >= 0 else timestamp)
+	var report := Territory.advance_city(world, map, seat, battle_end if battle_end >= 0 else timestamp, events)
 	if battle_end >= 0:
 		report["finished"].append(Strategy.settle_battle(world))
-		var rest := world.advance_to(timestamp)
+		var rest := Territory.advance_city(world, map, seat, timestamp, events)
 		report["seconds"] += rest["seconds"]
 		report["finished"].append_array(rest["finished"])
 		report["rivals"].append_array(rest["rivals"])

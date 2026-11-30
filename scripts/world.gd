@@ -1,6 +1,7 @@
 extends RefCounted
 
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
+const TerritoryMap = preload("res://scripts/territory_map.gd")
 
 const BUILDINGS := {
 	"futaie": {"name": "Futaie", "description": "Des arbres enchantés fournissent le bois de la cité.", "resource": "bois", "rate": 78, "cost": {"bois": 30, "herbes": 12}, "duration": 45},
@@ -9,8 +10,8 @@ const BUILDINGS := {
 	"academie": {"name": "Académie", "description": "L’académie forme les mages et dissipe le voile qui recouvre la cité.", "cost": {"bois": 65, "herbes": 32, "cristaux": 4}, "duration": 120},
 }
 const STARTING_FOOD_STOCK := 24.0
-const STARTING_RESOURCES := {"bois": 105.0, "herbes": 72.0, "cristaux": 8.0, "pierre": 0.0, "ecus": 0.0, "vivres": STARTING_FOOD_STOCK}
-# La barre de ressources actuelle lit cette liste. Les vivres et les essences sont exposés par le modèle.
+const STARTING_RESOURCES := {"bois": 105.0, "herbes": 72.0, "cristaux": 8.0, "pierre": 0.0, "ecus": 0.0, "vivres": STARTING_FOOD_STOCK, "fer": 0.0}
+# La barre de ressources actuelle lit cette liste. Les vivres, le fer et les essences sont exposés par le modèle.
 const RESOURCE_NAMES := {"bois": "Bois", "herbes": "Herbes", "cristaux": "Cristaux", "pierre": "Pierre", "ecus": "Écus"}
 const SECONDS_PER_HOUR := 3600
 const STARTING_POPULATION := 12
@@ -75,8 +76,10 @@ const MAX_LOG := 36
 var now: int
 var resources := STARTING_RESOURCES.duplicate()
 var population := STARTING_POPULATION
-# Une clé désigne un site précis : bâtiment de fondation, parcelle ou, plus tard, case q:r.
+# Une clé désigne un site précis : bâtiment de fondation, parcelle ou case q:r.
 var _worker_assignments: Dictionary = {}
+var _valley_deposit_map: Dictionary = {}
+var _deposit_seat := "1"
 # Secondes consécutives de croissance (positives) ou de pénurie (négatives).
 var _population_progress := 0
 var levels := {"futaie": 1, "serre": 1, "atelier": 1, "academie": 1}
@@ -104,12 +107,19 @@ func _init(timestamp: int) -> void:
 	_log("cité", "Fondation de Pandagart", "Les premiers apprentis arrivent dans la vallée.", now)
 
 
-func production_rates() -> Dictionary:
+func production_rates(include_deposits := false) -> Dictionary:
 	var rates := {}
 	for resource in STARTING_RESOURCES.keys() + TechCatalog.ESSENCES.keys():
 		rates[resource] = 0.0
+	sync_deposit_workers()
 	for id in _worker_assignments:
 		var workers: int = _worker_assignments[id]
+		if ":" in id:
+			if include_deposits:
+				var output := _deposit_output(id, workers)
+				for resource in output:
+					rates[resource] += output[resource]
+			continue
 		var spec := _site_spec(id, lots)
 		var level := building_level(id)
 		# Les productions sont nulles sans personnel. À plein effectif, le rendement historique s’applique.
@@ -119,21 +129,30 @@ func production_rates() -> Dictionary:
 			var productivity := pow(float(level), PRODUCTION_LEVEL_EXPONENT) * pow(staffed_fraction, PRODUCTION_STAFFING_EXPONENT)
 			rates[spec["resource"]] += float(spec["rate"]) * productivity
 		rates["vivres"] += int(spec.get("food_per_worker", 0)) * workers
-	rates["herbes"] *= 1.0 + 0.08 * building_level("grenier")
-	# Les pourcentages de recherche s’additionnent par ressource, puis multiplient le rendement des ouvriers après le grenier.
+	var bonuses := production_multipliers()
+	for resource in bonuses:
+		rates[resource] *= bonuses[resource]
+	return rates
+
+
+func production_multipliers() -> Dictionary:
+	# Rendements des postes, puis grenier, puis somme des bonus de recherche par ressource.
+	var bonuses := {"herbes": 1.0 + 0.08 * building_level("grenier")}
 	var research_bonus := {}
 	for id in _acquired_technologies:
 		for effect: Dictionary in TechCatalog.TECHNOLOGIES[id].get("economic_effects", []):
 			var resource: String = effect["resource"]
 			research_bonus[resource] = research_bonus.get(resource, 0.0) + effect["percent"]
 	for resource in research_bonus:
-		rates[resource] *= 1.0 + float(research_bonus[resource]) / 100.0
-	return rates
+		bonuses[resource] = float(bonuses.get(resource, 1.0)) * (1.0 + float(research_bonus[resource]) / 100.0)
+	return bonuses
 
 
 func resource_name(id: String) -> String:
 	if TechCatalog.ESSENCES.has(id):
 		return TechCatalog.ESSENCES[id]["name"]
+	if id == "fer":
+		return "Fer"
 	return "Vivres" if id == "vivres" else RESOURCE_NAMES.get(id, "")
 
 
@@ -195,6 +214,7 @@ func housing_capacity() -> int:
 
 
 func free_workers() -> int:
+	sync_deposit_workers()
 	return population - _worker_total(_worker_assignments)
 
 
@@ -205,22 +225,28 @@ func receive_wounded(count: int) -> void:
 
 
 func worker_assignments() -> Dictionary:
+	sync_deposit_workers()
 	return _worker_assignments.duplicate()
 
 
 func worker_slots(site: String) -> int:
+	if ":" in site:
+		return TerritoryMap.deposit_slots(site, _controlled_deposit_plot(site))
 	return _slots_for(_site_spec(site, lots), building_level(site))
 
 
 func assign_workers(site: String, count: int) -> bool:
+	var free := free_workers()
 	var assigned: int = _worker_assignments.get(site, 0)
-	if count <= 0 or count > free_workers() or count > worker_slots(site) - assigned:
+	if count <= 0 or count > free or count > worker_slots(site) - assigned:
 		return false
 	_worker_assignments[site] = assigned + count
 	return true
 
 
 func release_workers(site: String, count: int) -> bool:
+	if ":" in site:
+		sync_deposit_workers()
 	var assigned: int = _worker_assignments.get(site, 0)
 	if count <= 0 or count > assigned:
 		return false
@@ -232,12 +258,54 @@ func release_workers(site: String, count: int) -> bool:
 
 
 func food_balance_per_hour() -> float:
-	return float(production_rates()["vivres"]) - population * FOOD_PER_RESIDENT
+	return float(production_rates(true)["vivres"]) - population * FOOD_PER_RESIDENT
 
 
 func food_reserve_hours() -> float:
 	var balance := food_balance_per_hour()
 	return float(resources["vivres"]) / -balance if balance < 0.0 else INF
+
+
+func bind_deposit_map(atlas: Dictionary, seat: String) -> void:
+	# En solo, la carte est déjà dans strategy_data. En vallée, seul le serveur la persiste.
+	_valley_deposit_map = {} if is_same(atlas, strategy_data.get(TerritoryMap.SOLO_KEY)) else atlas
+	_deposit_seat = seat
+	sync_deposit_workers()
+
+
+func sync_deposit_workers() -> void:
+	# Un instantané de vallée peut être lu avant que sa carte soit disponible.
+	if _deposit_map().is_empty():
+		return
+	for site: String in _worker_assignments.keys():
+		if ":" in site:
+			var slots := worker_slots(site)
+			if slots == 0:
+				_worker_assignments.erase(site)
+			elif int(_worker_assignments[site]) > slots:
+				_worker_assignments[site] = slots
+
+
+func _deposit_map() -> Dictionary:
+	var solo: Variant = strategy_data.get(TerritoryMap.SOLO_KEY)
+	if not _valley_deposit_map.is_empty():
+		return _valley_deposit_map
+	return solo if solo is Dictionary and solo.has("seats") else {}
+
+
+func _controlled_deposit_plot(site: String) -> Dictionary:
+	var atlas := _deposit_map()
+	var plot: Dictionary = atlas.get("tiles", {}).get(site, {})
+	var settlement: Dictionary = atlas.get("cities", {}).get(plot.get("city", ""), {})
+	return plot if settlement.get("seat") == _deposit_seat else {}
+
+
+func _deposit_output(site: String, workers: int) -> Dictionary:
+	var plot := _controlled_deposit_plot(site)
+	if plot.is_empty():
+		return {}
+	var specialty: String = _deposit_map()["cities"][plot["city"]].get("specialty", "")
+	return TerritoryMap.deposit_output(site, plot, specialty, workers)
 
 
 static func _site_spec(site: String, layout: Dictionary) -> Dictionary:
@@ -467,33 +535,18 @@ func trade(id: String) -> bool:
 	return true
 
 
-func advance_to(timestamp: int) -> Dictionary:
+func advance_to(timestamp: int, advance_territory: Callable = Callable()) -> Dictionary:
 	var start := now
 	var report := {"seconds": maxi(0, timestamp - start), "gains": {}, "finished": [], "rivals": []}
 	if timestamp <= start:
+		if advance_territory.is_valid():
+			advance_territory.call(_advance_production.bind(report))
 		return report
 
 	var before := resources.duplicate()
-	while not jobs.is_empty() or not _research.is_empty():
-		var next: int = timestamp + 1
-		for job in jobs.values():
-			next = mini(next, int(job["end"]))
-		if not _research.is_empty():
-			next = mini(next, _research["end"])
-		if next > timestamp:
-			break
-		next = maxi(next, now)
-		_produce_until(next)
-		for category in jobs.keys():
-			if int(jobs[category]["end"]) <= now:
-				report["finished"].append(_finish(category, jobs[category]["id"]))
-				jobs.erase(category)
-		if not _research.is_empty() and _research["end"] <= now:
-			var id: String = _research["id"]
-			_acquired_technologies.append(id)
-			_research.clear()
-			report["finished"].append(_log("recherche", "Recherche achevée · " + TechCatalog.TECHNOLOGIES[id]["name"], "La cité maîtrise cette technologie.", now))
-	_produce_until(timestamp)
+	if advance_territory.is_valid():
+		advance_territory.call(_advance_production.bind(report))
+	_advance_production(timestamp, report)
 
 	for id in FACTIONS:
 		var rival: Dictionary = rivals[id]
@@ -515,6 +568,28 @@ func advance_to(timestamp: int) -> Dictionary:
 	for id in STARTING_RESOURCES.keys() + TechCatalog.ESSENCES.keys():
 		report["gains"][id] = maxi(0, floori(resources[id] + 0.000001) - floori(before[id] + 0.000001))
 	return report
+
+
+func _advance_production(timestamp: int, report: Dictionary) -> void:
+	while not jobs.is_empty() or not _research.is_empty():
+		var next: int = timestamp + 1
+		for job in jobs.values():
+			next = mini(next, int(job["end"]))
+		if not _research.is_empty():
+			next = mini(next, _research["end"])
+		if next > timestamp:
+			break
+		_produce_until(maxi(next, now))
+		for category in jobs.keys():
+			if int(jobs[category]["end"]) <= now:
+				report["finished"].append(_finish(category, jobs[category]["id"]))
+				jobs.erase(category)
+		if not _research.is_empty() and _research["end"] <= now:
+			var id: String = _research["id"]
+			_acquired_technologies.append(id)
+			_research.clear()
+			report["finished"].append(_log("recherche", "Recherche achevée · " + TechCatalog.TECHNOLOGIES[id]["name"], "La cité maîtrise cette technologie.", now))
+	_produce_until(timestamp)
 
 
 func snapshot() -> Dictionary:
@@ -540,7 +615,7 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var restored_resources := {}
 	for id in STARTING_RESOURCES:
-		var fallback: Variant = STARTING_RESOURCES[id] if id in ["pierre", "ecus", "vivres"] else null
+		var fallback: Variant = STARTING_RESOURCES[id] if id in ["pierre", "ecus", "vivres", "fer"] else null
 		var stock: Variant = data["resources"].get(id, fallback)
 		if not valid_number(stock) or float(stock) < 0.0:
 			return false
@@ -640,7 +715,11 @@ func restore(data: Dictionary) -> bool:
 		restored_progress = int(progress)
 		restored_assignments = {}
 		for site in assignments:
-			if not _integer_in_range(assignments[site], 1, positions.get(site, 0)):
+			var slots: int = positions.get(site, 0)
+			# Les postes de vallée sont vérifiés dès que le serveur rattache sa carte.
+			if site is String and not TerritoryMap.deposit(site).is_empty():
+				slots = restored_population
+			if not _integer_in_range(assignments[site], 1, slots):
 				return false
 			restored_assignments[site] = int(assignments[site])
 		if _worker_total(restored_assignments) > restored_population:
@@ -662,6 +741,8 @@ func restore(data: Dictionary) -> bool:
 	chronicle = data["chronicle"].duplicate(true)
 	var saved_strategy: Variant = data.get("strategy")
 	strategy_data = saved_strategy.duplicate(true) if saved_strategy is Dictionary else {}
+	_valley_deposit_map = {}
+	_deposit_seat = "1"
 	return true
 
 
@@ -698,7 +779,7 @@ func _produce_until(timestamp: int) -> void:
 	var growth_stock := GROWTH_FOOD_RESERVE * SECONDS_PER_HOUR
 	var housing := housing_capacity()
 	while now < timestamp:
-		var rates := production_rates()
+		var rates := production_rates(true)
 		var balance := int(rates["vivres"]) - population * FOOD_PER_RESIDENT
 		var seconds := timestamp - now
 		var trend := 0
@@ -719,8 +800,9 @@ func _produce_until(timestamp: int) -> void:
 		if trend != 0:
 			seconds = mini(seconds, period - absi(_population_progress))
 		var hours := float(seconds) / SECONDS_PER_HOUR
-		for resource in RESOURCE_NAMES:
-			resources[resource] = float(resources[resource]) + hours * rates[resource]
+		for resource in rates:
+			if resource != "vivres":
+				resources[resource] = float(resources[resource]) + hours * rates[resource]
 		stock = maxi(0, stock + balance * seconds)
 		now += seconds
 		_population_progress += trend * seconds
@@ -749,7 +831,8 @@ func _change_population(trend: int) -> void:
 	sites.sort()
 	for food_jobs in [false, true]:
 		for site in sites:
-			if _site_spec(site, lots).has("food_per_worker") != food_jobs:
+			var feeds_city := _site_spec(site, lots).has("food_per_worker") or _deposit_output(site, 1).has("vivres")
+			if feeds_city != food_jobs:
 				continue
 			var count := mini(surplus, int(_worker_assignments[site]))
 			release_workers(site, count)

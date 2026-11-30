@@ -181,6 +181,7 @@ func _check_hex_expansion() -> void:
 	_expect(not Territory.perform(world, ["build", "1:0", "mine"])["ok"], "Une forêt ne reçoit pas une mine")
 	_build(world, "1:0", "scierie")
 	_expect(Territory.pressure(world, "0:0", "1:-1") > before, "La scierie émet de l’influence sur un hexagone voisin")
+	_expect(world.assign_workers("1:0", 1), "La scierie accueille un bûcheron")
 	var wood: float = world.resources["bois"]
 	var hourly: float = world.production_rates()["bois"] + Territory.yield_rates(world)["bois"]
 	_tick(world, 60)
@@ -202,6 +203,7 @@ func _check_damage() -> void:
 	_claim(world, "1:0")
 	_claim(world, "2:0")
 	_build(world, "2:0", "scierie")
+	_expect(world.assign_workers("2:0", 1), "La scierie accueille un bûcheron avant le raid")
 	var raid := int(Territory.tile(world, "2:0")["raid_at"])
 	_tick(world, raid - world.now + 1)
 	_expect(Territory.tile(world, "2:0").get("damaged", false), "Un raid annoncé peut endommager une exploitation")
@@ -261,6 +263,7 @@ func _check_offline_clock() -> void:
 	var offline := _fixture()
 	_claim(offline, "1:0")
 	_build(offline, "1:0", "scierie")
+	_expect(offline.assign_workers("1:0", 1), "La scierie livre du bois pendant l’absence")
 	_expect(Territory.perform(offline, ["claim", "1:-1", "0:0"])["ok"], "Le prochain rattachement peut rester en cours")
 	var resumed := World.new(offline.now)
 	_expect(resumed.restore(offline.snapshot().duplicate(true)), "Le reste du chantier et ses dates se rechargent")
@@ -293,7 +296,6 @@ func _build(world: World, id: String, kind: String) -> void:
 
 func _tick(world: World, seconds: int) -> void:
 	Territory.advance(world, world.now + seconds)
-	world.advance_to(world.now + seconds)
 
 
 func _expect(result: bool, message: String) -> void:
