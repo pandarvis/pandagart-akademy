@@ -9,7 +9,7 @@ const Ui = preload("res://scripts/ui.gd")
 const FRONTIER_LOCK = preload("res://assets/cadenas.svg")
 const CONSTRUCTION_SIGN = preload("res://assets/chantier.svg")
 const VALLEY_FOG = preload("res://scripts/valley_fog.gdshader")
-const VALLEY_WATER = preload("res://scripts/valley_water.gdshader")
+const VALLEY_GROUND = preload("res://scripts/valley_ground.gdshader")
 const Palette = preload("res://scripts/city_palette.gd")
 const Architecture = preload("res://scripts/city_architecture.gd")
 const World = preload("res://scripts/world.gd")
@@ -23,6 +23,7 @@ const PATH := Layout.MAIN_STREET
 const LEAF_DARK := "#426957"
 const LEAF_LIGHT := "#5c7a62"
 const LEAF_MID := "#4d6c61"
+const VALLEY_FLOOR := -1.45
 
 
 var selected := ""
@@ -44,7 +45,7 @@ var _fog_material: ShaderMaterial
 var _visible_clearings: Dictionary = {}
 var _fog_anim: Tween
 var _fog_ready := false
-var _water: ShaderMaterial
+var _ground_material: ShaderMaterial
 var _atmosphere: Environment
 var _sun: DirectionalLight3D
 var _palette_level := -1
@@ -195,8 +196,8 @@ func _sync_palette() -> void:
 		[_fog_material, "shader_parameter/density", Palette.CLEAR_DENSITY if all_open else colors["density"]],
 		[_fog_material, "shader_parameter/mist_color", colors["mist"]],
 		[_fog_material, "shader_parameter/mist_highlight", colors["mist_highlight"]],
-		[_water, "shader_parameter/water_color", colors["water"]],
-		[_water, "shader_parameter/ripple_color", colors["water_highlight"]],
+		[_ground_material, "shader_parameter/soil_color", colors["soil"]],
+		[_ground_material, "shader_parameter/grass_color", colors["grass"]],
 		[_atmosphere, "ambient_light_color", colors["ambient"]],
 		[_sun, "light_color", colors["sun"]],
 		[_sun, "light_energy", colors["energy"]],
@@ -223,11 +224,13 @@ func _refresh_fog() -> void:
 	var origin := _ground_point(Vector2.ZERO)
 	var side := _ground_point(Vector2(size.x, 0)) - origin
 	var down := _ground_point(Vector2(0, size.y)) - origin
-	var clearings := PackedVector4Array(Layout.HOME_CLEARINGS)
+	var clearings := PackedVector4Array()
+	for region in Layout.HOME_CLEARINGS:
+		clearings.append(region * Layout.CLEARING_SPACING)
 	for id in _visible_clearings:
 		var site: Vector3 = SITES[id]["position"]
 		var growth := sqrt(float(_visible_clearings[id]))
-		var extent: Vector2 = SITES[id]["clearing"] * growth
+		var extent: Vector2 = SITES[id]["clearing"] * Layout.GROUND_SPACING * growth
 		clearings.append(Vector4(site.x, site.z, extent.x, extent.y))
 	var count := clearings.size()
 	clearings.resize(FOG_CAPACITY)
@@ -296,24 +299,24 @@ func focus_site(id: String) -> void:
 
 
 func _make_terrain() -> void:
-	var water := MeshInstance3D.new()
+	var ground := MeshInstance3D.new()
 	var surface := PlaneMesh.new()
 	surface.size = Vector2(100, 100)
-	water.mesh = surface
-	water.position.y = -2.0
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_water = ShaderMaterial.new()
-	_water.shader = VALLEY_WATER
-	water.material_override = _water
-	_field.add_child(water)
-	_island(Vector3(-0.72, -0.11, -8.70), Vector2(4.06, 4.14), "#455f56", 0.25)
-	_island(Vector3(-0.45, 0.04, -5.25), Vector2(4.35, 3.65), "#4b655e", 0.27)
-	_island(Vector3(-0.39, -0.10, -0.68), Vector2(5.23, 4.30), "#526b5c", 0.08)
-	_island(Vector3(-0.05, -0.14, 4.10), Vector2(3.91, 3.19), "#546a57", 0.16)
-	_island(Vector3(-6.49, -0.14, -1.08), Vector2(2.13, 2.70), "#516560", 0.12)
-	_island(Vector3(-6.94, -0.10, 2.70), Vector2(2.37, 2.47), "#476752", 0.28)
-	_island(Vector3(5.86, -0.16, 4.75), Vector2(2.31, 2.83), "#546e52", 0.17)
-	_island(Vector3(5.67, -0.16, -2.85), Vector2(2.37, 2.91), "#4e6a60", 0.34)
+	ground.mesh = surface
+	ground.position.y = VALLEY_FLOOR
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ground_material = ShaderMaterial.new()
+	_ground_material.shader = VALLEY_GROUND
+	ground.material_override = _ground_material
+	_field.add_child(ground)
+	_terrace(Vector3(-0.72, -0.11, -8.70), Vector2(4.06, 4.14), "#455f56", 0.25)
+	_terrace(Vector3(-0.45, 0.04, -5.25), Vector2(4.35, 3.65), "#4b655e", 0.27)
+	_terrace(Vector3(-0.39, -0.10, -0.68), Vector2(5.23, 4.30), "#526b5c", 0.08)
+	_terrace(Vector3(-0.05, -0.14, 4.10), Vector2(3.91, 3.19), "#546a57", 0.16)
+	_terrace(Vector3(-6.49, -0.14, -1.08), Vector2(2.13, 2.70), "#516560", 0.12)
+	_terrace(Vector3(-6.94, -0.10, 2.70), Vector2(2.37, 2.47), "#476752", 0.28)
+	_terrace(Vector3(5.86, -0.16, 4.75), Vector2(2.31, 2.83), "#546e52", 0.17)
+	_terrace(Vector3(5.67, -0.16, -2.85), Vector2(2.37, 2.91), "#4e6a60", 0.34)
 
 	_road(PATH, 1.10)
 	for street in Layout.TOWN_STREETS:
@@ -322,19 +325,19 @@ func _make_terrain() -> void:
 		_road(lane, 0.70, true)
 	_footbridge(Layout.WOODS_CROSSING)
 	_footbridge(Layout.GARDEN_CROSSING)
-	_architecture.square(_field, Layout.SQUARE)
+	_architecture.square(_field, Layout.SQUARE * Layout.SPACING)
 	_architecture.trader(_field)
-	_architecture.stall(_field, Vector3(-1.52, -0.005, 1.83), 0.85, "#67547e")
-	_architecture.stall(_field, Vector3(1.12, -0.09, 4.35), -0.29, "#73517a")
+	_architecture.stall(_field, Vector3(-1.52, -0.005, 1.83) * Layout.SPACING, 0.85, "#67547e")
+	_architecture.stall(_field, Vector3(1.12, -0.09, 4.35) * Layout.SPACING, -0.29, "#73517a")
 	for lantern in [Vector3(-2.48, 0.04, -3.49), Vector3(1.59, 0.04, -3.30),
 			Vector3(-0.99, 0.055, -1.50), Vector3(0.59, 0.055, 1.51),
 			Vector3(-3.83, -0.08, 1.69), Vector3(3.04, -0.10, 5.05), Vector3(5.91, -0.09, 5.26)]:
-		_lantern(lantern)
+		_lantern(lantern * Layout.SPACING)
 	_landscape()
 
 
 func _landscape() -> void:
-	for location in [
+	for location in [Vector3(-2.72, -0.11, -9.76), Vector3(-1.27, -0.11, -10.51), Vector3(1.71, -0.11, -9.62),
 			Vector3(-2.97, -0.03, -6.11), Vector3(-3.45, -0.05, -5.18), Vector3(-2.94, -0.04, -7.18),
 			Vector3(1.80, -0.03, -7.60), Vector3(2.72, -0.03, -7.06), Vector3(-3.78, -0.12, -2.48),
 			Vector3(-4.29, -0.10, 0.65), Vector3(-8.35, -0.11, 1.70), Vector3(-7.90, -0.11, 2.57),
@@ -343,37 +346,38 @@ func _landscape() -> void:
 			Vector3(7.04, -0.16, 5.65), Vector3(5.52, -0.16, 6.82), Vector3(6.83, -0.16, 6.39),
 			Vector3(7.28, -0.16, -4.25), Vector3(5.63, -0.16, -5.35), Vector3(6.96, -0.16, -3.08),
 			Vector3(-2.41, -0.13, 5.63), Vector3(-1.89, -0.14, 6.12), Vector3(-0.80, -0.14, 6.82)]:
-		_tree(location, 0.80 + 0.51 * absf(sin(location.x * 4.3 + location.z)))
+		_tree(location * Layout.SPACING, 0.80 + 0.51 * absf(sin(location.x * 4.3 + location.z)))
 	for center in [Vector3(6.87, -0.14, 3.76), Vector3(5.47, -0.14, 3.29), Vector3(5.47, -0.14, 5.88)]:
 		for i in 4:
-			var pos: Vector3 = center + Vector3(i * 0.14, 0.11, sin(i * 3.0) * 0.14)
+			var pos: Vector3 = center * Layout.SPACING + Vector3(i * 0.14, 0.11, sin(i * 3.0) * 0.14)
 			_solid(_field, pos, Vector3(0.25, 0.27, 0.27), "#63876a", 10)
 			_solid(_field, pos + Vector3.UP * 0.14, Vector3(0.10, 0.10, 0.10), "#ad92be", 10)
 	for stone in [Vector3(-7.43, -0.11, -2.55), Vector3(-6.57, -0.12, -3.23),
 			Vector3(-5.46, -0.12, -2.98), Vector3(5.03, -0.15, -3.03), Vector3(6.71, -0.15, -4.44)]:
-		_solid(_field, stone + Vector3.UP * 0.23, Vector3(0.78, 0.67, 0.69), "#63727b", 10)
+		_solid(_field, stone * Layout.SPACING + Vector3.UP * 0.23, Vector3(0.78, 0.67, 0.69), "#63727b", 10)
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 74260
 	for index in 24:
 		var side := -1.0 if index % 2 == 0 else 1.0
-		var edge := Vector3(side * rng.randf_range(4.3, 10.6), -1.40, rng.randf_range(-10.5, 9.0))
-		var stone := _solid(_field, edge, Vector3(rng.randf_range(0.3, 1.0), rng.randf_range(0.28, 0.64), rng.randf_range(0.5, 1.1)), "#41546e", 10)
+		var edge := Vector3(side * rng.randf_range(4.3, 10.6), VALLEY_FLOOR + 0.10, rng.randf_range(-10.5, 9.0)) * Layout.SPACING
+		var stone := _solid(_field, edge, Vector3(rng.randf_range(0.3, 1.0), rng.randf_range(0.28, 0.64), rng.randf_range(0.5, 1.1)), "#565b55", 10)
 		stone.rotation.y = rng.randf() * TAU
-	for index in 16:
-		var horizontal := rng.randf_range(-10.0, 10.0)
-		var depth := rng.randf_range(-9.5, 10.7)
-		_box(_field, Vector3(horizontal, -1.98, depth), Vector3(rng.randf_range(0.2, 1.4), 0.018, 0.035), "#4e6888")
+	for index in 26:
+		var tuft := Vector3(rng.randf_range(-12.0, 12.0), VALLEY_FLOOR + 0.11, rng.randf_range(-14.0, 13.0))
+		var height := rng.randf_range(0.20, 0.43)
+		_solid(_field, tuft, Vector3(0.32, height, 0.27), LEAF_DARK, 7)
+		_solid(_field, tuft + Vector3(0.18, 0.04, -0.09), Vector3(0.22, height * 1.15, 0.22), LEAF_LIGHT, 7)
 
 
 func _road(points: Array, width: float, country := false) -> void:
 	for index in points.size() - 1:
-		_path_segment(points[index], points[index + 1], width, country)
+		_path_segment(points[index] * Layout.SPACING, points[index + 1] * Layout.SPACING, width, country)
 
 
 func _footbridge(ends: Array) -> void:
-	var start: Vector3 = ends[0]
-	var finish: Vector3 = ends[1]
+	var start: Vector3 = ends[0] * Layout.SPACING
+	var finish: Vector3 = ends[1] * Layout.SPACING
 	var center := (start + finish) * 0.5
 	var direction := (finish - start).normalized()
 	var crosswise := Vector3(direction.z, 0, -direction.x)
@@ -391,8 +395,10 @@ func _footbridge(ends: Array) -> void:
 
 
 
-func _island(center: Vector3, width: Vector2, moss: String, rotation: float) -> void:
-	var cliff := _cylinder(_field, center + Vector3(0, -0.98, 0), width.x, width.x * 0.88, 1.48, "#3c4860", 20)
+func _terrace(center: Vector3, width: Vector2, moss: String, rotation: float) -> void:
+	center *= Layout.SPACING
+	width *= Layout.GROUND_SPACING
+	var cliff := _cylinder(_field, center + Vector3(0, -0.98, 0), width.x, width.x * 0.88, 1.48, "#494e50", 20)
 	cliff.scale.z = width.y / width.x
 	cliff.rotation.y = rotation
 	var top := _cylinder(_field, center + Vector3(0, -0.24, 0), width.x * 0.94, width.x, 0.49, moss, 20)
@@ -616,7 +622,8 @@ func _process(delta: float) -> void:
 		var length := PATH.size() - 1
 		var step := length - absf(length - fposmod(_time * 0.31 + i * 2.1, length * 2.0))
 		var segment := mini(floori(step), length - 1)
-		walker.position = PATH[segment].lerp(PATH[segment + 1], step - segment) + Vector3(i * 0.16 - 0.18, absf(sin(_time * 8.0 + i)) * 0.065, 0)
+		walker.position = PATH[segment].lerp(PATH[segment + 1], step - segment) * Layout.SPACING \
+			+ Vector3(i * 0.16 - 0.18, absf(sin(_time * 8.0 + i)) * 0.065, 0)
 	for gem in _magic:
 		if is_instance_valid(gem):
 			gem.rotation.y += delta
@@ -776,7 +783,8 @@ func _pan(at: Vector2, movement: Vector2) -> void:
 
 
 func _limit_pan() -> void:
-	_offset = Vector3(clampf(_offset.x, -8.7, 8.7), 0, clampf(_offset.z, -8.0, 8.4))
+	_offset = Vector3(clampf(_offset.x, -8.7 * Layout.SPACING.x, 8.7 * Layout.SPACING.x), 0,
+		clampf(_offset.z, -8.0 * Layout.SPACING.z, 8.4 * Layout.SPACING.z))
 
 
 func _end_pan(at: Vector2) -> void:

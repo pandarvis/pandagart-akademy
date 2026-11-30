@@ -1,6 +1,7 @@
 extends RefCounted
 ## Geometry for the public spaces and larger landmarks of the city.
 
+const Layout = preload("res://scripts/city_layout.gd")
 const STONE := "#a39b90"
 const CUT_STONE := "#8a8a88"
 const PALE_STONE := "#b6ac9a"
@@ -23,7 +24,7 @@ const SHOP_OUTLINE := [
 	AABB(Vector3(-0.93, 0, -0.67), Vector3(1.82, 1.55, 1.55)),
 	AABB(Vector3(0.26, 0, -0.64), Vector3(0.80, 1.94, 1.44)),
 ]
-const TRADER_POSITION := Vector3(-1.44, -0.03, 3.06)
+const TRADER_POSITION := Vector3(-1.44, -0.03, 3.06) * Layout.SPACING
 const TRADER_OUTLINE := [AABB(Vector3(-0.48, 0, -0.67), Vector3(0.97, 1.92, 1.54))]
 
 var _stage: Control

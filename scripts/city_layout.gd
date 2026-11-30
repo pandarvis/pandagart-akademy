@@ -1,22 +1,26 @@
 extends RefCounted
 ## Fixed city plan. Progression only changes which parts of this plan can be seen and built.
 
+const SPACING := Vector3(1.16, 1.0, 1.18)
+const GROUND_SPACING := Vector2(SPACING.x, SPACING.z)
+const CLEARING_SPACING := Vector4(SPACING.x, SPACING.z, SPACING.x, SPACING.z)
+
 const SITES := {
-	"academie": {"position": Vector3(-0.42, 0.11, -5.02), "size": 2.35},
-	"atelier": {"position": Vector3(1.45, -0.01, 2.38), "size": 1.8},
-	"futaie": {"position": Vector3(-6.75, -0.09, 2.27), "size": 1.55},
-	"serre": {"position": Vector3(6.02, -0.10, 4.21), "size": 1.50},
-	"clos": {"position": Vector3(4.48, -0.13, 5.46), "size": 0.85, "clearing": Vector2(1.65, 1.65)},
-	"belvedere": {"position": Vector3(2.13, -0.02, -2.64), "size": 0.85, "clearing": Vector2(2.06, 2.21)},
-	"porte": {"position": Vector3(-2.84, -0.035, -3.09), "size": 0.85, "clearing": Vector2(1.76, 2.10)},
-	"rives": {"position": Vector3(-6.29, -0.13, -1.46), "size": 0.85, "clearing": Vector2(2.45, 2.85)},
-	"halles": {"position": Vector3(2.66, -0.09, 0.29), "size": 0.85, "clearing": Vector2(1.94, 1.91)},
-	"remparts": {"position": Vector3(2.69, 0.015, -5.52), "size": 0.85, "clearing": Vector2(1.87, 2.33)},
-	"estacade": {"position": Vector3(-5.68, -0.13, 4.21), "size": 0.85, "clearing": Vector2(2.30, 2.30)},
-	"bosquet": {"position": Vector3(-2.86, -0.08, -1.08), "size": 0.85, "clearing": Vector2(1.72, 1.78)},
-	"coteau": {"position": Vector3(5.91, -0.15, -3.76), "size": 0.85, "clearing": Vector2(2.83, 2.57)},
-	"hauts": {"position": Vector3(-3.16, -0.09, 1.01), "size": 0.85, "clearing": Vector2(1.73, 1.64)},
-	"tours": {"position": Vector3(2.62, -0.13, 4.49), "size": 0.85, "clearing": Vector2(1.70, 1.60)},
+	"academie": {"position": Vector3(-0.42, 0.11, -5.02) * SPACING, "size": 2.35},
+	"atelier": {"position": Vector3(1.45, -0.01, 2.38) * SPACING, "size": 1.8},
+	"futaie": {"position": Vector3(-6.75, -0.09, 2.27) * SPACING, "size": 1.55},
+	"serre": {"position": Vector3(6.02, -0.10, 4.21) * SPACING, "size": 1.50},
+	"clos": {"position": Vector3(4.48, -0.13, 5.46) * SPACING, "size": 0.85, "clearing": Vector2(1.65, 1.65)},
+	"belvedere": {"position": Vector3(2.13, -0.02, -2.64) * SPACING, "size": 0.85, "clearing": Vector2(2.06, 2.21)},
+	"porte": {"position": Vector3(-2.84, -0.035, -3.09) * SPACING, "size": 0.85, "clearing": Vector2(1.76, 2.10)},
+	"rives": {"position": Vector3(-6.29, -0.13, -1.46) * SPACING, "size": 0.85, "clearing": Vector2(2.45, 2.85)},
+	"halles": {"position": Vector3(2.66, -0.09, 0.29) * SPACING, "size": 0.85, "clearing": Vector2(1.94, 1.91)},
+	"remparts": {"position": Vector3(2.69, 0.015, -5.52) * SPACING, "size": 0.85, "clearing": Vector2(1.87, 2.33)},
+	"estacade": {"position": Vector3(-5.68, -0.13, 4.21) * SPACING, "size": 0.85, "clearing": Vector2(2.30, 2.30)},
+	"bosquet": {"position": Vector3(-2.86, -0.08, -1.08) * SPACING, "size": 0.85, "clearing": Vector2(1.72, 1.78)},
+	"coteau": {"position": Vector3(5.91, -0.15, -3.76) * SPACING, "size": 0.85, "clearing": Vector2(2.83, 2.57)},
+	"hauts": {"position": Vector3(-3.16, -0.09, 1.01) * SPACING, "size": 0.85, "clearing": Vector2(1.73, 1.64)},
+	"tours": {"position": Vector3(2.62, -0.13, 4.49) * SPACING, "size": 0.85, "clearing": Vector2(1.70, 1.60)},
 }
 
 const HOME_CLEARINGS := [

@@ -121,7 +121,7 @@ func _run() -> void:
 		_expect(game.selected_site == "atelier" and game._sheet.visible, "Les boutiques ouvrent l’atelier depuis leur façade")
 		if game._sheet.visible:
 			_press(game, "Fermer")
-		_tap_world_point(game, Vector3(-1.44, 1.28, 3.06))
+		_tap_world_point(game, game._city.Architecture.TRADER_POSITION + Vector3.UP * 1.31)
 		_expect(game.view == "marché", "Le comptoir de la rue ouvre le commerce")
 		_press(game, "Cité")
 		game._city.set_camera_view(Vector3(-0.35, 0, -3.47), 13.5)
@@ -499,6 +499,12 @@ func _verify_finished_city(folder: String, screenshot_dir: String) -> void:
 		and not game._city.is_camera_offset(), "La démonstration s’ouvre sur une vue d’ensemble rapprochée")
 	var final_mist: Variant = game._city._fog_material.get_shader_parameter("density")
 	_expect(final_mist is float and final_mist < 0.065, "La brume devient légère quand toute la cité est découverte")
+	var valley_floor := game._city.get("_ground_material") as ShaderMaterial
+	_expect(valley_floor != null and valley_floor.shader.resource_path.ends_with("valley_ground.gdshader"),
+		"La ville découverte repose sur un fond de vallée terrestre")
+	var academy: Node3D = game._city._settlement["academie"]
+	var workshop: Node3D = game._city._settlement["atelier"]
+	_expect(academy.position.distance_to(workshop.position) > 8.2, "La place respire entre l’académie et le quartier artisanal")
 	await _capture(screenshot_dir, "mobile-plan-complet")
 	_press_site(game, "academie")
 	_expect(game._sheet.visible, "Les bâtiments de la ville finie restent interactifs")
@@ -515,7 +521,7 @@ func _verify_city_palettes(folder: String, screenshot_dir: String) -> void:
 	await process_frame
 	game._city.set_camera_view(game.CityDemo.CAMERA_CENTER, game.CityDemo.CAMERA_ZOOM)
 	var previous_mist := 1.0
-	var previous_water := Color.TRANSPARENT
+	var previous_ground := Color.TRANSPARENT
 	for level in range(1, 6):
 		game.world.levels["academie"] = level
 		for lot in game.CityDemo.BUILDING_PLAN:
@@ -526,11 +532,11 @@ func _verify_city_palettes(folder: String, screenshot_dir: String) -> void:
 		if not screenshot_dir.is_empty() and level > 1:
 			await create_timer(1.02).timeout
 		var current_mist: float = game._city._fog_material.get_shader_parameter("density")
-		var current_water: Color = game._city._water.get_shader_parameter("water_color")
-		_expect(current_mist < previous_mist and current_water != previous_water,
+		var current_ground: Color = game._city._ground_material.get_shader_parameter("soil_color")
+		_expect(current_mist < previous_mist and current_ground != previous_ground,
 			"Le palier %s change l’ambiance et allège la brume" % level)
 		previous_mist = current_mist
-		previous_water = current_water
+		previous_ground = current_ground
 		await _capture(screenshot_dir, "mobile-ambiance-%s" % level)
 	game.free()
 
