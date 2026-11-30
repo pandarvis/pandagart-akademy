@@ -27,6 +27,7 @@ func show_cell(id: String) -> void:
 	var kingdom: Dictionary = data["kingdoms"].get(id, {})
 	if not kingdom.is_empty():
 		_game._heading(kingdom["name"], "Cité indépendante")
+		show_deposit(id, Territory.deposit(world, id, data))
 		_game._options.add_child(Ui.label("Un bourg humain du Val.", 15, Ui.MUTED, false, true))
 		return
 	var owned: Dictionary = data["tiles"].get(id, {})
@@ -34,6 +35,7 @@ func show_cell(id: String) -> void:
 	var owner: Dictionary = data["cities"].get(owned.get("city", ""), {})
 	if not owner.is_empty() and owner["seat"] != data["seat"]:
 		_show_ally(id, desc, owned, owner, atlas["seats"][owner["seat"]]["capital"])
+		show_deposit(id, Territory.deposit(world, id, data), false, Map.deposit_slots(id, owned))
 		return
 	var status := "Territoire neutre"
 	if not settlement.is_empty():
@@ -44,6 +46,7 @@ func show_cell(id: String) -> void:
 		"%s · %s" % [desc, status])
 	if terrain == "eau":
 		return
+	show_deposit(id, Territory.deposit(world, id, data))
 	if id in Map.RAID_SITES:
 		_risk(id, owned, data)
 	if owned.is_empty():
@@ -67,6 +70,74 @@ func show_cell(id: String) -> void:
 		_game._priced_action(entry, "Construire · " + String(spec["name"]), Territory.building_price(world, "build", id, kind, data),
 			spec["seconds"], ["territoire", "build", id, kind], Territory.building_blocker.bind(world, "build", id, data), "")
 		_game._options.add_child(Ui.rule())
+
+
+func show_deposit(id: String, site: Dictionary, in_population := false, ally_slots := -1) -> void:
+	if site.is_empty():
+		return
+	var world: World = _game.world
+	var resource: String = site["resource"]
+	var resource_name := world.resource_name(resource)
+	var cell_name := Map.title(id)
+	var panel := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 10, 8, 6))
+	_game._options.add_child(panel)
+	var content := Ui.stack(5)
+	panel.add_child(content)
+	var row := Ui.row(7)
+	content.add_child(row)
+	row.add_child(Ui.texture_icon(Ui.RESOURCE_EMBLEMS[resource], 26))
+	var info := Ui.stack(1)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(info)
+	if in_population:
+		info.add_child(Ui.label(cell_name, 16, Ui.TEXT, false, true))
+	info.add_child(Ui.label(resource_name, 13 if in_population else 17, Ui.TEXT, false, true))
+	if not in_population:
+		info.add_child(Ui.label("Richesse · %s par homme et par heure" % _game._decimal(site["richness"]),
+			13, Ui.MUTED, false, true))
+	if ally_slots >= 0:
+		info.add_child(Ui.label("%s postes · Effectif et production privés" % ally_slots, 13, Ui.MUTED, false, true))
+		return
+
+	var staffing := Ui.label("", 13, Ui.MUTED)
+	var output := Ui.label("", 14, Ui.MOSS, false, true)
+	info.add_child(staffing)
+	info.add_child(output)
+	var controlled: bool = site["slots"] > 0
+	var release: Button
+	var assign: Button
+	var available: Label
+	var empty: Label
+	if controlled:
+		release = Ui.worker_button(id, cell_name, -1)
+		assign = Ui.worker_button(id, cell_name, 1)
+		for count in [-1, 1]:
+			var button := assign if count > 0 else release
+			button.pressed.connect(_game._apply.bind(["territoire", "workers", id, str(count)]))
+			row.add_child(button)
+		if not in_population:
+			available = Ui.label("", 13, Ui.MOSS)
+			content.add_child(available)
+			empty = Ui.label("Sans homme, ce gisement ne produit rien.", 13, Ui.MUTED, false, true)
+			content.add_child(empty)
+	if in_population:
+		var visit := Ui.button("Voir sur la carte", false, "territoires")
+		visit.accessibility_name = "Voir %s sur la carte" % cell_name
+		visit.pressed.connect(_game._open_deposit_cell.bind(id))
+		content.add_child(visit)
+	_game._live_updates.append(func() -> void:
+		var current := Territory.deposit(world, id, _data())
+		var workers: int = current["workers"]
+		var slots: int = current["slots"]
+		staffing.text = "%s / %s postes" % [workers, slots]
+		output.text = "%s %s/h" % [_game._decimal(current["production"]), resource_name.to_lower()]
+		if controlled:
+			var free := world.free_workers()
+			release.disabled = workers <= 0
+			assign.disabled = workers >= slots or free <= 0
+			if available != null:
+				available.text = "1 habitant libre" if free == 1 else "%s habitants libres" % free
+				empty.visible = workers == 0)
 
 
 func _show_ally(id: String, terrain: String, plot: Dictionary, owner: Dictionary, capital: String) -> void:

@@ -284,6 +284,8 @@ func _run() -> void:
 
 	var population_folder := _test_folder.path_join("population")
 	await _verify_population(population_folder, screenshot_dir)
+	var deposits_folder := _test_folder.path_join("gisements")
+	await _verify_deposits(deposits_folder, screenshot_dir)
 	var heroes_folder := _test_folder.path_join("heroes")
 	await _verify_hero_gallery(heroes_folder, screenshot_dir)
 	var expansion_folder := _test_folder.path_join("expansion")
@@ -296,7 +298,7 @@ func _run() -> void:
 	await _verify_finished_city(plan_folder, screenshot_dir)
 	await _verify_city_palettes(plan_folder, screenshot_dir)
 
-	for folder in [population_folder, heroes_folder, expansion_folder, sample_folder, plan_folder, territory_folder, valley_folder, _test_folder]:
+	for folder in [population_folder, deposits_folder, heroes_folder, expansion_folder, sample_folder, plan_folder, territory_folder, valley_folder, _test_folder]:
 		for file in ["a.json", "b.json"]:
 			DirAccess.remove_absolute(folder.path_join(file))
 		DirAccess.remove_absolute(folder)
@@ -509,12 +511,13 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	await process_frame
 	var viewport: Rect2 = game.get_viewport_rect()
 	_expect(viewport.size == Vector2(390, 844) and game._frame.get_combined_minimum_size().x <= viewport.size.x,
-		"Les sept compteurs et la navigation tiennent dans 390 px")
+		"Les compteurs et la navigation tiennent dans 390 px")
 	for node in [game.find_child("ResourceBar", true, false), game._sheet.surface, game.find_child("NavigationRail", true, false)]:
 		_expect(viewport.encloses(node.get_global_rect()), "Le portrait contient %s" % node.name)
 	for id in game._stock_labels:
-		_expect(game._stock_buttons[id].get_global_rect().encloses(game._stock_labels[id].get_global_rect()),
-			"Le nombre tient dans son compteur · " + id)
+		if game._stock_buttons[id].visible:
+			_expect(game._stock_buttons[id].get_global_rect().encloses(game._stock_labels[id].get_global_rect()),
+				"Le nombre tient dans son compteur · " + id)
 	_expect(game._options.get_combined_minimum_size().x <= game._scroll.size.x
 		and game._scroll.get_h_scroll_bar().max_value <= game._scroll.get_h_scroll_bar().page,
 		"La fiche Population n’a aucun contenu à faire défiler horizontalement")
@@ -545,6 +548,98 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	_press_worker(game, "Ajouter_serre")
 	_expect(game.world.worker_assignments().get("serre", 0) == 0 and _find_label(game, "Aucun habitant libre.") != null,
 		"Sans habitant libre, l’affectation est refusée et expliquée")
+	await process_frame
+	await process_frame
+	game.free()
+	root.content_scale_size = previous_canvas
+	root.size = previous_size
+
+
+func _verify_deposits(folder: String, screenshot_dir: String) -> void:
+	var city := World.new(int(Time.get_unix_time_from_system()))
+	var atlas := Territory.map_state(city)
+	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "scierie", "level": 1}
+	_expect(Store.new(folder).save(city), "La case à gisement est sauvegardée")
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	_expect(_find_button(game, "Fer") != null and _find_button(game, "Ambre de lisière") == null,
+		"Le fer est visible dès le départ et les essences vides restent masquées")
+	for id in ["ambre_de_lisiere", "givre_de_scories", "foudre_de_veine"]:
+		game.world.resources[id] = 0.125
+	game._update_live()
+	await process_frame
+	await process_frame
+	_expect(_find_button(game, "Ambre de lisière") != null and _find_button(game, "Givre de scories") != null
+		and _find_button(game, "Foudre de veine") != null and _find_label(game, "0,125") != null,
+		"Les trois essences apparaissent dès qu’une fraction est en réserve")
+	var bar := game.find_child("ResourceBar", true, false) as Control
+	_expect(game.get_viewport_rect().encloses(bar.get_global_rect()), "Tous les compteurs tiennent dans le portrait")
+
+	_press(game, "Territoires")
+	await _capture(screenshot_dir, "mobile-carte-gisements")
+	if not screenshot_dir.is_empty():
+		var camera: Vector3 = game._hex_map.camera_state()
+		game._hex_map.focus_cell("8:-7")
+		await _capture(screenshot_dir, "mobile-essence-rare")
+		game._hex_map.restore_camera(camera)
+		await RenderingServer.frame_post_draw
+		var map: HexAtlas = game._hex_map
+		var marker := map._deposit_markers.get("-2:0", Rect2()) as Rect2
+		_expect(marker.has_area(), "La Pinède du Guet porte un emblème au zoom par défaut")
+		if marker.has_area():
+			var point := map.get_global_transform_with_canvas() * marker.get_center()
+			_send_mouse_button(point, true)
+			_send_mouse_button(point, false)
+			_expect(game._atlas_selected == "-2:0", "L’emblème ouvre son gisement malgré le relief voisin")
+			if game._sheet.visible:
+				_press(game, "Fermer")
+				await create_timer(0.2).timeout
+	await _select_hex(game, "1:0", screenshot_dir)
+	_expect(_find_label(game, "Bois") != null and _find_label(game, "Richesse · 13 par homme et par heure") != null,
+		"La fiche indique la ressource et la richesse du gisement")
+	_expect(_find_label(game, "0 / 4 postes") != null and _find_label(game, "0 bois/h") != null
+		and _find_label(game, "Sans homme, ce gisement ne produit rien.") != null,
+		"La scierie offre quatre postes et ne produit rien sans hommes")
+	await process_frame
+	for name in ["Retirer_1_0", "Ajouter_1_0"]:
+		var button := game.find_child(name, true, false) as Button
+		_expect(button != null and button.size.x >= 44 and button.size.y >= 44, "Cible tactile du gisement · " + name)
+	var free_before: int = game.world.free_workers()
+	_press_worker(game, "Ajouter_1_0")
+	_expect(game.world.worker_assignments().get("1:0", 0) == 1 and game.world.free_workers() == free_before - 1
+		and _find_label(game, "1 / 4 postes") != null and _find_label(game, "13 bois/h") != null
+		and _find_label(game, "%s habitants libres" % (free_before - 1)) != null,
+		"L’affectation depuis la carte actualise les postes, la production et les habitants libres")
+	await process_frame
+	await process_frame
+	_expect(game.get_viewport_rect().encloses(game._sheet.surface.get_global_rect())
+		and game._options.get_combined_minimum_size().x <= game._scroll.size.x,
+		"La fiche de gisement tient dans 390 × 844")
+	await _capture(screenshot_dir, "mobile-fiche-gisement")
+	_press(game, "Population")
+	_expect(_find_label(game, "Bois des Lanternes") != null and _find_label(game, "Bois") != null
+		and _find_label(game, "13 bois/h") != null and _find_label(game, "78 bois/h") != null,
+		"Population affiche ensemble le gisement exploité et le rendement de la futaie")
+	_press_worker(game, "Retirer_futaie")
+	_press_worker(game, "Ajouter_1_0")
+	_expect(_find_label(game, "45 bois/h") != null and _find_label(game, "26 bois/h") != null
+		and _find_label(game, "2 / 4 postes") != null and game.world.free_workers() == free_before - 1,
+		"Déplacer un habitant de la futaie au gisement change les deux rendements affichés")
+	_press(game, "Voir sur la carte")
+	_expect(game.view == "territoires" and game._atlas_selected == "1:0" and _find_label(game, "26 bois/h") != null,
+		"Le lien ouvre la fiche du gisement sélectionné sur la carte")
+	_press(game, "Population")
+	_press_worker(game, "Retirer_1_0")
+	_press_worker(game, "Retirer_1_0")
+	_expect(_find_label(game, "Bois des Lanternes") == null and game.world.free_workers() == free_before + 1,
+		"Le dernier rappel retire le gisement de la liste des exploitations")
 	await process_frame
 	await process_frame
 	game.free()
@@ -860,11 +955,62 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 
 	game._choose_atlas_location("-1:1")
 	_expect(game._sheet_title.text == "Bourg de la Source" and _find_button(game, "Recherche") == null
-		and _find_button(game, "Envoyer 30 vivres") == null and _find_button(game, "Améliorer") == null,
+		and _find_button(game, "Envoyer 30 vivres") == null and _find_button(game, "Améliorer") == null
+		and _find_label(game, "Vivres") != null and _find_button(game, "+") == null and _find_button(game, "−") == null,
 		"La fiche d’un bourg allié permet de le consulter sans y donner d’ordre")
 	game._choose_atlas_location("0:0")
 	_expect(_find_button(game, "Entrer dans la cité") == null and _find_button(game, "Financer la recherche") == null,
 		"La capitale alliée est en lecture seule")
+
+	game._choose_atlas_location("2:1")
+	var free_before: int = game.world.free_workers()
+	_press_worker(game, "Ajouter_2_1")
+	_expect(valley.orders == [["territoire", ["workers", "2:1", "1"]]] and game.world.free_workers() == free_before,
+		"L’ordre gisement passe par la vallée et attend sa réponse")
+	var deposit_result := Territory.perform_on_map(seat_world, atlas, "2", ["workers", "2:1", "1"])
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, deposit_result)
+	_expect(deposit_result["ok"] and game.world.free_workers() == free_before - 1
+		and _find_label(game, "1 / 3 postes") != null and _find_label(game, "12 vivres/h") != null,
+		"La carte reçue lie l’affectation au bon siège et actualise la fiche")
+	_press(game, "Population")
+	_expect(_find_label(game, "Prairie Lunaire") != null and _find_label(game, "12 vivres/h") != null
+		and _find_label(game, "+19 vivres/h") != null, "Population compte les vivres produits par le gisement de vallée")
+	_press_worker(game, "Retirer_2_1")
+	var workers_refusal := "Le gisement a changé de propriétaire."
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": false, "message": workers_refusal})
+	_expect(not valley.orders.is_empty() and valley.orders.back() == ["territoire", ["workers", "2:1", "-1"]]
+		and _find_label(game, workers_refusal) != null and _find_label(game, "1 / 3 postes") != null,
+		"Population affiche le refus du serveur sans retirer l’habitant")
+	var canvas := root.content_scale_size
+	var window := root.size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
+	await process_frame
+	await process_frame
+	for id in ["3:0", "3:-1", "3:4"]:
+		tiles[id] = {"city": "1:1", "building": "", "level": 0}
+		_expect(Territory.perform_on_map(seat_world, atlas, "2", ["workers", id, "1"])["ok"],
+			"Le bourg exploite la case " + id)
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
+	_expect(_find_label(game, "Vigie des Saules") != null, "Population actualise aussi les gisements du bourg")
+	var long_sheet: VBoxContainer = game._options
+	seat_world.resources["ambre_de_lisiere"] = 0.125
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
+	await process_frame
+	await process_frame
+	await process_frame
+	var nav := game.find_child("NavigationRail", true, false) as Control
+	_expect(game.get_viewport_rect().size == Vector2(390, 844) and long_sheet == game._options
+		and game.get_viewport_rect().encloses(nav.get_global_rect())
+		and game.get_viewport_rect().encloses(game._sheet.surface.get_global_rect())
+		and game._options.get_combined_minimum_size().x <= game._scroll.size.x,
+		"L’arrivée d’une essence en vallée laisse la fiche Population et la navigation dans le portrait")
+	_press(game, "Voir sur la carte")
+	if game._resource_open == "population":
+		_press(game, "Fermer")
+	root.content_scale_size = canvas
+	root.size = window
+	valley.orders.clear()
 
 	game._choose_atlas_location("2:4")
 	_press(game, "Rattacher à Lunargent")

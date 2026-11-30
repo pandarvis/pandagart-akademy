@@ -35,6 +35,10 @@ const RESOURCE_EMBLEMS := {
 	"ecus": preload("res://assets/resources/ecus.svg"),
 	"vivres": preload("res://assets/resources/vivres.svg"),
 	"population": preload("res://assets/resources/population.svg"),
+	"fer": preload("res://assets/resources/fer.svg"),
+	"ambre_de_lisiere": preload("res://assets/resources/ambre_de_lisiere.svg"),
+	"givre_de_scories": preload("res://assets/resources/givre_de_scories.svg"),
+	"foudre_de_veine": preload("res://assets/resources/foudre_de_veine.svg"),
 }
 const ICONS := {
 	"brand": '<path d="M3 7c4-1 7 0 9 2 2-2 5-3 9-2v12c-4-1-7 0-9 2-2-2-5-3-9-2zM12 9v12M12 2v4M10 4h4"/>',
@@ -164,6 +168,24 @@ static func button(value: String, hero := false, symbol := "") -> Button:
 		for state in BUTTON_TEXT_STATES:
 			result.add_theme_color_override(state, INK)
 	return result
+
+
+static func worker_button(site: String, site_name: String, count: int) -> Button:
+	var adding := count > 0
+	var result := button("+" if adding else "−")
+	result.name = ("Ajouter_" if adding else "Retirer_") + site.replace(":", "_")
+	result.accessibility_name = ("Affecter un habitant · " if adding else "Retirer un habitant · ") + site_name
+	result.custom_minimum_size = Vector2(50, 50)
+	result.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	result.add_theme_font_size_override("font_size", 22)
+	return result
+
+
+static func single_line(control: Label) -> void:
+	control.autowrap_mode = TextServer.AUTOWRAP_OFF
+	control.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	control.tooltip_text = control.text
+	control.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
 static func button_surfaces(control: Button, rest: StyleBox, pressed: StyleBox) -> void:
