@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="108" viewBox="0 0 80 72">
+  <defs>
+    <linearGradient id="cuir" x2="1" y2="1">
+      <stop stop-color="#75a293"/><stop offset="1" stop-color="#3c6867"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="41" cy="62" rx="31" ry="6" fill="#101c26" opacity=".37"/>
+  <path fill="#36534f" d="M10 46 29 30l41 12 2.3 10-3.2 3.5L43 65 13 57c-5-2-7-8-3-11Z"/>
+  <path fill="#baa281" d="m15 48 28 8 26-10v7L43 63l-28-8c-3-1-4-5 0-7Z"/>
+  <path fill="#f1d9ae" d="m18 49 25 7 26-10v4L43 60l-26-8c-1.5-.4-1.6-2.2 1-3Z"/>
+  <path fill="#54756e" d="M10 39 35 12l33 10 3 21-28 15-29-8c-6-2-7-8-4-11Z"/>
+  <path fill="url(#cuir)" d="M11 41 36 11l32 10 3 20-28 14-28-8c-4-1-5-3-4-6Z"/>
+  <path fill="#96bcaa" d="m11 41 25-30 6 2L19 43l-4 4c-3-1-5-3-4-6Z"/>
+  <path fill="#a68a5a" d="m35 11 9 2-5 6-8-3Zm27 8 6 2 1 7-6-2Zm2 26 6-4-1 6-7 3Z"/>
+  <path fill="#f0cf92" d="m44 22 2 8 9 2-9 3-3 9-2-9-8-3 8-2Z"/>
+  <path fill="#fff0b1" d="m44 22 2 8 9 2-11 1-1 11-2-9-8-3 8-2Z"/>
+  <path fill="#ca867a" d="m50 57 6-2 1 13-4-2-3 3Z"/>
+</svg>

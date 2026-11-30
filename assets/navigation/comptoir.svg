@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="108" viewBox="0 0 80 72">
+  <ellipse cx="41" cy="62" rx="31" ry="6" fill="#101c26" opacity=".37"/>
+  <path fill="#7c6657" d="m10 50 10-8 48 6v9L44 67 10 60Z"/>
+  <path fill="#b29373" d="m10 50 10-8 48 6-24 11Z"/>
+  <path fill="#946e54" d="m18 25 40 1v27l-34 4-6-6Z"/>
+  <path fill="#524d49" d="M23 29h35v18H23Z"/>
+  <path fill="#c7aa82" d="m19 26 5 1v25l-5-1Zm33 2h5v24l-5 2Z"/>
+  <path fill="#ae805f" d="m23 45 33-2v14l-33 2Z"/>
+  <path fill="#d9b88d" d="m19 43 32-3 9 4-35 5Z"/>
+  <path fill="#77907c" d="m31 41 6-1 5 2-6 2Z"/>
+  <path fill="#dbad68" d="m43 38 4-3 5 3 1 4-10 1Z"/>
+  <path fill="#c48972" d="m21 12 38 2 14 13-14 11-48-5-2-5Z"/>
+  <path fill="#e8b089" d="m21 12 38 2 14 13-14 4-50-3Z"/>
+  <path fill="#f5d7ad" d="m29 12 8 1-9 16-9-1Zm16 1h8l4 18-10-1Zm13 1 5 3 10 10-7 2Z"/>
+  <path fill="#d9ad87" d="m19 28 9 1v6l-9-1Zm28 2 10 1v7l-10-1Zm19-1 7-2v3l-7 5Z"/>
+  <path fill="#e6bd7c" d="m58 47 4-4 4 2v8l-8 3Z"/>
+</svg>

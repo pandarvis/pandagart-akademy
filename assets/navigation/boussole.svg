@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="108" viewBox="0 0 80 72">
+  <defs>
+    <linearGradient id="laiton" x2=".82" y2="1">
+      <stop stop-color="#fff1ba"/><stop offset="1" stop-color="#c08d57"/>
+    </linearGradient>
+    <linearGradient id="cadran" x2="0" y2="1">
+      <stop stop-color="#425e77"/><stop offset="1" stop-color="#253950"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="40" cy="61" rx="32" ry="6" fill="#101c26" opacity=".37"/>
+  <path fill="#a37557" d="M34 16V9a6 6 0 1 1 12 0v7h-4V9a2 2 0 0 0-4 0v7Z"/>
+  <path fill="#9c6b47" d="M9 37h62v8c0 12-14 20-31 20S9 57 9 45Z"/>
+  <ellipse cx="40" cy="37" rx="31" ry="22" fill="url(#laiton)"/>
+  <ellipse cx="40" cy="37" rx="25" ry="17.5" fill="#9e754f"/>
+  <ellipse cx="40" cy="37" rx="23" ry="16" fill="url(#cadran)"/>
+  <path fill="#699b9e" d="m40 23 2 3-2 2-2-2Zm0 23 2 3-2 2-2-2Zm-19-9 4-2 3 2-3 2Zm31 0 3-2 4 2-4 2Z"/>
+  <path fill="#b196bf" d="m23 46 11-13 23-6-11 14Z"/>
+  <path fill="#f7e5b6" d="m34 33 23-6-11 14-6-4Z"/>
+  <path fill="#deaa6c" d="m40 37 17-10-11 14Z"/>
+  <circle cx="40" cy="37" r="2.6" fill="#f7e5b6"/>
+</svg>

@@ -1,0 +1,743 @@
+extends SceneTree
+
+const Game = preload("res://main.tscn")
+const World = preload("res://scripts/world.gd")
+const Store = preload("res://scripts/world_store.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const Territory = preload("res://scripts/territory.gd")
+
+var _failures := 0
+var _test_folder := "user://game-test-%s" % Time.get_ticks_usec()
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var screenshot_dir := ""
+	var arguments := OS.get_cmdline_user_args()
+	if arguments.size() > 0 and DisplayServer.get_name() != "headless":
+		screenshot_dir = arguments[0]
+		DirAccess.make_dir_recursive_absolute(screenshot_dir)
+
+	var game = Game.instantiate()
+	game.save_folder = _test_folder
+	root.add_child(game)
+	await process_frame
+	if not screenshot_dir.is_empty():
+		_expect(game.get("_nav_cursor") is Control, "La navigation possède un indicateur animé entre les onglets")
+		_expect(game._sheet.has_method("present"), "Les fiches peuvent entrer et sortir en douceur")
+		await _verify_motion(game)
+	_expect(game.get_viewport_rect().size.x < game.get_viewport_rect().size.y, "La partie Windows utilise le format portrait")
+	_expect(game.find_child("CameraVille", true, false) is Camera3D, "La cité utilise une caméra Godot 3D native")
+	var starting_mist: Variant = game._city._fog_material.get_shader_parameter("density")
+	_expect(starting_mist is float and starting_mist > 0.9, "Le voile reste dense autour de la cité au premier niveau")
+	_expect(_find_button(game, "Améliorer") == null, "Les commandes du bâtiment sont masquées avant sélection")
+	_expect_touch_style(_find_button(game, "Bois"))
+	_expect_touch_style(_find_button(game, "Cité"))
+	var dock := game.find_child("NavigationRail", true, false) as PanelContainer
+	_expect(dock != null and dock.get_theme_stylebox("panel").get_border_width_min() == 0,
+		"Le menu principal s’affiche sans liseré")
+	var resource_rail := game.find_child("ResourceBar", true, false) as PanelContainer
+	var resource_surface := resource_rail.get_theme_stylebox("panel") as StyleBoxFlat
+	_expect(resource_surface.get_border_width_min() == 0 and resource_surface.bg_color == dock.get_theme_stylebox("panel").bg_color,
+		"Le bandeau ressources reprend le fond sans liseré du menu")
+	for id in game._stock_buttons:
+		var counter: Button = game._stock_buttons[id]
+		var emblem := counter.find_child("ResourceEmblem", true, false) as TextureRect
+		_expect(emblem != null and emblem.texture.resource_path.ends_with("/resources/" + id + ".svg"),
+			"La ressource utilise son emblème en relief · " + id)
+	for id in game._tab_buttons:
+		var tab: Button = game._tab_buttons[id]
+		var emblem := tab.find_child("Emblem", true, false) as TextureRect
+		_expect(emblem != null and emblem.texture is CompressedTexture2D
+			and emblem.texture.resource_path.ends_with(".svg"), "L’onglet a un emblème SVG · " + id)
+	_press(game, "Bois")
+	_expect(_find_label(game, "+78/h") != null, "La production de bois est consultable au toucher")
+	_expect(_find_label(game, "+58/h") == null, "Le détail concerne le compteur choisi")
+	_press(game, "Herbes")
+	_expect(_find_label(game, "+58/h") != null, "Changer de compteur actualise le détail")
+	var visit_serre := _find_button(game, "Voir la serre lunaire")
+	_expect(visit_serre != null, "La réserve d’herbes permet de rejoindre la serre")
+	if visit_serre != null:
+		_expect_touch_style(visit_serre)
+		visit_serre.pressed.emit()
+		_expect(game.selected_site == "serre" and game._city.camera_offset().x > 4.0,
+			"Le raccourci centre la caméra sur la serre en lisière")
+		_press(game, "Fermer")
+		game._city.reset_camera()
+	_press(game, "Bois")
+	await _capture(screenshot_dir, "mobile-production")
+	_press(game, "Fermer")
+	await _capture(screenshot_dir, "mobile-cite")
+	var locked_lot: Button = game._city._markers["belvedere"]
+	var lock_face := locked_lot.get_theme_stylebox("normal") as StyleBoxFlat
+	_expect(locked_lot.icon is CompressedTexture2D and locked_lot.icon.resource_path.ends_with("/cadenas.svg")
+		and lock_face != null and is_zero_approx(lock_face.bg_color.a), "Le cadenas en relief s’affiche directement sur la carte")
+	var building_site: Button = game._city._markers["clos"]
+	var building_face := building_site.get_theme_stylebox("normal") as StyleBoxFlat
+	_expect(building_site.icon is CompressedTexture2D and building_site.icon.resource_path.ends_with("/chantier.svg")
+		and building_face != null and is_zero_approx(building_face.bg_color.a), "Le chantier en relief s’affiche sur la parcelle libre")
+	if screenshot_dir != "":
+		var lock_center := locked_lot.get_global_rect().get_center()
+		_atlas_finger(0, true, lock_center)
+		_atlas_finger(0, false, lock_center)
+		_expect(game.selected_site == "belvedere" and _find_label(game, "Académie niveau 2") != null,
+			"Le toucher sur le cadenas ouvre la condition d’accès de la parcelle")
+		if game._sheet.visible:
+			_press(game, "Fermer")
+		var site_center := building_site.get_global_rect().get_center()
+		_atlas_finger(0, true, site_center)
+		_atlas_finger(0, false, site_center)
+		_expect(game.selected_site == "clos" and game._sheet.visible, "Le repère de chantier ouvre la parcelle au toucher")
+		if game._sheet.visible:
+			_press(game, "Fermer")
+		var hud := game.find_child("ResourceBar", true, false) as Control
+		_expect(hud != null and hud.size.y <= 56.0, "Les cinq ressources tiennent sur un bandeau compact")
+		var crystals := _find_button(game, "Cristaux")
+		if crystals != null:
+			_touch_button(crystals)
+			_expect(_find_label(game, "+12/h") != null, "Un appui sur le compteur ouvre sa réserve et son rendement")
+			_expect_touch_style(crystals)
+			await create_timer(0.35).timeout
+			var close := _find_button(game, "Fermer")
+			if close != null:
+				_touch_button(close)
+			_expect(not game._sheet.visible, "Un appui sur Fermer rend la carte interactive")
+		var nav := _find_button(game, "Cité")
+		_expect(nav.get_global_rect().end.y <= game.get_viewport_rect().size.y, "La navigation tient dans le format iPhone")
+		game._city.focus_site("serre")
+		_tap_model(game, "serre")
+		_expect(game.selected_site == "serre" and game._sheet.visible, "Un clic sur le modèle ouvre ses commandes")
+		_press(game, "Fermer")
+		await _capture(screenshot_dir, "mobile-serre")
+		game._city.reset_camera()
+		_tap_model(game, "academie", Vector3(1.34, 3.80, -0.78))
+		_expect(game.selected_site == "academie" and game._sheet.visible, "Les étages de la tour répondent au toucher")
+		if game._sheet.visible:
+			_press(game, "Fermer")
+		_tap_model(game, "atelier", Vector3(0.61, 1.34, 0.56))
+		_expect(game.selected_site == "atelier" and game._sheet.visible, "Les boutiques ouvrent l’atelier depuis leur façade")
+		if game._sheet.visible:
+			_press(game, "Fermer")
+		_tap_world_point(game, Vector3(-1.44, 1.28, 3.06))
+		_expect(game.view == "marché", "Le comptoir de la rue ouvre le commerce")
+		_press(game, "Cité")
+		game._city.set_camera_view(Vector3(-0.35, 0, -3.47), 13.5)
+		await _capture(screenshot_dir, "mobile-chateau")
+		game._city.set_camera_view(Vector3(-0.32, 0, 1.40), 13.0)
+		await _capture(screenshot_dir, "mobile-rue")
+		game._city.reset_camera()
+		_cancel_touch(game)
+		_drag_board(game)
+		_zoom_board(game)
+		await _explore_city(game, screenshot_dir)
+	_press(game, "Bois")
+	_press(game, "Voir la futaie")
+	await _capture(screenshot_dir, "mobile-futaie")
+	if screenshot_dir != "":
+		_expect(game._sheet.size.y < 245.0, "Le panneau d’un bâtiment simple laisse la carte dégagée")
+	_press(game, "Améliorer")
+	_expect(game.world.jobs.has("construction"), "Le bouton de chantier débite et lance le chantier")
+	_press(game, "Fermer")
+	_press(game, "Recentrer")
+	_press(game, "Suivre")
+	_expect(game.selected_site == "futaie" and game._sheet.visible and game._city.camera_offset().x < -4.0,
+		"Suivre le chantier ramène la caméra sur la futaie")
+	_press(game, "Fermer")
+	_press(game, "Herbes")
+	_press(game, "Voir la serre lunaire")
+	_expect(_find_label(game, "Un chantier est déjà en cours.") != null, "Une action bloquée explique le chantier concurrent")
+	await _capture(screenshot_dir, "mobile-action-bloquee")
+	_press(game, "Fermer")
+	_press(game, "Recentrer")
+	_press_site(game, "academie")
+	_expect(game.selected_site == "academie", "Choisir l’académie sur la carte ouvre ses actions")
+	_press(game, "Former un mage")
+	_expect(game.world.jobs.has("formation"), "La formation est accessible depuis la cité")
+	_press(game, "Territoires")
+	var castle_ground: Vector2 = game._hex_map.screen_for_cell("0:0")
+	var forest_ground: Vector2 = game._hex_map.screen_for_cell("1:0")
+	_expect(forest_ground.y > castle_ground.y + 6.0, "Le château et la forêt d’une même rangée ont des hauteurs distinctes")
+	await _capture(screenshot_dir, "mobile-monde")
+	if not screenshot_dir.is_empty():
+		var roof: Vector2 = game._hex_map.get_global_transform_with_canvas() * (castle_ground + Vector2(16, -35))
+		_send_mouse_button(roof, true)
+		_send_mouse_button(roof, false)
+		_expect(game._atlas_selected == "0:0", "Toucher le toit ouvre la capitale")
+		_press(game, "Fermer")
+	_press(game, "Vue d’ensemble")
+	_expect(game._hex_map.is_camera_offset(), "La vue d’ensemble dézoome jusqu’à la carte entière")
+	await _capture(screenshot_dir, "mobile-atlas")
+	_press(game, "Recentrer")
+	await _select_hex(game, "1:0", screenshot_dir)
+	_expect(game._atlas_selected == "1:0", "Toucher une case hexagonale ouvre son panneau")
+	_expect(_find_button(game, "Rattacher à Pandagart") != null, "Un terrain voisin peut être rattaché à la capitale")
+	_press(game, "Fermer")
+	_press(game, "Cendrecime")
+	_expect(game.selected_faction == "cendres", "Le joueur peut sélectionner une cité rivale")
+	_press(game, "Prêter allégeance")
+	var dialog := _find_confirmation(game)
+	_expect(dialog != null, "Le choix irréversible demande confirmation")
+	if dialog != null:
+		dialog.confirmed.emit()
+	_expect(game.world.allegiance == "cendres", "Le choix confirmé établit l’allégeance")
+	await _capture(screenshot_dir, "mobile-territoires")
+	var before_wood: float = game.world.resources["bois"]
+	var before_sale: int = game.world.now
+	var wood_per_hour: float = game.world.production_rates()["bois"]
+	_press(game, "Ouvrir le marché")
+	_press(game, "Vendre")
+	var expected_wood := before_wood + wood_per_hour * float(game.world.now - before_sale) / 3600.0 - 1.0
+	_expect(is_equal_approx(game.world.resources["bois"], expected_wood), "La vente réserve la marchandise au départ")
+	_expect(game.world.strategy_data["shipments"].size() == 1, "Une caravane apparaît dans le marché")
+	await _capture(screenshot_dir, "mobile-marche")
+	_press(game, "Expéditions")
+	_press(game, "Tour du Voile")
+	_expect(_find_button(game, "Envoyer les mages").disabled, "Une mission exigeant plus de mages est bloquée")
+	_expect(_find_label(game, "Formez 2 mages de plus à l’académie.") != null, "La mission indique comment former un groupe suffisant")
+	_press(game, "Les Lanternes")
+	await _capture(screenshot_dir, "mobile-expeditions")
+	_press(game, "Envoyer les mages")
+	_expect(game.world.jobs.has("expédition"), "Une expédition est jouable depuis son écran")
+	game.free()
+
+	# Relance complète de la scène avec une sauvegarde horodatée avant
+	# l'instant présent, comme après deux heures d'absence.
+	var seeded := World.new(int(Time.get_unix_time_from_system()) - 7200)
+	seeded.start_upgrade("futaie")
+	seeded.start_training()
+	seeded.start_expedition("foret")
+	var sample_folder := _test_folder.path_join("absence")
+	_expect(Store.new(sample_folder).save(seeded), "La sauvegarde d’absence est créée")
+
+	if screenshot_dir != "":
+		root.size = Vector2i(390, 844)
+		await process_frame
+	game = Game.instantiate()
+	game.save_folder = sample_folder
+	root.add_child(game)
+	await process_frame
+	_expect(game.world.levels["futaie"] == 2 and game.world.mages == 2, "La scène rouverte remet la cité à jour")
+	_expect(game.world.rivals["aube"]["level"] > game.world.rivals["cendres"]["level"], "La relance développe les deux rivaux indépendamment")
+	_expect(game.absence["finished"].size() == 3 and game.absence["rivals"].size() == 2, "Le bilan contient les deux types de progression")
+	await _capture(screenshot_dir, "mobile-retour")
+	_press_site(game, "clos")
+	_press(game, "Construire")
+	_expect(game.world.jobs["construction"]["id"] == "clos/jardin", "La carte permet de choisir le terrain d’une nouvelle construction")
+	_press(game, "Fermer")
+	_press(game, "Voir le bilan")
+	_expect(game.view == "chronique", "Le raccourci de retour ouvre la chronique")
+	await _capture(screenshot_dir, "mobile-chronique")
+	_press(game, "Cité")
+	_expect(_find_button(game, "Voir le bilan") == null, "Le bilan lu n’encombre plus la carte")
+	if screenshot_dir != "":
+		_expect(game._frame.get_combined_minimum_size().x <= game.get_viewport_rect().size.x,
+			"L’interface tient dans la largeur du mode portrait")
+		root.size = Vector2i(360, 780)
+		await process_frame
+		await RenderingServer.frame_post_draw
+		await _capture(screenshot_dir, "mobile-compact")
+	game.world.advance_to(int(Time.get_unix_time_from_system()))
+	game.world.now -= 3
+	game.world.jobs["construction"]["end"] = game.world.now + 1
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	game.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	_expect(game.absence["finished"].size() == 1, "Un chantier arrivé à terme juste avant la pause apparaît au retour")
+	game.free()
+
+	var expansion_folder := _test_folder.path_join("expansion")
+	await _verify_expansion_session(expansion_folder, screenshot_dir)
+	var territory_folder := _test_folder.path_join("territoires")
+	await _verify_territory_game(territory_folder, screenshot_dir)
+	var plan_folder := _test_folder.path_join("plan-complet")
+	await _verify_finished_city(plan_folder, screenshot_dir)
+	await _verify_city_palettes(plan_folder, screenshot_dir)
+
+	for folder in [expansion_folder, sample_folder, plan_folder, territory_folder, _test_folder]:
+		for file in ["a.json", "b.json"]:
+			DirAccess.remove_absolute(folder.path_join(file))
+		DirAccess.remove_absolute(folder)
+	if _failures == 0:
+		print("OK — interface, actions, relance et bilan d’absence")
+	quit(_failures)
+
+
+func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
+	var city := World.new(int(Time.get_unix_time_from_system()) - 3600)
+	Strategy.ensure(city)
+	_expect(not city.lot_unlocked("belvedere"), "Un terrain futur reste dans la brume au niveau 1")
+	_expect(city.start_upgrade("academie"), "L’académie peut démarrer son premier chantier")
+	var training := Strategy.train_hero(city, "flamme")
+	_expect(training.get("ok", false), "La magie peut être étudiée en parallèle du premier chantier")
+	var sale := Strategy.dispatch_trade(city, "aube", "bois", "sell", 4)
+	_expect(sale.get("ok", false), "La première caravane est expédiée")
+	_expect(Store.new(folder).save(city), "Le chantier, la formation et la caravane sont sauvegardés ensemble")
+
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	_expect(game.world.building_level("academie") == 2 and game.world.lot_unlocked("belvedere"),
+		"L’académie améliorée hors ligne ouvre le Belvédère")
+	_expect(game._city._visible_clearings.get("belvedere", 0.0) == 1.0,
+		"La brume du Belvédère est levée au chargement")
+	var new_mist: Variant = game._city._fog_material.get_shader_parameter("density")
+	_expect(new_mist is float and new_mist > 0.5 and new_mist < 0.9,
+		"La nouvelle ambiance et le recul de la brume s’appliquent dès le chargement du niveau 2")
+	var open_lot: Button = game._city._markers["belvedere"]
+	_expect(open_lot.icon != null and open_lot.icon.resource_path.ends_with("/chantier.svg"),
+		"Le chantier remplace le cadenas quand la parcelle devient constructible")
+	_expect(game.world.resources["ecus"] == sale.get("total", -1) and game.world.strategy_data["shipments"].is_empty(),
+		"La livraison hors ligne crédite le prix verrouillé")
+	_expect(Strategy.selected_hero(game.world) == "flamme", "Le premier héros terminé dirige la troupe")
+	for marker in game._city._markers.values():
+		_expect(marker.text.is_empty(), "La cité ne rend aucun nom au pied des bâtiments")
+	await _capture(screenshot_dir, "mobile-brume-niveau-2")
+	_press_site(game, "academie")
+	_press(game, "Héros")
+	_expect(_find_label(game, "À la tête de la troupe") != null, "L’académie affiche le chef de troupe établi")
+	await _capture(screenshot_dir, "mobile-academie-heros")
+	_press(game, "Marché")
+	var herbs := game.find_child("Marchandise_herbes", true, false) as Button
+	_expect(herbs != null and herbs.is_visible_in_tree(), "Les herbes se choisissent au marché")
+	if herbs != null:
+		herbs.pressed.emit()
+	_press(game, "Acheter")
+	_expect(game.world.strategy_data["shipments"].size() == 1, "L’achat part aussi de l’interface")
+	_press(game, "Expéditions")
+	_press(game, "Engager le combat")
+	_expect(game.strategy_panels.has_battle(), "Une rencontre tactique démarre depuis la carte des expéditions")
+	await _capture(screenshot_dir, "mobile-combat")
+	_press(game, "Brasier")
+	var turn_saved: int = game.world.strategy_data["combat"]["turn"]
+	var remaining_enemy: int = game.world.strategy_data["combat"]["enemy_hp"]
+	var money_saved: float = game.world.resources["ecus"]
+	game.free()
+
+	game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	var resumed: Dictionary = game.world.strategy_data["combat"]
+	_expect(resumed["turn"] == turn_saved and resumed["enemy_hp"] == remaining_enemy, "Le prochain ordre survit au redémarrage")
+	_expect(game.world.resources["ecus"] == money_saved, "Rouvrir ne règle pas une seconde fois l’ancienne vente")
+	_press(game, "Expéditions")
+	var crystals: float = game.world.resources["cristaux"]
+	for order in ["Feinte", "Feinte", "Assaut", "Brasier"]:
+		_press(game, order)
+	_expect(resumed["status"] == "victory", "Choisir les ordres face à la riposte permet de gagner")
+	_expect(game.world.resources["cristaux"] >= crystals + 7.0, "Le butin tactique rejoint la réserve")
+	var after: float = game.world.resources["cristaux"]
+	_press(game, "Revenir aux expéditions")
+	_expect(not game.strategy_panels.has_battle() and game.world.resources["cristaux"] < after + 1.0, "Fermer la victoire ne recrédite pas le butin")
+	game.free()
+
+
+func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
+	if not screenshot_dir.is_empty():
+		root.size = Vector2i(390, 844)
+		await process_frame
+	var seeded := World.new(int(Time.get_unix_time_from_system()) - 420)
+	Territory.prepare(seeded, seeded.now)
+	_expect(Territory.perform(seeded, ["claim", "1:0", "0:0"])["ok"], "L’influence peut partir avant la fermeture")
+	_expect(Store.new(folder).save(seeded), "L’ordre territorial est sauvegardé")
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	_expect(Territory.tile(game.world, "1:0").get("city") == "0:0", "L’influence a fini de rattacher la case hors ligne")
+	_expect(game.absence["finished"].any(func(event: Dictionary) -> bool: return "Rattachement" in event["title"]),
+		"Le bilan d’absence annonce le rattachement")
+	_press(game, "Territoires")
+	await _select_hex(game, "1:0", screenshot_dir)
+	_press(game, "Construire · Scierie")
+	_expect(Territory.state(game.world)["work"].has("0:0"), "Le bouton lance un chantier territorial")
+	game._advance_world(game.world.now + 70)
+	game._render(true)
+	_expect(Territory.tile(game.world, "1:0").get("building") == "scierie", "La scierie entre en service")
+	_press(game, "Fermer")
+
+	await _select_hex(game, "1:-1", screenshot_dir)
+	_press(game, "Rattacher à Pandagart")
+	game._advance_world(game.world.now + 65)
+	game._render(true)
+	_press(game, "Construire · Fortin")
+	game._advance_world(game.world.now + 70)
+	game._render(true)
+	_expect(Territory.is_protected(game.world, "1:0"), "Le fortin couvre la scierie depuis la carte")
+	await _capture(screenshot_dir, "mobile-fortin")
+	_press(game, "Fermer")
+
+	await _select_hex(game, "1:1", screenshot_dir)
+	_press(game, "Rattacher à Pandagart")
+	game._advance_world(game.world.now + 65)
+	game._render(true)
+	_press(game, "Construire · Maison du prévôt")
+	game._advance_world(game.world.now + 65)
+	game._render(true)
+	_press(game, "Recherche")
+	_expect(Territory.city(game.world, "1:1").get("specialty") == "recherche", "Le panneau fixe la spécialité du bourg")
+	var supply := _find_button(game, "Envoyer 30 vivres")
+	_expect_touch_style(supply)
+	_expect(_find_label(game, "Depuis le grenier de Pandagart") != null, "La fiche du bourg indique la provenance des vivres")
+	_expect_touch_style(_find_button(game, "Recherche"))
+	await _capture(screenshot_dir, "mobile-bourg")
+	_press(game, "Envoyer 30 vivres")
+	_expect(Territory.state(game.world)["supplies"].has("1:1"), "Le bourg reçoit une caravane depuis la capitale")
+	_press(game, "Cité")
+	_press_site(game, "academie")
+	_press(game, "Recherche")
+	_press(game, "Financer la recherche")
+	await _capture(screenshot_dir, "mobile-recherche-territoriale")
+	game._advance_world(game.world.now + 210)
+	game._render(true)
+	_expect(Territory.state(game.world)["surveyed"], "Le bourg savant achève la recherche avant le délai normal")
+	_press(game, "Territoires")
+	_press(game, "Fermer")
+	await _capture(screenshot_dir, "mobile-territoires-developpes")
+	if not screenshot_dir.is_empty():
+		root.size = Vector2i(360, 780)
+		await process_frame
+		_map_gestures(game)
+		_press(game, "Recentrer")
+		await _select_hex(game, "1:1", screenshot_dir)
+		_expect(game._frame.get_combined_minimum_size().x <= game.get_viewport_rect().size.x,
+			"La fiche de bourg tient dans le format portrait compact")
+		await _capture(screenshot_dir, "mobile-bourg-compact")
+	game.free()
+
+
+func _map_gestures(game: Control) -> void:
+	var map = game._hex_map
+	var before: Vector3 = map.camera_state()
+	var screen: Vector2 = map.screen_for_cell("0:0")
+	var middle: Vector2 = map.get_global_transform_with_canvas() * screen
+	_atlas_finger(0, true, middle - Vector2(35, 0))
+	_atlas_finger(1, true, middle + Vector2(35, 0))
+	var pinch := InputEventScreenDrag.new()
+	pinch.index = 1
+	pinch.position = middle + Vector2(73, 0)
+	pinch.relative = Vector2(38, 0)
+	root.push_input(pinch, true)
+	_expect(map.camera_state().z > before.z, "Deux doigts peuvent zoomer sur la carte hexagonale")
+	_atlas_finger(1, false, pinch.position)
+	_atlas_finger(0, false, middle - Vector2(35, 0))
+	var after_pinch: Vector3 = map.camera_state()
+	_atlas_finger(0, true, middle)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = middle + Vector2(64, 7)
+	drag.relative = Vector2(64, 7)
+	root.push_input(drag, true)
+	_atlas_finger(0, false, drag.position)
+	_expect(absf(map.camera_state().x - after_pinch.x) > 10.0, "Le glissement déplace la carte hexagonale")
+
+
+func _atlas_finger(index: int, pressed: bool, point: Vector2) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.index = index
+	touch.pressed = pressed
+	touch.position = point
+	root.push_input(touch, true)
+
+
+func _touch_button(button: Button) -> void:
+	var center := button.get_global_transform_with_canvas() * (button.size * 0.5)
+	for down in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.position = root.get_final_transform() * center
+		touch.window_id = root.get_window_id()
+		touch.pressed = down
+		Input.parse_input_event(touch)
+		Input.flush_buffered_events()
+
+
+func _expect_touch_style(button: Button) -> void:
+	if button == null:
+		return
+	_expect(button.tooltip_text.is_empty(), "Aucune infobulle au survol · " + button.text)
+	_expect(button.get_theme_stylebox("normal") == button.get_theme_stylebox("hover"),
+		"Le survol ne change pas le style au repos · " + button.text)
+	_expect(button.get_theme_stylebox("pressed") == button.get_theme_stylebox("hover_pressed"),
+		"L’appui garde le même style avec ou sans survol · " + button.text)
+
+
+func _select_hex(game: Control, id: String, screenshot_dir: String) -> void:
+	if screenshot_dir.is_empty():
+		game._choose_atlas_location(id)
+		return
+	await process_frame
+	var map = game._hex_map
+	var point: Vector2 = map.get_global_transform_with_canvas() * map.screen_for_cell(id)
+	_send_mouse_button(point, true)
+	_send_mouse_button(point, false)
+	_expect(game._atlas_selected == id, "Un clic sélectionne la bonne case " + id)
+
+
+func _verify_finished_city(folder: String, screenshot_dir: String) -> void:
+	if not screenshot_dir.is_empty():
+		root.size = Vector2i(390, 844)
+		await process_frame
+	var normal_city := World.new(int(Time.get_unix_time_from_system()))
+	_expect(Store.new(folder).save(normal_city), "Une sauvegarde de partie ordinaire existe avant la démonstration")
+	var first_slot := folder.path_join("a.json")
+	var original_save := FileAccess.get_file_as_bytes(first_slot)
+	var game = Game.instantiate()
+	game.save_folder = folder
+	game.set("demo_city", true)
+	root.add_child(game)
+	await process_frame
+	_expect(game.world.building_level("academie") == 5, "La ville de démonstration démarre à l’académie de niveau 5")
+	_expect(game._city._visible_clearings.size() == World.LOTS.size(), "Toutes les parcelles de la ville finie sont révélées")
+	var buildings: Array = game.world.lots.values()
+	for id in World.LOT_BUILDINGS:
+		_expect(id in buildings, "Un bâtiment de chaque type est présent dans la démo · " + id)
+	_expect(_find_label(game, "Ville de démonstration") != null, "La ville de test est identifiée dans le jeu")
+	_expect(game._city.camera.size < 35.0 and game._city.camera.size > game._city.DEFAULT_ZOOM
+		and not game._city.is_camera_offset(), "La démonstration s’ouvre sur une vue d’ensemble rapprochée")
+	var final_mist: Variant = game._city._fog_material.get_shader_parameter("density")
+	_expect(final_mist is float and final_mist < 0.065, "La brume devient légère quand toute la cité est découverte")
+	await _capture(screenshot_dir, "mobile-plan-complet")
+	_press_site(game, "academie")
+	_expect(game._sheet.visible, "Les bâtiments de la ville finie restent interactifs")
+	game._save()
+	game.free()
+	_expect(FileAccess.get_file_as_bytes(first_slot) == original_save and not FileAccess.file_exists(folder.path_join("b.json")),
+		"La démonstration laisse les sauvegardes normales intactes")
+
+
+func _verify_city_palettes(folder: String, screenshot_dir: String) -> void:
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	game._city.set_camera_view(game.CityDemo.CAMERA_CENTER, game.CityDemo.CAMERA_ZOOM)
+	var previous_mist := 1.0
+	var previous_water := Color.TRANSPARENT
+	for level in range(1, 6):
+		game.world.levels["academie"] = level
+		for lot in game.CityDemo.BUILDING_PLAN:
+			if game.world.lot_unlocked(lot):
+				game.world.lots[lot] = game.CityDemo.BUILDING_PLAN[lot]
+				game.world.lot_levels[lot] = 1
+		game._render(true)
+		if not screenshot_dir.is_empty() and level > 1:
+			await create_timer(1.02).timeout
+		var current_mist: float = game._city._fog_material.get_shader_parameter("density")
+		var current_water: Color = game._city._water.get_shader_parameter("water_color")
+		_expect(current_mist < previous_mist and current_water != previous_water,
+			"Le palier %s change l’ambiance et allège la brume" % level)
+		previous_mist = current_mist
+		previous_water = current_water
+		await _capture(screenshot_dir, "mobile-ambiance-%s" % level)
+	game.free()
+
+
+func _capture(destination: String, name: String) -> void:
+	if destination.is_empty():
+		return
+	await create_timer(0.35).timeout
+	await process_frame
+	await RenderingServer.frame_post_draw
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var picture := root.get_texture().get_image()
+	_expect(picture != null and picture.save_png(destination.path_join(name + ".png")) == OK, "Capture " + name)
+
+
+func _verify_motion(game: Control) -> void:
+	_press(game, "Bois")
+	_expect(game._sheet.visible and game._sheet.surface.visible and game._sheet.progress < 1.0,
+		"La fiche reçoit son contenu dès le début du mouvement")
+	await create_timer(0.38).timeout
+	await process_frame
+	_expect(is_equal_approx(game._sheet.progress, 1.0), "La fiche termine son ouverture")
+	_press(game, "Fermer")
+	_expect(not game._sheet.visible and game._sheet.surface.get_mouse_filter_with_override() == Control.MOUSE_FILTER_IGNORE,
+		"La fermeture rend immédiatement la carte interactive")
+	_press(game, "Herbes")
+	await create_timer(0.38).timeout
+	_expect(game._sheet.visible and game._sheet.surface.visible and game._sheet_title.text == "Herbes",
+		"Rouvrir pendant la fermeture garde la nouvelle fiche")
+	var territories: Button = game._tab_buttons["territoires"]
+	_touch_button(territories)
+	_expect(game.view == "territoires", "La nouvelle barre s’utilise au toucher")
+	var emblem := territories.find_child("Emblem", true, false) as TextureRect
+	await create_timer(0.055).timeout
+	if emblem != null:
+		_expect((not is_zero_approx(emblem.rotation)) == game.Ui.Motion.has_movement(),
+			"L’emblème pivote avec le mouvement activé")
+	await process_frame
+	_press(game, "Marché")
+	await create_timer(0.36).timeout
+	await process_frame
+	var current: Button = game._tab_buttons["marché"]
+	_expect(game._nav_cursor.position.is_equal_approx(current.position + Vector2.ONE),
+		"Après deux changements rapides, le repère s’aligne sur le dernier onglet")
+	var current_emblem := current.find_child("Emblem", true, false) as TextureRect
+	if emblem != null and current_emblem != null:
+		_expect(is_zero_approx(emblem.rotation) and is_zero_approx(current_emblem.rotation),
+			"Les emblèmes retrouvent leur pose après le changement d’onglet")
+	_press(game, "Cité")
+	await create_timer(0.24).timeout
+
+
+func _find_confirmation(node: Node) -> ConfirmationDialog:
+	for child in node.get_children():
+		if child is ConfirmationDialog:
+			return child
+	return null
+
+
+func _press(node: Node, caption: String) -> void:
+	var button := _find_button(node, caption)
+	_expect(button != null and not button.disabled, "Action disponible · " + caption)
+	if button != null and not button.disabled:
+		button.pressed.emit()
+
+
+func _press_site(node: Node, id: String) -> void:
+	var button := node.find_child("site_" + id, true, false) as Button
+	_expect(button != null and button.is_visible_in_tree(), "Le lieu est accessible sur la carte · " + id)
+	if button != null:
+		button.pressed.emit()
+
+
+func _tap_model(game: Control, id: String, detail := Vector3.ZERO) -> void:
+	var site: Dictionary = game._city.SITES[id]
+	var core: Vector3 = site["position"] + (Vector3.UP * site["size"] * 0.49 if detail == Vector3.ZERO else detail)
+	_tap_world_point(game, core)
+
+
+func _tap_world_point(game: Control, core: Vector3) -> void:
+	var stage = game._city
+	var local_pos: Vector2 = stage.camera.unproject_position(core) * stage.size / Vector2(stage._viewport.size)
+	var press_at: Vector2 = stage.get_global_transform_with_canvas() * local_pos
+	_send_mouse_button(press_at, true)
+	_send_mouse_button(press_at, false)
+
+
+func _cancel_touch(game: Control) -> void:
+	var stage = game._city
+	var site: Dictionary = stage.SITES["atelier"]
+	var core: Vector3 = site["position"] + Vector3.UP * site["size"] * 0.49
+	var local_pos: Vector2 = stage.camera.unproject_position(core) * stage.size / Vector2(stage._viewport.size)
+	var point: Vector2 = stage.get_global_transform_with_canvas() * local_pos
+	var touch := InputEventScreenTouch.new()
+	touch.position = point
+	touch.pressed = true
+	root.push_input(touch, true)
+	var cancel := InputEventScreenTouch.new()
+	cancel.position = point
+	cancel.canceled = true
+	root.push_input(cancel, true)
+	_expect(not game._sheet.visible, "Un toucher annulé par le système n’ouvre pas de panneau")
+
+
+func _drag_board(game: Control) -> void:
+	var stage = game._city
+	var start: Vector2 = stage.get_global_transform_with_canvas() * (stage.size * Vector2(0.46, 0.61))
+	var original: Vector3 = stage.camera.position
+	_send_mouse_button(start, true)
+	var motion := InputEventMouseMotion.new()
+	motion.position = start + Vector2(28, 46)
+	motion.relative = Vector2(28, 46)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(motion, true)
+	_send_mouse_button(motion.position, false)
+	_expect(not stage.camera.position.is_equal_approx(original), "Glisser la carte déplace la caméra réelle")
+	stage._offset = Vector3.ZERO
+	stage._place_camera()
+
+
+func _send_mouse_button(at: Vector2, down: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = at
+	event.global_position = at
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = down
+	root.push_input(event, true)
+
+
+func _explore_city(game: Control, screenshot_dir: String) -> void:
+	var stage = game._city
+	var hud := game.find_child("ResourceBar", true, false) as Control
+	var position_before := hud.global_position if hud != null else Vector2.ZERO
+	stage._start_pan(Vector2(210, 480))
+	stage._pan(Vector2(210, 842), Vector2(0, 362))
+	stage._end_pan(Vector2(210, 842))
+	_expect(absf(stage._offset.z) > 4.5, "La caméra parcourt les abords de la cité")
+	_expect(hud != null and hud.global_position.is_equal_approx(position_before), "Les ressources restent fixes pendant l’exploration")
+	await _capture(screenshot_dir, "mobile-exploration")
+	var position_saved: Vector3 = stage.camera.position
+	_press(game, "Territoires")
+	_press(game, "Cité")
+	_expect(game._city.camera.position.is_equal_approx(position_saved), "Revenir d’un autre écran retrouve le cadrage de la cité")
+	_press(game, "Recentrer")
+
+
+func _zoom_board(game: Control) -> void:
+	var stage = game._city
+	var initial: float = stage.camera.size
+	var wheel := InputEventMouseButton.new()
+	wheel.position = stage.get_global_transform_with_canvas() * (stage.size * Vector2(0.46, 0.61))
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	root.push_input(wheel, true)
+	_expect(stage.camera.size < initial, "La molette rapproche la caméra du village")
+	var first := InputEventScreenTouch.new()
+	first.index = 0
+	first.pressed = true
+	first.position = wheel.position - Vector2(42, 0)
+	root.push_input(first, true)
+	var second := InputEventScreenTouch.new()
+	second.index = 1
+	second.pressed = true
+	second.position = wheel.position + Vector2(48, 0)
+	root.push_input(second, true)
+	var after_wheel: float = stage.camera.size
+	var spread := InputEventScreenDrag.new()
+	spread.index = 1
+	spread.position = second.position + Vector2(38, 0)
+	spread.relative = Vector2(38, 0)
+	root.push_input(spread, true)
+	_expect(stage.camera.size < after_wheel, "Écarter deux doigts rapproche la carte")
+	for index in [0, 1]:
+		var release := InputEventScreenTouch.new()
+		release.index = index
+		release.position = first.position if index == 0 else spread.position
+		root.push_input(release, true)
+	_press(game, "Recentrer")
+	_expect(is_equal_approx(stage.camera.size, initial), "Le recentrage retrouve le cadrage de départ")
+
+
+func _find_button(node: Node, caption: String) -> Button:
+	if node.get_meta("exiting", false):
+		return null
+	for child in node.get_children():
+		if child is Button and child.text == caption and child.is_visible_in_tree():
+			return child
+		var result := _find_button(child, caption)
+		if result != null:
+			return result
+	return null
+
+
+func _find_label(node: Node, caption: String) -> Label:
+	if node.get_meta("exiting", false):
+		return null
+	for child in node.get_children():
+		if child is Label and child.text == caption and child.is_visible_in_tree():
+			return child
+		var result := _find_label(child, caption)
+		if result != null:
+			return result
+	return null
+
+
+func _expect(condition: bool, message: String) -> void:
+	if not condition:
+		_failures += 1
+		printerr("ÉCHEC — ", message)

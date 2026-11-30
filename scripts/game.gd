@@ -1,0 +1,1466 @@
+extends Control
+
+const World = preload("res://scripts/world.gd")
+const Store = preload("res://scripts/world_store.gd")
+const Ui = preload("res://scripts/ui.gd")
+const RegionMap = preload("res://scripts/region_map.gd")
+const CityStage = preload("res://scripts/city_stage.gd")
+const CityDemo = preload("res://scripts/city_demo.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const StrategyPanels = preload("res://scripts/strategy_panels.gd")
+const Actions = preload("res://scripts/city_actions.gd")
+const Valley = preload("res://scripts/valley_session.gd")
+const Frontier = preload("res://scripts/frontier.gd")
+const Atlas = preload("res://scripts/world_atlas.gd")
+const HexAtlas = preload("res://scripts/hex_atlas.gd")
+const HexMap = preload("res://scripts/territory_map.gd")
+const Territory = preload("res://scripts/territory.gd")
+const TerritoryPanel = preload("res://scripts/territory_panel.gd")
+
+const TABS := {"cité": "Cité", "territoires": "Territoires", "marché": "Marché", "expéditions": "Expéditions", "chronique": "Chronique"}
+const BUILDING_ICONS := {"futaie": "bois", "serre": "herbes", "atelier": "atelier", "academie": "academie"}
+
+var save_folder := "user://"
+var demo_city := false
+var world: World
+var store: Store
+var strategy_panels: StrategyPanels
+var view := "cité"
+var selected_site := "futaie"
+var selected_faction := "aube"
+var selected_expedition := "foret"
+var academy_mode := "bâtiment"
+var absence: Dictionary = {}
+var _clock := 0.0
+var _last_save := 0
+var _background := false
+var _built := false
+var _inspect_visible := false
+var _resource_open := ""
+var _recap_read := false
+var _save_ok := true
+var _feedback := ""
+var _latest_completion := ""
+var _completion_until := 0
+var _valley: Valley
+var _valley_panel := false
+var _remote_play := false
+var _valley_address := ""
+var _valley_code := ""
+var _valley_seat := 1
+var _remote_feedback := ""
+var _ally_summary: Dictionary = {}
+var _remote_frontier: Dictionary = {}
+var _atlas_selected := ""
+
+var _frame: MarginContainer
+var _stage: Control
+var _stage_view := ""
+var _city: CityStage
+var _atlas: Atlas
+var _hex_map: HexAtlas
+var _hex_camera := Vector3.ZERO
+var _territory_panel: TerritoryPanel
+var _atlas_bar: HBoxContainer
+var _atlas_valley: Button
+var _city_offset := Vector3.ZERO
+var _city_zoom := CityStage.DEFAULT_ZOOM
+var _sheet: Ui.Motion.DetailSheet
+var _sheet_title: Label
+var _sheet_context := ""
+var _nav_cursor: Panel
+var _nav_cursor_target := Rect2()
+var _nav_slide: Tween
+var _activity: PanelContainer
+var _activity_icon: TextureRect
+var _activity_title: Label
+var _activity_time: Label
+var _activity_progress: ProgressBar
+var _activity_open: Button
+var _reset_map: Button
+var _status: Label
+var _scroll: ScrollContainer
+var _options: VBoxContainer
+var _summary: PanelContainer
+var _summary_text: Label
+var _tab_buttons: Dictionary = {}
+var _stock_buttons: Dictionary = {}
+var _stock_labels: Dictionary = {}
+var _live_updates: Array[Callable] = []
+
+
+func _ready() -> void:
+	_valley = Valley.new()
+	_valley.name = "Vallee"
+	add_child(_valley)
+	if "--serve" in OS.get_cmdline_user_args():
+		_start_valley_server()
+		return
+	_valley.updated.connect(_receive_valley)
+	_valley.status_changed.connect(_valley_status_changed)
+	theme = Ui.theme()
+	demo_city = demo_city or CityDemo.requested()
+	if demo_city:
+		world = CityDemo.create_world(_timestamp())
+		_city_offset = CityDemo.CAMERA_CENTER
+		_city_zoom = CityDemo.CAMERA_ZOOM
+	else:
+		store = Store.new(save_folder)
+		world = store.load_world(_timestamp())
+	Strategy.ensure(world)
+	Territory.prepare(world, _timestamp())
+	strategy_panels = StrategyPanels.new(self)
+	_territory_panel = TerritoryPanel.new(self)
+	_catch_up()
+	_save()
+	_build_shell()
+	_built = true
+	get_viewport().size_changed.connect(_resize)
+	_resize()
+
+
+func _process(delta: float) -> void:
+	if not _built or _background:
+		return
+	_clock += delta
+	if _clock < (1.0 if _remote_play else 0.5):
+		return
+	_clock = 0.0
+	if _remote_play:
+		_valley.refresh()
+		return
+	var report := _advance_world(_timestamp())
+	if not report["finished"].is_empty() or not report["rivals"].is_empty():
+		_note_completion(report)
+		_save()
+		_render(true)
+	if world.now - _last_save >= 15:
+		_save()
+	_update_live()
+
+
+func _note_completion(report: Dictionary) -> void:
+	if not report["finished"].is_empty():
+		_latest_completion = report["finished"].back()["title"]
+		_completion_until = world.now + 14
+
+
+func _notification(what: int) -> void:
+	if not _built:
+		return
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_background = true
+			if is_instance_valid(_city):
+				_city.cancel_gesture()
+			if is_instance_valid(_hex_map):
+				_hex_map.cancel_gesture()
+			# The next visit's recap starts at the last simulation tick the player saw.
+			_save()
+		NOTIFICATION_APPLICATION_RESUMED:
+			_background = false
+			if _remote_play:
+				_valley.refresh()
+				return
+			_catch_up()
+			_save()
+			_render(true)
+		NOTIFICATION_WM_CLOSE_REQUEST:
+			_save()
+
+
+func _catch_up() -> void:
+	var report := _advance_world(_timestamp())
+	if report["seconds"] >= 30 or not report["finished"].is_empty() or not report["rivals"].is_empty():
+		absence = report
+		_recap_read = false
+
+
+func _advance_world(timestamp: int) -> Dictionary:
+	var before := world.resources.duplicate()
+	var events := Territory.advance(world, timestamp)
+	var report := Actions.advance(world, timestamp)
+	if not events.is_empty():
+		for event in events:
+			report["finished"].append(world.record(event["category"], event["title"], event["detail"], event["at"]))
+		report["finished"].sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] < b["at"])
+	for resource in World.RESOURCE_NAMES:
+		report["gains"][resource] = maxi(0, floori(world.resources[resource] + 0.000001) - floori(before[resource] + 0.000001))
+	return report
+
+
+func _save() -> void:
+	if _remote_play:
+		return
+	_last_save = world.now
+	if not demo_city:
+		_save_ok = store.save(world)
+
+
+func _timestamp() -> int:
+	return int(Time.get_unix_time_from_system())
+
+
+func _start_valley_server() -> void:
+	var port_text := OS.get_environment("PANDAGART_VALLEY_PORT")
+	var port := Valley.PORT if port_text.is_empty() else port_text.to_int()
+	if port < 1024 or port > 65535:
+		printerr("Pandagart · le port de la vallée doit être compris entre 1024 et 65535.")
+		get_tree().quit(1)
+		return
+	var folder := OS.get_environment("PANDAGART_VALLEY_DIR")
+	var address := OS.get_environment("PANDAGART_VALLEY_BIND")
+	var codes := PackedStringArray([OS.get_environment("PANDAGART_CITE_1"), OS.get_environment("PANDAGART_CITE_2")])
+	var error := _valley.serve("*" if address.is_empty() else address, port, "user://vallee" if folder.is_empty() else folder, codes)
+	if error != OK:
+		printerr("Pandagart · démarrage impossible. Vérifiez les deux codes distincts, le port et les sauvegardes. ", error_string(error))
+		get_tree().quit(1)
+		return
+	print("Pandagart · vallée prête, port UDP ", port, " · deux cités")
+
+
+func _open_valley_panel() -> void:
+	_atlas_selected = ""
+	_valley_panel = true
+	_render(false)
+
+
+func _show_valley() -> void:
+	var connected := _valley.state == "connected"
+	_heading("Vallée à deux", "Cité %s · votre progression est enregistrée sur le serveur." % _valley_seat if connected
+		else "Rejoignez le serveur du foyer avec le code de votre cité.")
+	if connected:
+		var other := 3 - _valley_seat
+		var presence := "En ligne" if _ally_summary.get("online", false) else "Hors connexion"
+		_entry("Cité alliée %s" % other, "%s · Académie niveau %s" % [presence, _ally_summary.get("level", 1)], "academie")
+	else:
+		var connecting := _valley.state == "connecting"
+		var seats := Ui.row(8)
+		_options.add_child(seats)
+		for seat in [1, 2]:
+			var choose := Ui.button("Cité %s" % seat, _valley_seat == seat)
+			choose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			choose.disabled = connecting
+			choose.pressed.connect(func() -> void:
+				_valley_seat = seat
+				_render(true))
+			seats.add_child(choose)
+		var address := _valley_field("Adresse du Mac mini", _valley_address, false, connecting)
+		address.text_changed.connect(func(value: String) -> void: _valley_address = value)
+		var code := _valley_field("Code de la cité", _valley_code, true, connecting)
+		code.text_changed.connect(func(value: String) -> void: _valley_code = value)
+		if not _valley.message.is_empty():
+			_options.add_child(Ui.label(_valley.message, 14, Ui.ALERT, false, true))
+		var connect_button := Ui.button("Connexion…" if connecting else "Rejoindre la vallée", true)
+		connect_button.disabled = connecting
+		connect_button.pressed.connect(_join_valley)
+		_options.add_child(connect_button)
+	if _remote_play or _valley.state == "connecting":
+		var leave := Ui.button("Revenir à la partie solo")
+		leave.pressed.connect(_leave_valley)
+		_options.add_child(leave)
+	var back := Ui.button("Retour aux territoires")
+	back.pressed.connect(func() -> void:
+		_valley_panel = false
+		_render(false))
+	_options.add_child(back)
+
+
+func _valley_field(placeholder: String, value: String, secret: bool, locked: bool) -> LineEdit:
+	var input := LineEdit.new()
+	input.placeholder_text = placeholder
+	input.accessibility_name = placeholder
+	input.text = value
+	input.secret = secret
+	input.editable = not locked
+	input.max_length = 128
+	input.custom_minimum_size.y = 46
+	input.add_theme_stylebox_override("normal", Ui.box(Ui.HUD, Ui.EDGE, 8, 11, 6))
+	_options.add_child(input)
+	return input
+
+
+func _join_valley() -> void:
+	var address := _valley_address.strip_edges()
+	var port := Valley.PORT
+	if address.count(":") == 1:
+		var parts := address.split(":")
+		address = parts[0]
+		port = parts[1].to_int()
+	if address.is_empty() or port < 1 or port > 65535 or _valley_code.length() < 6:
+		_valley.message = "Saisissez l’adresse du serveur et le code de votre cité."
+		_render(true)
+		return
+	_valley.join(address, port, _valley_seat, _valley_code)
+
+
+func _leave_valley() -> void:
+	_valley.leave()
+	_ally_summary.clear()
+	_remote_frontier.clear()
+	_atlas_selected = ""
+	_valley_code = ""
+	_valley_panel = false
+	if _remote_play:
+		_remote_play = false
+		world = store.load_world(_timestamp())
+		Strategy.ensure(world)
+		Territory.prepare(world, _timestamp())
+		absence.clear()
+		_latest_completion = ""
+		_completion_until = 0
+		_catch_up()
+		_save()
+		_select_view("cité")
+	else:
+		_render(false)
+
+
+func _valley_status_changed() -> void:
+	if _built:
+		_render(true)
+
+
+func _receive_valley(response: Dictionary) -> void:
+	var data: Dictionary = _valley.snapshot
+	var result: Dictionary = response["order"]
+	var first := not _remote_play
+	var redraw := first or not result.is_empty() or ((_valley_panel or _atlas_selected in ["1", "2"]) and _ally_summary != _valley.neighbor) \
+		or (view == "territoires" and _remote_frontier != _valley.frontier)
+	for key in ["levels", "lots", "lot_levels", "jobs", "rivals", "chronicle"]:
+		redraw = redraw or world.get(key) != data.get(key)
+	redraw = redraw or world.strategy_data != data.get("strategy")
+	var target := World.new(_timestamp()) if first else world
+	if not target.restore(data):
+		_valley.leave()
+		_valley.message = "La vallée a envoyé une sauvegarde illisible."
+		_render(true)
+		return
+	Strategy.ensure(target)
+	_ally_summary = _valley.neighbor.duplicate()
+	_remote_frontier = _valley.frontier.duplicate(true)
+	if first:
+		_save()
+		_remote_play = true
+		_valley_panel = false
+		_atlas_selected = ""
+		world = target
+		absence.clear()
+		_latest_completion = ""
+		_completion_until = 0
+		_select_view("cité")
+	else:
+		_note_completion(response["report"])
+		if not result.is_empty():
+			_feedback = result.get("message", _remote_feedback if result.get("ok", false) else "Cet ordre n’est plus disponible.")
+		if redraw:
+			_render(true)
+		else:
+			_update_live()
+
+
+func _build_shell() -> void:
+	var background := ColorRect.new()
+	background.color = Ui.BG
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(background)
+
+	_stage = Control.new()
+	_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_stage)
+	_add_scrim()
+
+	_frame = MarginContainer.new()
+	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_frame)
+	var shell := Ui.stack(7)
+	shell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frame.add_child(shell)
+
+	_build_resource_bar(shell)
+	_atlas_bar = Ui.row(8)
+	_atlas_bar.hide()
+	shell.add_child(_atlas_bar)
+	var atlas_title := Ui.label("Carte du monde", 25, Ui.TEXT, true)
+	atlas_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	atlas_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_atlas_bar.add_child(atlas_title)
+	_atlas_valley = Ui.button("Jouer à deux", false, "territoires")
+	_atlas_valley.visible = not demo_city and not OS.has_feature("web")
+	_atlas_valley.pressed.connect(_open_valley_panel)
+	_atlas_bar.add_child(_atlas_valley)
+
+	_status = Ui.label("Ville de démonstration" if demo_city else "", 12, Ui.MUTED if demo_city else Ui.ALERT, false, true)
+	shell.add_child(_status)
+
+	_summary = Ui.panel(Ui.box(Color("#233b38f6"), Color("#648771"), 11, 9, 4))
+	_summary.visible = false
+	shell.add_child(_summary)
+	var summary_row := Ui.row(7)
+	_summary.add_child(summary_row)
+	summary_row.add_child(Ui.icon("clock", 17, Ui.MOSS))
+	_summary_text = Ui.label("La vallée a évolué", 14, Ui.TEXT, false, true)
+	_summary_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_summary_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	summary_row.add_child(_summary_text)
+	var summary_button := Ui.button("Voir le bilan")
+	summary_button.custom_minimum_size.y = 49
+	summary_row.add_child(summary_button)
+	summary_button.pressed.connect(_select_view.bind("chronique"))
+
+	var clear_space := Control.new()
+	clear_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clear_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	shell.add_child(clear_space)
+
+	_reset_map = Ui.button("Recentrer", false, "focus")
+	_reset_map.custom_minimum_size.y = 49
+	_reset_map.add_theme_font_size_override("font_size", 13)
+	_reset_map.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_reset_map.hide()
+	_reset_map.pressed.connect(func() -> void:
+		if is_instance_valid(_city):
+			_city.reset_camera()
+		else:
+			var atlas := _current_atlas()
+			if atlas == null:
+				return
+			if atlas.is_camera_offset():
+				atlas.reset_camera()
+			else:
+				atlas.show_overview())
+	shell.add_child(_reset_map)
+
+	_build_activity(shell)
+
+	_sheet = Ui.Motion.DetailSheet.new()
+	var paper := Ui.box(Ui.SHEET, Ui.EDGE, 19, 13, 8)
+	paper.shadow_color = Color("#0b1b2291")
+	paper.shadow_size = 9
+	paper.shadow_offset = Vector2(0, 4)
+	_sheet.mount(self, paper)
+	shell.add_child(_sheet)
+	var sheet_content := Ui.stack(2)
+	_sheet.surface.add_child(sheet_content)
+	var sheet_bar := Ui.row(8)
+	sheet_content.add_child(sheet_bar)
+	_sheet_title = Ui.label("", 34, Ui.TEXT, true, true)
+	_sheet_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sheet_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	sheet_bar.add_child(_sheet_title)
+	var close := Ui.button("Fermer")
+	close.custom_minimum_size.y = 49
+	close.add_theme_font_size_override("font_size", 13)
+	sheet_bar.add_child(close)
+	close.pressed.connect(_dismiss_details)
+	sheet_content.add_child(Ui.Motion.StemRule.new())
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
+	sheet_content.add_child(_scroll)
+
+	var nav_rail := Ui.panel(Ui.dock_surface(20, 5, 4))
+	nav_rail.name = "NavigationRail"
+	shell.add_child(nav_rail)
+	var nav_layers := Control.new()
+	nav_layers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nav_layers.custom_minimum_size.y = 68
+	nav_rail.add_child(nav_layers)
+
+	_nav_cursor = Panel.new()
+	_nav_cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_nav_cursor.add_theme_stylebox_override("panel", Ui.box(Ui.DOCK_SELECTED, Color.TRANSPARENT, 15))
+	_nav_cursor.hide()
+	nav_layers.add_child(_nav_cursor)
+
+	var nav := Ui.row(2)
+	nav.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nav_layers.add_child(nav)
+	nav.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	nav.resized.connect(func() -> void: _sync_nav_cursor.call_deferred())
+	for id in TABS:
+		var button := Ui.navigation_button(TABS[id], id)
+		button.name = id
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nav.add_child(button)
+		button.pressed.connect(_select_view.bind(id))
+		_tab_buttons[id] = button
+
+
+func _build_resource_bar(parent: Container) -> void:
+	var bar := Ui.panel(Ui.dock_surface(17, 5, 2))
+	bar.name = "ResourceBar"
+	parent.add_child(bar)
+	var counters := Ui.row(2)
+	bar.add_child(counters)
+	for id in World.RESOURCE_NAMES:
+		var resource := Ui.button(World.RESOURCE_NAMES[id])
+		resource.custom_minimum_size = Vector2(62, 48)
+		resource.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		resource.add_theme_font_size_override("font_size", 12)
+		for state in Ui.BUTTON_TEXT_STATES:
+			resource.add_theme_color_override(state, Color.TRANSPARENT)
+		counters.add_child(resource)
+		resource.pressed.connect(_select_resource.bind(id))
+		var center := CenterContainer.new()
+		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resource.add_child(center)
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var line := Ui.row(3)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		center.add_child(line)
+		var emblem := Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 24)
+		emblem.name = "ResourceEmblem"
+		line.add_child(emblem)
+		var stock := Ui.label("0", 16)
+		line.add_child(stock)
+		_stock_labels[id] = stock
+		_stock_buttons[id] = resource
+
+
+func _add_scrim() -> void:
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.0, 0.22, 0.73, 1.0])
+	gradient.colors = PackedColorArray([Color("#12232b82"), Color("#12232b00"), Color("#12232b00"), Color("#12232bb3")])
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill_to = Vector2(0.0, 1.0)
+	var scrim := TextureRect.new()
+	scrim.texture = texture
+	scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(scrim)
+
+
+func _build_activity(parent: Container) -> void:
+	_activity = Ui.panel(Ui.box(Ui.HUD, Ui.EDGE, 12, 10, 6))
+	parent.add_child(_activity)
+	var line := Ui.row(9)
+	_activity.add_child(line)
+	_activity_icon = Ui.icon("clock", 22, Ui.GOLD)
+	line.add_child(_activity_icon)
+	var status := Ui.stack(4)
+	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(status)
+	var title := Ui.row(5)
+	status.add_child(title)
+	_activity_title = Ui.label("", 14, Ui.TEXT)
+	_activity_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_activity_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.add_child(_activity_title)
+	_activity_time = Ui.label("", 13, Ui.GOLD)
+	title.add_child(_activity_time)
+	_activity_progress = Ui.progress_bar()
+	status.add_child(_activity_progress)
+	_activity_open = Ui.button("Suivre")
+	_activity_open.custom_minimum_size.y = 49
+	_activity_open.add_theme_font_size_override("font_size", 13)
+	_activity_open.pressed.connect(_open_next_activity)
+	line.add_child(_activity_open)
+
+
+func _resize() -> void:
+	var canvas := get_viewport_rect().size
+	var safe := DisplayServer.get_display_safe_area()
+	var window_size := Vector2(get_window().size)
+	var scale_factor := canvas / window_size.maxf(1.0)
+	var top := 10
+	var bottom := 10
+	var left := 10
+	var right := 10
+	if OS.has_feature("mobile") and safe.has_area():
+		top += maxi(0, roundi(float(safe.position.y) * scale_factor.y))
+		left += maxi(0, roundi(float(safe.position.x) * scale_factor.x))
+		bottom += maxi(0, roundi((window_size.y - safe.end.y) * scale_factor.y))
+		right += maxi(0, roundi((window_size.x - safe.end.x) * scale_factor.x))
+	_frame.add_theme_constant_override("margin_left", left)
+	_frame.add_theme_constant_override("margin_right", right)
+	_frame.add_theme_constant_override("margin_top", top)
+	_frame.add_theme_constant_override("margin_bottom", bottom)
+	_render(true)
+
+
+func _select_view(next: String) -> void:
+	if next == view:
+		if next in ["cité", "territoires"] or not _resource_open.is_empty():
+			_dismiss_details()
+		return
+	view = next
+	if view == "chronique":
+		_recap_read = true
+	_inspect_visible = false
+	_resource_open = ""
+	_feedback = ""
+	_render(false)
+
+
+func _dismiss_details() -> void:
+	if not _resource_open.is_empty():
+		_resource_open = ""
+		_render(false)
+	elif view == "territoires":
+		_atlas_selected = ""
+		_valley_panel = false
+		_render(false)
+	elif view != "cité":
+		_select_view("cité")
+	elif _inspect_visible:
+		_inspect_visible = false
+		_render(false)
+
+
+func _select_resource(id: String) -> void:
+	_resource_open = "" if _resource_open == id else id
+	_render(false)
+
+
+func _render(keep_scroll: bool) -> void:
+	var had_sheet := _sheet.visible
+	var old_scroll := _scroll.scroll_vertical if keep_scroll else 0
+	_live_updates.clear()
+	_update_stage()
+
+	_sheet.present(not _resource_open.is_empty() or (view == "cité" and _inspect_visible)
+		or (view == "territoires" and (_valley_panel or not _atlas_selected.is_empty()))
+		or view in ["marché", "expéditions", "chronique"])
+	if _sheet.visible:
+		if _options != null:
+			_scroll.remove_child(_options)
+			_options.queue_free()
+		_options = Ui.stack(7)
+		_options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_scroll.add_child(_options)
+		if not _resource_open.is_empty():
+			_show_resource(_resource_open)
+		else:
+			match view:
+				"cité": _show_city()
+				"territoires": _show_atlas_selection()
+				"marché": strategy_panels.show_market()
+				"expéditions": _show_expeditions()
+				"chronique": _show_journal()
+		var room := 280.0 if view == "cité" else (540.0 if view == "chronique" else 460.0)
+		room = minf(room, get_viewport_rect().size.y * 0.63)
+		_scroll.custom_minimum_size.y = minf(room, 156.0) if view == "cité" else room
+		_fit_sheet.call_deferred(weakref(_options), room, old_scroll)
+		var context := _detail_context()
+		if had_sheet and context != _sheet_context and DisplayServer.get_name() != "headless":
+			_options.modulate.a = 0.50
+			_options.create_tween().tween_property(_options, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_sheet_context = context
+	_sync_navigation()
+	_update_live()
+
+
+func _detail_context() -> String:
+	if not _resource_open.is_empty():
+		return _resource_open
+	match view:
+		"cité": return selected_site + "/" + academy_mode
+		"territoires": return "vallée" if _valley_panel else _atlas_selected
+		"marché": return view + "/" + strategy_panels.market_city
+		"expéditions": return view + "/" + selected_expedition
+	return view
+
+
+func _fit_sheet(reference: WeakRef, ceiling: float, previous_scroll: int) -> void:
+	# The wrapped labels report their real height once the scroll container has laid them out.
+	await get_tree().process_frame
+	var content := reference.get_ref() as VBoxContainer
+	if content == null or content != _options or not _sheet.visible:
+		return
+	_scroll.custom_minimum_size.y = minf(ceiling, content.get_combined_minimum_size().y + 6.0)
+	_scroll.set_deferred("scroll_vertical", previous_scroll)
+
+
+func _update_stage() -> void:
+	if _stage_view == view and is_instance_valid(_city):
+		_sync_city()
+		return
+	if _stage_view == view and _current_atlas() != null:
+		return
+	if is_instance_valid(_city):
+		_city_offset = _city.camera_offset()
+		_city_zoom = _city.camera.size
+	if is_instance_valid(_hex_map):
+		_hex_camera = _hex_map.camera_state()
+	for layer in _stage.get_children():
+		_stage.remove_child(layer)
+		layer.queue_free()
+	_stage_view = view
+	_city = null
+	_atlas = null
+	_hex_map = null
+	if view == "cité":
+		_city = CityStage.new()
+		if demo_city:
+			_city.home_center = CityDemo.CAMERA_CENTER
+			_city.home_zoom = CityDemo.CAMERA_ZOOM
+			_city.zoom_limit = CityDemo.CAMERA_ZOOM_LIMIT
+		_city.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_city.site_selected.connect(_choose_site)
+		_city.market_selected.connect(_select_view.bind("marché"))
+		_city.ground_selected.connect(_dismiss_details)
+		_city.camera_changed.connect(func(moved: bool) -> void:
+			_reset_map.visible = moved and view == "cité" and not _sheet.visible)
+		_sync_city()
+		_stage.add_child(_city)
+		_city.set_camera_view(_city_offset, _city_zoom)
+		return
+	if view == "territoires":
+		if _remote_play:
+			_atlas = Atlas.new()
+			_atlas.sync(_frontier_state(), world.now, _frontier_seat(), true)
+		else:
+			_hex_map = HexAtlas.new()
+			_hex_map.sync(world, _atlas_selected)
+		var atlas := _current_atlas()
+		atlas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		atlas.location_selected.connect(_choose_atlas_location)
+		atlas.camera_changed.connect(func(moved: bool) -> void:
+			_reset_map.text = "Recentrer" if moved else "Vue d’ensemble"
+			_reset_map.visible = view == "territoires" and not _sheet.visible)
+		_stage.add_child(atlas)
+		if is_instance_valid(_hex_map):
+			_hex_map.restore_camera(_hex_camera)
+		return
+
+	var map := RegionMap.new()
+	map.mode = "expéditions" if view == "expéditions" else "territoires"
+	map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage.add_child(map)
+	if view == "chronique":
+		var paper := ColorRect.new()
+		paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		paper.color = Color("#13263270")
+		paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_stage.add_child(paper)
+		return
+
+	_add_marker(map, "pandagart", "Pandagart", false, Callable())
+	if view == "marché":
+		for id in World.FACTIONS:
+			var rank := "%s · %s" % [World.FACTIONS[id]["city"], int(world.rivals[id]["level"])]
+			_add_marker(map, id, rank, id == strategy_panels.market_city, strategy_panels.select_market_city.bind(id))
+	else:
+		_add_marker(map, "foret", "Les Lanternes", selected_expedition == "foret", _choose_expedition.bind("foret"))
+		_add_marker(map, "tour", "Tour du Voile", selected_expedition == "tour", _choose_expedition.bind("tour"))
+	map.update_layout()
+
+
+func _current_atlas() -> Control:
+	if is_instance_valid(_hex_map):
+		return _hex_map
+	return _atlas if is_instance_valid(_atlas) else null
+
+
+func _sync_city() -> void:
+	_city.selected = selected_site if _inspect_visible else ""
+	_city.lots = world.lots
+	_city.levels = world.levels
+	_city.lot_requirements = World.LOT_REQUIREMENTS
+	var access := {}
+	for site in World.LOTS:
+		access[site] = world.lot_unlocked(site)
+	_city.lot_access = access
+	_city.mages = world.mages
+	_city.active_site = ""
+	if world.jobs.has("construction"):
+		_city.active_site = world.construction_site(world.jobs["construction"]["id"])
+	if _city.is_node_ready():
+		_city.synchronize()
+
+
+func _add_marker(map: Control, id: String, caption: String, active: bool, action: Callable) -> void:
+	var marker := Ui.button(caption, active)
+	marker.custom_minimum_size.y = 45
+	marker.add_theme_font_size_override("font_size", 14)
+	map.add_child(marker)
+	marker.size = marker.get_combined_minimum_size()
+	map.markers[id] = marker
+	if action.is_valid():
+		marker.pressed.connect(action)
+	else:
+		marker.focus_mode = Control.FOCUS_NONE
+		marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _choose_faction(id: String) -> void:
+	selected_faction = id
+	_atlas_selected = id
+	if not _remote_play:
+		for cell in HexMap.KINGDOMS:
+			if HexMap.KINGDOMS[cell][0] == id:
+				_atlas_selected = cell
+				break
+	_feedback = ""
+	_render(true)
+
+
+func _choose_expedition(id: String) -> void:
+	selected_expedition = id
+	_feedback = ""
+	_render(true)
+
+
+func _choose_site(id: String, mode := "") -> void:
+	if id == "academie":
+		if not mode.is_empty():
+			academy_mode = mode
+		elif selected_site != id:
+			academy_mode = "bâtiment"
+	selected_site = id
+	_inspect_visible = true
+	_resource_open = ""
+	_feedback = ""
+	_render(true)
+
+
+func _visit_site(id: String, mode := "") -> void:
+	if view != "cité":
+		_select_view("cité")
+	_city.focus_site(id)
+	_choose_site(id, mode)
+
+
+func _show_resource(id: String) -> void:
+	_sheet_title.text = World.RESOURCE_NAMES[id]
+	var line := Ui.row(12)
+	_options.add_child(line)
+	line.add_child(Ui.icon(id, 26, _resource_color(id)))
+	var stock := Ui.label("", 16, Ui.TEXT)
+	stock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	line.add_child(stock)
+	var gain := Ui.stack(1)
+	line.add_child(gain)
+	var flow := Ui.label("", 19, Ui.MOSS)
+	flow.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	gain.add_child(flow)
+	gain.add_child(Ui.label("Production", 12, Ui.MUTED))
+	_live_updates.append(func() -> void:
+		stock.text = "%s en réserve" % _number(world.resources[id])
+		flow.text = "+%s/h" % _number(_resource_rates()[id], true))
+	if id in ["bois", "herbes"]:
+		var visit := Ui.button("Voir la futaie" if id == "bois" else "Voir la serre lunaire")
+		_options.add_child(visit)
+		visit.pressed.connect(_visit_site.bind("futaie" if id == "bois" else "serre"))
+
+
+func _show_city() -> void:
+	if World.LOTS.has(selected_site):
+		_show_lot()
+		return
+	var id := selected_site
+	var spec: Dictionary = World.BUILDINGS[id]
+	_heading(spec["name"], spec["description"])
+	if id == "academie":
+		strategy_panels.academy_tabs()
+		match academy_mode:
+			"héros":
+				strategy_panels.show_heroes()
+				return
+			"unités":
+				strategy_panels.show_units()
+				return
+			"recherche":
+				if not _remote_play:
+					_territory_panel.show_research()
+					return
+	_add_site_construction(id)
+	var effect := "+2 places pour la formation"
+	var state := "Niveau %s" % int(world.levels[id])
+	if spec.has("resource"):
+		var rate := float(spec["rate"]) * pow(float(world.levels[id]), 0.9)
+		var next_rate := float(spec["rate"]) * pow(float(world.levels[id]) + 1.0, 0.9)
+		state += " · %s %s/h" % [_number(rate, true), World.RESOURCE_NAMES[spec["resource"]].to_lower()]
+		effect = "%s par heure au prochain niveau" % _number(next_rate, true)
+	var entry := _entry(state, effect, BUILDING_ICONS[id])
+	var price := world.upgrade_cost(id)
+	_priced_action(entry, "Améliorer", price, world.upgrade_duration(id), ["upgrade", id],
+		_construction_blocker.bind(id), "Le chantier est lancé.")
+
+	if id == "academie":
+		_options.add_child(Ui.rule())
+		_add_job("formation", "Formation en cours")
+		var trained := "1 mage formé" if world.mages == 1 else "%s mages formés" % world.mages
+		_entry("Former à l’académie", "%s sur %s places" % [trained, world.mage_capacity()], "academie")
+		_priced_action(_options, "Former un mage", World.TRAINING_COST, world.training_duration(), ["train_mage"],
+			_training_blocker, "Un apprenti commence sa formation.")
+		if not _remote_play:
+			var research := Ui.button("Recherche", false, "academie")
+			research.pressed.connect(_choose_site.bind("academie", "recherche"))
+			_options.add_child(research)
+
+
+func _show_lot() -> void:
+	var lot := selected_site
+	if not world.lot_unlocked(lot):
+		_heading(World.LOTS[lot], world.lot_district(lot) + " · Sous la brume")
+		_entry("Académie niveau %s" % World.LOT_REQUIREMENTS[lot],
+			"La brume se lèvera quand l’académie atteindra ce niveau.", "lock")
+		var academy := Ui.button("Voir l’académie", true)
+		_options.add_child(academy)
+		academy.pressed.connect(_visit_site.bind("academie"))
+		return
+	_heading(World.LOTS[lot] if world.lots[lot].is_empty() else World.LOT_BUILDINGS[world.lots[lot]]["name"],
+		world.lot_district(lot) if world.lots[lot].is_empty() else World.LOTS[lot])
+	_add_site_construction(lot)
+	if not world.lots[lot].is_empty():
+		var built: Dictionary = World.LOT_BUILDINGS[world.lots[lot]]
+		var icon: String = built.get("resource", "cité")
+		var level := world.building_level(lot)
+		var summary: String = built["description"]
+		if built.has("resource"):
+			summary = "+%s %s/h · %s" % [_number(float(built["rate"]) * pow(float(level), 0.9), true),
+				World.RESOURCE_NAMES[built["resource"]].to_lower(), built["description"]]
+		var entry := _entry("Niveau %s" % level, summary, icon)
+		_priced_action(entry, "Améliorer", world.upgrade_cost(lot), world.upgrade_duration(lot),
+			["upgrade", lot], _construction_blocker.bind(lot), "Le chantier est lancé.")
+		if world.lots[lot] == "marche":
+			strategy_panels.add_market_link(_options, strategy_panels.market_city)
+		return
+	var choices := world.available_buildings(lot)
+	if choices.is_empty() and world.jobs.get("construction", {}).get("id", "").get_slice("/", 0) != lot:
+		_options.add_child(Ui.label("Aucun bâtiment disponible ici à ce niveau.", 15, Ui.MUTED, false, true))
+	for id in choices:
+		var spec: Dictionary = World.LOT_BUILDINGS[id]
+		var productivity: String = spec["description"]
+		if spec.has("resource"):
+			productivity = "+%s %s/h · %s" % [spec["rate"], World.RESOURCE_NAMES[spec["resource"]].to_lower(), productivity]
+		var entry := _entry(spec["name"], productivity, spec.get("resource", "cité"))
+		_priced_action(entry, "Construire", spec["cost"], spec["duration"], ["build", lot, id],
+			_construction_blocker.bind(lot), "Le chantier est lancé sur ce terrain.")
+		_options.add_child(Ui.rule())
+
+
+func _frontier_state() -> Dictionary:
+	return _remote_frontier
+
+
+func _frontier_seat() -> String:
+	return str(_valley_seat) if _remote_play else "1"
+
+
+func _choose_atlas_location(id: String) -> void:
+	if _valley_panel:
+		return
+	_atlas_selected = id
+	if not _remote_play and HexMap.KINGDOMS.has(id):
+		var kingdom: Array = HexMap.KINGDOMS[id]
+		if World.FACTIONS.has(kingdom[0]):
+			selected_faction = kingdom[0]
+	if World.FACTIONS.has(id):
+		selected_faction = id
+	_feedback = ""
+	_render(false)
+
+
+func _show_atlas_selection() -> void:
+	if _valley_panel:
+		_show_valley()
+		return
+	var id := _atlas_selected
+	if not _remote_play:
+		if HexMap.KINGDOMS.has(id) and World.FACTIONS.has(HexMap.KINGDOMS[id][0]):
+			_show_factions()
+		else:
+			_territory_panel.show_cell(id)
+		return
+	if World.FACTIONS.has(id):
+		_show_factions()
+	elif Frontier.CITIES.has(id):
+		var name: String = Frontier.CITIES[id][0]
+		if id == _frontier_seat():
+			_heading(name, "Votre cité · Académie niveau %s" % world.building_level("academie"))
+			var home := Ui.button("Entrer dans la cité", true)
+			home.pressed.connect(_select_view.bind("cité"))
+			_options.add_child(home)
+		elif id in ["1", "2"]:
+			_heading(name, "Cité alliée · Académie niveau %s" % _ally_summary.get("level", 1))
+			_options.add_child(Ui.label("En ligne" if _ally_summary.get("online", false) else "Hors connexion", 15, Ui.MOSS))
+		else:
+			_heading(name, "Cité indépendante")
+			_options.add_child(Ui.label("Rang %s · Sa population se développe au fil du temps." %
+				Frontier.rank(_frontier_state(), id, world.now), 15, Ui.MOSS, false, true))
+	elif Frontier.SITES.has(id):
+		_show_atlas_site(id)
+
+
+func _show_atlas_site(id: String) -> void:
+	var site: Array = Frontier.SITES[id]
+	var state := _frontier_state()
+	var holder := Frontier.owner(state, id, world.now)
+	var caption := "Territoire neutre" if holder.is_empty() else "Contrôlé par " + String(Frontier.CITIES[holder][0])
+	_heading(site[0], caption)
+	var good: String = World.RESOURCE_NAMES[site[2]].to_lower()
+	_entry("%s %s par cycle" % [site[3], good], "Une récolte se constitue toutes les trois minutes.", site[2])
+	if holder.is_empty():
+		var claim := Ui.button("Installer un avant-poste", true)
+		claim.disabled = world.building_level("academie") < int(site[4])
+		claim.pressed.connect(_apply.bind(["claim", id]))
+		_options.add_child(claim)
+		if claim.disabled:
+			_options.add_child(Ui.label("Académie niveau %s requise." % site[4], 14, Ui.MUTED))
+	elif holder == _frontier_seat():
+		var harvest := Ui.button("Récolter", true)
+		harvest.pressed.connect(_apply.bind(["harvest", id]))
+		_options.add_child(harvest)
+		_live_updates.append(func() -> void:
+			var quantity := Frontier.harvest_due(_frontier_state(), world, id)
+			harvest.disabled = quantity == 0
+			harvest.text = "Récolter %s %s" % [quantity, good] if quantity > 0 else "Récolte en cours")
+
+
+func _show_factions() -> void:
+	_heading(World.FACTIONS[selected_faction]["city"], "Cité voisine")
+	var selector := Ui.row(7)
+	_options.add_child(selector)
+	for id in World.FACTIONS:
+		var button := Ui.button(World.FACTIONS[id]["city"], id == selected_faction, id)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		selector.add_child(button)
+		button.pressed.connect(_choose_faction.bind(id))
+
+	var id := selected_faction
+	var faction: Dictionary = World.FACTIONS[id]
+	var rival: Dictionary = world.rivals[id]
+	_entry(faction["name"], faction["description"], id)
+	var evolution := Ui.label("", 14, Ui.MOSS, false, true)
+	_options.add_child(evolution)
+	_live_updates.append(func() -> void:
+		evolution.text = "Rang %s · prochain développement dans %s" % [int(rival["level"]), _duration(int(rival["next"]) - world.now)])
+
+	_options.add_child(Ui.rule())
+	_entry(faction["hero"], "Émissaire · " + faction["gift"], "academie")
+	if world.allegiance.is_empty():
+		var pledge := Ui.button("Prêter allégeance", true)
+		_options.add_child(pledge)
+		pledge.pressed.connect(_confirm_pledge.bind(id))
+	elif world.allegiance == id:
+		_options.add_child(Ui.label("L’émissaire a rejoint Pandagart.", 14, Ui.MOSS))
+	else:
+		_options.add_child(Ui.label("Vous avez prêté allégeance au " + World.FACTIONS[world.allegiance]["name"] + ".", 14, Ui.MUTED, false, true))
+
+	_options.add_child(Ui.rule())
+	strategy_panels.add_market_link(_options, id)
+
+
+func _confirm_pledge(id: String) -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Prêter allégeance"
+	dialog.dialog_text = "%s rejoindra votre cité. Ce choix d’allégeance est définitif pour cette partie." % World.FACTIONS[id]["hero"]
+	dialog.ok_button_text = "Confirmer"
+	dialog.cancel_button_text = "Revenir"
+	dialog.theme = theme
+	dialog.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(dialog)
+	dialog.confirmed.connect(func() -> void:
+		_apply(["pledge", id], "Votre émissaire vous attend à Pandagart.")
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(335, 155))
+
+
+func _show_expeditions() -> void:
+	if strategy_panels.has_battle():
+		strategy_panels.show_battle()
+		return
+	_heading("Expéditions", "Explorez la vallée avec les mages de Pandagart.")
+	_add_job("expédition", "Équipe en mission")
+	var selector := Ui.row(7)
+	_options.add_child(selector)
+	for id in World.EXPEDITIONS:
+		var caption := "Les Lanternes" if id == "foret" else "Tour du Voile"
+		var tab := Ui.button(caption, id == selected_expedition)
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		selector.add_child(tab)
+		tab.pressed.connect(_choose_expedition.bind(id))
+
+	var id := selected_expedition
+	var spec: Dictionary = World.EXPEDITIONS[id]
+	_entry(spec["name"], spec["description"], "expéditions")
+	strategy_panels.add_battle_entry(id)
+	_options.add_child(Ui.rule())
+	_options.add_child(Ui.label("Patrouille automatique", 23, Ui.TEXT, true))
+	var required := world.expedition_requirement(id)
+	_options.add_child(Ui.label("%s mage%s requis" % [required, "s" if required > 1 else ""], 15, Ui.MOSS, false, true))
+	var reward := world.expedition_reward(id)
+	_options.add_child(Ui.label("Butin · " + _cost(reward), 14, Ui.TEXT, false, true))
+	_priced_action(_options, "Envoyer les mages", world.expedition_cost(id), world.expedition_duration(id), ["patrol", id],
+		_expedition_blocker.bind(required), "Vos mages ont pris la route.")
+
+
+func _show_journal() -> void:
+	_heading("Chronique", world.city_stage())
+	if not absence.is_empty():
+		var recap := Ui.panel(Ui.box(Color("#213934"), Color("#577a65"), 9, 12, 10))
+		_options.add_child(recap)
+		var receipt := Ui.stack(6)
+		recap.add_child(receipt)
+		receipt.add_child(Ui.label("Depuis votre dernière visite", 25, Ui.TEXT, true, true))
+		receipt.add_child(Ui.label("Temps écoulé · %s" % _duration(absence["seconds"]), 14, Ui.MUTED))
+		var gain := _cost(absence["gains"])
+		if not gain.is_empty():
+			receipt.add_child(Ui.label("Récolte et butin · " + gain, 15, Ui.MOSS, false, true))
+		for event in absence["finished"] + absence["rivals"]:
+			receipt.add_child(Ui.label(event["title"] + " · " + event["detail"], 14, Ui.TEXT, false, true))
+		_options.add_child(Ui.rule())
+	for event in world.chronicle:
+		var stamp := Time.get_datetime_dict_from_unix_time(int(event["at"]) + int(Time.get_time_zone_from_system()["bias"]) * 60)
+		var date := "%02d/%02d · %02d:%02d" % [stamp["day"], stamp["month"], stamp["hour"], stamp["minute"]]
+		var line := Ui.row(8)
+		_options.add_child(line)
+		line.add_child(Ui.icon("chronique", 17))
+		var description := Ui.stack(2)
+		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(description)
+		description.add_child(Ui.label(event["title"], 19, Ui.TEXT, true, true))
+		description.add_child(Ui.label(event["detail"], 14, Ui.MUTED, false, true))
+		line.add_child(Ui.label(date, 12, Ui.SOFT))
+		_options.add_child(Ui.rule())
+
+
+func _heading(title: String, text: String) -> void:
+	_sheet_title.text = title
+	var headline := Ui.stack(1)
+	if not text.is_empty():
+		headline.add_child(Ui.label(text, 15, Ui.MUTED, false, true))
+	if not _feedback.is_empty():
+		headline.add_child(Ui.label(_feedback, 14, Ui.MOSS, false, true))
+	if headline.get_child_count() > 0:
+		_options.add_child(headline)
+	else:
+		headline.free()
+
+
+func _entry(title: String, note: String, symbol: String) -> VBoxContainer:
+	var entry := Ui.stack(5)
+	_options.add_child(entry)
+	var row := Ui.row(9)
+	entry.add_child(row)
+	var plaque := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 8, 7, 7))
+	plaque.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	plaque.add_child(Ui.icon(symbol, 20))
+	row.add_child(plaque)
+	var words := Ui.stack(0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(words)
+	words.add_child(Ui.label(title, 27, Ui.TEXT, true, true))
+	words.add_child(Ui.label(note, 13, Ui.MUTED, false, true))
+	return entry
+
+
+func _priced_action(parent: VBoxContainer, title: String, price: Dictionary, duration: int, order: Array, blocker: Callable, feedback: String) -> void:
+	var quote := Ui.row(9)
+	parent.add_child(quote)
+	var totals: Dictionary = {}
+	for id in World.RESOURCE_NAMES:
+		if not price.has(id):
+			continue
+		var chip := Ui.row(4)
+		quote.add_child(chip)
+		chip.add_child(Ui.icon(id, 16, _resource_color(id)))
+		var amount := Ui.label(str(int(price[id])), 15)
+		amount.accessibility_name = "%s %s" % [int(price[id]), World.RESOURCE_NAMES[id]]
+		amount.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		chip.add_child(amount)
+		totals[id] = amount
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quote.add_child(spacer)
+	if duration > 0:
+		quote.add_child(Ui.icon("clock", 15, Ui.MUTED))
+		quote.add_child(Ui.label(_duration(duration), 14, Ui.MUTED))
+
+	var button := Ui.button(title, true)
+	button.custom_minimum_size.y = 51
+	parent.add_child(button)
+	button.pressed.connect(_apply.bind(order, feedback))
+	var warning := Ui.label("", 14, Ui.ALERT, false, true)
+	parent.add_child(warning)
+	_live_updates.append(func() -> void:
+		var missing := {}
+		for id in totals:
+			var remaining := maxi(0, ceili(float(price[id]) - float(world.resources[id]) - 0.000001))
+			totals[id].add_theme_color_override("font_color", Ui.ALERT if remaining > 0 else Ui.TEXT)
+			if remaining > 0:
+				missing[id] = remaining
+		var reason: String = blocker.call() if blocker.is_valid() else ""
+		if reason.is_empty() and not missing.is_empty():
+			reason = "À réunir · " + _cost(missing)
+		button.disabled = not reason.is_empty()
+		warning.visible = button.disabled
+		warning.text = reason)
+
+
+func _add_site_construction(id: String) -> void:
+	if world.jobs.has("construction") and String(world.jobs["construction"]["id"]).get_slice("/", 0) == id:
+		_add_job("construction", "Chantier en cours")
+
+
+func _construction_blocker(id: String) -> String:
+	if not world.jobs.has("construction"):
+		return ""
+	var active: String = world.jobs["construction"]["id"]
+	if active.get_slice("/", 0) == id:
+		return "Les travaux sont en cours ici."
+	return "Un chantier est déjà en cours."
+
+
+func _training_blocker() -> String:
+	if world.jobs.has("formation"):
+		return "Un apprenti est déjà en formation."
+	if world.mages >= world.mage_capacity():
+		return "Améliorez l’académie pour libérer des places."
+	return ""
+
+
+func _expedition_blocker(required: int) -> String:
+	if world.jobs.has("expédition"):
+		return "Vos mages sont déjà en expédition."
+	if world.mages < required:
+		return "Formez %s mage%s de plus à l’académie." % [required - world.mages, "s" if required - world.mages > 1 else ""]
+	return ""
+
+
+func _resource_color(id: String) -> Color:
+	match id:
+		"bois": return Color("#e6ba80")
+		"herbes": return Color("#a9d4a6")
+		"pierre": return Color("#c4c1d5")
+		"ecus": return Color("#efca88")
+		_: return Color("#a9d8e5")
+
+
+func _apply(order: Array, feedback := "") -> void:
+	if _remote_play:
+		if _valley.send_order(order[0], order.slice(1)):
+			_remote_feedback = feedback
+			_feedback = "Ordre envoyé à la vallée…"
+		elif _valley.state != "connected":
+			_feedback = "Reconnectez-vous à la vallée pour donner un ordre."
+		_render(true)
+		return
+	var report := _advance_world(_timestamp())
+	_note_completion(report)
+	var territorial_order: bool = order[0] == "territoire"
+	var result := Territory.perform(world, order.slice(1)) if territorial_order else Actions.perform(world, order[0], order.slice(1))
+	var pending_territory: bool = territorial_order and result.get("ok", false) and order[1] != "specialty"
+	_feedback = "" if pending_territory else result.get("message", feedback if result.get("ok", false) else "")
+	if result.get("ok", false) or not report["finished"].is_empty() or not report["rivals"].is_empty():
+		_save()
+	_render(true)
+
+
+func _add_job(category: String, title: String) -> void:
+	if not world.jobs.has(category):
+		return
+	var job: Dictionary = world.jobs[category]
+	var panel := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 8, 10, 8))
+	_options.add_child(panel)
+	var stack := Ui.stack(4)
+	panel.add_child(stack)
+	var row := Ui.row(7)
+	stack.add_child(row)
+	row.add_child(Ui.icon("clock", 17))
+	var task := title
+	if category == "construction":
+		task = world.construction_name(job["id"]) + " en chantier"
+	var caption := Ui.label(task, 14, Ui.TEXT, false, true)
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(caption)
+	var remaining := Ui.label("", 13, Ui.GOLD)
+	row.add_child(remaining)
+	var bar := Ui.progress_bar()
+	stack.add_child(bar)
+	bar.max_value = maxf(1.0, float(job["end"]) - float(job["start"]))
+	_live_updates.append(func() -> void:
+		var left := maxi(0, int(job["end"]) - world.now)
+		remaining.text = _duration(left)
+		bar.value = bar.max_value - left)
+
+
+func _sync_navigation() -> void:
+	var animate_tabs := _nav_cursor.visible and Ui.Motion.has_movement()
+	for id in _tab_buttons:
+		var button: Ui.Motion.NavigationButton = _tab_buttons[id]
+		button.set_current(id == view, animate_tabs)
+	var idle_counter := Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 13, 4, 0)
+	var selected_counter := Ui.box(Ui.DOCK_SELECTED, Color.TRANSPARENT, 13, 4, 0)
+	for id in _stock_buttons:
+		var counter: Button = _stock_buttons[id]
+		var selected_counter_now: bool = id == _resource_open
+		Ui.button_surfaces(counter, selected_counter if selected_counter_now else idle_counter, selected_counter)
+		_stock_labels[id].add_theme_color_override("font_color", Ui.GOLD if selected_counter_now else Ui.TEXT)
+	_sync_nav_cursor.call_deferred()
+	_atlas_bar.visible = view == "territoires"
+	_atlas_valley.text = "Votre vallée" if _remote_play else "Jouer à deux"
+	var atlas := _current_atlas()
+	_reset_map.visible = not _sheet.visible and ((is_instance_valid(_city) and _city.is_camera_offset()) or atlas != null)
+	_reset_map.text = "Vue d’ensemble" if atlas != null and not atlas.is_camera_offset() else "Recentrer"
+	_summary.visible = not absence.is_empty() and not _recap_read and view == "cité" and not _sheet.visible
+	if _summary.visible:
+		var events: int = absence["finished"].size() + absence["rivals"].size()
+		_summary_text.text = "Après %s d’absence" % _duration(absence["seconds"])
+		if events > 0:
+			_summary_text.text += " · %s événement%s" % [events, "s" if events > 1 else ""]
+
+
+func _sync_nav_cursor() -> void:
+	var button: Button = _tab_buttons.get(view)
+	if button == null or not button.get_rect().has_area():
+		return
+	var rect := button.get_rect().grow(-1.0)
+	if rect.is_equal_approx(_nav_cursor_target):
+		return
+	_nav_cursor_target = rect
+	if _nav_slide != null:
+		_nav_slide.kill()
+	if not _nav_cursor.visible or not Ui.Motion.has_movement():
+		_nav_cursor.position = rect.position
+		_nav_cursor.size = rect.size
+		_nav_cursor.show()
+		return
+	_nav_slide = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_nav_slide.tween_property(_nav_cursor, "position", rect.position, 0.25)
+	_nav_slide.tween_property(_nav_cursor, "size", rect.size, 0.25)
+
+
+func _next_activity() -> Dictionary:
+	var jobs: Array[Dictionary] = []
+	for category in world.jobs:
+		var job: Dictionary = world.jobs[category].duplicate()
+		job["category"] = category
+		jobs.append(job)
+	for training in world.strategy_data["training"]:
+		jobs.append({"category": training["kind"], "id": training["id"],
+			"start": training["started_at"], "end": training["due_at"]})
+	for trip in world.strategy_data["shipments"]:
+		jobs.append({"category": "caravane", "id": trip["city"], "start": trip["started_at"], "end": trip["due_at"]})
+	if not _remote_play:
+		jobs.append_array(Territory.activity_rows(world))
+	var earliest := {}
+	for job in jobs:
+		if earliest.is_empty() or int(job["end"]) < int(earliest["end"]):
+			earliest = job
+	if not earliest.is_empty():
+		earliest["count"] = jobs.size()
+	return earliest
+
+
+func _open_next_activity() -> void:
+	var job := _next_activity()
+	match job.get("category", ""):
+		"construction":
+			_visit_site(world.construction_site(job["id"]))
+		"formation":
+			_visit_site("academie", "bâtiment")
+		"hero", "unit":
+			_visit_site("academie", "héros" if job["category"] == "hero" else "unités")
+		"caravane":
+			strategy_panels.market_city = job["id"]
+			_select_view("marché")
+		"expédition":
+			selected_expedition = job["id"]
+			_select_view("expéditions")
+		"territoires":
+			if view != "territoires":
+				_select_view("territoires")
+			_valley_panel = false
+			_hex_map.focus_cell(job["id"])
+			_choose_atlas_location(job["id"])
+		_:
+			_select_view("chronique")
+
+
+func _update_activity() -> void:
+	var job := _next_activity()
+	var completed := world.now < _completion_until
+	_activity.visible = not _sheet.visible and (not job.is_empty() or completed)
+	if not _activity.visible:
+		return
+	if job.is_empty():
+		_activity_title.text = _latest_completion
+		_activity_time.text = ""
+		_activity_icon.texture = Ui.image("check")
+		_activity_progress.hide()
+		_activity_open.text = "Voir"
+		return
+	var category: String = job["category"]
+	var titles := {"formation": "Formation d’un mage", "expédition": "Expédition des mages",
+		"caravane": "Caravane", "hero": "Formation du héros", "unit": "Recrutement"}
+	var symbols := {"construction": "hammer", "formation": "academie", "expédition": "expéditions",
+		"caravane": "marché", "hero": "academie", "unit": "cité", "territoires": "territoires"}
+	_activity_title.text = world.construction_name(job["id"]) if category == "construction" else job.get("title", titles.get(category, ""))
+	if int(job["count"]) > 1:
+		_activity_title.text += " · +%s" % (int(job["count"]) - 1)
+	_activity_time.text = _duration(int(job["end"]) - world.now)
+	_activity_icon.texture = Ui.image(symbols[category])
+	_activity_progress.show()
+	_activity_progress.max_value = maxi(1, int(job["end"]) - int(job["start"]))
+	_activity_progress.value = int(world.now) - int(job["start"])
+	_activity_open.text = "Suivre"
+
+
+func _update_live() -> void:
+	if is_instance_valid(_atlas):
+		_atlas.sync(_frontier_state(), world.now, _frontier_seat(), _remote_play)
+	if is_instance_valid(_hex_map):
+		_hex_map.sync(world, _atlas_selected)
+	for id in _stock_labels:
+		var stock := _number(world.resources[id])
+		_stock_labels[id].text = stock
+		_stock_buttons[id].accessibility_name = "%s, %s en réserve" % [World.RESOURCE_NAMES[id], stock]
+	if _remote_play:
+		_status.visible = _valley.state != "connected"
+		_status.text = "Vallée hors connexion"
+	elif not demo_city:
+		_status.visible = not _save_ok or store.recovered
+		_status.text = "Sauvegarde précédente récupérée" if store.recovered else "Sauvegarde locale indisponible"
+	for update in _live_updates:
+		update.call()
+	_update_activity()
+
+
+func _resource_rates() -> Dictionary:
+	var rates := world.production_rates()
+	if not _remote_play:
+		var territorial_rates := Territory.yield_rates(world)
+		for resource in territorial_rates:
+			rates[resource] += territorial_rates[resource]
+	return rates
+
+func _cost(values: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for resource in World.RESOURCE_NAMES:
+		var amount := int(values.get(resource, 0))
+		if amount > 0:
+			parts.append("%s %s" % [_number(amount), World.RESOURCE_NAMES[resource].to_lower()])
+	return " · ".join(parts)
+
+
+func _number(value: float, round_up := false) -> String:
+	if value >= 1000000.0:
+		return ("%.1f M" % (value / 1000000.0)).replace(".", ",")
+	if value >= 10000.0:
+		return ("%.1f k" % (value / 1000.0)).replace(".", ",")
+	return str(roundi(value) if round_up else floori(value + 0.000001))
+
+
+func _duration(value: int) -> String:
+	var seconds := maxi(0, value)
+	if seconds >= 86400:
+		return "%s j %s h" % [floori(seconds / 86400.0), floori((seconds % 86400) / 3600.0)]
+	if seconds >= 3600:
+		var minutes := floori((seconds % 3600) / 60.0)
+		var hours := floori(seconds / 3600.0)
+		return "%s h %02d min" % [hours, minutes] if minutes > 0 else "%s h" % hours
+	if seconds >= 60:
+		var minutes := floori(seconds / 60.0)
+		return "%s min %02d s" % [minutes, seconds % 60] if seconds % 60 > 0 else "%s min" % minutes
+	return "%s s" % seconds

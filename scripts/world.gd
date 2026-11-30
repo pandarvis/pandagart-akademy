@@ -1,0 +1,492 @@
+extends RefCounted
+
+const BUILDINGS := {
+	"futaie": {"name": "Futaie", "description": "Des arbres enchantés fournissent le bois de la cité.", "resource": "bois", "rate": 78, "cost": {"bois": 30, "herbes": 12}, "duration": 45},
+	"serre": {"name": "Serre lunaire", "description": "Les plantes rares servent aux potions et aux rituels.", "resource": "herbes", "rate": 58, "cost": {"bois": 40, "herbes": 8}, "duration": 60},
+	"atelier": {"name": "Atelier d’alchimie", "description": "Les alchimistes affinent des cristaux de magie brute.", "resource": "cristaux", "rate": 12, "cost": {"bois": 50, "herbes": 30}, "duration": 90},
+	"academie": {"name": "Académie", "description": "L’académie forme les mages et dissipe le voile qui recouvre la cité.", "cost": {"bois": 65, "herbes": 32, "cristaux": 4}, "duration": 120},
+}
+const STARTING_RESOURCES := {"bois": 105.0, "herbes": 72.0, "cristaux": 8.0, "pierre": 0.0, "ecus": 0.0}
+const RESOURCE_NAMES := {"bois": "Bois", "herbes": "Herbes", "cristaux": "Cristaux", "pierre": "Pierre", "ecus": "Écus"}
+const LOTS := {
+	"clos": "Le Clos des Lanternes",
+	"belvedere": "Le Belvédère",
+	"porte": "La Porte de l’Aube",
+	"rives": "Les Rives d’Argent",
+	"halles": "Les Hautes Halles",
+	"remparts": "Le Promontoire des Remparts",
+	"estacade": "L’Estacade",
+	"bosquet": "Le Bosquet du Savoir",
+	"coteau": "Le Coteau des Veilleurs",
+	"hauts": "Les Hauts-du-Val",
+	"tours": "Le Plateau des Tours",
+}
+const LOT_REQUIREMENTS := {
+	"clos": 1, "belvedere": 2, "porte": 2, "rives": 2,
+	"halles": 3, "remparts": 3, "estacade": 3,
+	"bosquet": 4, "coteau": 4, "hauts": 5, "tours": 5,
+}
+const HARVEST_LOTS := ["clos", "rives", "estacade", "coteau"]
+const HARVEST_BUILDINGS := ["jardin", "observatoire", "scierie", "carriere"]
+const LOT_BUILDINGS := {
+	"jardin": {"name": "Jardin des simples", "description": "Un jardin d’herbes à potions bordé de petites haies.", "resource": "herbes", "rate": 32, "cost": {"bois": 28, "herbes": 12}, "duration": 70},
+	"observatoire": {"name": "Étude des astres", "description": "Une coupole légère pour recueillir la poussière des étoiles.", "resource": "cristaux", "rate": 7, "cost": {"bois": 34, "herbes": 19}, "duration": 100},
+	"scierie": {"name": "Scierie du Val", "description": "La roue du moulin actionne les scies qui fournissent du bois à la cité.", "resource": "bois", "rate": 52, "cost": {"bois": 42, "herbes": 14}, "duration": 85},
+	"carriere": {"name": "Carrière de pierre-lune", "description": "Des tailleurs de pierre approvisionnent les chantiers fortifiés.", "resource": "pierre", "rate": 45, "cost": {"bois": 54, "herbes": 21}, "duration": 100, "academy": 2},
+	"marche": {"name": "Marché des Halles", "description": "Les étals rapportent des écus et ouvrent plus de place aux caravanes.", "resource": "ecus", "rate": 26, "cost": {"bois": 55, "herbes": 27}, "duration": 120, "academy": 2},
+	"mur": {"name": "Mur d’enceinte", "description": "Les sentinelles rapportent un cristal supplémentaire par niveau à chaque expédition.", "cost": {"bois": 48, "pierre": 18}, "duration": 110, "academy": 2},
+	"infirmerie": {"name": "Infirmerie", "description": "Les soigneurs réduisent la quantité d’herbes nécessaire aux expéditions.", "cost": {"bois": 60, "herbes": 42}, "duration": 135, "academy": 3},
+	"caserne": {"name": "Caserne", "description": "Les instructeurs accélèrent le recrutement des unités et la formation des mages.", "cost": {"bois": 80, "herbes": 32, "pierre": 22}, "duration": 170, "academy": 3},
+	"ecurie": {"name": "Écurie", "description": "Les montures raccourcissent les voyages des caravanes et des mages.", "cost": {"bois": 90, "herbes": 45, "ecus": 25}, "duration": 160, "academy": 3},
+	"bibliotheque": {"name": "Bibliothèque des arcanes", "description": "Les archives accélèrent le recrutement des héros et les travaux de l’académie.", "cost": {"bois": 115, "pierre": 28, "cristaux": 18}, "duration": 220, "academy": 4},
+	"grenier": {"name": "Grenier enchanté", "description": "Des glyphes de conservation augmentent de 8 % par niveau la production d’herbes.", "cost": {"bois": 95, "herbes": 60, "ecus": 30}, "duration": 175, "academy": 4},
+}
+const FACTIONS := {
+	"aube": {"name": "Cercle de l’Aube", "city": "Clairval", "hero": "Élaïa, la Veilleuse", "gift": "Son bouclier protège les mages lors des expéditions.", "description": "Protège les villages de la vallée et tisse des alliances.", "first": 480, "period": 2400, "projects": ["une serre de soin", "un refuge pour voyageurs", "une bibliothèque"]},
+	"cendres": {"name": "Pacte des Cendres", "city": "Cendrecime", "hero": "Varyn, le Lieur", "gift": "Ses pactes rapportent 2 cristaux de plus par expédition.", "description": "Étend son influence depuis les hauteurs volcaniques.", "first": 1100, "period": 4000, "projects": ["un atelier runique", "un poste sur la crête", "une salle des pactes"]},
+}
+const EXPEDITIONS := {
+	"foret": {"name": "Bois des Lanternes", "description": "Écarte les esprits errants et rapporte des plantes et quelques cristaux.", "mages": 1, "duration": 80, "cost": {"herbes": 8}, "reward": {"herbes": 24, "cristaux": 7}},
+	"tour": {"name": "Tour du Voile", "description": "Affronte un gardien de pierre pour ouvrir un ancien dépôt de cristaux.", "mages": 3, "duration": 220, "cost": {"herbes": 22, "bois": 12}, "reward": {"bois": 30, "cristaux": 21}},
+}
+const TRAINING_COST := {"bois": 20, "herbes": 25}
+const TRADE_COST := {"bois": 25, "herbes": 12}
+const MAX_LOG := 36
+
+var now: int
+var resources := STARTING_RESOURCES.duplicate()
+var levels := {"futaie": 1, "serre": 1, "atelier": 1, "academie": 1}
+var lots: Dictionary = {}
+var lot_levels: Dictionary = {}
+var mages := 1
+var allegiance := ""
+var jobs: Dictionary = {}
+var rivals: Dictionary = {}
+var chronicle: Array = []
+var strategy_data: Dictionary = {}
+
+
+func _init(timestamp: int) -> void:
+	now = timestamp
+	for lot in LOTS:
+		lots[lot] = ""
+	for id in FACTIONS:
+		rivals[id] = {"level": 1, "next": now + FACTIONS[id]["first"]}
+	_log("cité", "Fondation de Pandagart", "Les premiers apprentis arrivent dans la vallée.", now)
+
+
+func production_rates() -> Dictionary:
+	var rates := {}
+	for resource in RESOURCE_NAMES:
+		rates[resource] = 0.0
+	for id in BUILDINGS:
+		var spec: Dictionary = BUILDINGS[id]
+		if spec.has("resource"):
+			rates[spec["resource"]] += float(spec["rate"]) * pow(float(levels[id]), 0.9)
+	for lot in lot_levels:
+		var spec: Dictionary = LOT_BUILDINGS[lots[lot]]
+		if spec.has("resource"):
+			rates[spec["resource"]] += float(spec["rate"]) * pow(float(lot_levels[lot]), 0.9)
+	rates["herbes"] *= 1.0 + 0.08 * building_level("grenier")
+	return rates
+
+
+func city_stage() -> String:
+	var experience: int = levels["futaie"] + levels["serre"] + levels["atelier"] + levels["academie"]
+	for level in lot_levels.values():
+		experience += int(level)
+	if experience >= 24:
+		return "Capitale arcanique"
+	if experience >= 12:
+		return "Cité enchantée"
+	if experience >= 7:
+		return "Bourg magique"
+	return "Hameau des mages"
+
+
+func upgrade_cost(id: String) -> Dictionary:
+	var level := building_level(id)
+	if level == 0 or (not BUILDINGS.has(id) and not LOTS.has(id)):
+		return {}
+	var spec: Dictionary = BUILDINGS[id] if BUILDINGS.has(id) else LOT_BUILDINGS[lots[id]]
+	var price := {}
+	var factor := pow(1.46, float(level) - (1.0 if BUILDINGS.has(id) else 0.0))
+	for resource in spec["cost"]:
+		price[resource] = ceili(spec["cost"][resource] * factor)
+	return price
+
+
+func upgrade_duration(id: String) -> int:
+	var level := building_level(id)
+	if level == 0 or (not BUILDINGS.has(id) and not LOTS.has(id)):
+		return 0
+	var spec: Dictionary = BUILDINGS[id] if BUILDINGS.has(id) else LOT_BUILDINGS[lots[id]]
+	var factor := pow(1.58, float(level) - (1.0 if BUILDINGS.has(id) else 0.0))
+	if id == "academie":
+		factor *= _time_multiplier("bibliotheque", 0.12)
+	return ceili(spec["duration"] * factor)
+
+
+func can_afford(price: Dictionary) -> bool:
+	for resource in price:
+		if not resources.has(resource) or not valid_number(price[resource]) or price[resource] < 0:
+			return false
+		if float(resources[resource]) + 0.000001 < float(price[resource]):
+			return false
+	return true
+
+
+func spend(price: Dictionary) -> bool:
+	if not can_afford(price):
+		return false
+	for resource in price:
+		resources[resource] = maxf(0.0, float(resources[resource]) - float(price[resource]))
+	return true
+
+
+func building_level(id: String) -> int:
+	if BUILDINGS.has(id):
+		return int(levels[id])
+	if LOTS.has(id):
+		return int(lot_levels.get(id, 0))
+	var highest := 0
+	for lot in lot_levels:
+		if lots[lot] == id:
+			highest = maxi(highest, int(lot_levels[lot]))
+	return highest
+
+
+func lot_unlocked(lot: String) -> bool:
+	if not LOTS.has(lot):
+		return false
+	var job: Dictionary = jobs.get("construction", {})
+	return int(levels["academie"]) >= LOT_REQUIREMENTS[lot] or not lots[lot].is_empty() or construction_site(job.get("id", "")) == lot
+
+
+func available_buildings(lot: String) -> Array[String]:
+	var available: Array[String] = []
+	if not lot_unlocked(lot) or not lots[lot].is_empty():
+		return available
+	var job: Dictionary = jobs.get("construction", {})
+	var pending: String = job.get("id", "")
+	if construction_site(pending) == lot:
+		return available
+	var old_layout := _has_legacy_layout(pending)
+	for id in LOT_BUILDINGS:
+		if not old_layout and not _matches_district(lot, id):
+			continue
+		var spec: Dictionary = LOT_BUILDINGS[id]
+		if int(levels["academie"]) >= int(spec.get("academy", 1)) and building_level(id) == 0 and pending.get_slice("/", 1) != id:
+			available.append(id)
+	return available
+
+
+func lot_district(lot: String) -> String:
+	if lot == "rives":
+		return "Lisière de la carrière"
+	return "Lisière de récolte" if lot in HARVEST_LOTS else "Centre-ville"
+
+
+func _matches_district(lot: String, building: String) -> bool:
+	if lot == "rives" or building == "carriere":
+		return lot == "rives" and building == "carriere"
+	return (lot in HARVEST_LOTS) == (building in HARVEST_BUILDINGS)
+
+
+func _has_legacy_layout(pending: String) -> bool:
+	# Older saves allowed any building on any plot. Their remaining spaces must stay usable.
+	for lot in lots:
+		var built: String = lots[lot]
+		if not built.is_empty() and not _matches_district(lot, built):
+			return true
+	var site := construction_site(pending)
+	return LOTS.has(site) and not _matches_district(site, pending.get_slice("/", 1))
+
+
+func start_upgrade(id: String) -> bool:
+	var duration := upgrade_duration(id)
+	if duration == 0:
+		return false
+	var target: String = id if BUILDINGS.has(id) else id + "/" + String(lots[id])
+	return _schedule("construction", target, upgrade_cost(id), duration)
+
+
+func build_on(lot: String, id: String) -> bool:
+	if not available_buildings(lot).has(id):
+		return false
+	var spec: Dictionary = LOT_BUILDINGS[id]
+	return _schedule("construction", lot + "/" + id, spec["cost"], spec["duration"])
+
+
+func construction_name(id: String) -> String:
+	if BUILDINGS.has(id):
+		return BUILDINGS[id]["name"]
+	var spec: Dictionary = LOT_BUILDINGS.get(id.get_slice("/", 1), {})
+	return spec.get("name", "")
+
+
+func construction_site(id: String) -> String:
+	var site := id.get_slice("/", 0)
+	return site if BUILDINGS.has(site) or LOTS.has(site) else ""
+
+
+func start_training() -> bool:
+	return mages < mage_capacity() and _schedule("formation", "mage", TRAINING_COST, training_duration())
+
+
+func training_duration() -> int:
+	return ceili(55.0 * _time_multiplier("caserne", 0.12))
+
+
+func mage_capacity() -> int:
+	return int(levels["academie"]) * 2
+
+
+func expedition_requirement(id: String) -> int:
+	var required: int = EXPEDITIONS[id]["mages"]
+	return maxi(1, required - int(allegiance == "aube"))
+
+
+func start_expedition(id: String) -> bool:
+	if not EXPEDITIONS.has(id) or mages < expedition_requirement(id):
+		return false
+	return _schedule("expédition", id, expedition_cost(id), expedition_duration(id))
+
+
+func expedition_cost(id: String) -> Dictionary:
+	var price: Dictionary = EXPEDITIONS[id]["cost"].duplicate()
+	price["herbes"] = roundi(float(price["herbes"]) * _time_multiplier("infirmerie", 0.1))
+	return price
+
+
+func expedition_duration(id: String) -> int:
+	return ceili(float(EXPEDITIONS[id]["duration"]) * _time_multiplier("ecurie", 0.1))
+
+
+func expedition_reward(id: String) -> Dictionary:
+	var reward: Dictionary = EXPEDITIONS[id]["reward"].duplicate()
+	reward["cristaux"] += building_level("mur") + (2 if allegiance == "cendres" else 0)
+	return reward
+
+
+func _time_multiplier(id: String, reduction: float) -> float:
+	return maxf(0.4, 1.0 - reduction * building_level(id))
+
+
+func pledge(id: String) -> bool:
+	if not allegiance.is_empty() or not FACTIONS.has(id):
+		return false
+	allegiance = id
+	_log("alliance", FACTIONS[id]["hero"] + " rejoint Pandagart", "Allégeance au " + FACTIONS[id]["name"] + ".", now)
+	return true
+
+
+func trade(id: String) -> bool:
+	if not FACTIONS.has(id) or not spend(TRADE_COST):
+		return false
+	var amount := 5 + mini(int(rivals[id]["level"]) / 3, 5)
+	resources["cristaux"] += amount
+	_log("commerce", "Échange avec " + FACTIONS[id]["city"], "%s cristaux reçus." % amount, now)
+	return true
+
+
+func advance_to(timestamp: int) -> Dictionary:
+	var start := now
+	var report := {"seconds": maxi(0, timestamp - start), "gains": {}, "finished": [], "rivals": []}
+	if timestamp <= start:
+		return report
+
+	var before := resources.duplicate()
+	while not jobs.is_empty():
+		var next: int = timestamp + 1
+		for job in jobs.values():
+			next = mini(next, int(job["end"]))
+		if next > timestamp:
+			break
+		next = maxi(next, now)
+		_produce_until(next)
+		for category in jobs.keys():
+			if int(jobs[category]["end"]) <= now:
+				report["finished"].append(_finish(category, jobs[category]["id"]))
+				jobs.erase(category)
+	_produce_until(timestamp)
+
+	for id in FACTIONS:
+		var rival: Dictionary = rivals[id]
+		var due: int = rival["next"]
+		if due > now:
+			continue
+		var period: int = FACTIONS[id]["period"]
+		@warning_ignore("integer_division")
+		var steps := (now - due) / period + 1
+		rival["level"] = int(rival["level"]) + steps
+		rival["next"] = due + steps * period
+		var projects: Array = FACTIONS[id]["projects"]
+		var title := "%s atteint le rang %s" % [FACTIONS[id]["city"], rival["level"]]
+		var detail := "La cité a ouvert %s." % projects[(int(rival["level"]) - 2) % projects.size()]
+		if steps > 1:
+			detail = "%s étapes de développement. Le dernier projet a ouvert %s." % [steps, projects[(int(rival["level"]) - 2) % projects.size()]]
+		report["rivals"].append(_log("territoire", title, detail, int(rival["next"]) - period))
+
+	for id in RESOURCE_NAMES:
+		report["gains"][id] = maxi(0, floori(resources[id] + 0.000001) - floori(before[id] + 0.000001))
+	return report
+
+
+func snapshot() -> Dictionary:
+	return {"now": now, "resources": resources.duplicate(), "levels": levels.duplicate(), "lots": lots.duplicate(),
+		"lot_levels": lot_levels.duplicate(), "mages": mages, "allegiance": allegiance, "jobs": jobs.duplicate(true),
+		"rivals": rivals.duplicate(true), "chronicle": chronicle.duplicate(true), "strategy": strategy_data.duplicate(true)}
+
+
+func restore(data: Dictionary) -> bool:
+	for key in ["resources", "levels", "jobs", "rivals"]:
+		if not data.get(key) is Dictionary:
+			return false
+	if not data.get("chronicle") is Array or not data.get("allegiance") is String:
+		return false
+	if not valid_number(data.get("now")) or not valid_number(data.get("mages")):
+		return false
+	if int(data["now"]) <= 0 or int(data["mages"]) < 1:
+		return false
+	if not data["allegiance"].is_empty() and not FACTIONS.has(data["allegiance"]):
+		return false
+	var restored_resources := {}
+	for id in RESOURCE_NAMES:
+		var fallback: Variant = STARTING_RESOURCES[id] if id == "pierre" or id == "ecus" else null
+		var stock: Variant = data["resources"].get(id, fallback)
+		if not valid_number(stock) or float(stock) < 0.0:
+			return false
+		restored_resources[id] = float(stock)
+	for id in BUILDINGS:
+		var level: Variant = data["levels"].get(id)
+		if not valid_number(level) or int(level) < 1:
+			return false
+	var saved_lots: Variant = data.get("lots", {})
+	var saved_lot_levels: Variant = data.get("lot_levels", {})
+	if not saved_lots is Dictionary or not saved_lot_levels is Dictionary:
+		return false
+	var restored_lots := {}
+	var restored_lot_levels := {}
+	for key in LOTS:
+		var id: Variant = saved_lots.get(key, "")
+		if not id is String or (not id.is_empty() and not LOT_BUILDINGS.has(id)):
+			return false
+		restored_lots[key] = id
+		if not id.is_empty():
+			var level: Variant = saved_lot_levels.get(key, 1)
+			if not valid_number(level) or int(level) < 1:
+				return false
+			restored_lot_levels[key] = int(level)
+	for id in FACTIONS:
+		var rival: Variant = data["rivals"].get(id)
+		if not rival is Dictionary or not valid_number(rival.get("level")) or not valid_number(rival.get("next")):
+			return false
+		if int(rival["level"]) < 1 or int(rival["next"]) <= 0:
+			return false
+	for category in data["jobs"]:
+		var job: Variant = data["jobs"][category]
+		if not job is Dictionary or not job.get("id") is String:
+			return false
+		if not valid_number(job.get("start")) or not valid_number(job.get("end")):
+			return false
+		if float(job["end"]) <= float(job["start"]) or not _valid_job(category, job["id"]):
+			return false
+		if category == "construction" and LOTS.has(construction_site(job["id"])):
+			var site := construction_site(job["id"])
+			var built: String = restored_lots[site]
+			if not built.is_empty() and built != job["id"].get_slice("/", 1):
+				return false
+	for entry in data["chronicle"]:
+		if not entry is Dictionary or not entry.get("category") is String:
+			return false
+		if not entry.get("title") is String or not entry.get("detail") is String or not valid_number(entry.get("at")):
+			return false
+	now = int(data["now"])
+	resources = restored_resources
+	levels = data["levels"].duplicate()
+	lots = restored_lots
+	lot_levels = restored_lot_levels
+	mages = int(data["mages"])
+	allegiance = data["allegiance"]
+	jobs = data["jobs"].duplicate(true)
+	rivals = data["rivals"].duplicate(true)
+	chronicle = data["chronicle"].duplicate(true)
+	var saved_strategy: Variant = data.get("strategy")
+	strategy_data = saved_strategy.duplicate(true) if saved_strategy is Dictionary else {}
+	return true
+
+
+static func valid_number(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value))
+
+
+func _valid_job(category: String, id: String) -> bool:
+	match category:
+		"construction":
+			return BUILDINGS.has(id) or (id.get_slice_count("/") == 2 and LOTS.has(id.get_slice("/", 0)) and LOT_BUILDINGS.has(id.get_slice("/", 1)))
+		"formation": return id == "mage"
+		"expédition": return EXPEDITIONS.has(id)
+	return false
+
+
+func _schedule(category: String, id: String, price: Dictionary, duration: int) -> bool:
+	if jobs.has(category) or not spend(price):
+		return false
+	jobs[category] = {"id": id, "start": now, "end": now + duration}
+	return true
+
+
+func _produce_until(timestamp: int) -> void:
+	var hours := float(timestamp - now) / 3600.0
+	if hours > 0:
+		var rates := production_rates()
+		for resource in rates:
+			resources[resource] = float(resources[resource]) + hours * rates[resource]
+	now = timestamp
+
+
+func _finish(category: String, id: String) -> Dictionary:
+	match category:
+		"construction":
+			if not BUILDINGS.has(id):
+				var lot := construction_site(id)
+				if not lots[lot].is_empty():
+					lot_levels[lot] = int(lot_levels[lot]) + 1
+					var detail := "Niveau %s atteint sur le terrain « %s »." % [lot_levels[lot], LOTS[lot]]
+					return _log("cité", "Amélioration · " + construction_name(id), detail, now)
+				lots[lot] = id.get_slice("/", 1)
+				lot_levels[lot] = 1
+				return _log("cité", "Construction · " + construction_name(id), "Chantier achevé sur le terrain « %s »." % LOTS[lot], now)
+			var unveiled := PackedStringArray()
+			if id == "academie":
+				for lot in LOTS:
+					if LOT_REQUIREMENTS[lot] == int(levels[id]) + 1 and not lot_unlocked(lot):
+						unveiled.append(LOTS[lot])
+			levels[id] = int(levels[id]) + 1
+			var detail := "Niveau %s atteint." % levels[id]
+			if not unveiled.is_empty():
+				detail += " Le voile se lève sur %s." % ", ".join(unveiled)
+			return _log("cité", "Amélioration · " + BUILDINGS[id]["name"], detail, now)
+		"formation":
+			mages += 1
+			return _log("académie", "Un mage a terminé sa formation", "%s mages sont prêts à partir." % mages, now)
+		"expédition":
+			var reward := expedition_reward(id)
+			for resource in reward:
+				resources[resource] += reward[resource]
+			return _log("expédition", "Retour des mages · " + EXPEDITIONS[id]["name"], "%s cristaux rapportés à la cité." % reward["cristaux"], now)
+	return {}
+
+
+func record(category: String, title: String, detail: String, timestamp: int = -1) -> Dictionary:
+	return _log(category, title, detail, now if timestamp < 0 else timestamp)
+
+
+func _log(category: String, title: String, detail: String, timestamp: int) -> Dictionary:
+	var entry := {"category": category, "title": title, "detail": detail, "at": timestamp}
+	chronicle.push_front(entry)
+	chronicle.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] > b["at"])
+	if chronicle.size() > MAX_LOG:
+		chronicle.resize(MAX_LOG)
+	return entry

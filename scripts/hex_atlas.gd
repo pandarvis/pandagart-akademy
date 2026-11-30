@@ -1,0 +1,619 @@
+extends Control
+## Native canvas atlas. The mainland mesh is cached and individual art is drawn at close zoom.
+
+signal location_selected(id: String)
+signal camera_changed(moved: bool)
+
+const Map = preload("res://scripts/territory_map.gd")
+const Territory = preload("res://scripts/territory.gd")
+const World = preload("res://scripts/world.gd")
+const Ui = preload("res://scripts/ui.gd")
+const Art = preload("res://scripts/hex_atlas_art.gd")
+const CELL := 64.0
+const SQRT_THREE := 1.7320508075688772
+const PITCH := 0.72
+const DEFAULT_ZOOM := 0.80
+const WATER := Color("#203746")
+const TERRAIN_COLORS := {
+	"plaine": Color("#89966e"), "foret": Color("#597a62"), "colline": Color("#898b74"),
+	"montagne": Color("#737c8b"), "lande": Color("#82778a"), "eau": Color("#477687"),
+}
+const ELEVATION := {"plaine": 3.5, "foret": 8.0, "colline": 22.0, "montagne": 33.0, "lande": 9.5, "eau": -10.0}
+const TERRITORY_TINTS := [Color("#eacc86"), Color("#82d1bd"), Color("#c7b2e7"), Color("#dfa690")]
+const REGIONS := [
+	[Vector2i(0, 0), "Val des Brumes"],
+	[Vector2i(-13, 9), "Marches du Couchant"], [Vector2i(15, -12), "Couronne des Silex"],
+	[Vector2i(13, 8), "Bois de Brumelac"], [Vector2i(-9, 19), "Pays du Cerf"],
+	[Vector2i(-11, -12), "Hauts de Schiste"], [Vector2i(4, -25), "Lac des Aurores"],
+	[Vector2i(1, 27), "Plaine des Vents"], [Vector2i(23, -5), "Crête du Levant"],
+	[Vector2i(-25, 4), "Bois de l’Ouest"], [Vector2i(-10, 34), "Marches du Sud"],
+	[Vector2i(22, 11), "Terres de l’Orage"],
+]
+
+var _terrain_mesh: ArrayMesh
+var _colors_table: Dictionary = {}
+var _terrain_table: Dictionary = {}
+var _heights: Dictionary = {}
+var _art: Art
+var _corners := PackedVector2Array()
+var _labels: Dictionary = {}
+var _nameplate: StyleBoxFlat
+var _data: Dictionary = {}
+var _frontier: Dictionary = {}
+var _protected: Dictionary = {}
+var _selected := ""
+var _stamp := -1
+var _center := Vector2.ZERO
+var _zoom := DEFAULT_ZOOM
+var _starting := Vector2.ZERO
+var _pointer_down := false
+var _dragged := false
+var _touches := {}
+
+
+func _ready() -> void:
+	name = "CarteHexagonale"
+	clip_contents = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_art = Art.new(self)
+	_nameplate = Ui.box(Color("#253243f5"), Color("#b7ab9388"), 6)
+	for i in 6:
+		var point := Vector2.from_angle(PI * float(i) / 3.0 - PI * 0.5) * CELL
+		_corners.append(point * Vector2(1.0, PITCH))
+	_terrain_mesh = _make_terrain()
+	for id in Map.KINGDOMS:
+		_make_label(id, Map.KINGDOMS[id][1], false)
+	_make_label(Map.ORIGIN, "Pandagart", true)
+	resized.connect(_refresh)
+	_refresh()
+
+
+func sync(world: World, selected: String) -> void:
+	_data = Territory.state(world)
+	var stamp := hash([_data["tiles"], _data["claims"], _data["work"], _data["cities"].keys()])
+	if selected != _selected or stamp != _stamp:
+		_selected = selected
+		_stamp = stamp
+		_frontier.clear()
+		_protected.clear()
+		for id in _data["tiles"]:
+			var point := Map.coordinates(id)
+			if Territory.is_protected(world, id):
+				_protected[id] = true
+			for step: Vector2i in Map.NEIGHBORS:
+				var neighbor := Map.key(point + step)
+				if not _frontier.has(neighbor) and not Territory.claim_sources(world, neighbor).is_empty():
+					_frontier[neighbor] = true
+		_refresh()
+
+
+func reset_camera() -> void:
+	_center = Vector2.ZERO
+	_zoom = DEFAULT_ZOOM
+	_refresh()
+
+
+func show_overview() -> void:
+	_center = Vector2.ZERO
+	_zoom = _minimum_zoom()
+	_refresh()
+
+
+func camera_state() -> Vector3:
+	return Vector3(_center.x, _center.y, _zoom)
+
+
+func restore_camera(saved: Vector3) -> void:
+	if saved.z > 0.0:
+		_center = Vector2(saved.x, saved.y)
+		_zoom = saved.z
+		_refresh()
+
+
+func is_camera_offset() -> bool:
+	return _center.length_squared() > 1.0 or not is_equal_approx(_zoom, DEFAULT_ZOOM)
+
+
+func focus_cell(id: String) -> void:
+	_center = _surface(Map.coordinates(id))
+	_zoom = maxf(_zoom, DEFAULT_ZOOM)
+	_refresh()
+
+
+func screen_for_cell(id: String) -> Vector2:
+	var point := Map.coordinates(id)
+	return _screen(_surface(point) if _zoom >= 0.23 else _position(point))
+
+
+func cancel_gesture() -> void:
+	_touches.clear()
+	_pointer_down = false
+	_dragged = false
+
+
+func _make_label(id: String, caption: String, own: bool) -> void:
+	var marker := Ui.button(caption)
+	marker.name = "Hexagone_" + id.replace(":", "_")
+	var face := Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 8, 0)
+	Ui.button_surfaces(marker, face, face)
+	marker.add_theme_font_size_override("font_size", 14 if own else 13)
+	for property in Ui.BUTTON_TEXT_STATES:
+		marker.add_theme_color_override(property, Color.TRANSPARENT)
+	marker.custom_minimum_size.y = 44
+	marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	marker.pressed.connect(location_selected.emit.bind(id))
+	add_child(marker)
+	_labels[id] = marker
+
+
+func _make_terrain() -> ArrayMesh:
+	var vertices := PackedVector3Array()
+	var colors := PackedColorArray()
+	for r in range(-Map.RADIUS, Map.RADIUS + 1):
+		for q in range(maxi(-Map.RADIUS, -r - Map.RADIUS), mini(Map.RADIUS, Map.RADIUS - r) + 1):
+			var coords := Vector2i(q, r)
+			var middle := _position(coords)
+			var terrain := Map.terrain(coords)
+			var tint: Color = TERRAIN_COLORS[terrain]
+			if terrain == "eau" and Map.distance(coords) > 30:
+				tint = WATER.lerp(tint, clampf((39.0 - Map.distance(coords)) * 0.11, 0.0, 0.53))
+			var quality := Map.quality(coords)
+			tint = tint.lightened((quality - 2.0) * 0.045 + sin(q * 2.73 + r * 1.93) * 0.026)
+			var height: float = ELEVATION[terrain]
+			if terrain != "eau":
+				height += (quality - 2.0) * 2.3 + sin(q * 1.7 - r * 0.65) * 1.5
+			_heights[coords] = height
+			_colors_table[coords] = tint
+			_terrain_table[coords] = terrain
+			for face in 6:
+				var a := middle + _corners[face]
+				var b := middle + _corners[(face + 1) % 6]
+				vertices.append(Vector3(middle.x, middle.y, 0))
+				vertices.append(Vector3(a.x, a.y, 0))
+				vertices.append(Vector3(b.x, b.y, 0))
+				colors.append(tint.lightened(0.034))
+				colors.append(tint.darkened(0.045 if face > 1 and face < 5 else 0.0))
+				colors.append(tint.darkened(0.045 if face > 1 and face < 5 else 0.0))
+	var mesh := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_COLOR] = colors
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func _refresh() -> void:
+	if not is_inside_tree():
+		return
+	for id in _labels:
+		var marker: Button = _labels[id]
+		var point := screen_for_cell(id)
+		marker.visible = (_zoom >= 0.41 and point.x >= 16 and point.x <= size.x - 16
+			and point.y >= 147 and point.y <= size.y - 130)
+		if marker.visible:
+			marker.size = marker.get_combined_minimum_size()
+			var position_x := clampf(point.x - marker.size.x * 0.5, 4, maxf(4, size.x - marker.size.x - 4))
+			var lane := 9.0 if id == Map.ORIGIN else -54.0 - 37.0 * _zoom
+			marker.position = Vector2(position_x, point.y + lane).round()
+	queue_redraw()
+	camera_changed.emit(is_camera_offset())
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), WATER)
+	if _terrain_mesh == null:
+		return
+	var scale_vector := _view_scale()
+	var scene := Transform2D(0.0, scale_vector, 0.0, _anchor() - _center * scale_vector)
+	draw_mesh(_terrain_mesh, null, scene)
+	draw_set_transform_matrix(scene)
+	var line := 1.0 / _zoom
+	var visible := Rect2(_world(Vector2.ZERO), size / scale_vector).grow(CELL * 1.35)
+	if _zoom >= 0.23:
+		_draw_nearby(visible, line)
+	var ownership: Dictionary = _data.get("tiles", {})
+	var cities: Dictionary = _data.get("cities", {})
+	if _zoom >= 0.36:
+		_draw_paths(visible)
+		_draw_frontier(visible, line)
+	var features := _features()
+	for id in ownership:
+		var cell: Dictionary = ownership[id]
+		var coords := Map.coordinates(id)
+		var point := _surface(coords) if _zoom >= 0.23 else _position(coords)
+		if not visible.has_point(point):
+			continue
+		var tint := _owner_color(cell["city"])
+		if _zoom < 0.23:
+			if not cities.has(id):
+				draw_circle(point, 2.25 * line, tint)
+			continue
+		_owned_border(id, point, cell["city"], tint, line)
+	if Map.valid(_selected) and _zoom >= 0.23:
+		var origin := _surface(Map.coordinates(_selected))
+		draw_colored_polygon(_hex(origin, 0.97), Color("#eee1bb18"))
+		draw_polyline(_hex(origin, 0.97, true), Color("#fcebc4"), 2.1 * line, true)
+	for id in _paint_order(features):
+		var coords := Map.coordinates(id)
+		var point := _surface(coords) if _zoom >= 0.23 else _position(coords)
+		if not visible.has_point(point):
+			continue
+		var tint := _owner_color(ownership[id]["city"]) if ownership.has(id) else Color("#d3accd")
+		if _zoom < 0.23:
+			draw_circle(point, 3.65 * line, tint)
+		elif cities.has(id) or Map.KINGDOMS.has(id):
+			_art.settlement(point, tint, features[id])
+		else:
+			var cell: Dictionary = ownership[id]
+			_art.building(point, cell, tint)
+			if _protected.has(id) and cell["building"] != "fortin":
+				var marker := point + Vector2(29, -18)
+				draw_circle(marker, 8.0, Color("#243d3c"))
+				draw_texture_rect(Ui.image("lock"), Rect2(marker - Vector2.ONE * 5.5, Vector2.ONE * 11.0), false, Ui.MOSS)
+	for claim: Dictionary in _data.get("claims", {}).values():
+		var id: String = claim["tile"]
+		var origin := _surface(Map.coordinates(id))
+		if visible.has_point(origin):
+			var progress := clampf(1.0 - float(claim["remaining"]) / Territory.claim_effort(id), 0.0, 1.0)
+			draw_arc(origin, 25.0, 0.0, TAU, 36, Color("#eacf8380"), 1.1 * line, true)
+			draw_arc(origin, 25.0, -PI / 2.0, TAU * progress - PI / 2.0, 42, Ui.GOLD, 2.5 * line, true)
+	for work: Dictionary in _data.get("work", {}).values():
+		var point := _surface(Map.coordinates(work["tile"]))
+		if visible.has_point(point):
+			draw_line(point + Vector2(-18, 18), point + Vector2(18, -18), Ui.GOLD, 1.8 * line, true)
+			draw_line(point + Vector2(-18, -18), point + Vector2(18, 18), Ui.GOLD, 1.8 * line, true)
+	draw_set_transform(Vector2.ZERO)
+	_draw_titles(cities)
+
+
+func _features() -> Dictionary:
+	var result := {}
+	for id in Map.KINGDOMS:
+		result[id] = "cendres" if Map.KINGDOMS[id][0] == "cendres" else "cité"
+	var cities: Dictionary = _data.get("cities", {})
+	for id in cities:
+		result[id] = "academie" if id == Map.ORIGIN else "bourg"
+	var plots: Dictionary = _data.get("tiles", {})
+	for id in plots:
+		var kind: String = plots[id]["building"]
+		if not kind.is_empty() and not result.has(id):
+			result[id] = kind
+	return result
+
+
+func _paint_order(features: Dictionary) -> Array:
+	var order := features.keys()
+	order.sort_custom(func(a: String, b: String) -> bool:
+		return Map.coordinates(a).y < Map.coordinates(b).y)
+	return order
+
+
+func _feature_at(point: Vector2) -> String:
+	if _zoom < 0.36:
+		return ""
+	var features := _features()
+	var order := _paint_order(features)
+	order.reverse()
+	for id in order:
+		var offset := point - _surface(Map.coordinates(id))
+		if _art.footprint(features[id], offset):
+			return id
+	return ""
+
+
+func _draw_frontier(visible: Rect2, line: float) -> void:
+	for id in _frontier:
+		var point := _surface(Map.coordinates(id))
+		if visible.has_point(point):
+			draw_circle(point, 4.1 * line, Color("#e9cf92a5"))
+			draw_arc(point, 9.0 * line, 0.0, TAU, 20, Color("#eadcaf73"), 0.9 * line, true)
+	for id in Map.RAID_SITES:
+		var point := _surface(Map.coordinates(id))
+		if visible.has_point(point):
+			var marker := point + Vector2(29, -21)
+			draw_colored_polygon(PackedVector2Array([marker + Vector2(0, -5), marker + Vector2(-6, 5),
+				marker + Vector2(6, 5)]), Ui.ALERT)
+
+
+func _draw_nearby(visible: Rect2, line: float) -> void:
+	var distance := CELL * 1.5 * PITCH
+	var top := floori(visible.position.y / distance) - 1
+	var bottom := ceili(visible.end.y / distance) + 1
+	var cells: Array[Vector2i] = []
+	for r in range(maxi(-Map.RADIUS, top), mini(Map.RADIUS, bottom) + 1):
+		var left := floori(visible.position.x / (SQRT_THREE * CELL) - r * 0.5) - 1
+		var right := ceili(visible.end.x / (SQRT_THREE * CELL) - r * 0.5) + 1
+		for q in range(maxi(left, maxi(-Map.RADIUS, -r - Map.RADIUS)), mini(right, mini(Map.RADIUS, Map.RADIUS - r)) + 1):
+			var coord := Vector2i(q, r)
+			cells.append(coord)
+			_draw_landform(coord, line)
+	if _zoom >= 0.37:
+		for coord in cells:
+			var id := Map.key(coord)
+			var terrain: String = _terrain_table[coord]
+			var occupied: bool = Map.KINGDOMS.has(id) or not String(_data.get("tiles", {}).get(id, {}).get("building", "")).is_empty()
+			_art.ground_detail(_surface(coord), coord, terrain, _colors_table[coord], occupied)
+
+
+func _draw_landform(coord: Vector2i, line: float) -> void:
+	var point := _surface(coord)
+	var tint: Color = _colors_table[coord]
+	for side in [2, 3]:
+		var drop := _cliff_drop(coord, side)
+		if drop < 1.75:
+			continue
+		var a := point + _corners[side]
+		var b := point + _corners[(side + 1) % 6]
+		var down := Vector2(0, drop)
+		var cliff := Color("#686974").lerp(tint, 0.39).darkened(0.25 if side == 2 else 0.10)
+		draw_colored_polygon(_cliff_face(point, side, drop), cliff)
+		if drop > 8.0 and _zoom > 0.37:
+			var seam := down * 0.39
+			draw_line(a.lerp(b, 0.19) + seam, b.lerp(a, 0.12) + seam, cliff.lightened(0.21), 1.15 * line, true)
+		draw_line(a + down, b + down, cliff.darkened(0.18), line, true)
+	var sunlight := tint.lightened(0.115)
+	var shaded := tint.darkened(0.115)
+	draw_polygon(_hex(point, 1.005), PackedColorArray([sunlight, tint.lightened(0.02), shaded,
+		shaded, tint.darkened(0.025), sunlight]))
+	var seam := Color("#263c46").lerp(tint, 0.24)
+	draw_polyline(_hex(point, 0.994, true), Color(seam, 0.44), 0.82 * line, true)
+	if _terrain_table[coord] != "eau":
+		draw_line(point + _corners[5] * 0.98, point + _corners[0] * 0.98, Color(sunlight, 0.66), 1.05 * line, true)
+
+
+func _cliff_drop(cell: Vector2i, side: int) -> float:
+	var offset: Vector2i = Map.NEIGHBORS[(7 - side) % 6]
+	return float(_heights[cell]) - float(_heights.get(cell + offset, ELEVATION["eau"]))
+
+
+func _cliff_face(point: Vector2, side: int, drop: float) -> PackedVector2Array:
+	var a := point + _corners[side]
+	var b := point + _corners[(side + 1) % 6]
+	var down := Vector2(0, drop)
+	return PackedVector2Array([a, b, b + down, a + down])
+
+
+func _draw_paths(visible: Rect2) -> void:
+	var owned: Dictionary = _data.get("tiles", {})
+	for id in owned:
+		var plot: Dictionary = owned[id]
+		if String(plot["building"]).is_empty():
+			continue
+		var cell := Map.coordinates(id)
+		var start := _surface(cell)
+		if not visible.has_point(start):
+			continue
+		for i in 3:
+			var next: Vector2i = cell + Map.NEIGHBORS[i]
+			var neighbor: Dictionary = owned.get(Map.key(next), {})
+			if neighbor.get("city") != plot["city"] or String(neighbor.get("building", "")).is_empty():
+				continue
+			var end := _surface(next)
+			var bend := (start + end) * 0.5 + Vector2(7, 7)
+			var path := PackedVector2Array([start, start.lerp(bend, 0.68), bend, bend.lerp(end, 0.35), end])
+			draw_polyline(path, Color("#4c4d4666"), 7.5, true)
+			draw_polyline(path, Color("#baa080"), 4.75, true)
+
+
+
+func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line: float) -> void:
+	draw_colored_polygon(_hex(origin, 0.985), Color(tint, 0.10))
+	var coords := Map.coordinates(id)
+	for side in 6:
+		# With north at vertex zero, east is the second edge.
+		var step: Vector2i = Map.NEIGHBORS[(7 - side) % 6]
+		if _data["tiles"].get(Map.key(coords + step), {}).get("city") != city:
+			var a := origin + _corners[side] * 0.985
+			var b := origin + _corners[(side + 1) % 6] * 0.985
+			draw_line(a, b, Color("#332e426e"), 3.5 * line, true)
+			draw_line(a, b, tint, 1.5 * line, true)
+
+
+
+
+func _draw_titles(cities: Dictionary) -> void:
+	if _zoom < 0.23:
+		for region in REGIONS:
+			var point := _screen(_position(region[0]))
+			if point.y > 155 and point.y < size.y - 103:
+				var inset := Vector2(62, -8)
+				draw_string_outline(Ui.SERIF, point - inset, region[1], HORIZONTAL_ALIGNMENT_CENTER, 124, 13,
+					3, Color("#203746"))
+				draw_string(Ui.SERIF, point - inset, region[1], HORIZONTAL_ALIGNMENT_CENTER, 124, 13,
+					Color("#f6e5c8"))
+		return
+	for id in _labels:
+		var marker: Button = _labels[id]
+		if marker.visible:
+			_draw_name(marker.text, marker.get_rect().get_center(), Color("#ffedc8") if id == Map.ORIGIN else Color("#f3dcea"))
+	if _zoom < 0.47:
+		return
+	for id in cities:
+		if id == Map.ORIGIN:
+			continue
+		var target := screen_for_cell(id) + Vector2(0, 30)
+		if not Rect2(Vector2(12, 148), size - Vector2(24, 242)).has_point(target):
+			continue
+		_draw_name(cities[id]["name"], target, Color("#f9e9d1"))
+
+
+func _draw_name(caption: String, target: Vector2, color: Color) -> void:
+	var width := minf(160, Ui.SANS.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14)
+	var origin := Vector2(clampf(target.x - width * 0.5, 3.0, maxf(3.0, size.x - width - 3.0)), target.y - 11)
+	draw_style_box(_nameplate, Rect2(origin, Vector2(width, 22)))
+	draw_string(Ui.SANS, origin + Vector2(0, 15), caption, HORIZONTAL_ALIGNMENT_CENTER, width, 13, color)
+
+
+func _hex(point: Vector2, scale_factor: float, closed := false) -> PackedVector2Array:
+	var path := PackedVector2Array()
+	for tip in _corners:
+		path.append(point + tip * scale_factor)
+	if closed:
+		path.append(path[0])
+	return path
+
+
+func _owner_color(city: String) -> Color:
+	return TERRITORY_TINTS[0] if city == Map.ORIGIN else TERRITORY_TINTS[1 + posmod(city.hash(), 3)]
+
+
+func _anchor() -> Vector2:
+	return size * Vector2(0.50, 0.47)
+
+
+func _position(cell: Vector2i) -> Vector2:
+	return Vector2(SQRT_THREE * (cell.x + cell.y * 0.5), 1.5 * cell.y * PITCH) * CELL
+
+
+func _surface(cell: Vector2i) -> Vector2:
+	return _position(cell) - Vector2(0, float(_heights.get(cell, 0.0)))
+
+
+func _screen(position: Vector2) -> Vector2:
+	return _anchor() + (position - _center) * _view_scale()
+
+
+func _world(position: Vector2) -> Vector2:
+	return _center + (position - _anchor()) / _view_scale()
+
+
+func _view_scale() -> Vector2:
+	var stretch := lerpf(1.34, 1.0, smoothstep(0.14, 0.31, _zoom))
+	return Vector2(1.0, stretch) * _zoom
+
+
+func _cell_at(position: Vector2) -> Vector2i:
+	var point := _world(position)
+	var base := _ground_cell(point)
+	if _zoom < 0.23:
+		return base
+	var front := base
+	var best_row := -INF
+	for step: Vector2i in [Vector2i.ZERO] + Map.NEIGHBORS:
+		var cell := base + step
+		if not _heights.has(cell) or not _covers_point(cell, point):
+			continue
+		if cell.y > best_row:
+			best_row = cell.y
+			front = cell
+	return front
+
+
+func _covers_point(cell: Vector2i, point: Vector2) -> bool:
+	var surface := _surface(cell)
+	if Geometry2D.is_point_in_polygon(point, _hex(surface, 1.001)):
+		return true
+	for side in [2, 3]:
+		var drop := _cliff_drop(cell, side)
+		if drop >= 1.75 and Geometry2D.is_point_in_polygon(point, _cliff_face(surface, side, drop)):
+			return true
+	return false
+
+
+func _ground_cell(position: Vector2) -> Vector2i:
+	var point := position / (Vector2(1.0, PITCH) * CELL)
+	var q := point.x / SQRT_THREE - point.y / 3.0
+	var r := 2.0 * point.y / 3.0
+	var s := -q - r
+	var x := roundi(q)
+	var y := roundi(r)
+	var z := roundi(s)
+	if absf(x - q) > maxf(absf(y - r), absf(z - s)):
+		x = -y - z
+	elif absf(y - r) > absf(z - s):
+		y = -x - z
+	return Vector2i(x, y)
+
+
+func _minimum_zoom() -> float:
+	var diameter := 2.0 * CELL * (Map.RADIUS + 1)
+	return maxf(0.015, minf((size.x - 16) / (diameter * SQRT_THREE), (size.y - 140) / (diameter * 1.5 * PITCH * 1.34)))
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_pointer(event.position, event.pressed)
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			_zoom_at(event.position, 1.17 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.855)
+		accept_event()
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION and _pointer_down:
+		_pan(event.position, event.relative)
+		accept_event()
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			_touches[event.index] = event.position
+			if _touches.size() == 1:
+				_pointer(event.position, true)
+			else:
+				_dragged = true
+		else:
+			_touches.erase(event.index)
+			if _touches.is_empty():
+				_dragged = _dragged or event.canceled
+				_pointer(event.position, false)
+		accept_event()
+	elif event is InputEventScreenDrag and _touches.has(event.index):
+		if _touches.size() == 2:
+			var former := _touches.values()
+			var previous: float = former[0].distance_to(former[1])
+			_touches[event.index] = event.position
+			var now := _touches.values()
+			var distance: float = now[0].distance_to(now[1])
+			if previous > 4.0 and distance > 4.0:
+				_zoom_at((now[0] + now[1]) * 0.5, distance / previous)
+		else:
+			_touches[event.index] = event.position
+			_pan(event.position, event.relative)
+		accept_event()
+
+
+func _zoom_at(point: Vector2, ratio: float) -> void:
+	var before := _world(point)
+	_zoom = clampf(_zoom * ratio, _minimum_zoom(), 1.28)
+	_center += before - _world(point)
+	_limit_camera()
+
+
+func _pan(point: Vector2, relative: Vector2) -> void:
+	_dragged = _dragged or point.distance_to(_starting) >= 8.0
+	if _dragged:
+		_center -= relative / _view_scale()
+		_limit_camera()
+
+
+func _limit_camera() -> void:
+	var bounds := Vector2(SQRT_THREE, 1.5 * PITCH) * CELL * Map.RADIUS
+	_center = _center.clamp(-bounds, bounds)
+	_refresh()
+
+
+func _pointer(point: Vector2, down: bool) -> void:
+	if down:
+		_pointer_down = true
+		_dragged = false
+		_starting = point
+		return
+	if not _pointer_down:
+		return
+	_pointer_down = false
+	if _dragged:
+		return
+	var structure := _feature_at(_world(point))
+	if not structure.is_empty():
+		location_selected.emit(structure)
+		return
+	var picked := _cell_at(point)
+	var target := Map.key(picked)
+	for id in _labels:
+		var marker: Button = _labels[id]
+		if marker.visible and marker.get_rect().has_point(point) and (target == id or point.distance_to(screen_for_cell(target)) > 18.0):
+			location_selected.emit(id)
+			return
+	if not Map.valid(target):
+		location_selected.emit("")
+	elif _zoom < 0.23:
+		focus_cell(target)
+	else:
+		location_selected.emit(target)

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="108" viewBox="0 0 80 72">
+  <defs>
+    <linearGradient id="parchemin" x2="0" y2="1">
+      <stop stop-color="#f4e2b7"/><stop offset="1" stop-color="#c6b57f"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="40" cy="61" rx="32" ry="6" fill="#101c26" opacity=".37"/>
+  <path fill="#927856" d="M7 27 28 15l20 8 23-10-4 36v4l-22 12-21-8-13 6-4-4Z"/>
+  <path fill="url(#parchemin)" d="M7 27 28 15l-4 38-13 7-4-4Z"/>
+  <path fill="#9fa97e" d="m28 15 20 8-3 38-21-8Z"/>
+  <path fill="url(#parchemin)" d="m48 23 23-10-4 36-22 12Z"/>
+  <path fill="#608f81" d="m8 39 7-5 11 1 11 8 9 1 15-11 8-4-.5 5-6 4-14 11-11 1-13-9-10-1-5 3Z"/>
+  <path fill="#7d9173" d="m11 32 7-8 5 6-5 3Z"/>
+  <path fill="#718a75" d="m50 29 8-8 7 5-5 4Z"/>
+  <path fill="#6a7b77" d="m24 48 15 7 12-8-4-2-9 6-13-5Z" opacity=".56"/>
+  <path fill="#9c6c4b" d="M40 23a7.5 7.5 0 0 0-7.5 7.5c0 4 4.4 9.6 7.5 13.5 3.1-3.9 7.5-9.5 7.5-13.5A7.5 7.5 0 0 0 40 23Z" transform="translate(2 2)"/>
+  <path fill="#e5aa69" d="M40 23a7.5 7.5 0 0 0-7.5 7.5c0 4 4.4 9.6 7.5 13.5 3.1-3.9 7.5-9.5 7.5-13.5A7.5 7.5 0 0 0 40 23Z"/>
+  <circle cx="40" cy="30" r="3.2" fill="#ffdf9b"/>
+</svg>

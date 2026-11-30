@@ -1,0 +1,68 @@
+# Pandagart Akademy
+
+Jeu de gestion d’une cité magique. Le solo est enregistré sur l’appareil. La vallée privée héberge deux cités alliées sur votre réseau, chacune avec sa propre sauvegarde côté serveur.
+
+## Jouer sur Windows
+
+Ouvrez `build/Pandagart.exe`. La fenêtre Windows reprend le format iPhone en portrait. Depuis un clone du dépôt, importez `project.godot` dans Godot 4.7.2 standard et appuyez sur **F5**. Pour créer l’exécutable, installez les modèles d’export de cette version puis lancez le préréglage **Windows**.
+
+1. Faites glisser la carte pour explorer la cité 3D. Zoomez avec deux doigts ou la molette. **Recentrer** ramène au cadrage initial.
+2. Touchez le bâtiment de l’académie, puis **Améliorer**. Ses niveaux lèvent la brume sur sept parcelles urbaines et quatre terrains de récolte. Touchez une parcelle dégagée pour choisir parmi les bâtiments de son quartier. Il y a quinze types au total.
+3. Dans l’académie, **Héros** permet de former puis choisir le chef de troupe. **Unités** permet de recruter des gardes, des arcanistes et des éclaireurs.
+4. Ouvrez **Marché** pour comparer Clairval et Cendrecime. Une vente au départ vous permet de gagner vos premiers écus. Les achats ou ventes arrivent par caravane au prix convenu.
+5. Dans **Expéditions**, choisissez **Engager le combat** avec un héros formé. L’ennemi annonce sa prochaine attaque. Choisissez une réponse à chaque tour. Une patrouille automatique reste disponible dans le même menu.
+6. Touchez le bois ou les herbes pour voir leur production et rejoindre la futaie ou la serre. **Suivre** ramène à la prochaine activité. À la réouverture du solo, **Voir le bilan** présente ce qui s’est produit pendant l’absence.
+7. En solo, ouvrez **Territoires** pour parcourir la carte hexagonale. **Vue d’ensemble** montre les régions éloignées. Les points dorés indiquent les cases accessibles depuis vos villes. Touchez le Bois des Lanternes, choisissez **Rattacher à Pandagart**, puis construisez une scierie. Un fortin au Col des Veilleurs peut couvrir la scierie voisine.
+8. Rattachez les Prés du Gué et construisez une **Maison du prévôt** pour fonder un bourg. Sa fiche indique sa population, ses réserves et sa spécialité. Envoyez des vivres quand les réserves baissent ou développez une ferme pour le bourg. Avec la spécialité **Recherche**, les habitants accélèrent la cartographie runique que vous financez à l’académie.
+
+En solo, les productions, les chantiers, les formations et les voyages rattrapent le temps écoulé à la réouverture. Un combat tactique reprend au dernier ordre enregistré. Les coûts et durées actuels servent aux essais. Le plan et les premiers chiffres de progression figurent dans la [feuille de route](docs/roadmap/2026-11-30-pandagart.md).
+
+## Héberger deux cités sur le Mac mini
+
+Copiez le projet Godot sur le Mac mini et ouvrez un terminal dans son dossier. Choisissez deux codes distincts d’au moins six caractères et attribuez-en un à chaque cité. Avec Godot installé dans Applications, lancez le serveur avec les deux variables ci-dessous.
+
+```bash
+export PANDAGART_CITE_1='remplacer-par-votre-premier-code'
+export PANDAGART_CITE_2='remplacer-par-votre-second-code'
+/Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --serve
+```
+
+Quand le terminal indique « vallée prête », laissez-le ouvert. Sur chaque appareil connecté au même réseau domestique, ouvrez **Territoires → Jouer à deux**, choisissez **Cité 1** ou **Cité 2** et renseignez l’adresse IP locale du Mac et le code associé. Le serveur écoute sur le port UDP 24422. Les sauvegardes du serveur se trouvent dans le sous-dossier `vallee` des données utilisateur Godot du Mac mini. **Votre vallée** affiche la présence et le niveau d’académie de l’alliée. Les avant-postes et leur propriétaire apparaissent sur la même carte pour les deux joueurs. Le marché avec les cités du jeu et les combats indépendants restent jouables. Le commerce direct et les expéditions communes sont les deux prochains jalons.
+
+Le parcours a été testé avec trois processus séparés sur Windows, dont deux clients utilisant le formulaire du jeu. L’essai sur le Mac mini et les deux iPhone reste à faire. [Serveur Godot sans interface](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_dedicated_servers.html)
+
+## Explorer la ville de démonstration
+
+Lancez `build/Pandagart.exe -- --ville-finie` sur Windows ou ajoutez `?ville=finie` à l’adresse du jeu dans Safari. La partie de test s’ouvre en vue d’ensemble, avec l’académie au niveau 5 et un bâtiment sur chaque parcelle. Les actions de la démonstration se réinitialisent à la prochaine ouverture. Les autres parties gardent leurs propres sauvegardes.
+
+## Essai dans Safari depuis Windows
+
+Installez le modèle d’export Web pour votre version de Godot, puis exportez le préréglage **Web** vers `build/web/index.html`. Dans PowerShell, lancez l’aperçu en indiquant l’adresse Wi‑Fi ou Ethernet du PC.
+
+```powershell
+py -3 tools/serve_web_preview.py --bind ADRESSE_IP_DU_PC
+```
+
+Ouvrez ensuite `http://ADRESSE_IP_DU_PC:8765/` dans Safari sur l’iPhone connecté au même Wi‑Fi. L’aperçu HTTP sert au test du solo et utilise le pilote audio silencieux. Pour une application web installée avec cache hors ligne, servez l’export standard en HTTPS. Les sauvegardes du navigateur sont liées à l’adresse utilisée. La vallée à deux utilise encore ENet et requiert un client natif. [Guide de l’export Web Godot](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html)
+
+## Essai natif sur iPhone
+
+Ouvrez le projet sur le Mac mini avec Godot standard et Xcode. Installez les modèles d’export correspondant à Godot, créez un préréglage iOS dans **Projet → Exporter**, puis renseignez l’identifiant de l’équipe et de l’app. Exportez le projet Xcode. Dans Xcode, sélectionnez le compte et l’iPhone dans les réglages de signature et lancez **Run**. L’interface a été vérifiée en portrait sur Windows. La compilation et l’installation sur un iPhone restent à vérifier sur le Mac.
+
+Pour la vallée à deux, renseignez aussi `NSLocalNetworkUsageDescription` dans le projet Xcode exporté, par exemple « Pandagart se connecte au Mac mini pour rejoindre votre vallée privée. » Au premier essai, acceptez l’accès au réseau local sur chaque iPhone. [Guide d’export iOS de Godot](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html) · [Accès au réseau local sur iOS](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
+
+## Vérifier
+
+```text
+godot --headless --path . --editor --import
+godot --headless --path . --script res://tests/world_test.gd
+godot --headless --path . --script res://tests/city_progress_test.gd
+godot --headless --path . --script res://tests/territory_test.gd
+godot --headless --path . --script res://tests/strategy_test.gd
+godot --headless --path . --script res://tests/combat_test.gd
+godot --headless --path . --script res://tests/game_test.gd
+godot --headless --path . --script res://tests/valley_session_test.gd
+godot --headless --path . --script res://tools/economy_audit.gd
+```
+
+Le test d’interface peut aussi s’exécuter en mode graphique avec un chemin de sortie après `--`. Il capture la vue portrait. Les licences des polices sont dans `assets/`. La licence de Godot et celle de ses composants accompagnent l’exécutable dans `build/`.

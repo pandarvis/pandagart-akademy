@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="108" viewBox="0 0 80 72">
+  <defs>
+    <linearGradient id="pierre" x2="0" y2="1">
+      <stop stop-color="#f2dcae"/><stop offset="1" stop-color="#b68b66"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="42" cy="62" rx="31" ry="6" fill="#101c26" opacity=".37"/>
+  <path fill="#446763" d="M8 54 42 43 73 52 73 58 45 68 8 60Z"/>
+  <path fill="#73928a" d="m8 54 34-11 31 9-28 10Z"/>
+  <path fill="#92735c" d="m28 29 18-10 16 7v27L45 60l-17-5Z"/>
+  <path fill="url(#pierre)" d="M26 30 45 35v25l-19-5Z"/>
+  <path fill="#baa080" d="M45 34 62 26v27l-17 7Z"/>
+  <path fill="#405271" d="m25 30 11-20 29 17-19 10Z"/>
+  <path fill="#6e8aa6" d="M25 30 36 10l11 27Z"/>
+  <path fill="#f1c17d" d="M36 12V5l12 2-5 2 4 3Z"/>
+  <path fill="#b38d68" d="m12 38 10-4 10 5v17l-10 4-10-4Z"/>
+  <path fill="#e0bd91" d="m12 38 10 4v18l-10-4Z"/>
+  <path fill="#526988" d="m9 39 12-19 13 22-12 5Z"/>
+  <path fill="#89a4ba" d="m9 39 12-19 1 27Z"/>
+  <path fill="#a37e65" d="m55 39 8-5 8 5v15l-8 4-8-4Z"/>
+  <path fill="#d5b893" d="m55 39 8 4v15l-8-4Z"/>
+  <path fill="#526988" d="m53 39 10-17 10 18-10 5Z"/>
+  <path fill="#809bb3" d="m53 39 10-17v23Z"/>
+  <path fill="#5d4c55" d="m33 57 .1-9c0-4 6.8-3.5 6.8 2v9Z"/>
+  <path fill="#fff0a7" d="m16 49 3 1v5l-3-1Zm18-12 3 1v5l-3-1Zm15 3 4-2v5l-4 2Zm9 7 3 1v4l-3-1Z"/>
+</svg>
