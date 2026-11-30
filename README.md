@@ -62,6 +62,7 @@ godot --headless --path . --script res://tests/strategy_test.gd
 godot --headless --path . --script res://tests/combat_test.gd
 godot --headless --path . --script res://tests/game_test.gd
 godot --headless --path . --script res://tests/valley_session_test.gd
+godot --headless --path . --script res://tests/army_test.gd
 godot --headless --path . --script res://tools/economy_audit.gd
 ```
 

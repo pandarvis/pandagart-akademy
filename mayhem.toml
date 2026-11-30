@@ -1,0 +1,20 @@
+# Réglages Mayhem de ce projet.
+#
+# [verify] commands : les commandes qui prouvent que le projet marche.
+# Mayhem ne fusionne jamais un travail qu'il n'a pas vérifié.
+# Godot 4.7.1 mono (winget) sur ce PC ; la première commande construit le cache .godot
+# d'un clone neuf, puis chaque suite headless renvoie un code non nul en cas d'échec.
+# tests/valley_client_test.gd est un client manuel (il demande des arguments) : pas ici.
+# Ajoute ici chaque nouvelle suite tests/<suite>_test.gd.
+
+[verify]
+commands = [
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --import",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/world_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/city_progress_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/territory_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/strategy_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/combat_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/game_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/valley_session_test.gd"
+]
