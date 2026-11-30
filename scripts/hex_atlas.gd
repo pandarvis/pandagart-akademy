@@ -160,9 +160,8 @@ func _sync_labels() -> void:
 	var names := {}
 	for id in _data.get("kingdoms", {}):
 		names[id] = _data["kingdoms"][id]["name"]
-	for player: Dictionary in _data.get("seats", {}).values():
-		var capital: String = player["capital"]
-		names[capital] = _data["cities"][capital]["name"]
+	for id in _data.get("cities", {}):
+		names[id] = _data["cities"][id]["name"]
 	for id in _labels.keys():
 		if not names.has(id):
 			var marker: Button = _labels[id]
@@ -234,12 +233,16 @@ func _refresh() -> void:
 	for id in _labels:
 		var marker: Button = _labels[id]
 		var point := screen_for_cell(id)
-		marker.visible = (_zoom >= 0.41 and point.x >= 16 and point.x <= size.x - 16
+		var bourg: bool = _data["cities"].has(id) and not _is_capital(id)
+		var threshold := 0.47 if bourg else 0.41
+		marker.visible = (_zoom >= threshold and point.x >= 16 and point.x <= size.x - 16
 			and point.y >= 147 and point.y <= size.y - 130)
 		if marker.visible:
 			marker.size = marker.get_combined_minimum_size()
 			var position_x := clampf(point.x - marker.size.x * 0.5, 4, maxf(4, size.x - marker.size.x - 4))
 			var lane := 9.0 if _is_capital(id) else -54.0 - 37.0 * _zoom
+			if bourg:
+				lane = 8.0
 			marker.position = Vector2(position_x, point.y + lane).round()
 	queue_redraw()
 	camera_changed.emit(is_camera_offset())
@@ -303,7 +306,7 @@ func _draw() -> void:
 		_draw_orders(_data["seats"][seat], visible, line, tint)
 	draw_set_transform(Vector2.ZERO)
 	_draw_deposits(cells, ownership, cities)
-	_draw_titles(cities)
+	_draw_titles()
 
 
 func _draw_deposits(cells: Array[Vector2i], ownership: Dictionary, cities: Dictionary) -> void:
@@ -504,7 +507,7 @@ func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line:
 
 
 
-func _draw_titles(cities: Dictionary) -> void:
+func _draw_titles() -> void:
 	if _zoom < 0.23:
 		for region in REGIONS:
 			var point := _screen(_position(region[0]))
@@ -518,23 +521,18 @@ func _draw_titles(cities: Dictionary) -> void:
 	for id in _labels:
 		var marker: Button = _labels[id]
 		if marker.visible:
-			var color := Color("#ffedc8") if _is_capital(id) else Color("#f3dcea")
-			if _data["seats"].has("2"):
-				color = _owner_color(id) if _is_capital(id) else KINGDOM_TINT
+			var color := Color("#f3dcea")
+			if _data["cities"].has(id):
+				color = Color("#ffedc8") if _is_capital(id) else Color("#f9e9d1")
+				if _data["seats"].has("2"):
+					color = _owner_color(id)
+			elif _data["seats"].has("2"):
+				color = KINGDOM_TINT
 			_draw_name(marker.text, marker.get_rect().get_center(), color)
-	if _zoom < 0.47:
-		return
-	for id in cities:
-		if _is_capital(id):
-			continue
-		var target := screen_for_cell(id) + Vector2(0, 30)
-		if not Rect2(Vector2(12, 148), size - Vector2(24, 242)).has_point(target):
-			continue
-		_draw_name(cities[id]["name"], target, _owner_color(id) if _data["seats"].has("2") else Color("#f9e9d1"))
 
 
 func _draw_name(caption: String, target: Vector2, color: Color) -> void:
-	var width := minf(160, Ui.SANS.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14)
+	var width := minf(size.x - 8.0, Ui.SANS.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14)
 	var origin := Vector2(clampf(target.x - width * 0.5, 3.0, maxf(3.0, size.x - width - 3.0)), target.y - 11)
 	draw_style_box(_nameplate, Rect2(origin, Vector2(width, 22)))
 	draw_string(Ui.SANS, origin + Vector2(0, 15), caption, HORIZONTAL_ALIGNMENT_CENTER, width, 13, color)

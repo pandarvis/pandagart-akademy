@@ -51,7 +51,9 @@ var _remote_feedback := ""
 var _order_failed := false
 var _ally_summary: Dictionary = {}
 var _remote_territory: Dictionary = {}
+var _valley_renames: Array[Dictionary] = []
 var _atlas_selected := ""
+var _atlas_cell_only := false
 
 var _frame: MarginContainer
 var _stage: Control
@@ -129,6 +131,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not _built or _background:
 		return
+	if _territory_panel.settlement_open() and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		_territory_panel.fit_keyboard(DisplayServer.virtual_keyboard_get_height())
 	_clock += delta
 	if _clock < (1.0 if _remote_play else 0.5):
 		return
@@ -297,6 +301,7 @@ func _leave_valley() -> void:
 	_valley.leave()
 	_ally_summary.clear()
 	_remote_territory.clear()
+	_valley_renames.clear()
 	_atlas_selected = ""
 	_valley_code = ""
 	_valley_panel = false
@@ -318,6 +323,8 @@ func _leave_valley() -> void:
 
 func _valley_status_changed() -> void:
 	if _built:
+		if _valley.state != "connected":
+			_territory_panel.finish_rename(false)
 		_render(true)
 
 
@@ -325,12 +332,14 @@ func _receive_valley(response: Dictionary) -> void:
 	var data: Dictionary = _valley.snapshot
 	var result: Dictionary = response["order"]
 	var first := not _remote_play
-	var viewing_territory := view == "territoires" or (view == "cité" and _inspect_visible
+	var viewing_territory := view in ["territoires", "chronique"] or (view == "cité" and _inspect_visible
 		and selected_site == "academie" and academy_mode == "recherche")
 	var redraw := first or not result.is_empty() or (_valley_panel and _ally_summary != _valley.neighbor)
 	redraw = redraw or (viewing_territory and _territory_changed(_valley.territory_map))
 	for key in ["levels", "lots", "lot_levels", "jobs", "rivals", "chronicle"]:
 		redraw = redraw or world.get(key) != data.get(key)
+	if _territory_panel.settlement_open():
+		redraw = redraw or world.worker_assignments() != data.get("worker_assignments")
 	var previous_strategy := world.strategy_data.duplicate()
 	previous_strategy.erase("battle")
 	var incoming: Variant = data.get("strategy")
@@ -349,6 +358,8 @@ func _receive_valley(response: Dictionary) -> void:
 		_render(true)
 		return
 	_ally_summary = _valley.neighbor.duplicate()
+	if not first:
+		_note_valley_renames(_valley.territory_map, target.now)
 	# Keep the last received map visible if the transport clears its snapshot on disconnect.
 	_remote_territory = _valley.territory_map.duplicate()
 	target.bind_deposit_map(_remote_territory, str(_valley_seat))
@@ -369,10 +380,22 @@ func _receive_valley(response: Dictionary) -> void:
 		if not result.is_empty():
 			_order_failed = not result.get("ok", false)
 			_feedback = result.get("message", "Cet ordre n’est plus disponible." if _order_failed else _remote_feedback)
+			_territory_panel.finish_rename(not _order_failed)
 		if redraw:
 			_render(true)
 		else:
 			_update_live()
+
+
+func _note_valley_renames(atlas: Dictionary, timestamp: int) -> void:
+	var previous: Dictionary = _remote_territory.get("cities", {})
+	for id in atlas["cities"]:
+		var current: String = atlas["cities"][id]["name"]
+		if previous.has(id) and previous[id]["name"] != current:
+			_valley_renames.push_front({"title": "Ville renommée",
+				"detail": "La ville s’appelle désormais %s." % current, "at": timestamp})
+	if _valley_renames.size() > World.MAX_LOG:
+		_valley_renames.resize(World.MAX_LOG)
 
 
 func _territory_changed(atlas: Dictionary) -> bool:
@@ -547,6 +570,7 @@ func _build_shell() -> void:
 		nav.add_child(button)
 		button.pressed.connect(_select_view.bind(id))
 		_tab_buttons[id] = button
+	_territory_panel.mount_settlement()
 
 
 func _build_resource_bar(parent: Container) -> void:
@@ -690,8 +714,14 @@ func _render(keep_scroll: bool) -> void:
 	_live_updates.clear()
 	_update_stage()
 
+	var settlement := ""
+	if view == "territoires" and not _atlas_cell_only and not _valley_panel and _resource_open.is_empty():
+		if _territory_map()["cities"].has(_atlas_selected):
+			settlement = _atlas_selected
+	_territory_panel.present_settlement(settlement, keep_scroll)
+	_frame.visible = settlement.is_empty()
 	_sheet.present(not _resource_open.is_empty() or (view == "cité" and _inspect_visible)
-		or (view == "territoires" and (_valley_panel or not _atlas_selected.is_empty()))
+		or (view == "territoires" and settlement.is_empty() and (_valley_panel or not _atlas_selected.is_empty()))
 		or view in ["marché", "expéditions", "chronique"])
 	if _sheet.visible:
 		if _options != null:
@@ -825,7 +855,7 @@ func _update_stage() -> void:
 		_stage.add_child(paper)
 		return
 
-	_add_marker(map, "pandagart", "Pandagart", false, Callable())
+	_add_marker(map, "pandagart", _capital_name(), false, Callable())
 	if view == "marché":
 		for id in World.FACTIONS:
 			var rank := "%s · %s" % [World.FACTIONS[id]["city"], int(world.rivals[id]["level"])]
@@ -1126,10 +1156,16 @@ func _territory_seat() -> String:
 	return str(_valley_seat) if _remote_play else "1"
 
 
+func _capital_name() -> String:
+	var atlas := _territory_map()
+	return atlas["cities"][atlas["seats"][_territory_seat()]["capital"]]["name"]
+
+
 func _choose_atlas_location(id: String) -> void:
 	if _valley_panel:
 		return
 	_atlas_selected = id
+	_atlas_cell_only = false
 	_feedback = ""
 	_render(false)
 
@@ -1138,6 +1174,7 @@ func _open_deposit_cell(id: String) -> void:
 	_resource_open = ""
 	_valley_panel = false
 	_atlas_selected = id
+	_atlas_cell_only = true
 	_feedback = ""
 	if view == "territoires":
 		_render(false)
@@ -1188,7 +1225,7 @@ func _show_factions() -> void:
 		_options.add_child(pledge)
 		pledge.pressed.connect(_confirm_pledge.bind(id))
 	elif world.allegiance == id:
-		_options.add_child(Ui.label("L’émissaire a rejoint Pandagart.", 14, Ui.MOSS))
+		_options.add_child(Ui.label("L’émissaire a rejoint %s." % _capital_name(), 14, Ui.MOSS, false, true))
 	else:
 		_options.add_child(Ui.label("Vous avez prêté allégeance au " + World.FACTIONS[world.allegiance]["name"] + ".", 14, Ui.MUTED, false, true))
 
@@ -1206,7 +1243,7 @@ func _confirm_pledge(id: String) -> void:
 	dialog.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(dialog)
 	dialog.confirmed.connect(func() -> void:
-		_apply(["pledge", id], "Votre émissaire vous attend à Pandagart.")
+		_apply(["pledge", id], "Votre émissaire vous attend à %s." % _capital_name())
 		dialog.queue_free())
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup_centered(Vector2i(335, 155))
@@ -1235,7 +1272,7 @@ func _show_expeditions() -> void:
 
 
 func _show_journal() -> void:
-	_heading("Chronique", world.city_stage())
+	_heading("Chronique", "%s · %s" % [_capital_name(), world.city_stage()])
 	if not absence.is_empty():
 		var recap := Ui.panel(Ui.box(Color("#213934"), Color("#577a65"), 9, 12, 10))
 		_options.add_child(recap)
@@ -1249,7 +1286,11 @@ func _show_journal() -> void:
 		for event in absence["finished"] + absence["rivals"]:
 			receipt.add_child(Ui.label(event["title"] + " · " + event["detail"], 14, Ui.TEXT, false, true))
 		_options.add_child(Ui.rule())
-	for event in world.chronicle:
+	var events := world.chronicle
+	if not _valley_renames.is_empty():
+		events = _valley_renames + events
+		events.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] > b["at"])
+	for event in events:
 		var stamp := Time.get_datetime_dict_from_unix_time(int(event["at"]) + int(Time.get_time_zone_from_system()["bias"]) * 60)
 		var date := "%02d/%02d · %02d:%02d" % [stamp["day"], stamp["month"], stamp["hour"], stamp["minute"]]
 		var line := Ui.row(8)
@@ -1280,9 +1321,9 @@ func _heading(title: String, text: String) -> void:
 		headline.free()
 
 
-func _entry(title: String, note: String, symbol: String) -> VBoxContainer:
+func _entry(title: String, note: String, symbol: String, parent: VBoxContainer = null) -> VBoxContainer:
 	var entry := Ui.stack(5)
-	_options.add_child(entry)
+	(parent if parent != null else _options).add_child(entry)
 	var row := Ui.row(9)
 	entry.add_child(row)
 	var plaque := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 8, 7, 7))
@@ -1373,8 +1414,12 @@ func _resource_color(id: String) -> Color:
 
 func _apply(order: Array, feedback := "") -> void:
 	_order_failed = false
+	var territorial_order: bool = order[0] == "territoire"
+	var rename: bool = territorial_order and order[1] == "rename"
 	if _remote_play:
 		if _valley.send_order(order[0], order.slice(1)):
+			if rename:
+				_territory_panel.wait_for_rename()
 			_remote_feedback = feedback
 			_feedback = "Ordre envoyé à la vallée…"
 		else:
@@ -1389,10 +1434,14 @@ func _apply(order: Array, feedback := "") -> void:
 		return
 	var report := _advance_world(_timestamp())
 	_note_completion(report)
-	var territorial_order: bool = order[0] == "territoire"
 	var result := Territory.perform(world, order.slice(1)) if territorial_order else Actions.perform(world, order[0], order.slice(1))
 	_order_failed = not result.get("ok", false)
-	var pending_territory: bool = territorial_order and result.get("ok", false) and order[1] != "specialty"
+	if rename:
+		if not _order_failed:
+			world.record("territoire", "Ville renommée", result["message"])
+		_territory_panel.wait_for_rename()
+		_territory_panel.finish_rename(not _order_failed)
+	var pending_territory: bool = territorial_order and not _order_failed and order[1] not in ["specialty", "rename"]
 	_feedback = "" if pending_territory else result.get("message", feedback if result.get("ok", false) else "")
 	if result.get("ok", false) or not report["finished"].is_empty() or not report["rivals"].is_empty():
 		_save()
