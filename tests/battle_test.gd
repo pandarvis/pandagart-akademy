@@ -1,0 +1,254 @@
+extends SceneTree
+
+var battle: Script
+var failures := 0
+
+
+func _initialize() -> void:
+	if not ResourceLoader.exists("res://scripts/battle_engine.gd"):
+		_expect(false, "Le moteur de bataille est disponible")
+		quit(failures)
+		return
+	battle = load("res://scripts/battle_engine.gd")
+	if battle == null:
+		quit(1)
+		return
+	_test_initiative()
+	_test_damage()
+	_test_damage_carry()
+	_test_mortality()
+	_test_reinforcements()
+	_test_offline_and_save()
+	_test_hero_charge()
+	_test_hero_effects()
+	_test_end()
+	if failures == 0:
+		print("OK — initiative, dégâts, pertes, renforts, rattrapage, héros et bilan de bataille")
+	quit(failures)
+
+
+func _test_initiative() -> void:
+	var state: Dictionary = battle.begin(
+		_army("eclaireur", 1, {"morale": 0}), _army("garde", 1, {"morale": 0}))
+	battle.advance(state, 600)
+	_expect(_force(state, "attacker")["strikes"] == 4 and _force(state, "defender")["strikes"] == 2,
+		"L’initiative effective détermine la fréquence des frappes")
+
+	var attacker := _army("cendromancien", 1, {"hero": "givre", "morale": 0})
+	var defender := _army("garde", 1, {"morale": 0})
+	defender["fortifications"] = [{"flat": {"initiative": 9}}]
+	state = battle.begin(attacker, defender, "lande")
+	battle.advance(state, 510)
+	_expect(_force(state, "attacker")["strikes"] == 3 and _force(state, "defender")["strikes"] == 2,
+		"La passive de Givre, la lande et les fortifications modifient la cadence, et le gel annule une riposte")
+
+
+func _test_damage() -> void:
+	_expect(_arcanist_damage(100, 100) == 12.0,
+		"Deux arcanistes infligent 2 × 18 − 6 de bouclier − (16 + 2) de défense")
+	_expect(_arcanist_damage(50, 100) == 0.0, "Les dégâts négatifs sont ramenés à zéro")
+	_expect(_arcanist_damage(75, 100) == 3.0, "Le moral bas réduit l’attaque")
+	_expect(_arcanist_damage(100, 50) == 20.0,
+		"Le moral bas réduit la défense de la cible et laisse son bouclier à 6")
+
+
+func _test_damage_carry() -> void:
+	var state: Dictionary = battle.begin(
+		_army("arcaniste", 1, {"morale": 100}), _army("garde", 10, {"morale": 0}))
+	battle.advance(state, 650)
+	_expect(_force(state, "defender")["damage_carry"] == 30 * battle.STAT_SCALE
+		and battle.report(state)["forces"]["defender"]["survivors"] == 10,
+		"Les dégâts inférieurs aux PV d’une unité sont reportés sans créer de perte")
+	battle.advance(state, 220)
+	_expect(_force(state, "defender")["damage_carry"] == 6 * battle.STAT_SCALE
+		and battle.report(state)["forces"]["defender"]["survivors"] == 9,
+		"Le quatrième coup sort un garde et conserve les 6 PV excédentaires")
+
+	state = battle.begin(_army("arcaniste", 4, {"morale": 100}),
+		{"units": {"garde": 1, "arcaniste": 1}, "context": {"morale": 100}})
+	battle.advance(state, 220)
+	var sources: Dictionary = battle.report(state)["forces"]["defender"]["sources"]
+	_expect(sources["defender"]["survivors"] == {"arcaniste": 1}
+		and _force(state, "defender")["damage_carry"] == 19_500,
+		"Une frappe sur une armée mixte utilise les PV du type touché")
+
+	state = battle.begin(_army("arcaniste", 4, {"morale": 100, "weapons": [{"flat": {"attack": 2}}]}),
+		{"units": {"garde": 2, "arcaniste": 1}, "context": {"morale": 100}})
+	battle.advance(state, 220)
+	sources = battle.report(state)["forces"]["defender"]["sources"]
+	_expect(sources["defender"]["survivors"] == {"garde": 1, "arcaniste": 1}
+		and _force(state, "defender")["damage_carry"] == 25_667,
+		"Le reste des dégâts atteint le garde suivant avant de passer au type suivant")
+
+
+func _test_mortality() -> void:
+	var victim := _army("garde", 100)
+	var artillery := _artillery()
+	var state: Dictionary = battle.begin(artillery, victim)
+	battle.advance(state, 60)
+	_expect(battle.report(state)["forces"]["defender"]["dead"] == 33,
+		"Le défenseur touché perd 15 % + 18 points d’efficacité")
+	state = battle.begin(victim, artillery)
+	battle.advance(state, 60)
+	_expect(battle.report(state)["forces"]["attacker"]["dead"] == 48,
+		"L’agresseur touché perd 30 % + 18 points d’efficacité")
+	artillery["mortality_bonus"] = 100
+	state = battle.begin(artillery, victim)
+	battle.advance(state, 60)
+	_expect(battle.report(state)["forces"]["defender"]["dead"] == 100, "Mortalité plafonnée à 100 %")
+	artillery["mortality_bonus"] = 0
+	victim["infirmary_reduction"] = 50
+	state = battle.begin(artillery, victim)
+	battle.advance(state, 60)
+	_expect(battle.report(state)["forces"]["defender"]["dead"] == 0
+		and battle.report(state)["forces"]["defender"]["wounded"] == 100,
+		"L’infirmerie du défenseur réduit la mortalité jusqu’à 0 %")
+
+	var shooters := _army("arbaletrier_scories", 10, {
+		"hero": "ombre", "morale": 100, "weapons": [{"flat": {"attack": 1000}}]})
+	state = battle.begin(shooters, _army("garde", 100))
+	battle.advance(state, 200)
+	_expect(battle.report(state)["forces"]["defender"]["dead"] == 32,
+		"La passive d’Ombre ajoute 4 points aux 13 points d’efficacité des tireurs")
+
+
+func _test_reinforcements() -> void:
+	var defender := _army("garde", 1)
+	defender["owner"] = "ville"
+	defender["allies"] = ["allie"]
+	var state: Dictionary = battle.begin(_artillery(), defender)
+	battle.advance(state, 30)
+	_expect(battle.reinforce(state, "defender", "ville", {"garde": 2}), "Le propriétaire peut se renforcer")
+	_expect(battle.reinforce(state, "defender", "allie", {"garde": 3}), "L’allié peut envoyer des renforts")
+	_expect(not battle.reinforce(state, "defender", "intrus", {"garde": 99}), "Un tiers ne peut pas renforcer la défense")
+	_expect(not battle.reinforce(state, "defender", "allie", {"inconnu": 2, "garde": 1.5}),
+		"Seuls les combattants connus et les effectifs entiers sont admis")
+	var forces: Dictionary = battle.report(state)["forces"]
+	_expect(forces["defender"]["survivors"] == 6, "Les deux apports rejoignent l’effectif en cours de bataille")
+	battle.advance(state, 30)
+	var sources: Dictionary = battle.report(state)["forces"]["defender"]["sources"]
+	_expect(sources["allie"]["reinforcements"] == {"garde": 3} and sources["allie"]["dead"] == {"garde": 1}
+		and sources["allie"]["wounded"] == {"garde": 2}, "Les pertes des renforts conservent leur provenance")
+	_expect(sources["ville"]["reinforcements"] == {"garde": 2} and sources["ville"]["wounded"] == {"garde": 3},
+		"Les pertes du propriétaire sont comptées à part")
+
+	state = battle.begin(_army("eclaireur", 1, {"hero": "flamme", "morale": 0}),
+		_army("cerf_lanterne", 10, {"morale": 0, "weapons": [
+			{"conditions": {"unit": "arcaniste"}, "flat": {"hp": -12}},
+		]}))
+	battle.advance(state, 150)
+	battle.reinforce(state, "defender", "defender", {"arcaniste": 1})
+	battle.advance(state, 150)
+	_expect(battle.report(state)["forces"]["defender"]["survivors"] == 11
+		and _force(state, "defender")["damage_carry"] == 14 * battle.STAT_SCALE,
+		"Un coup à zéro dégât ne consomme pas le report après l’arrivée de renforts")
+
+
+func _test_offline_and_save() -> void:
+	var attacker := _army("eclaireur", 200, {"hero": "flamme", "morale": 0})
+	var defender := _army("cendromancien", 200, {"hero": "givre", "morale": 0})
+	var whole: Dictionary = battle.begin(attacker, defender, "lande", 1_800_000_000)
+	var stepped := whole.duplicate(true)
+	battle.advance(whole, 6 * 3600)
+	battle.advance(stepped, 0.125)
+	battle.advance(stepped, 146.875)
+	stepped = JSON.parse_string(JSON.stringify(stepped))
+	for step in range(692):
+		battle.advance(stepped, 31)
+	battle.advance(stepped, 1)
+	_expect(whole["status"] == "active" and _force(whole, "attacker")["hero_activations"] > 1
+		and battle.report(whole)["forces"]["defender"]["wounded"] > 0,
+		"Le rattrapage traverse des frappes, des actifs et des pertes sur six heures")
+	_expect(JSON.parse_string(JSON.stringify(whole)) == JSON.parse_string(JSON.stringify(stepped)),
+		"Six heures en une fois égalent les petits pas, y compris après reprise JSON")
+	_expect(battle.report(whole)["started_at"] == 1_800_000_000
+		and battle.report(whole)["duration_seconds"] == 21_600.0, "Le bilan conserve l’heure de début et la durée")
+
+
+func _test_hero_charge() -> void:
+	var state: Dictionary = battle.begin(
+		_army("eclaireur", 10, {"hero": "flamme", "morale": 0}), _army("artilleur", 20, {"morale": 0}))
+	battle.advance(state, 149.999)
+	_expect(_force(state, "attacker")["hero_activations"] == 0, "Un actif plein attend la première résolution")
+	battle.advance(state, 0.001)
+	_expect(_force(state, "attacker")["hero_activations"] == 1 and _force(state, "attacker")["hero_charge"] == 0
+		and _force(state, "defender")["damage_carry"] == 14 * battle.STAT_SCALE,
+		"Brasier se déclenche à la première frappe, ajoute 14 dégâts et vide la jauge")
+	battle.advance(state, 899.999)
+	_expect(_force(state, "attacker")["hero_activations"] == 1, "La jauge de Brasier se recharge en trois tours de base")
+	battle.advance(state, 0.001)
+	_expect(_force(state, "attacker")["hero_activations"] == 2, "L’actif se redéclenche à sa pleine recharge")
+
+
+func _test_hero_effects() -> void:
+	var state: Dictionary = battle.begin(
+		_army("arcaniste", 2, {"morale": 100}), _army("garde", 10, {"morale": 100, "hero": "runes"}))
+	battle.advance(state, 220)
+	_expect(_force(state, "defender")["barrier"] == 2 * battle.STAT_SCALE
+		and _force(state, "defender")["damage_carry"] == 0, "La passive et la barrière de Runes protègent dès le premier coup")
+	state = battle.begin(
+		_army("eclaireur", 3, {"morale": 100}), _army("cerf_lanterne", 10, {"morale": 100, "hero": "vie",
+			"weapons": [{"flat": {"initiative": -10}}]}))
+	battle.advance(state, 150)
+	_expect(_force(state, "defender")["damage_carry"] == 5 * battle.STAT_SCALE,
+		"Sève vive soigne 16 des 21 dégâts partiels avant la frappe suivante")
+	state = battle.begin(
+		_army("dragon_monte", 2, {"morale": 30, "hero": "constance"}), _army("artilleur", 10, {"morale": 100}))
+	battle.advance(state, 125)
+	_expect(_force(state, "defender")["damage_carry"] == 6400, "Ralliement ajoute 18 points de moral avant le calcul des dégâts")
+	state = battle.begin(
+		_army("dragon_monte", 2, {"morale": null, "hero": "constance"}), _army("artilleur", 10, {"morale": 100}))
+	battle.advance(state, 125)
+	_expect(_force(state, "defender")["damage_carry"] == 22 * battle.STAT_SCALE,
+		"Ralliement utilise le moral de base si le contexte ne donne pas un nombre")
+	state = battle.begin(
+		_army("arbaletrier_scories", 1, {"morale": 100, "hero": "ombre"}), _army("garde", 10, {"morale": 50}))
+	battle.advance(state, 200)
+	_expect(_force(state, "defender")["damage_carry"] == 7 * battle.STAT_SCALE,
+		"L’actif d’Ombre traverse le bouclier et laisse la défense s’appliquer")
+
+
+func _test_end() -> void:
+	var state: Dictionary = battle.begin(_artillery(), _army("garde", 2))
+	battle.reinforce(state, "defender", "defender", {"garde": 3})
+	battle.advance(state, 3600)
+	var summary: Dictionary = battle.report(state)
+	_expect(summary["status"] == "finished" and summary["winner"] == "attacker"
+		and summary["duration_seconds"] == 60.0, "La bataille s’arrête à la frappe décisive")
+	for role in summary["forces"]:
+		var force: Dictionary = summary["forces"][role]
+		_expect(force["dead"] + force["wounded"] + force["survivors"] == force["initial"] + force["reinforcements"],
+			"Le bilan de %s conserve chaque combattant engagé" % role)
+	battle.advance(state, 300)
+	_expect(not battle.reinforce(state, "defender", "defender", {"garde": 1}) and battle.report(state) == summary,
+		"La bataille terminée ignore la reprise du temps et les renforts")
+	state = battle.begin(_artillery(), _artillery())
+	battle.advance(state, 60)
+	_expect(state["status"] == "finished" and state["winner"] == "", "Deux frappes simultanées peuvent éliminer les deux camps")
+	state = battle.begin(_artillery(), _army("garde", 2, {"weapons": [{"flat": {"hp": -99}}]}))
+	_expect(state["winner"] == "attacker" and state["elapsed_ms"] == 0, "Un camp sans combattant valide perd dès le début")
+
+
+func _army(unit: String, count: int, context: Dictionary = {}) -> Dictionary:
+	return {"units": {unit: count}, "context": context}
+
+
+func _artillery() -> Dictionary:
+	return _army("artilleur", 100, {"weapons": [{"flat": {"attack": 1000, "initiative": 44}}]})
+
+
+func _force(state: Dictionary, role: String) -> Dictionary:
+	return state["forces"][role]
+
+
+func _arcanist_damage(morale: int, target_morale: int) -> float:
+	var state: Dictionary = battle.begin(
+		_army("arcaniste", 2, {"morale": morale}), _army("garde", 10, {"morale": target_morale}))
+	battle.advance(state, 220)
+	return float(_force(state, "defender")["damage_carry"]) / battle.STAT_SCALE
+
+
+func _expect(condition: bool, message: String) -> void:
+	if not condition:
+		failures += 1
+		printerr("ÉCHEC — " + message)
