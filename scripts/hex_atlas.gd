@@ -44,6 +44,7 @@ var _nameplate: StyleBoxFlat
 var _data: Dictionary = {}
 var _claimable: Dictionary = {}
 var _protected: Dictionary = {}
+var _caravan_destinations: Dictionary = {}
 var _selected := ""
 var _seat := "1"
 var _stamp := -1
@@ -102,6 +103,16 @@ func sync(atlas: Dictionary, seat: String, selected: String) -> void:
 		if is_node_ready():
 			_sync_labels()
 		_refresh()
+
+
+func sync_caravans(routes: Array) -> void:
+	var destinations := {}
+	for route: Dictionary in routes:
+		var id: String = route["destination"]
+		destinations[id] = true
+	if destinations != _caravan_destinations:
+		_caravan_destinations = destinations
+		queue_redraw()
 
 
 func _home_center() -> Vector2:
@@ -307,6 +318,15 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	_draw_deposits(cells, ownership, cities)
 	_draw_titles()
+	for id: String in _caravan_destinations:
+		if not cities.has(id):
+			continue
+		var coords := Map.coordinates(id)
+		var point := _surface(coords) if _zoom >= 0.23 else _position(coords)
+		var marker := _screen(point) + Vector2(18, 8)
+		draw_circle(marker, 10.0, Ui.HUD)
+		draw_arc(marker, 10.0, 0.0, TAU, 22, Ui.GOLD, 1.0, true)
+		draw_texture_rect(Ui.image("marché"), Rect2(marker - Vector2(7, 7), Vector2(14, 14)), false, Ui.GOLD)
 
 
 func _draw_deposits(cells: Array[Vector2i], ownership: Dictionary, cities: Dictionary) -> void:
