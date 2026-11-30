@@ -1,5 +1,5 @@
 extends RefCounted
-## The solo territorial economy advances on the save's clock between scheduled events.
+## Territorial orders and economy for a map with one or two player seats.
 
 const World = preload("res://scripts/world.gd")
 const Map = preload("res://scripts/territory_map.gd")
@@ -29,26 +29,134 @@ const BOURG_NAMES := {
 	"1:1": "Bourg du Gué", "0:1": "Bourg des Halles", "-1:1": "Bourg de la Source",
 	"2:1": "Bourg Lunaire", "-1:2": "Bourg des Granges",
 }
+const ORDER_ARITY := {"claim": 3, "build": 3, "upgrade": 2, "repair": 2, "specialty": 3, "supply": 2, "research": 1}
 
 
 static func prepare(world: World, at: int) -> Dictionary:
-	if world.strategy_data.get(KEY) is Dictionary:
-		return world.strategy_data[KEY]
-	var territory := {
-		"at": at, "population_at": at + POPULATION_STEP, "claims": {}, "work": {}, "supplies": {},
-		"research": {}, "surveyed": false,
-		"cities": {Map.ORIGIN: _settlement("Pandagart", 24, 68.0)},
-		"tiles": {Map.ORIGIN: _plot(Map.ORIGIN, "academie", 1), "0:1": _plot(Map.ORIGIN, "ferme", 1)},
-	}
+	return _view(map_state(world, at), "1")
+
+
+static func new_map(at: int, with_ally := false) -> Dictionary:
+	var atlas := {"seats": {}, "tiles": {}, "cities": {}, "kingdoms": {}}
+	for id in Map.KINGDOMS:
+		atlas["kingdoms"][id] = {"id": Map.KINGDOMS[id][0], "name": Map.KINGDOMS[id][1]}
+	for seat in (["1", "2"] if with_ally else ["1"]):
+		var start: Array = Map.CAPITALS[seat]
+		var capital: String = start[0]
+		atlas["seats"][seat] = {"capital": capital, "at": at, "population_at": at + POPULATION_STEP,
+			"claims": {}, "work": {}, "supplies": {}, "research": {}, "surveyed": false}
+		atlas["cities"][capital] = _settlement(start[1], 24, 68.0, seat)
+		atlas["tiles"][capital] = _plot(capital, "academie", 1)
+		atlas["tiles"][start[2]] = _plot(capital, "ferme", 1)
+	return atlas
+
+
+static func valid_map(atlas: Variant, seats: Array) -> bool:
+	if not atlas is Dictionary:
+		return false
+	for key in ["seats", "cities", "tiles", "kingdoms"]:
+		if not atlas.get(key) is Dictionary:
+			return false
+	if atlas["seats"].size() != seats.size():
+		return false
+	for city_id in atlas["cities"]:
+		var settlement: Variant = atlas["cities"][city_id]
+		if not Map.valid(city_id) or not settlement is Dictionary or settlement.get("seat") not in seats:
+			return false
+		if not settlement.get("name") is String or not SPECIALTIES.has(settlement.get("specialty")):
+			return false
+		if not World.valid_number(settlement.get("population")) or not World.valid_number(settlement.get("food")):
+			return false
+	for id in atlas["tiles"]:
+		var plot: Variant = atlas["tiles"][id]
+		if not Map.valid(id) or not plot is Dictionary or not atlas["cities"].has(plot.get("city")):
+			return false
+		if not plot.get("building") is String or not World.valid_number(plot.get("level")):
+			return false
+		if plot.has("raid_at") and not World.valid_number(plot["raid_at"]):
+			return false
+	for city_id in atlas["cities"]:
+		if atlas["tiles"].get(city_id, {}).get("city") != city_id:
+			return false
+	for id in atlas["kingdoms"]:
+		var kingdom: Variant = atlas["kingdoms"][id]
+		if not Map.valid(id) or atlas["tiles"].has(id) or not kingdom is Dictionary:
+			return false
+		if not kingdom.get("id") is String or not kingdom.get("name") is String:
+			return false
+	var pending := {}
+	for seat in seats:
+		var data: Variant = atlas["seats"].get(seat)
+		if not data is Dictionary or atlas["cities"].get(data.get("capital"), {}).get("seat") != seat:
+			return false
+		if not World.valid_number(data.get("at")) or not World.valid_number(data.get("population_at")):
+			return false
+		if int(data["population_at"]) <= int(data["at"]) or not data.get("surveyed") is bool:
+			return false
+		for queue in ["claims", "work", "supplies", "research"]:
+			if not data.get(queue) is Dictionary:
+				return false
+		for city_id in data["claims"]:
+			var claim: Variant = data["claims"][city_id]
+			if atlas["cities"].get(city_id, {}).get("seat") != seat or not _valid_order(claim, "remaining"):
+				return false
+			var target: String = claim["tile"]
+			if pending.has(target) or atlas["tiles"].has(target) or atlas["kingdoms"].has(target):
+				return false
+			pending[target] = true
+		for city_id in data["work"]:
+			var job: Variant = data["work"][city_id]
+			if atlas["cities"].get(city_id, {}).get("seat") != seat or not _valid_order(job, "end"):
+				return false
+			if atlas["tiles"].get(job["tile"], {}).get("city") != city_id or not BUILDINGS.has(job.get("kind")):
+				return false
+			if job.get("action") not in ["build", "upgrade", "repair"]:
+				return false
+		for id in data["supplies"]:
+			var job: Variant = data["supplies"][id]
+			if atlas["cities"].get(id, {}).get("seat") != seat or not _valid_order(job, "end") or job["tile"] != id:
+				return false
+		if not data["research"].is_empty() and not _valid_order(data["research"], "remaining"):
+			return false
+	return true
+
+
+static func _valid_order(order: Variant, progress: String) -> bool:
+	return order is Dictionary and order.get("tile") is String and Map.valid(order["tile"]) \
+		and World.valid_number(order.get("start")) and World.valid_number(order.get(progress))
+
+
+static func map_state(world: World, at := -1) -> Dictionary:
+	var saved: Variant = world.strategy_data.get(KEY)
+	if saved is Dictionary and saved.has("seats"):
+		return saved
+	var atlas := new_map(world.now if at < 0 else at)
+	world.strategy_data[KEY] = atlas
+	if saved is Dictionary:
+		# Keep existing solo hex saves playable, including work in progress.
+		for key in ["at", "population_at", "claims", "work", "supplies", "research", "surveyed"]:
+			atlas["seats"]["1"][key] = saved[key]
+		atlas["tiles"] = saved["tiles"]
+		atlas["cities"] = saved["cities"]
+		for settlement: Dictionary in atlas["cities"].values():
+			settlement["seat"] = "1"
+		return atlas
 	var previous: Variant = world.strategy_data.get("frontier")
 	var legacy: Dictionary = previous["claims"] if previous is Dictionary and previous.get("claims") is Dictionary else {}
 	for old_id in legacy:
 		if Map.LEGACY_OUTPOSTS.has(old_id) and legacy[old_id] is Dictionary and legacy[old_id].get("owner") == "1":
 			var id: String = Map.LEGACY_OUTPOSTS[old_id]
-			if not territory["tiles"].has(id):
-				territory["tiles"][id] = _plot(Map.ORIGIN)
-	world.strategy_data[KEY] = territory
-	return territory
+			if not atlas["tiles"].has(id):
+				atlas["tiles"][id] = _plot(Map.ORIGIN)
+	return atlas
+
+
+static func _view(atlas: Dictionary, seat: String) -> Dictionary:
+	var data: Dictionary = atlas["seats"][seat].duplicate()
+	data["seat"] = seat
+	for key in ["tiles", "cities", "kingdoms"]:
+		data[key] = atlas[key]
+	return data
 
 
 static func state(world: World) -> Dictionary:
@@ -64,26 +172,34 @@ static func city(world: World, id: String) -> Dictionary:
 
 
 static func claim_sources(world: World, id: String) -> Array[String]:
+	return _claim_sources(state(world), id)
+
+
+static func _claim_sources(data: Dictionary, id: String) -> Array[String]:
 	var choices: Array[String] = []
-	if not Map.valid(id) or Map.KINGDOMS.has(id) or not tile(world, id).is_empty() or Map.terrain(Map.coordinates(id)) == "eau":
+	if not Map.valid(id) or data["kingdoms"].has(id) or data["tiles"].has(id) or Map.terrain(Map.coordinates(id)) == "eau":
 		return choices
 	var point := Map.coordinates(id)
 	for step: Vector2i in Map.NEIGHBORS:
-		var owner: String = tile(world, Map.key(point + step)).get("city", "")
-		if not owner.is_empty() and owner not in choices:
+		var owner: String = data["tiles"].get(Map.key(point + step), {}).get("city", "")
+		if _owns_city(data, owner) and owner not in choices:
 			choices.append(owner)
 	return choices
 
 
 static func pressure(world: World, city_id: String, id: String, academy := 0) -> float:
-	var settlement := city(world, city_id)
+	return _pressure(state(world), world, city_id, id, academy)
+
+
+static func _pressure(data: Dictionary, world: World, city_id: String, id: String, academy: int) -> float:
+	var settlement: Dictionary = data["cities"].get(city_id, {})
 	if settlement.is_empty():
 		return 0.0
-	var rank := _city_level(world, city_id, academy)
+	var rank := _city_level(data, world, city_id, academy)
 	var value := 0.64 + float(settlement["population"]) * 0.015 + rank * 0.14
 	var target := Map.coordinates(id)
 	for step: Vector2i in Map.NEIGHBORS:
-		var neighbor := tile(world, Map.key(target + step))
+		var neighbor: Dictionary = data["tiles"].get(Map.key(target + step), {})
 		if neighbor.get("city") == city_id and not neighbor.get("damaged", false):
 			var building: String = neighbor.get("building", "")
 			if BUILDINGS.has(building) and building != "prevot":
@@ -97,16 +213,19 @@ static func claim_effort(id: String) -> float:
 
 
 static func is_protected(world: World, id: String) -> bool:
-	return _nearby_building(world, id, "fortin")
+	return _nearby_building(state(world), id, "fortin")
 
 
 static func has_watch(world: World, id: String) -> bool:
-	return _nearby_building(world, id, "guet")
+	return _nearby_building(state(world), id, "guet")
 
 
 static func build_options(world: World, id: String) -> Array[String]:
+	return _build_options(state(world)["tiles"].get(id, {}), id)
+
+
+static func _build_options(existing: Dictionary, id: String) -> Array[String]:
 	var options: Array[String] = []
-	var existing := tile(world, id)
 	if existing.is_empty() or not String(existing["building"]).is_empty():
 		return options
 	var terrain := Map.terrain(Map.coordinates(id))
@@ -117,13 +236,17 @@ static func build_options(world: World, id: String) -> Array[String]:
 
 
 static func building_price(world: World, action: String, id: String, kind := "") -> Dictionary:
+	return _building_price(tile(world, id), action, kind)
+
+
+static func _building_price(existing: Dictionary, action: String, kind: String) -> Dictionary:
 	if action != "build":
-		kind = tile(world, id).get("building", "")
+		kind = existing.get("building", "")
 	var building: Dictionary = BUILDINGS.get(kind, {})
 	if building.is_empty():
 		return {}
 	var price: Dictionary = building["price"].duplicate()
-	var level := int(tile(world, id).get("level", 0))
+	var level := int(existing.get("level", 0))
 	var factor := 0.55 if action == "repair" else (pow(1.65, level) if action == "upgrade" else 1.0)
 	for resource in price:
 		price[resource] = ceili(float(price[resource]) * factor)
@@ -133,19 +256,27 @@ static func building_price(world: World, action: String, id: String, kind := "")
 
 
 static func building_duration(world: World, action: String, id: String, kind := "") -> int:
-	var target := kind if action == "build" else String(tile(world, id).get("building", ""))
+	return _building_duration(tile(world, id), action, kind)
+
+
+static func _building_duration(existing: Dictionary, action: String, kind: String) -> int:
+	var target := kind if action == "build" else String(existing.get("building", ""))
 	var seconds := int(BUILDINGS.get(target, {}).get("seconds", 0))
 	match action:
 		"repair": return ceili(seconds * 0.65)
-		"upgrade": return ceili(seconds * pow(1.4, int(tile(world, id).get("level", 0))))
+		"upgrade": return ceili(seconds * pow(1.4, int(existing.get("level", 0))))
 	return seconds
 
 
 static func building_blocker(world: World, action: String, id: String) -> String:
-	var existing := tile(world, id)
+	return _building_blocker(state(world), world, action, id)
+
+
+static func _building_blocker(data: Dictionary, world: World, action: String, id: String) -> String:
+	var existing: Dictionary = data["tiles"].get(id, {})
 	if existing.is_empty():
 		return "Rattachez d’abord la case à une ville."
-	if state(world)["work"].has(existing["city"]):
+	if data["work"].has(existing["city"]):
 		return "Un chantier territorial est déjà en cours pour cette ville."
 	if action == "upgrade":
 		if existing.get("damaged", false):
@@ -154,7 +285,7 @@ static func building_blocker(world: World, action: String, id: String) -> String
 			return "Niveau 5 atteint."
 		var maximum := world.building_level("academie")
 		if existing["building"] != "prevot":
-			maximum = mini(maximum, _city_level(world, existing["city"], 0))
+			maximum = mini(maximum, _city_level(data, world, existing["city"], 0))
 		if int(existing["level"]) >= maximum:
 			return "Améliorez d’abord le centre de la ville."
 	return ""
@@ -177,77 +308,104 @@ static func base_research_rate() -> float:
 
 
 static func research_rate(world: World) -> float:
+	return _research_rate(state(world))
+
+
+static func _research_rate(data: Dictionary) -> float:
 	var result := base_research_rate()
-	for settlement: Dictionary in state(world)["cities"].values():
-		if settlement["specialty"] == "recherche":
+	for settlement: Dictionary in data["cities"].values():
+		if settlement["seat"] == data["seat"] and settlement["specialty"] == "recherche":
 			result += 0.045 * int(settlement["population"])
 	return result
 
 
 static func perform(world: World, order: Array) -> Dictionary:
-	var data := state(world)
-	if order.is_empty():
+	return perform_on_map(world, map_state(world), "1", order)
+
+
+static func perform_on_map(world: World, atlas: Dictionary, seat: String, order: Array) -> Dictionary:
+	if not atlas["seats"].has(seat):
+		return _failure("Ce siège ne dispose pas d’une cité.")
+	if order.is_empty() or not order[0] is String or not ORDER_ARITY.has(order[0]):
 		return _failure("Action inconnue.")
 	var action: String = order[0]
-	var id := String(order[1]) if order.size() > 1 else Map.ORIGIN
+	if order.size() != ORDER_ARITY[action]:
+		return _failure("Nombre de paramètres invalide pour cet ordre territorial.")
+	for argument in order:
+		if not argument is String or argument.length() > 32:
+			return _failure("Paramètre territorial invalide.")
+	var data := _view(atlas, seat)
+	var capital: String = data["capital"]
+	var id: String = order[1] if order.size() > 1 else capital
 	if not Map.valid(id):
 		return _failure("Case inconnue.")
+	if data["kingdoms"].has(id):
+		return _failure("Cette case est occupée par un royaume de la vallée.")
+	var existing: Dictionary = data["tiles"].get(id, {})
+	if action != "claim" and not existing.is_empty() and not _owns_city(data, existing["city"]):
+		return _failure("Cette case relève d’une autre cité.")
 	match action:
 		"claim":
-			if order.size() != 3 or order[2] not in claim_sources(world, id):
-				return _failure("La case doit être neutre et toucher le territoire de la ville.")
 			var city_id: String = order[2]
+			if not _owns_city(data, city_id):
+				return _failure("Cette ville ne relève pas de votre siège.")
+			if city_id not in _claim_sources(data, id):
+				return _failure("La case doit être neutre et toucher le territoire de la ville.")
 			if data["claims"].has(city_id):
 				return _failure("Cette ville étend déjà sa frontière.")
-			for other: Dictionary in data["claims"].values():
-				if other["tile"] == id:
-					return _failure("Une de vos villes vise déjà cette case.")
+			for player: Dictionary in atlas["seats"].values():
+				for other: Dictionary in player["claims"].values():
+					if other["tile"] == id:
+						return _failure("Une ville vise déjà cette case.")
 			data["claims"][city_id] = {"tile": id, "start": world.now, "remaining": claim_effort(id)}
 			return _success("La ville étend son influence vers cette case.")
 		"build", "upgrade", "repair":
-			var existing := tile(world, id)
-			var blocker := building_blocker(world, action, id)
+			var blocker := _building_blocker(data, world, action, id)
 			if not blocker.is_empty():
 				return _failure(blocker)
-			var kind := String(order[2]) if action == "build" and order.size() == 3 else String(existing["building"])
-			if action == "build" and kind not in build_options(world, id):
+			var kind: String = order[2] if action == "build" else existing["building"]
+			if action == "build" and kind not in _build_options(existing, id):
 				return _failure("Ce bâtiment a besoin d’un autre emplacement.")
 			if not BUILDINGS.has(kind) or (action == "repair" and not existing.get("damaged", false)):
 				return _failure("Aucun chantier possible ici.")
-			if not world.spend(building_price(world, action, id, kind)):
+			if not world.spend(_building_price(existing, action, kind)):
 				return _failure("Les ressources à la capitale sont insuffisantes.")
 			data["work"][existing["city"]] = {"tile": id, "kind": kind, "action": action,
-				"start": world.now, "end": world.now + building_duration(world, action, id, kind)}
+				"start": world.now, "end": world.now + _building_duration(existing, action, kind)}
 			return _success("Le chantier extérieur est lancé.")
 		"specialty":
-			if order.size() != 3 or id == Map.ORIGIN or not data["cities"].has(id) or not SPECIALTIES.has(order[2]):
+			if id == capital or not _owns_city(data, id) or not SPECIALTIES.has(order[2]):
 				return _failure("Cette spécialité est réservée aux bourgs.")
 			data["cities"][id]["specialty"] = order[2]
 			return _success("Le prévôt réorganise le travail du bourg.")
 		"supply":
-			if id == Map.ORIGIN or not data["cities"].has(id) or data["supplies"].has(id):
+			if id == capital or not _owns_city(data, id) or data["supplies"].has(id):
 				return _failure("Un ravitaillement est déjà prévu ou la destination est inconnue.")
-			if float(data["cities"][Map.ORIGIN]["food"]) < SUPPLY_AMOUNT:
+			if float(data["cities"][capital]["food"]) < SUPPLY_AMOUNT:
 				return _failure("Le grenier de la capitale manque de vivres.")
-			data["cities"][Map.ORIGIN]["food"] -= SUPPLY_AMOUNT
-			var duration := 68 + Map.distance(Map.coordinates(id)) * 9
+			data["cities"][capital]["food"] -= SUPPLY_AMOUNT
+			var duration := 68 + Map.distance(Map.coordinates(id), Map.coordinates(capital)) * 9
 			if data["surveyed"]:
 				duration = ceili(duration * 0.8)
 			duration = ceili(duration * maxf(0.64, 1.0 - 0.08 * world.building_level("ecurie")))
 			data["supplies"][id] = {"tile": id, "start": world.now, "end": world.now + duration}
-			return _success("Une caravane de vivres a quitté Pandagart.")
+			return _success("Une caravane de vivres a quitté %s." % data["cities"][capital]["name"])
 		"research":
 			if data["surveyed"] or not data["research"].is_empty():
 				return _failure("Cette étude est déjà engagée.")
 			if not world.spend(RESEARCH_PRICE):
 				return _failure("Il manque des ressources pour l’étude.")
-			data["research"] = {"tile": Map.ORIGIN, "start": world.now, "remaining": RESEARCH_EFFORT}
+			atlas["seats"][seat]["research"] = {"tile": capital, "start": world.now, "remaining": RESEARCH_EFFORT}
 			return _success("La cartographie runique est à l’étude.")
 	return _failure("Action inconnue.")
 
 
 static func advance(world: World, timestamp: int) -> Array[Dictionary]:
-	var data := state(world)
+	return advance_on_map(world, map_state(world), "1", timestamp)
+
+
+static func advance_on_map(world: World, atlas: Dictionary, seat: String, timestamp: int) -> Array[Dictionary]:
+	var data := _view(atlas, seat)
 	var events: Array[Dictionary] = []
 	var current := int(data["at"])
 	if timestamp <= current:
@@ -273,7 +431,7 @@ static func advance(world: World, timestamp: int) -> Array[Dictionary]:
 		var rates := {}
 		for city_id in data["claims"]:
 			var claim: Dictionary = data["claims"][city_id]
-			var pace := pressure(world, city_id, claim["tile"], academy)
+			var pace := _pressure(data, world, city_id, claim["tile"], academy)
 			rates[city_id] = pace
 			next = mini(next, _estimate(current, claim["remaining"], pace))
 		for queue in ["work", "supplies"]:
@@ -281,10 +439,10 @@ static func advance(world: World, timestamp: int) -> Array[Dictionary]:
 				next = mini(next, int(job["end"]))
 		for existing: Dictionary in data["tiles"].values():
 			var raid_at := int(existing.get("raid_at", 0))
-			if raid_at > 0:
+			if raid_at > 0 and _owns_city(data, existing["city"]):
 				next = mini(next, raid_at)
 		var study: Dictionary = data["research"]
-		var study_rate := research_rate(world) if not study.is_empty() else 0.0
+		var study_rate := _research_rate(data) if not study.is_empty() else 0.0
 		if study_rate > 0.0:
 			next = mini(next, _estimate(current, study["remaining"], study_rate))
 
@@ -303,11 +461,14 @@ static func advance(world: World, timestamp: int) -> Array[Dictionary]:
 		if study_rate > 0.0:
 			study["remaining"] -= seconds * study_rate
 		current = next
-		_finish_orders(world, data, current, events)
+		_finish_orders(data, current, events)
 		if current >= int(data["population_at"]):
 			_change_population(data, _economy(data, academy, granary), current, events)
 			data["population_at"] = current + POPULATION_STEP
-	data["at"] = current
+	var player: Dictionary = atlas["seats"][seat]
+	player["at"] = current
+	for key in ["population_at", "research", "surveyed"]:
+		player[key] = data[key]
 	world.resources["bois"] += total_wood
 	world.resources["pierre"] += total_stone
 	return events
@@ -334,7 +495,7 @@ static func _activity(job: Dictionary, end: int, title: String) -> Dictionary:
 	return {"category": "territoires", "id": job["tile"], "title": title, "start": job["start"], "end": end}
 
 
-static func _finish_orders(world: World, data: Dictionary, current: int, events: Array[Dictionary]) -> void:
+static func _finish_orders(data: Dictionary, current: int, events: Array[Dictionary]) -> void:
 	for city_id in data["claims"].keys():
 		var claim: Dictionary = data["claims"][city_id]
 		if float(claim["remaining"]) <= 0.00001:
@@ -352,13 +513,13 @@ static func _finish_orders(world: World, data: Dictionary, current: int, events:
 			var settlement: Dictionary = data["cities"][id]
 			var cap := _food_capacity(int(data["tiles"][id]["level"]))
 			settlement["food"] = minf(float(settlement["food"]) + SUPPLY_AMOUNT, cap)
-			events.append(_event("Caravane arrivée · " + String(settlement["name"]), "Vivres livrés depuis Pandagart.", current))
+			events.append(_event("Caravane arrivée · " + String(settlement["name"]), "Vivres livrés depuis %s." % data["cities"][data["capital"]]["name"], current))
 			data["supplies"].erase(id)
 	for id in data["tiles"]:
 		var existing: Dictionary = data["tiles"][id]
-		if int(existing.get("raid_at", 0)) > 0 and int(existing["raid_at"]) <= current:
+		if int(existing.get("raid_at", 0)) > 0 and int(existing["raid_at"]) <= current and _owns_city(data, existing["city"]):
 			existing.erase("raid_at")
-			if is_protected(world, id):
+			if _nearby_building(data, id, "fortin"):
 				events.append(_event("Raid repoussé · " + Map.title(id), "Le fortin a protégé l’exploitation.", current))
 			elif existing.get("damaged", false):
 				var repair: Dictionary = data["work"].get(existing["city"], {})
@@ -387,7 +548,7 @@ static func _finish_building(data: Dictionary, city_id: String, job: Dictionary,
 			existing["level"] = 1
 			if kind == "prevot":
 				existing["city"] = id
-				data["cities"][id] = _settlement(BOURG_NAMES.get(id, "Bourg de " + Map.title(id)), 12, 150.0)
+				data["cities"][id] = _settlement(BOURG_NAMES.get(id, "Bourg de " + Map.title(id)), 12, 150.0, data["seat"])
 				events.append(_event("Bourg fondé · " + String(data["cities"][id]["name"]), "Le prévôt peut diriger sa propre expansion.", current))
 				return
 			if id in Map.RAID_SITES and kind in ["scierie", "ferme", "carriere"]:
@@ -405,6 +566,8 @@ static func _finish_building(data: Dictionary, city_id: String, job: Dictionary,
 static func _change_population(data: Dictionary, economy: Dictionary, current: int, events: Array[Dictionary]) -> void:
 	for id in data["cities"]:
 		var settlement: Dictionary = data["cities"][id]
+		if settlement["seat"] != data["seat"]:
+			continue
 		var rates: Dictionary = economy[id]
 		var population := int(settlement["population"])
 		var hungry := float(settlement["food"]) <= 0.00001 and float(rates["balance"]) < 0.0
@@ -424,19 +587,22 @@ static func _economy(data: Dictionary, academy: int, granary: int) -> Dictionary
 	var economy := {}
 	for id in data["cities"]:
 		var settlement: Dictionary = data["cities"][id]
-		var rank := maxi(1, academy) if id == Map.ORIGIN else int(data["tiles"][id]["level"])
+		if settlement["seat"] != data["seat"]:
+			continue
+		var capital: bool = id == data["capital"]
+		var rank := maxi(1, academy) if capital else int(data["tiles"][id]["level"])
 		var population := int(settlement["population"])
-		var food_produced := 10.0 if id == Map.ORIGIN else 3.2
+		var food_produced := 10.0 if capital else 3.2
 		if settlement["specialty"] == "vivres":
 			food_produced += 5.0 + Map.quality(Map.coordinates(id)) * 3.0
-		var jobs_factor := clampf(population / (22.0 if id == Map.ORIGIN else 12.0), 0.0, 1.45)
+		var jobs_factor := clampf(population / (22.0 if capital else 12.0), 0.0, 1.45)
 		economy[id] = {"made": food_produced * jobs_factor, "used": population * 0.92, "jobs": jobs_factor,
-			"bois": 0.0, "pierre": 0.0, "housing": (26 if id == Map.ORIGIN else 12) + 12 * rank,
-			"capacity": _food_capacity(rank) + (34.0 + 27.0 * granary if id == Map.ORIGIN else 0.0)}
+			"bois": 0.0, "pierre": 0.0, "housing": (26 if capital else 12) + 12 * rank,
+			"capacity": _food_capacity(rank) + (34.0 + 27.0 * granary if capital else 0.0)}
 	for id in data["tiles"]:
 		var existing: Dictionary = data["tiles"][id]
 		var building: String = existing["building"]
-		if building not in ["ferme", "scierie", "carriere"] or existing.get("damaged", false):
+		if not economy.has(existing["city"]) or building not in ["ferme", "scierie", "carriere"] or existing.get("damaged", false):
 			continue
 		var flow: Dictionary = economy[existing["city"]]
 		var specialty: String = data["cities"][existing["city"]]["specialty"]
@@ -455,20 +621,24 @@ static func _food_capacity(rank: int) -> float:
 	return 144.0 + rank * 36.0
 
 
-static func _city_level(world: World, id: String, academy: int) -> int:
-	if id == Map.ORIGIN:
+static func _owns_city(data: Dictionary, id: String) -> bool:
+	return data["cities"].get(id, {}).get("seat") == data["seat"]
+
+
+static func _city_level(data: Dictionary, world: World, id: String, academy: int) -> int:
+	if id == data["capital"]:
 		return academy if academy > 0 else world.building_level("academie")
-	return int(tile(world, id).get("level", 1))
+	return int(data["tiles"].get(id, {}).get("level", 1))
 
 
-static func _nearby_building(world: World, id: String, kind: String) -> bool:
-	var existing := tile(world, id)
+static func _nearby_building(data: Dictionary, id: String, kind: String) -> bool:
+	var existing: Dictionary = data["tiles"].get(id, {})
 	if existing.is_empty():
 		return false
 	var owner: String = existing["city"]
 	var position := Map.coordinates(id)
 	for step: Vector2i in [Vector2i.ZERO] + Map.NEIGHBORS:
-		var neighbor := tile(world, Map.key(position + step))
+		var neighbor: Dictionary = data["tiles"].get(Map.key(position + step), {})
 		if neighbor.get("city") == owner and neighbor.get("building") == kind and not neighbor.get("damaged", false):
 			return true
 	return false
@@ -482,8 +652,8 @@ static func _plot(city_id: String, kind := "", level := 0) -> Dictionary:
 	return {"city": city_id, "building": kind, "level": level}
 
 
-static func _settlement(name: String, population: int, food_stock: float) -> Dictionary:
-	return {"name": name, "population": population, "food": food_stock, "specialty": "equilibre", "hungry": false}
+static func _settlement(name: String, population: int, food_stock: float, seat: String) -> Dictionary:
+	return {"name": name, "seat": seat, "population": population, "food": food_stock, "specialty": "equilibre", "hungry": false}
 
 
 static func _event(title: String, detail: String, at: int) -> Dictionary:

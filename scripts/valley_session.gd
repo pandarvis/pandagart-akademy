@@ -9,15 +9,19 @@ const Store = preload("res://scripts/world_store.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Frontier = preload("res://scripts/frontier.gd")
+const Territory = preload("res://scripts/territory.gd")
 const PORT := 24422
-const PROTOCOL := 2
+const PROTOCOL := 3
 const HANDSHAKE_MS := 7500
+const SAVE_FILE := "carte-vallee.json"
+const SAVE_VERSION := 1
 
 var state := "idle"
 var message := ""
 var snapshot: Dictionary = {}
 var neighbor: Dictionary = {}
 var frontier: Dictionary = {}
+var territory_map: Dictionary = {}
 var busy := false
 var _network: SceneMultiplayer
 var _peer: ENetMultiplayerPeer
@@ -26,9 +30,9 @@ var _codes := PackedStringArray()
 var _seats := {}
 var _waiting := {}
 var _worlds := {}
-var _stores := {}
-var _last_saved := {}
-var _frontier_path := ""
+var _pending_finished := {}
+var _last_saved := 0
+var _save_path := ""
 var _seat_requested := 0
 var _code_requested := ""
 var _deadline := 0
@@ -59,20 +63,15 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 	if result != OK:
 		return result
 	var now := _timestamp()
+	_save_path = folder.path_join(SAVE_FILE)
+	if not _load_state(folder, now):
+		peer.close()
+		return ERR_FILE_CORRUPT
 	for seat in [1, 2]:
-		var store := Store.new(folder.path_join("cite-%s" % seat))
-		var world: World = store.load_world(now)
+		var world: World = _worlds[seat]
 		Strategy.ensure(world)
-		Actions.advance(world, now)
-		if not store.save(world):
-			peer.close()
-			return ERR_CANT_CREATE
-		_worlds[seat] = world
-		_stores[seat] = store
-		_last_saved[seat] = world.now
-	_frontier_path = folder.path_join("territoires.json")
-	frontier = Frontier.load_state(_frontier_path, now)
-	if frontier.is_empty() or not Frontier.save_state(_frontier_path, frontier):
+		Actions.advance(world, now, territory_map, str(seat))
+	if DirAccess.make_dir_recursive_absolute(folder) != OK or not _save_state(now):
 		peer.close()
 		return ERR_CANT_CREATE
 	_codes = codes
@@ -80,6 +79,58 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 	_peer = peer
 	_network.multiplayer_peer = peer
 	return OK
+
+
+func _load_state(folder: String, now: int) -> bool:
+	_worlds.clear()
+	if not FileAccess.file_exists(_save_path):
+		for seat in [1, 2]:
+			var store := Store.new(folder.path_join("cite-%s" % seat))
+			var world: World = store.load_world(now)
+			if store.read_only:
+				return false
+			world.strategy_data.erase(Territory.KEY)
+			_worlds[seat] = world
+		frontier = Frontier.load_state(folder.path_join("territoires.json"), now)
+		territory_map = Territory.new_map(now, true)
+		return not frontier.is_empty()
+
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(_save_path))
+	if not data is Dictionary or data.get("version") != SAVE_VERSION or not data.get("worlds") is Dictionary:
+		return false
+	if not Territory.valid_map(data.get("map"), ["1", "2"]) or not Frontier.valid_state(data.get("frontier")):
+		return false
+	for seat in [1, 2]:
+		var saved: Variant = data["worlds"].get(str(seat))
+		var world := World.new(now)
+		if not saved is Dictionary or not world.restore(saved):
+			return false
+		world.strategy_data.erase(Territory.KEY)
+		_worlds[seat] = world
+	territory_map = data["map"]
+	frontier = data["frontier"]
+	return true
+
+
+func _save_state(now: int) -> bool:
+	var worlds := {}
+	for seat in [1, 2]:
+		worlds[str(seat)] = _worlds[seat].snapshot()
+	# Stage the whole valley together so a debit and its chantier survive as one update.
+	var staged := _save_path + ".next"
+	var file := FileAccess.open(staged, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify({"version": SAVE_VERSION, "map": territory_map,
+		"worlds": worlds, "frontier": frontier}, "", false, true))
+	file.flush()
+	var written := file.get_error() == OK
+	file.close()
+	if not written or DirAccess.rename_absolute(staged, _save_path) != OK:
+		DirAccess.remove_absolute(staged)
+		return false
+	_last_saved = now
+	return true
 
 
 func join(address: String, port: int, seat: int, code: String) -> void:
@@ -109,6 +160,7 @@ func leave() -> void:
 	snapshot.clear()
 	neighbor.clear()
 	frontier.clear()
+	territory_map.clear()
 	busy = false
 
 
@@ -145,6 +197,7 @@ func _peer_arrived(id: int) -> void:
 
 func _peer_left(id: int) -> void:
 	_waiting.erase(id)
+	_pending_finished.erase(_seats.get(id))
 	_seats.erase(id)
 
 
@@ -203,39 +256,51 @@ func _order(command: String, parameters: Array) -> void:
 	var seat: int = _seats[sender]
 	var world: World = _worlds[seat]
 	var report := _advance(seat)
-	var previous := world.snapshot().duplicate(true)
+	var previous := world.snapshot()
+	var previous_map := territory_map.duplicate(true) if command == "territoire" else {}
+	var previous_frontier := frontier.duplicate(true) if command == "claim" else {}
 	var result: Dictionary
-	if command in ["claim", "harvest"]:
+	if command == "territoire":
+		result = Territory.perform_on_map(world, territory_map, str(seat), parameters)
+	elif command in ["claim", "harvest"]:
 		if parameters.size() != 1 or not parameters[0] is String:
-			result = {"ok": false}
-		elif command == "claim":
-			var next := frontier.duplicate(true)
-			result = Frontier.perform(next, world, str(seat), command, parameters[0])
-			if result.get("ok", false):
-				if Frontier.save_state(_frontier_path, next):
-					frontier = next
-				else:
-					result = {"ok": false, "message": "Le serveur n’a pas pu enregistrer ce territoire."}
+			result = {"ok": false, "message": "Paramètre territorial invalide."}
 		else:
 			result = Frontier.perform(frontier, world, str(seat), command, parameters[0])
 	else:
 		result = Actions.perform(world, command, parameters)
-	if result.get("ok", false) and command != "claim":
-		if _stores[seat].save(world):
-			_last_saved[seat] = world.now
-		else:
-			world.restore(previous)
-			result = {"ok": false, "message": "Le serveur n’a pas pu enregistrer cet ordre."}
+	if result.get("ok", false) and not _save_state(world.now):
+		world.restore(previous)
+		if command == "territoire":
+			territory_map = previous_map
+		elif command == "claim":
+			frontier = previous_frontier
+		result = {"ok": false, "message": "Le serveur n’a pas pu enregistrer cet ordre."}
 	_send_snapshot(sender, report, result)
 
 
 func _advance(seat: int) -> Dictionary:
-	var world: World = _worlds[seat]
-	var report := Actions.advance(world, _timestamp())
-	if not report["finished"].is_empty() or world.now - int(_last_saved[seat]) >= 15:
-		if _stores[seat].save(world):
-			_last_saved[seat] = world.now
-	return report
+	var now := _timestamp()
+	var response := {}
+	var should_save := now - _last_saved >= 15
+	for player in [1, 2]:
+		var report := Actions.advance(_worlds[player], now, territory_map, str(player))
+		var finished: Array = report["finished"]
+		should_save = should_save or not finished.is_empty()
+		if player == seat:
+			var pending: Array = _pending_finished.get(player, [])
+			pending.append_array(finished)
+			report["finished"] = pending
+			_pending_finished.erase(player)
+			response = report
+		elif not finished.is_empty() and player in _seats.values():
+			# Deliver completions to their owner even when the ally advances the map first.
+			var pending: Array = _pending_finished.get(player, [])
+			pending.append_array(finished)
+			_pending_finished[player] = pending.slice(maxi(0, pending.size() - World.MAX_LOG))
+	if should_save:
+		_save_state(now)
+	return response
 
 
 func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void:
@@ -244,16 +309,17 @@ func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void
 	var world: World = _worlds[seat]
 	var neighbor_world: World = _worlds[other]
 	var summary := {"seat": other, "level": neighbor_world.building_level("academie"), "online": other in _seats.values()}
-	_deliver.rpc_id(sender, world.snapshot(), summary, frontier, report, result)
+	_deliver.rpc_id(sender, world.snapshot(), summary, frontier, territory_map, report, result)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _deliver(data: Dictionary, other: Dictionary, atlas: Dictionary, report: Dictionary, result: Dictionary) -> void:
+func _deliver(data: Dictionary, other: Dictionary, outposts: Dictionary, atlas: Dictionary, report: Dictionary, result: Dictionary) -> void:
 	if state not in ["connecting", "connected"]:
 		return
 	snapshot = data
 	neighbor = other
-	frontier = atlas
+	frontier = outposts
+	territory_map = atlas
 	if not result.is_empty():
 		busy = false
 	state = "connected"

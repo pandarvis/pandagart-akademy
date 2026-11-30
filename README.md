@@ -1,6 +1,6 @@
 # Pandagart Akademy
 
-Jeu de gestion d’une cité magique. Le solo est enregistré sur l’appareil. La vallée privée héberge deux cités alliées sur votre réseau, chacune avec sa propre sauvegarde côté serveur.
+Jeu de gestion d’une cité magique. Le solo est enregistré sur l’appareil. La vallée privée héberge deux cités alliées sur votre réseau, sur une carte hexagonale commune enregistrée côté serveur.
 
 ## Jouer sur Windows
 
@@ -28,6 +28,12 @@ export PANDAGART_CITE_2='remplacer-par-votre-second-code'
 ```
 
 Quand le terminal indique « vallée prête », laissez-le ouvert. Sur chaque appareil connecté au même réseau domestique, ouvrez **Territoires → Jouer à deux**, choisissez **Cité 1** ou **Cité 2** et renseignez l’adresse IP locale du Mac et le code associé. Le serveur écoute sur le port UDP 24422. Les sauvegardes du serveur se trouvent dans le sous-dossier `vallee` des données utilisateur Godot du Mac mini. **Votre vallée** affiche la présence et le niveau d’académie de l’alliée. Les avant-postes et leur propriétaire apparaissent sur la même carte pour les deux joueurs. Le marché avec les cités du jeu et les combats indépendants restent jouables. Le commerce direct et les expéditions communes sont les deux prochains jalons.
+
+Le fichier `carte-vallee.json` dans le dossier du serveur contient la carte hexagonale (`map`), les deux sauvegardes de cité (`worlds`) et le registre d’avant-postes utilisé par l’écran de vallée actuel (`frontier`). Une écriture enregistre ensemble les chantiers et les ressources engagées. En solo, la même structure de carte est enregistrée dans `strategy.territoires_hexagones`.
+
+La carte reçue dans `ValleySession.territory_map` expose `tiles` (cases contrôlées et bâtiments), `cities` (capitales et bourgs avec leur siège) et `kingdoms` (cités bots), indexés par coordonnées axiales `q:r`. `seats` est indexé par les chaînes `"1"` et `"2"`. Chaque siège a les champs `capital`, `at`, `population_at`, `claims`, `work`, `supplies`, `research` et `surveyed`. Le solo contient le siège `"1"`.
+
+Les clients envoient les ordres hexagonaux avec `send_order("territoire", paramètres)`. Les paramètres sont `["claim", case, ville_source]`, `["build", case, bâtiment]`, `["upgrade", case]`, `["repair", case]`, `["specialty", bourg, spécialité]`, `["supply", bourg]` ou `["research"]`. Le serveur déduit le siège de la connexion authentifiée. Le signal `updated` fournit le résultat dans `order` avec `ok` et `message`. La carte commune est reçue à la connexion, après un ordre et lors de `refresh()`.
 
 Le parcours a été testé avec trois processus séparés sur Windows, dont deux clients utilisant le formulaire du jeu. L’essai sur le Mac mini et les deux iPhone reste à faire. [Serveur Godot sans interface](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_dedicated_servers.html)
 
