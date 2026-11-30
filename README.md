@@ -79,6 +79,7 @@ godot --headless --path . --script res://tests/population_test.gd
 godot --headless --path . --script res://tests/research_test.gd
 godot --headless --path . --script res://tools/economy_audit.gd
 godot --headless --path . --script res://tests/deposit_test.gd
+godot --headless --path . --script res://tests/bourg_test.gd
 ```
 
 Le test d’interface peut aussi s’exécuter en mode graphique avec un chemin de sortie après `--`. Il capture la vue portrait. Les licences des polices sont dans `assets/`. La licence de Godot et celle de ses composants accompagnent l’exécutable dans `build/`.
