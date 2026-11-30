@@ -13,13 +13,40 @@ func _initialize() -> void:
 		quit(failures)
 		return
 	Territory = load("res://scripts/territory.gd")
+	_check_shared_format()
 	_check_frontier()
 	_check_damage()
 	_check_borough()
 	_check_legacy_and_clock()
+	_check_old_hex_save()
 	if failures == 0:
 		print("OK — cases, influence locale, chantier, fortin, bourgs et recherche hors ligne")
 	quit(failures)
+
+
+func _check_shared_format() -> void:
+	var world := World.new(START)
+	var atlas: Dictionary = Territory.map_state(world)
+	_expect(atlas["seats"].keys() == ["1"], "Une partie solo a un seul siège")
+	_expect(atlas["seats"]["1"]["capital"] == "0:0", "Le siège solo gouverne Pandagart")
+	_expect(atlas["kingdoms"].get("-3:0", {}).get("id") == "aube", "Clairval figure sur la carte solo")
+	_expect(Territory.perform(world, ["claim", "1:0", "0:0"])["ok"], "Le siège solo émet un ordre sur cette carte")
+	_expect(atlas["seats"]["1"]["claims"].has("0:0"), "Le rattachement solo est enregistré dans la carte commune")
+
+
+func _check_old_hex_save() -> void:
+	var saved := World.new(START).snapshot()
+	saved["strategy"]["territoires_hexagones"] = {
+		"at": START, "population_at": START + 3600, "claims": {}, "supplies": {},
+		"research": {}, "surveyed": false,
+		"work": {"0:0": {"tile": "1:0", "kind": "scierie", "action": "build", "start": START, "end": START + 40}},
+		"cities": {"0:0": {"name": "Pandagart", "population": 24, "food": 68.0, "specialty": "equilibre", "hungry": false}},
+		"tiles": {"0:0": {"city": "0:0", "building": "academie", "level": 1}, "1:0": {"city": "0:0", "building": "", "level": 0}},
+	}
+	var restored := World.new(START)
+	_expect(restored.restore(JSON.parse_string(JSON.stringify(saved))), "La sauvegarde solo hexagonale existante est lisible")
+	_tick(restored, 40)
+	_expect(Territory.tile(restored, "1:0").get("building") == "scierie", "L’ancien chantier reprend après le chargement")
 
 
 func _fixture() -> World:

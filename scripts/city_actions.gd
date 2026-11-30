@@ -4,21 +4,24 @@ extends RefCounted
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Combat = preload("res://scripts/combat.gd")
+const Territory = preload("res://scripts/territory.gd")
 const ARITY := {"upgrade": 1, "build": 2, "train_mage": 0, "pledge": 1, "patrol": 1,
 	"train_hero": 1, "select_hero": 1, "train_unit": 1, "trade": 4,
 	"start_battle": 1, "battle_order": 1, "end_battle": 0}
 
 
-static func advance(world: World, timestamp: int) -> Dictionary:
+static func advance(world: World, timestamp: int, atlas := {}, seat := "1") -> Dictionary:
 	var since := world.now
+	var before := world.resources.duplicate()
+	var events := Territory.advance_on_map(world, Territory.map_state(world) if atlas.is_empty() else atlas, seat, timestamp)
 	var report := world.advance_to(timestamp)
-	var before_deliveries := world.resources.duplicate()
-	var deliveries := Strategy.advance(world, since)
-	report["finished"].append_array(deliveries)
-	if not deliveries.is_empty():
-		for resource in World.RESOURCE_NAMES:
-			var received := floori(world.resources[resource]) - floori(before_deliveries[resource])
-			report["gains"][resource] = int(report["gains"].get(resource, 0)) + maxi(0, received)
+	report["finished"].append_array(Strategy.advance(world, since))
+	if not events.is_empty():
+		for event in events:
+			report["finished"].append(world.record(event["category"], event["title"], event["detail"], event["at"]))
+		report["finished"].sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] < b["at"])
+	for resource in World.RESOURCE_NAMES:
+		report["gains"][resource] = maxi(0, floori(world.resources[resource] + 0.000001) - floori(before[resource] + 0.000001))
 	return report
 
 

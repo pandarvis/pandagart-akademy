@@ -103,23 +103,15 @@ static func load_state(path: String, now: int) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return new_state(now)
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return data if valid_state(data) else {}
+
+
+static func valid_state(data: Variant) -> bool:
 	if not data is Dictionary or not World.valid_number(data.get("epoch")) or not data.get("claims") is Dictionary:
-		return {}
+		return false
 	for id in data["claims"]:
 		var claim: Variant = data["claims"][id]
 		if not SITES.has(id) or not claim is Dictionary or claim.get("owner") not in ["1", "2"] \
 				or not World.valid_number(claim.get("at")):
-			return {}
-	return data
-
-
-static func save_state(path: String, state: Dictionary) -> bool:
-	var staged := path + ".next"
-	var file := FileAccess.open(staged, FileAccess.WRITE)
-	if file == null:
-		return false
-	file.store_string(JSON.stringify(state))
-	file.flush()
-	var written := file.get_error() == OK
-	file.close()
-	return written and DirAccess.rename_absolute(staged, path) == OK
+			return false
+	return true

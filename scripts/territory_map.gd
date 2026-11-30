@@ -1,8 +1,12 @@
 extends RefCounted
-## Stable axial coordinates and terrain for the solo world.
+## Stable axial coordinates and terrain for the valley.
 
 const RADIUS := 42
 const ORIGIN := "0:0"
+const CAPITALS := {
+	"1": [ORIGIN, "Pandagart", "0:1"],
+	"2": ["2:2", "Lunargent", "2:3"],
+}
 const NEIGHBORS := [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1),
 	Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1)]
 const TERRAINS := {

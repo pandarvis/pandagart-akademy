@@ -179,16 +179,7 @@ func _catch_up() -> void:
 
 
 func _advance_world(timestamp: int) -> Dictionary:
-	var before := world.resources.duplicate()
-	var events := Territory.advance(world, timestamp)
-	var report := Actions.advance(world, timestamp)
-	if not events.is_empty():
-		for event in events:
-			report["finished"].append(world.record(event["category"], event["title"], event["detail"], event["at"]))
-		report["finished"].sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] < b["at"])
-	for resource in World.RESOURCE_NAMES:
-		report["gains"][resource] = maxi(0, floori(world.resources[resource] + 0.000001) - floori(before[resource] + 0.000001))
-	return report
+	return Actions.advance(world, timestamp)
 
 
 func _save() -> void:
