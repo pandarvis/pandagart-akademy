@@ -16,23 +16,25 @@ const FORTIFICATION_DEFENSE := {"fortin": 4.0, "guet": 2.0}
 ## kind (lair/bot) et defender (spécification Battle avec units, allies, etc.).
 ## L’armée suit la même spécification et peut préciser home_city.
 ## Le trajet s’arrête à la première case ennemie. Un ordre invalide renvoie {}.
-static func begin(origin: String, destination: String, army: Dictionary, tiles: Dictionary, started_at := 0) -> Dictionary:
-	return _begin(origin, destination, [army], tiles, started_at)
+static func begin(origin: String, destination: String, army: Dictionary, tiles: Dictionary, started_at := 0,
+		options := {}) -> Dictionary:
+	return _begin(origin, destination, [army], tiles, started_at, options)
 
 
 ## Les deux contingents partagent le point de rassemblement et le contexte
 ## de combat de l’armée de tête. Leurs effectifs restent attribués à chaque siège.
 ## Le trajet commun évite les cases ennemies jusqu’à l’objectif de l’expédition.
 static func begin_joint(origin: String, destination: String, lead: Dictionary, partner: Dictionary,
-		tiles: Dictionary, started_at := 0) -> Dictionary:
+		tiles: Dictionary, started_at := 0, options := {}) -> Dictionary:
 	if tiles.get(destination, {}).get("kind") not in ["lair", "bot"]:
 		return {}
 	if lead.get("owner", "") == partner.get("owner", ""):
 		return {}
-	return _begin(origin, destination, [lead, partner], tiles, started_at)
+	return _begin(origin, destination, [lead, partner], tiles, started_at, options)
 
 
-static func _begin(origin: String, destination: String, armies: Array, tiles: Dictionary, started_at: int) -> Dictionary:
+static func _begin(origin: String, destination: String, armies: Array, tiles: Dictionary, started_at: int,
+		options: Dictionary) -> Dictionary:
 	var friendly := []
 	for army in armies:
 		var owner: String = army.get("owner", "")
@@ -47,7 +49,8 @@ static func _begin(origin: String, destination: String, armies: Array, tiles: Di
 		if joint and id != destination and _hostile(tiles, id, friendly):
 			return 0
 		return March.tile_seconds(tiles, id)
-	var path := March.find_path(origin, destination, cost)
+	var supplied: Array = options.get("marches", [])
+	var path: Array = March.find_path(origin, destination, cost) if supplied.is_empty() else supplied[0]["path"]
 	if path.is_empty():
 		return {}
 	var target: String = path.back()
@@ -66,7 +69,8 @@ static func _begin(origin: String, destination: String, armies: Array, tiles: Di
 		var contingent: Dictionary = army.duplicate(true)
 		contingent["home_city"] = army.get("home_city", origin)
 		contingents.append(contingent)
-	var order := March.begin(path, contingents[0], cost, started_at * March.MS_PER_SECOND)
+	var order: Dictionary = March.begin(path, contingents[0], cost, started_at * March.MS_PER_SECOND) \
+		if supplied.is_empty() else supplied[0]
 	var defender := _defender(tiles, target) if _hostile(tiles, target, friendly) else {}
 	var state := {
 		"status": "marching", "started_at": started_at, "elapsed_ms": 0,
@@ -76,8 +80,15 @@ static func _begin(origin: String, destination: String, armies: Array, tiles: Di
 		"battle": {}, "unopposed_partner": {}, "reinforcements": [], "evacuation": {},
 		"result": {}, "retreats": [],
 	}
-	if order["status"] == "arrived":
-		_arrive(state)
+	if not supplied.is_empty():
+		state.erase("march")
+		state["marches"] = supplied
+		state["defer_arrival"] = true
+		state["battle_limit_ms"] = options["battle_limit_ms"]
+		state["battle_time_factor"] = options["battle_time_factor"]
+		state["siege_elapsed_ms"] = 0
+	if _outbound(state).all(func(trip: Dictionary) -> bool: return trip["status"] == "arrived"):
+		_reach_target(state)
 	return state
 
 
@@ -85,23 +96,74 @@ static func _begin(origin: String, destination: String, armies: Array, tiles: Di
 ## de leurs échéances. Le temps restant après la fin de la campagne est ignoré.
 static func advance(state: Dictionary, seconds: float) -> Dictionary:
 	var remaining := March.milliseconds(seconds)
-	while remaining > 0 and state.get("status", "finished") != "finished":
+	while remaining > 0 and state.get("status", "finished") not in ["finished", "arrived"]:
 		var spent := 0
 		match state["status"]:
 			"marching":
-				spent = March.advance_ms(state["march"], remaining)
+				for trip in _outbound(state):
+					spent = maxi(spent, March.advance_ms(trip, remaining))
 				_add_time(state, spent)
-				if state["march"]["status"] == "arrived":
-					_arrive(state)
+				if _outbound(state).all(func(trip: Dictionary) -> bool: return trip["status"] == "arrived"):
+					_reach_target(state)
 			"besieging":
 				spent = _advance_battle(state, remaining)
 			"retreating":
 				for retreat in state["retreats"]:
-					spent = maxi(spent, March.advance_ms(retreat, remaining))
+					if retreat["status"] == "waiting":
+						spent = remaining
+					else:
+						spent = maxi(spent, March.advance_ms(retreat, remaining))
 				_add_time(state, spent)
 				_update_return_status(state)
 		remaining -= spent
 	return state
+
+
+static func _outbound(state: Dictionary) -> Array:
+	return state["marches"] if state.has("marches") else [state["march"]]
+
+
+static func _reach_target(state: Dictionary) -> void:
+	if state.get("defer_arrival", false):
+		state["status"] = "arrived"
+	else:
+		_arrive(state)
+
+
+## Les garnisons et fortifications sont relues à l'arrivée, après la production.
+static func open_siege(state: Dictionary, tiles: Dictionary) -> void:
+	var target: String = state["target"]
+	state["tile"] = tiles[target].duplicate(true)
+	state["defender"] = _defender(tiles, target)
+	state["zone_tiles"] = _zone_tiles(tiles, target)
+	_arrive(state)
+
+
+static func recall(state: Dictionary, at_ms: int) -> void:
+	for trip: Dictionary in _outbound(state):
+		state["retreats"].append(March.return_from(trip, trip["army"], at_ms))
+	state["result"] = {"outcome": "recalled", "winner": "", "ownership_change": {}}
+	_update_return_status(state)
+
+
+## Première échéance pouvant modifier l'économie, les effectifs ou la position.
+static func next_event_ms(state: Dictionary, limit: int) -> int:
+	var next := limit
+	match state["status"]:
+		"marching", "retreating":
+			var trips: Array = _outbound(state) if state["status"] == "marching" else state["retreats"]
+			for trip: Dictionary in trips:
+				if trip["status"] == "marching":
+					next = mini(next, March.next_step_ms(trip))
+		"besieging":
+			var battle: Dictionary = state["battle"]
+			var before := _siege_elapsed(state)
+			var until_zone := ZONE_AFTER_SECONDS * March.MS_PER_SECOND + 1 - before
+			if until_zone > 0:
+				next = mini(next, until_zone)
+			next = _battle_step(state, next)
+			next = _elapse_battle(state, battle.duplicate(true), next)
+	return next
 
 
 static func attacked_tiles(state: Dictionary) -> Array:
@@ -111,7 +173,7 @@ static func attacked_tiles(state: Dictionary) -> Array:
 ## Strictement après 24 h de bataille active, malus de production chez le
 ## même propriétaire. La case assiégée elle-même figure dans attacked_tiles.
 static func zone_penalty(state: Dictionary) -> Dictionary:
-	if state.get("status") != "besieging" or state["battle"]["elapsed_ms"] <= ZONE_AFTER_SECONDS * March.MS_PER_SECOND:
+	if state.get("status") != "besieging" or _siege_elapsed(state) <= ZONE_AFTER_SECONDS * March.MS_PER_SECOND:
 		return {}
 	return {"tiles": state["zone_tiles"].duplicate(), "production_multiplier": ZONE_PRODUCTION_MULTIPLIER}
 
@@ -120,7 +182,8 @@ static func zone_penalty(state: Dictionary) -> Dictionary:
 ## Les frais ou retraits de troupes sont gérés par l’appelant. Le trajet est
 ## figé à l’envoi et évite les cases ennemies. Les renforts arrivés rejoignent
 ## une bataille encore active, après les frappes de la même milliseconde.
-static func send_reinforcement(state: Dictionary, origin: String, army: Dictionary, tiles: Dictionary) -> bool:
+static func send_reinforcement(state: Dictionary, origin: String, army: Dictionary, tiles: Dictionary,
+		trip := {}) -> bool:
 	if state.get("status") != "besieging":
 		return false
 	var force: Dictionary = state["battle"]["forces"]["defender"]
@@ -132,10 +195,12 @@ static func send_reinforcement(state: Dictionary, origin: String, army: Dictiona
 		if id != state["target"] and _hostile(tiles, id, friendly):
 			return 0
 		return March.tile_seconds(tiles, id)
-	var path := March.find_path(origin, state["target"], cost)
-	if path.is_empty():
-		return false
-	var order := March.begin(path, army, cost, _clock_ms(state))
+	var order := trip
+	if order.is_empty():
+		var path := March.find_path(origin, state["target"], cost)
+		if path.is_empty():
+			return false
+		order = March.begin(path, army, cost, _clock_ms(state))
 	state["reinforcements"].append({"status": "marching", "march": order})
 	_enroll_arrivals(state)
 	return true
@@ -164,6 +229,7 @@ static func battle_report(state: Dictionary) -> Dictionary:
 	if state.get("battle", {}).is_empty():
 		return {}
 	var report := Battle.report(state["battle"])
+	report["duration_seconds"] = float(_siege_elapsed(state)) / March.MS_PER_SECOND
 	if state["contingents"].size() > 1:
 		var sender: String = state["contingents"][1]["owner"]
 		var attacker: Dictionary = report["forces"]["attacker"]
@@ -213,19 +279,41 @@ static func _arrive(state: Dictionary) -> void:
 		_finish_battle(state)
 
 
-static func _advance_battle(state: Dictionary, limit: int) -> int:
+static func _battle_step(state: Dictionary, limit: int) -> int:
 	var step := limit
 	for reinforcement in state["reinforcements"]:
 		if reinforcement["status"] == "marching":
-			step = mini(step, March.remaining_ms(reinforcement["march"]))
+			step = mini(step, March.next_step_ms(reinforcement["march"]))
+	if state.has("battle_limit_ms"):
+		step = mini(step, int(state["battle_limit_ms"]) - _siege_elapsed(state))
+	return step
+
+
+static func _siege_elapsed(state: Dictionary) -> int:
+	return int(state.get("siege_elapsed_ms", state["battle"]["elapsed_ms"]))
+
+
+static func _elapse_battle(state: Dictionary, battle: Dictionary, step: int) -> int:
+	var before := _siege_elapsed(state)
+	var factor := int(state.get("battle_time_factor", 1))
+	@warning_ignore("integer_division")
+	var simulated_step := (before + step) / factor - int(battle["elapsed_ms"])
+	Battle.advance(battle, float(simulated_step) / March.MS_PER_SECOND)
+	return int(battle["elapsed_ms"]) * factor - before if battle["status"] == "finished" else step
+
+
+static func _advance_battle(state: Dictionary, limit: int) -> int:
+	var step := _battle_step(state, limit)
 	var battle: Dictionary = state["battle"]
-	var before := int(battle["elapsed_ms"])
-	Battle.advance(battle, float(step) / March.MS_PER_SECOND)
-	var spent := int(battle["elapsed_ms"]) - before
+	var spent := _elapse_battle(state, battle, step)
+	if state.has("siege_elapsed_ms"):
+		state["siege_elapsed_ms"] = int(state["siege_elapsed_ms"]) + spent
 	_add_time(state, spent)
 	for reinforcement in state["reinforcements"]:
 		if reinforcement["status"] == "marching":
 			March.advance_ms(reinforcement["march"], spent)
+	if state.has("battle_limit_ms") and _siege_elapsed(state) >= int(state["battle_limit_ms"]):
+		battle["status"] = "finished"
 	if battle["status"] == "finished":
 		_finish_battle(state)
 	else:
@@ -256,19 +344,21 @@ static func _finish_battle(state: Dictionary) -> void:
 				"tile": state["target"], "from_owner": owner, "from_city": state["tile"].get("city", owner),
 				"to_owner": lead["owner"], "to_city": lead["home_city"],
 			}
-	else:
-		if winner == "defender":
-			outcome = "rout"
+	elif winner == "defender":
+		outcome = "rout"
+	if winner != "attacker" or state.get("defer_arrival", false):
 		var sources: Dictionary = report["forces"]["attacker"]["sources"]
-		for contingent in state["contingents"]:
+		for i in state["contingents"].size():
+			var contingent: Dictionary = state["contingents"][i]
 			var source: Dictionary = sources.get(contingent["owner"], {})
 			var returning: Dictionary = contingent.duplicate(true)
 			returning["units"] = source.get("survivors", {})
 			returning["wounded"] = source.get("wounded", {})
-			if not returning["units"].is_empty() or not returning["wounded"].is_empty():
-				state["retreats"].append(March.return_from(state["march"], returning, _clock_ms(state)))
+			if state.get("defer_arrival", false) or not returning["units"].is_empty() or not returning["wounded"].is_empty():
+				var path: Dictionary = _outbound(state)[i] if state.has("marches") else state["march"]
+				state["retreats"].append(March.return_from(path, returning, _clock_ms(state)))
 	for reinforcement in state["reinforcements"]:
-		if reinforcement["status"] == "marching":
+		if reinforcement["status"] in ["marching", "blocked"]:
 			var order: Dictionary = reinforcement["march"]
 			state["retreats"].append(March.return_from(order, order["army"], _clock_ms(state)))
 			reinforcement["status"] = "recalled"
@@ -279,7 +369,7 @@ static func _finish_battle(state: Dictionary) -> void:
 static func _update_return_status(state: Dictionary) -> void:
 	state["status"] = "finished"
 	for retreat in state["retreats"]:
-		if retreat["status"] == "marching":
+		if retreat["status"] in ["marching", "waiting"]:
 			state["status"] = "retreating"
 			return
 

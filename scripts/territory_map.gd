@@ -152,6 +152,10 @@ static func deposit_output(id: String, plot: Dictionary, specialty: String, work
 	return {resource: mini(workers, deposit_slots(id, plot)) * float(site["richness"]) * bonus}
 
 
+static func production_multiplier(atlas: Dictionary, id: String) -> float:
+	return float(atlas.get("war_effects", {}).get(id, 1.0))
+
+
 static func title(id: String) -> String:
 	if KINGDOMS.has(id):
 		return KINGDOMS[id][1]

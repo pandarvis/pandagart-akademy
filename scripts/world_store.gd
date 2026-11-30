@@ -2,6 +2,8 @@ extends RefCounted
 
 const World = preload("res://scripts/world.gd")
 const TerritoryMigration = preload("res://scripts/territory_migration.gd")
+const WarMap = preload("res://scripts/war_map.gd")
+const TerritoryMap = preload("res://scripts/territory_map.gd")
 const SAVE_VERSION := 1
 const LOCK_EXPIRY := 60
 
@@ -57,6 +59,9 @@ func _read_disk(timestamp: int) -> Dictionary:
 			continue
 		var candidate := World.new(timestamp)
 		if not candidate.restore(data["world"]):
+			continue
+		var atlas: Variant = candidate.strategy_data.get(TerritoryMap.SOLO_KEY)
+		if atlas is Dictionary and atlas.has("wars") and not WarMap.valid_save(atlas):
 			continue
 		loaded_count += 1
 		if revision > result["revision"]:

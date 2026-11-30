@@ -4,21 +4,65 @@ extends RefCounted
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
+const WarMap = preload("res://scripts/war_map.gd")
 const ARITY := {"upgrade": 1, "build": 2, "train_mage": 0, "pledge": 1, "patrol": 1,
 	"train_hero": 1, "select_hero": 1, "train_unit": 1, "trade": 4,
 	"start_battle": 1, "battle_reinforce": 2, "end_battle": 0, "assign_worker": 1, "release_worker": 1}
 
 
 static func advance(world: World, timestamp: int, atlas := {}, seat := "1") -> Dictionary:
-	var since := world.now
-	var before := world.resources.duplicate()
-	var events: Array[Dictionary] = []
 	var map := Territory.map_state(world) if atlas.is_empty() else atlas
+	if map["seats"].size() == 1:
+		return advance_map({seat: world}, timestamp, map)[seat]
+	return _advance_seat(world, timestamp, map, seat)
+
+
+static func advance_map(worlds: Dictionary, timestamp: int, atlas: Dictionary) -> Dictionary:
+	var reports := {}
+	var before := {}
+	var events := {}
+	for seat: String in worlds:
+		Strategy.ensure(worlds[seat])
+		before[seat] = worlds[seat].resources.duplicate()
+		reports[seat] = {"seconds": 0, "gains": {}, "finished": [], "rivals": []}
+		events[seat] = []
+	var step_cities := func(at: int) -> void:
+		for seat: String in worlds:
+			var step := _advance_seat(worlds[seat], at, atlas, seat)
+			var report: Dictionary = reports[seat]
+			report["seconds"] += step["seconds"]
+			report["finished"].append_array(step["finished"])
+			report["rivals"].append_array(step["rivals"])
+	Territory.run_map_clock(atlas, worlds, timestamp, events, step_cities, _next_strategy_event.bind(worlds))
+	for seat: String in worlds:
+		var report: Dictionary = reports[seat]
+		report["finished"].append_array(events[seat])
+		report["finished"].sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] < b["at"])
+		for resource in worlds[seat].resources:
+			report["gains"][resource] = maxi(0, floori(worlds[seat].resources[resource] + 0.000001)
+				- floori(before[seat][resource] + 0.000001))
+	return reports
+
+
+static func _next_strategy_event(from: int, limit: int, worlds: Dictionary) -> int:
+	var next := limit
+	for world: World in worlds.values():
+		for queue in ["training", "shipments"]:
+			for job: Dictionary in world.strategy_data[queue]:
+				var at := int(job["due_at"])
+				if at > from:
+					next = mini(next, at)
+	return next
+
+
+static func _advance_seat(world: World, timestamp: int, atlas: Dictionary, seat: String) -> Dictionary:
+	var since := world.now
+	var events: Array[Dictionary] = []
 	var battle_end := Strategy.advance_battle(world, timestamp)
-	var report := Territory.advance_city(world, map, seat, battle_end if battle_end >= 0 else timestamp, events)
+	var report := Territory.advance_city(world, atlas, seat, battle_end if battle_end >= 0 else timestamp, events)
 	if battle_end >= 0:
 		report["finished"].append(Strategy.settle_battle(world))
-		var rest := Territory.advance_city(world, map, seat, timestamp, events)
+		var rest := Territory.advance_city(world, atlas, seat, timestamp, events)
 		report["seconds"] += rest["seconds"]
 		report["finished"].append_array(rest["finished"])
 		report["rivals"].append_array(rest["rivals"])
@@ -27,12 +71,12 @@ static func advance(world: World, timestamp: int, atlas := {}, seat := "1") -> D
 		for event in events:
 			report["finished"].append(world.record(event["category"], event["title"], event["detail"], event["at"]))
 	report["finished"].sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] < b["at"])
-	for resource in World.RESOURCE_NAMES:
-		report["gains"][resource] = maxi(0, floori(world.resources[resource] + 0.000001) - floori(before[resource] + 0.000001))
 	return report
 
 
 static func perform(world: World, command: String, args: Array) -> Dictionary:
+	if command == "guerre":
+		return WarMap.perform(Territory.map_state(world), {"1": world}, "1", args)
 	var custom_army := command == "start_battle" and args.size() == 2
 	if not custom_army and args.size() != ARITY.get(command, -1):
 		return {"ok": false}

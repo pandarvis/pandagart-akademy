@@ -5,6 +5,7 @@ const World = preload("res://scripts/world.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Strategy = preload("res://scripts/strategy.gd")
+const WarMap = preload("res://scripts/war_map.gd")
 const KEY := Map.SOLO_KEY
 const POPULATION_STEP := 3600
 const RAID_DELAY := 12 * 3600
@@ -80,6 +81,9 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 			return false
 		if not plot.get("building") is String or not World.valid_number(plot.get("level")):
 			return false
+		if plot.has("population") and (not World.valid_number(plot["population"]) or plot["population"] < 0
+				or floorf(plot["population"]) != plot["population"]):
+			return false
 		if plot.has("raid_at") and not World.valid_number(plot["raid_at"]):
 			return false
 	for city_id in atlas["cities"]:
@@ -135,7 +139,7 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 				return false
 		if not data["research"].is_empty() and not _valid_order(data["research"], "remaining"):
 			return false
-	return true
+	return WarMap.valid_save(atlas)
 
 
 static func _valid_order(order: Variant, progress: String) -> bool:
@@ -147,6 +151,8 @@ static func map_state(world: World, at := -1) -> Dictionary:
 	var saved: Variant = world.strategy_data.get(KEY)
 	if saved is Dictionary and saved.has("seats"):
 		Bots.ensure(saved)
+		if saved.has("wars") and not saved.has("war_effects"):
+			saved["war_effects"] = WarMap.production_effects(saved)
 		prepare_deposit_workers(world, saved, "1")
 		return saved
 	var atlas := new_map(world.now if at < 0 else at)
@@ -196,11 +202,14 @@ static func prepare_deposit_workers(world: World, atlas: Dictionary, seat: Strin
 	atlas["cities"][player["capital"]]["food"] = world.resources["vivres"]
 
 
-static func seat_view(atlas: Dictionary, seat: String) -> Dictionary:
+static func seat_view(atlas: Dictionary, seat: String, with_wars := true) -> Dictionary:
 	var data: Dictionary = atlas["seats"][seat].duplicate()
 	data["seat"] = seat
 	for key in ["tiles", "cities", "kingdoms", "bot_tiles"]:
 		data[key] = atlas.get(key, {})
+	data["war_effects"] = atlas.get("war_effects", {})
+	if with_wars:
+		data["wars"] = WarMap.seat_view(atlas, seat)
 	var reserved := {}
 	for player: Dictionary in atlas["seats"].values():
 		for claim: Dictionary in player["claims"].values():
@@ -394,7 +403,8 @@ static func _deposit_view(id: String, data: Dictionary, assignments: Dictionary,
 	var resource: String = site["resource"]
 	var output := Map.deposit_output(id, plot, data["cities"][owner]["specialty"], workers) if workers > 0 else {}
 	site.merge({"city": owner, "slots": slots, "workers": workers,
-		"production": float(output.get(resource, 0.0)) * float(multipliers.get(resource, 1.0))})
+		"production": float(output.get(resource, 0.0)) * float(multipliers.get(resource, 1.0))
+			* Map.production_multiplier(data, id)})
 	return site
 
 
@@ -592,9 +602,10 @@ static func research_rate(world: World, data := {}) -> float:
 
 static func _research_rate(data: Dictionary) -> float:
 	var result := base_research_rate()
-	for settlement: Dictionary in data["cities"].values():
+	for id: String in data["cities"]:
+		var settlement: Dictionary = data["cities"][id]
 		if settlement["seat"] == data["seat"] and settlement["specialty"] == "recherche":
-			result += 0.045 * int(settlement["population"])
+			result += 0.045 * int(settlement["population"]) * Map.production_multiplier(data, id)
 	return result
 
 
@@ -723,8 +734,39 @@ static func advance(world: World, timestamp: int) -> Array[Dictionary]:
 
 static func advance_on_map(world: World, atlas: Dictionary, seat: String, timestamp: int) -> Array[Dictionary]:
 	var events: Array[Dictionary] = []
-	advance_city(world, atlas, seat, timestamp, events)
+	if atlas["seats"].size() == 1:
+		run_map_clock(atlas, {seat: world}, timestamp, {seat: events},
+			func(at: int) -> void: advance_city(world, atlas, seat, at, events))
+	else:
+		advance_city(world, atlas, seat, timestamp, events)
 	return events
+
+
+## Le serveur et le solo passent par les mêmes frontières de simulation.
+static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int, events: Dictionary,
+		advance_seats: Callable, next_city_event := Callable()) -> void:
+	Bots.ensure(atlas)
+	var current := timestamp
+	for player: Dictionary in atlas["seats"].values():
+		current = mini(current, int(player["at"]))
+	if current == timestamp:
+		advance_seats.call(timestamp)
+		return
+	while current < timestamp:
+		var bot_tick := Bots.next_tick(atlas)
+		var next := WarMap.next_boundary(atlas, current, maxi(current, mini(timestamp, bot_tick)))
+		if next_city_event.is_valid():
+			next = next_city_event.call(current, next)
+		advance_seats.call(next)
+		WarMap.advance(atlas, worlds, current, next, events)
+		if atlas.has("wars"):
+			atlas["war_effects"] = WarMap.production_effects(atlas)
+		if next >= bot_tick:
+			Bots.advance(atlas, bot_tick)
+			for world: World in worlds.values():
+				Strategy.sync_markets(world, atlas, next)
+			WarMap.launch_bot_raids(atlas, worlds, next, events)
+		current = next
 
 
 static func advance_city(world: World, atlas: Dictionary, seat: String, timestamp: int, events: Array[Dictionary]) -> Dictionary:
@@ -736,15 +778,13 @@ static func advance_city(world: World, atlas: Dictionary, seat: String, timestam
 
 static func _advance_on_map(world: World, atlas: Dictionary, seat: String, timestamp: int,
 		events: Array[Dictionary], produce_to: Callable) -> void:
-	var data := seat_view(atlas, seat)
+	var data := seat_view(atlas, seat, false)
 	var current := int(data["at"])
 	var capital: Dictionary = data["cities"][data["capital"]]
 	capital["food"] = world.resources["vivres"]
 	if timestamp <= current:
 		return
 	var academy := world.building_level("academie")
-	# Le serveur avance d’abord les deux sièges à l’échéance commune des bots.
-	var solo: bool = atlas["seats"].size() == 1
 	var upgrade: Dictionary = world.jobs.get("construction", {})
 	var level_at := int(upgrade.get("end", 0)) if upgrade.get("id") == "academie" else 0
 	while current < timestamp:
@@ -752,8 +792,6 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 			academy += 1
 			level_at = 0
 		var next := mini(timestamp, int(data["population_at"]))
-		if solo:
-			next = mini(next, Bots.next_tick(atlas))
 		if level_at > current:
 			next = mini(next, level_at)
 		var rates := {}
@@ -796,10 +834,6 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 			capital["population"] = world.population
 			_change_population(data, _economy(data), current, events)
 			data["population_at"] = current + POPULATION_STEP
-		if solo and current >= Bots.next_tick(atlas):
-			Strategy.sync_markets(world, atlas, current)
-			Bots.advance(atlas, current)
-			Strategy.sync_markets(world, atlas, current)
 	capital["food"] = world.resources["vivres"]
 	var player: Dictionary = atlas["seats"][seat]
 	player["at"] = current
@@ -929,6 +963,8 @@ static func _economy(data: Dictionary) -> Dictionary:
 			continue
 		var rank := int(data["tiles"][id]["level"])
 		var flow := _bourg_food_flow(id, int(settlement["population"]), settlement["specialty"])
+		flow["made"] *= Map.production_multiplier(data, id)
+		flow["balance"] = flow["made"] - flow["used"]
 		flow["housing"] = 12 + 12 * rank
 		flow["capacity"] = _food_capacity(rank)
 		economy[id] = flow

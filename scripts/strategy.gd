@@ -116,6 +116,8 @@ static func battle_blocker(world, site: String) -> String:
 		return "Académie niveau 2 requis."
 	if selected_hero(world).is_empty():
 		return "Formez un héros à l’académie."
+	if hero_in_war(world, selected_hero(world)):
+		return "Ce héros est déjà engagé sur la carte."
 	if _available_units(world, army(world)).is_empty():
 		return "Formez des unités à l’académie."
 	return ""
@@ -128,13 +130,8 @@ static func start_battle(world, site: String, requested: Dictionary) -> Dictiona
 	var troops := _available_units(world, requested)
 	if troops.is_empty():
 		return _failure("Choisissez des unités disponibles pour l’expédition.")
-	var hero := selected_hero(world)
 	var data: Dictionary = world.strategy_data
-	var artifacts: Variant = data.get("hero_artifacts", {})
-	artifacts = artifacts.get(hero, []) if artifacts is Dictionary else []
-	var weapons: Variant = data.get("equipped_weapons", {})
-	var context := ArmyLoadout.context_for(world.military_technologies(), artifacts if artifacts is Array else [],
-		weapons if weapons is Dictionary else {}, {"hero": hero})
+	var context := combat_context(world, selected_hero(world))
 	var encounter: Dictionary = ENCOUNTERS[site]
 	var state := Battle.begin({"units": troops, "context": context},
 		{"units": encounter["units"], "context": {"hero": encounter.get("hero", "")}}, encounter["terrain"], world.now)
@@ -184,11 +181,7 @@ static func settle_battle(world) -> Dictionary:
 	var encounter := battle(world)
 	var report := Battle.report(encounter["state"])
 	var player: Dictionary = report["forces"]["attacker"]
-	var returned: Dictionary = player["sources"][player["owner"]]["survivors"]
-	var army_stock: Dictionary = world.strategy_data["units"]
-	for id in returned:
-		army_stock[id] = int(army_stock.get(id, 0)) + int(returned[id])
-	world.receive_wounded(player["wounded"])
+	return_troops(world, player["sources"][player["owner"]])
 	var result := "Bataille indécise"
 	match report["winner"]:
 		"attacker":
@@ -222,6 +215,56 @@ static func _reserve_units(world, troops: Dictionary) -> void:
 		world.strategy_data["units"][id] = int(world.strategy_data["units"][id]) - troops[id]
 
 
+static func combat_context(world, hero: String) -> Dictionary:
+	var data: Dictionary = world.strategy_data
+	var artifacts: Variant = data.get("hero_artifacts", {})
+	artifacts = artifacts.get(hero, []) if artifacts is Dictionary else []
+	var weapons: Variant = data.get("equipped_weapons", {})
+	return ArmyLoadout.context_for(world.military_technologies(), artifacts if artifacts is Array else [],
+		weapons if weapons is Dictionary else {}, {"hero": hero})
+
+
+static func hero_in_war(world, hero: String) -> bool:
+	return world.strategy_data.get("war_heroes", {}).has(hero)
+
+
+static func war_troops(world, requested: Dictionary) -> Dictionary:
+	return _available_units(world, requested)
+
+
+static func garrison(world) -> Dictionary:
+	var troops := army(world)
+	for id in troops:
+		troops[id] = mini(int(troops[id]), ArmyStats.MAX_UNIT_COUNT)
+	return _available_units(world, troops)
+
+
+static func reserve_for_war(world, troops: Dictionary, hero: String, war_id: String) -> void:
+	_reserve_units(world, troops)
+	if not hero.is_empty():
+		if not world.strategy_data.has("war_heroes"):
+			world.strategy_data["war_heroes"] = {}
+		world.strategy_data["war_heroes"][hero] = war_id
+
+
+static func release_war_hero(world, hero: String, war_id: String) -> void:
+	var reserved: Dictionary = world.strategy_data.get("war_heroes", {})
+	if reserved.get(hero) == war_id:
+		reserved.erase(hero)
+	if reserved.is_empty():
+		world.strategy_data.erase("war_heroes")
+
+
+static func return_troops(world, source: Dictionary) -> void:
+	var stock: Dictionary = world.strategy_data["units"]
+	for id in source.get("survivors", {}):
+		stock[id] = int(stock.get(id, 0)) + int(source["survivors"][id])
+	var wounded := 0
+	for quantity in source.get("wounded", {}).values():
+		wounded += int(quantity)
+	world.receive_wounded(wounded)
+
+
 static func _migrate_combat(world) -> void:
 	var data: Dictionary = world.strategy_data
 	var legacy: Variant = data.get("combat")
@@ -250,7 +293,7 @@ static func hero_status(world, id: String) -> Dictionary:
 	var job := _training_job(world, "hero")
 	status["trained"] = world.strategy_data["heroes"].get(id) == true
 	status["selected"] = selected_hero(world) == id
-	var deployed := battle_active(world)
+	var deployed := battle_active(world) or hero_in_war(world, id)
 	status["can_select"] = status["trained"] and not deployed
 	status["training"] = job.get("id") == id
 	status["due_at"] = int(job["due_at"]) if status["training"] else 0
@@ -309,6 +352,8 @@ static func select_hero(world, id: String) -> Dictionary:
 		return _failure("Ce héros doit terminer sa formation.")
 	if id != selected_hero(world) and battle_active(world):
 		return _failure("Votre héros combat déjà.")
+	if hero_in_war(world, id):
+		return _failure("Ce héros est déjà engagé sur la carte.")
 	world.strategy_data["selected_hero"] = id
 	return {"ok": true, "message": "%s dirige votre troupe." % HEROES[id]["name"]}
 
