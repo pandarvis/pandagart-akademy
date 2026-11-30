@@ -270,6 +270,7 @@ func _order(command: String, parameters: Array) -> void:
 		world.restore(previous)
 		if command == "territoire":
 			territory_map = previous_map
+		world.bind_deposit_map(territory_map, str(seat))
 		result = {"ok": false, "message": "Le serveur n’a pas pu enregistrer cet ordre."}
 	_send_snapshot(sender, report, result)
 

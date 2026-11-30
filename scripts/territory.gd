@@ -3,7 +3,7 @@ extends RefCounted
 
 const World = preload("res://scripts/world.gd")
 const Map = preload("res://scripts/territory_map.gd")
-const KEY := "territoires_hexagones"
+const KEY := Map.SOLO_KEY
 const POPULATION_STEP := 3600
 const RAID_DELAY := 12 * 3600
 const FOLLOW_UP_RAID := 36 * 3600
@@ -11,11 +11,11 @@ const SUPPLY_AMOUNT := 30
 const SPECIALTIES := {"equilibre": "Équilibre", "vivres": "Vivres", "bois": "Bois", "recherche": "Recherche"}
 const BUILDINGS := {
 	"scierie": {"name": "Scierie", "terrains": ["foret"], "icon": "bois",
-		"detail": "Produit du bois et renforce la frontière alentour.", "price": {"bois": 18, "herbes": 5}, "seconds": 40},
+		"detail": "Ouvre des postes sur le gisement et renforce la frontière alentour.", "price": {"bois": 18, "herbes": 5}, "seconds": 40},
 	"ferme": {"name": "Ferme", "terrains": ["plaine"], "icon": "herbes",
-		"detail": "Alimente le grenier de la ville qui exploite cette terre.", "price": {"bois": 15}, "seconds": 32},
+		"detail": "Ouvre des postes supplémentaires sur le gisement de la plaine.", "price": {"bois": 15}, "seconds": 32},
 	"carriere": {"name": "Carrière", "terrains": ["colline", "montagne"], "icon": "pierre",
-		"detail": "Fournit de la pierre aux chantiers de la capitale.", "price": {"bois": 28, "herbes": 8}, "seconds": 50},
+		"detail": "Ouvre des postes supplémentaires pour extraire le gisement.", "price": {"bois": 28, "herbes": 8}, "seconds": 50},
 	"guet": {"name": "Tour de guet", "terrains": ["colline", "montagne", "plaine", "foret", "lande"], "icon": "focus",
 		"detail": "Repère les menaces des prochaines cases et fait rayonner la ville.", "price": {"bois": 16, "herbes": 4}, "seconds": 28},
 	"fortin": {"name": "Fortin", "terrains": ["colline", "montagne", "plaine", "foret", "lande"], "icon": "lock",
@@ -29,7 +29,8 @@ const BOURG_NAMES := {
 	"1:1": "Bourg du Gué", "0:1": "Bourg des Halles", "-1:1": "Bourg de la Source",
 	"2:1": "Bourg Lunaire", "-1:2": "Bourg des Granges",
 }
-const ORDER_ARITY := {"claim": 3, "build": 3, "upgrade": 2, "repair": 2, "specialty": 3, "supply": 2, "research": 1}
+const ORDER_ARITY := {"claim": 3, "build": 3, "upgrade": 2, "repair": 2, "specialty": 3, "supply": 2, "research": 1, "workers": 3}
+const LEGACY_YIELDS := {"scierie": 34.0, "carriere": 23.0, "ferme": 18.0}
 
 
 static func prepare(world: World, at: int) -> Dictionary:
@@ -44,8 +45,8 @@ static func new_map(at: int, with_ally := false) -> Dictionary:
 		var start: Array = Map.CAPITALS[seat]
 		var capital: String = start[0]
 		atlas["seats"][seat] = {"capital": capital, "at": at, "population_at": at + POPULATION_STEP,
-			"claims": {}, "work": {}, "supplies": {}, "research": {}, "surveyed": false}
-		atlas["cities"][capital] = _settlement(start[1], 24, 68.0, seat)
+			"claims": {}, "work": {}, "supplies": {}, "research": {}, "surveyed": false, "deposit_staffing": true}
+		atlas["cities"][capital] = _settlement(start[1], World.STARTING_POPULATION, World.STARTING_FOOD_STOCK, seat)
 		atlas["tiles"][capital] = _plot(capital, "academie", 1)
 		atlas["tiles"][start[2]] = _plot(capital, "ferme", 1)
 	return atlas
@@ -93,6 +94,8 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 			return false
 		if int(data["population_at"]) <= int(data["at"]) or not data.get("surveyed") is bool:
 			return false
+		if not data.get("deposit_staffing", false) is bool:
+			return false
 		for queue in ["claims", "work", "supplies", "research"]:
 			if not data.get(queue) is Dictionary:
 				return false
@@ -129,6 +132,7 @@ static func _valid_order(order: Variant, progress: String) -> bool:
 static func map_state(world: World, at := -1) -> Dictionary:
 	var saved: Variant = world.strategy_data.get(KEY)
 	if saved is Dictionary and saved.has("seats"):
+		prepare_deposit_workers(world, saved, "1")
 		return saved
 	var atlas := new_map(world.now if at < 0 else at)
 	world.strategy_data[KEY] = atlas
@@ -140,7 +144,37 @@ static func map_state(world: World, at := -1) -> Dictionary:
 		atlas["cities"] = saved["cities"]
 		for settlement: Dictionary in atlas["cities"].values():
 			settlement["seat"] = "1"
+		atlas["seats"]["1"]["deposit_staffing"] = false
+		prepare_deposit_workers(world, atlas, "1")
 	return atlas
+
+
+static func prepare_deposit_workers(world: World, atlas: Dictionary, seat: String) -> void:
+	world.bind_deposit_map(atlas, seat)
+	var player: Dictionary = atlas["seats"][seat]
+	if player.get("deposit_staffing", false):
+		return
+	player["deposit_staffing"] = true
+	var ids: Array = atlas["tiles"].keys()
+	ids.sort()
+	# Reconstitue au plus près l'ancien débit, avec les habitants libres.
+	# Bois et pierre précèdent les fermes, dont la récolte entre désormais au stock de la cité.
+	for building in LEGACY_YIELDS:
+		for id: String in ids:
+			var plot: Dictionary = atlas["tiles"][id]
+			var settlement: Dictionary = atlas["cities"][plot["city"]]
+			if settlement["seat"] != seat or plot["building"] != building or plot.get("damaged", false):
+				continue
+			var old_jobs := clampf(int(settlement["population"]) / (22.0 if plot["city"] == player["capital"] else 12.0), 0.0, 1.45)
+			var grade := Map.quality(Map.coordinates(id))
+			var old_rate: float = LEGACY_YIELDS[building] * (0.68 + 0.16 * grade) * pow(int(plot["level"]), 0.78) * old_jobs
+			var richness := float(Map.deposit(id).get("richness", 0.0))
+			if richness > 0.0 and old_rate > 0.0:
+				var already: int = world.worker_assignments().get(id, 0)
+				var wanted := mini(world.worker_slots(id), maxi(1, roundi(old_rate / richness))) - already
+				world.assign_workers(id, mini(world.free_workers(), wanted))
+	atlas["cities"][player["capital"]]["population"] = world.population
+	atlas["cities"][player["capital"]]["food"] = world.resources["vivres"]
 
 
 static func seat_view(atlas: Dictionary, seat: String) -> Dictionary:
@@ -288,17 +322,63 @@ static func _building_blocker(data: Dictionary, world: World, action: String, id
 
 
 static func food(world: World, city_id: String, data := {}) -> Dictionary:
-	return _economy(state(world) if data.is_empty() else data, world.building_level("academie"),
-		world.building_level("grenier")).get(city_id, {})
+	if data.is_empty():
+		data = state(world)
+	if city_id == data["capital"]:
+		var made: float = world.production_rates()["vivres"] + yield_rates(world, data)["vivres"]
+		var used := world.population * World.FOOD_PER_RESIDENT
+		return {"made": made, "used": used, "balance": made - used, "housing": world.housing_capacity()}
+	return _economy(data).get(city_id, {})
+
+
+## Gisement visible par le siège, avec ses postes, hommes et production par heure.
+static func deposit(world: World, id: String, data := {}) -> Dictionary:
+	return _deposit_view(id, state(world) if data.is_empty() else data,
+		world.worker_assignments(), world.production_multipliers())
+
+
+## Gisements occupés de la ville, indexés par case q:r.
+static func exploited_deposits(world: World, city_id: String, data := {}) -> Dictionary:
+	if data.is_empty():
+		data = state(world)
+	return _worked_deposits(world, data, city_id)
+
+
+static func _worked_deposits(world: World, data: Dictionary, city_id := "") -> Dictionary:
+	var result := {}
+	var assignments := world.worker_assignments()
+	var multipliers := world.production_multipliers()
+	for id: String in assignments:
+		var owner: String = data["tiles"].get(id, {}).get("city", "")
+		if _owns_city(data, owner) and (city_id.is_empty() or city_id == owner):
+			var site := _deposit_view(id, data, assignments, multipliers)
+			if site.get("workers", 0) > 0:
+				result[id] = site
+	return result
+
+
+static func _deposit_view(id: String, data: Dictionary, assignments: Dictionary, multipliers: Dictionary) -> Dictionary:
+	var site := Map.deposit(id)
+	if site.is_empty():
+		return {}
+	var plot: Dictionary = data["tiles"].get(id, {})
+	var owner: String = plot.get("city", "")
+	var usable := _owns_city(data, owner)
+	var slots := Map.deposit_slots(id, plot) if usable else 0
+	var workers := mini(slots, int(assignments.get(id, 0)))
+	var resource: String = site["resource"]
+	var output := Map.deposit_output(id, plot, data["cities"][owner]["specialty"], workers) if workers > 0 else {}
+	site.merge({"city": owner, "slots": slots, "workers": workers,
+		"production": float(output.get(resource, 0.0)) * float(multipliers.get(resource, 1.0))})
+	return site
 
 
 static func yield_rates(world: World, data := {}) -> Dictionary:
-	var result := {"bois": 0.0, "pierre": 0.0}
-	var economy := _economy(state(world) if data.is_empty() else data, world.building_level("academie"),
-		world.building_level("grenier"))
-	for rates: Dictionary in economy.values():
-		for resource in result:
-			result[resource] += float(rates[resource])
+	var result := {}
+	for resource in world.resources:
+		result[resource] = 0.0
+	for site: Dictionary in _worked_deposits(world, state(world) if data.is_empty() else data).values():
+		result[site["resource"]] += site["production"]
 	return result
 
 
@@ -344,6 +424,18 @@ static func perform_on_map(world: World, atlas: Dictionary, seat: String, order:
 	if action != "claim" and not existing.is_empty() and not _owns_city(data, existing["city"]):
 		return _failure("Cette case relève d’une autre cité.")
 	match action:
+		"workers":
+			if existing.is_empty() or Map.deposit(id).is_empty():
+				return _failure("Cette case n’offre aucun gisement exploitable.")
+			var count := int(order[2])
+			if str(count) != order[2] or count == 0 or absi(count) > world.population:
+				return _failure("Nombre d’habitants invalide.")
+			prepare_deposit_workers(world, atlas, seat)
+			if count > 0 and world.assign_workers(id, count):
+				return _success("Les habitants rejoignent le gisement.")
+			if count < 0 and world.release_workers(id, -count):
+				return _success("Les habitants reviennent en ville.")
+			return _failure("Il manque des habitants libres ou des postes pour cet ordre.")
 		"claim":
 			var city_id: String = order[2]
 			if not _owns_city(data, city_id):
@@ -380,9 +472,10 @@ static func perform_on_map(world: World, atlas: Dictionary, seat: String, order:
 		"supply":
 			if id == capital or not _owns_city(data, id) or data["supplies"].has(id):
 				return _failure("Un ravitaillement est déjà prévu ou la destination est inconnue.")
-			if float(data["cities"][capital]["food"]) < SUPPLY_AMOUNT:
+			if float(world.resources["vivres"]) < SUPPLY_AMOUNT:
 				return _failure("Le grenier de la capitale manque de vivres.")
-			data["cities"][capital]["food"] -= SUPPLY_AMOUNT
+			world.resources["vivres"] -= SUPPLY_AMOUNT
+			data["cities"][capital]["food"] = world.resources["vivres"]
 			var duration := 68 + Map.distance(Map.coordinates(id), Map.coordinates(capital)) * 9
 			if data["surveyed"]:
 				duration = ceili(duration * 0.8)
@@ -404,25 +497,31 @@ static func advance(world: World, timestamp: int) -> Array[Dictionary]:
 
 
 static func advance_on_map(world: World, atlas: Dictionary, seat: String, timestamp: int) -> Array[Dictionary]:
-	var data := seat_view(atlas, seat)
 	var events: Array[Dictionary] = []
+	advance_city(world, atlas, seat, timestamp, events)
+	return events
+
+
+static func advance_city(world: World, atlas: Dictionary, seat: String, timestamp: int, events: Array[Dictionary]) -> Dictionary:
+	prepare_deposit_workers(world, atlas, seat)
+	return world.advance_to(timestamp, func(produce_to: Callable) -> void:
+		_advance_on_map(world, atlas, seat, timestamp, events, produce_to))
+
+
+static func _advance_on_map(world: World, atlas: Dictionary, seat: String, timestamp: int,
+		events: Array[Dictionary], produce_to: Callable) -> void:
+	var data := seat_view(atlas, seat)
 	var current := int(data["at"])
+	var capital: Dictionary = data["cities"][data["capital"]]
+	capital["food"] = world.resources["vivres"]
 	if timestamp <= current:
-		return events
+		return
 	var academy := world.building_level("academie")
-	var granary := world.building_level("grenier")
 	var upgrade: Dictionary = world.jobs.get("construction", {})
-	var project: String = upgrade.get("id", "")
-	var academy_project := project == "academie"
-	var level_at := int(upgrade.get("end", 0)) if academy_project or project.get_slice("/", 1) == "grenier" else 0
-	var total_wood := 0.0
-	var total_stone := 0.0
+	var level_at := int(upgrade.get("end", 0)) if upgrade.get("id") == "academie" else 0
 	while current < timestamp:
 		if level_at > 0 and current >= level_at:
-			if academy_project:
-				academy += 1
-			else:
-				granary += 1
+			academy += 1
 			level_at = 0
 		var next := mini(timestamp, int(data["population_at"]))
 		if level_at > current:
@@ -448,29 +547,30 @@ static func advance_on_map(world: World, atlas: Dictionary, seat: String, timest
 		next = clampi(next, current, timestamp)
 		var seconds := next - current
 		var hours := seconds / 3600.0
-		var economy := _economy(data, academy, granary)
+		var economy := _economy(data)
 		for city_id in economy:
 			var flow: Dictionary = economy[city_id]
 			var settlement: Dictionary = data["cities"][city_id]
 			settlement["food"] = clampf(float(settlement["food"]) + flow["balance"] * hours, 0, flow["capacity"])
-			total_wood += hours * flow["bois"]
-			total_stone += hours * flow["pierre"]
 		for city_id in rates:
 			data["claims"][city_id]["remaining"] -= seconds * rates[city_id]
 		if study_rate > 0.0:
 			study["remaining"] -= seconds * study_rate
+		# La production utilise l'état des cases avant les événements de cette échéance.
+		produce_to.call(next)
 		current = next
 		_finish_orders(data, current, events)
+		world.sync_deposit_workers()
 		if current >= int(data["population_at"]):
-			_change_population(data, _economy(data, academy, granary), current, events)
+			# L'influence lit la population de la cité aux mêmes échéances, même hors ligne.
+			capital["population"] = world.population
+			_change_population(data, _economy(data), current, events)
 			data["population_at"] = current + POPULATION_STEP
+	capital["food"] = world.resources["vivres"]
 	var player: Dictionary = atlas["seats"][seat]
 	player["at"] = current
 	for key in ["population_at", "research", "surveyed"]:
 		player[key] = data[key]
-	world.resources["bois"] += total_wood
-	world.resources["pierre"] += total_stone
-	return events
 
 
 static func activity_rows(world: World, data := {}) -> Array[Dictionary]:
@@ -564,10 +664,8 @@ static func _finish_building(data: Dictionary, city_id: String, job: Dictionary,
 
 
 static func _change_population(data: Dictionary, economy: Dictionary, current: int, events: Array[Dictionary]) -> void:
-	for id in data["cities"]:
+	for id in economy:
 		var settlement: Dictionary = data["cities"][id]
-		if settlement["seat"] != data["seat"]:
-			continue
 		var rates: Dictionary = economy[id]
 		var population := int(settlement["population"])
 		var hungry := float(settlement["food"]) <= 0.00001 and float(rates["balance"]) < 0.0
@@ -583,35 +681,20 @@ static func _change_population(data: Dictionary, economy: Dictionary, current: i
 		settlement["hungry"] = hungry
 
 
-static func _economy(data: Dictionary, academy: int, granary: int) -> Dictionary:
+static func _economy(data: Dictionary) -> Dictionary:
 	var economy := {}
 	for id in data["cities"]:
 		var settlement: Dictionary = data["cities"][id]
-		if settlement["seat"] != data["seat"]:
+		if id == data["capital"] or settlement["seat"] != data["seat"]:
 			continue
-		var capital: bool = id == data["capital"]
-		var rank := maxi(1, academy) if capital else int(data["tiles"][id]["level"])
+		var rank := int(data["tiles"][id]["level"])
 		var population := int(settlement["population"])
-		var food_produced := 10.0 if capital else 3.2
+		var food_produced := 3.2
 		if settlement["specialty"] == "vivres":
 			food_produced += 5.0 + Map.quality(Map.coordinates(id)) * 3.0
-		var jobs_factor := clampf(population / (22.0 if capital else 12.0), 0.0, 1.45)
-		economy[id] = {"made": food_produced * jobs_factor, "used": population * 0.92, "jobs": jobs_factor,
-			"bois": 0.0, "pierre": 0.0, "housing": (26 if capital else 12) + 12 * rank,
-			"capacity": _food_capacity(rank) + (34.0 + 27.0 * granary if capital else 0.0)}
-	for id in data["tiles"]:
-		var existing: Dictionary = data["tiles"][id]
-		var building: String = existing["building"]
-		if not economy.has(existing["city"]) or building not in ["ferme", "scierie", "carriere"] or existing.get("damaged", false):
-			continue
-		var flow: Dictionary = economy[existing["city"]]
-		var specialty: String = data["cities"][existing["city"]]["specialty"]
-		var grade := Map.quality(Map.coordinates(id))
-		var multiplier: float = (0.68 + 0.16 * grade) * pow(int(existing["level"]), 0.78) * flow["jobs"]
-		match building:
-			"ferme": flow["made"] += 18.0 * multiplier * (1.5 if specialty == "vivres" else 1.0)
-			"scierie": flow["bois"] += 34.0 * multiplier * (1.5 if specialty == "bois" else 1.0)
-			"carriere": flow["pierre"] += 23.0 * multiplier
+		var jobs_factor := clampf(population / 12.0, 0.0, 1.45)
+		economy[id] = {"made": food_produced * jobs_factor, "used": population * 0.92,
+			"housing": 12 + 12 * rank, "capacity": _food_capacity(rank)}
 	for flow: Dictionary in economy.values():
 		flow["balance"] = flow["made"] - flow["used"]
 	return economy

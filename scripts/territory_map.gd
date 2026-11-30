@@ -3,6 +3,7 @@ extends RefCounted
 
 const RADIUS := 42
 const ORIGIN := "0:0"
+const SOLO_KEY := "territoires_hexagones"
 const CAPITALS := {
 	"1": [ORIGIN, "Pandagart", "0:1"],
 	"2": ["2:2", "Lunargent", "2:3"],
@@ -36,6 +37,19 @@ const LANDMARKS := {
 	"3:-1": ["Affleurement des Silex", "colline", 2],
 }
 const RAID_SITES := ["2:0", "-3:1"]
+# Deux paires terrestres par essence. Chaque paire a la même qualité et la
+# même distance à la capitale la plus proche, avec une case de chaque côté.
+# Les coordonnées fixes gardent les gisements visibles stables entre parties.
+const ESSENCE_SITES := {
+	"ambre_de_lisiere": ["8:-7", "-6:9", "-10:2", "12:-8"], # 8 et 10 cases, forêts
+	"givre_de_scories": ["-5:-10", "17:-13", "-18:0", "20:-14"], # 15 et 18 cases, montagnes
+	"foudre_de_veine": ["-14:12", "16:-10", "-7:-9", "18:-9"], # 14 et 16 cases, collines
+}
+const DEPOSIT_RICHNESS := {
+	"bois": [9.0, 11.0, 13.0], "pierre": [6.0, 8.0, 10.0],
+	"vivres": [8.0, 10.0, 12.0], "herbes": [5.0, 7.0, 9.0],
+	"fer": [4.0, 5.0, 6.0], "cristaux": [2.0, 3.0, 4.0],
+}
 
 
 static func key(cell: Vector2i) -> String:
@@ -90,6 +104,52 @@ static func quality(cell: Vector2i) -> int:
 		return landmark[2]
 	var richness := sin(cell.x * 0.58 + cell.y * 0.23) + cos(cell.y * 0.42 - cell.x * 0.31)
 	return 3 if richness > 0.95 else (1 if richness < -0.45 else 2)
+
+
+## Richesse par homme et par heure. Les essences remplacent le gisement ordinaire.
+static func deposit(id: String) -> Dictionary:
+	if not valid(id):
+		return {}
+	var cell := coordinates(id)
+	var ground := terrain(cell)
+	if ground == "eau":
+		return {}
+	var grade := quality(cell)
+	for essence in ESSENCE_SITES:
+		if id in ESSENCE_SITES[essence]:
+			return {"resource": essence, "richness": grade * 0.125}
+	var resource := ""
+	match ground:
+		"foret": resource = "bois"
+		"colline": resource = "pierre"
+		"montagne": resource = "cristaux" if grade == 3 else "fer"
+		"plaine": resource = "herbes" if grade == 1 else "vivres"
+		"lande": resource = "herbes"
+	return {"resource": resource, "richness": DEPOSIT_RICHNESS[resource][grade - 1]}
+
+
+static func essence_deposits() -> Dictionary:
+	var result := {}
+	for ids: Array in ESSENCE_SITES.values():
+		for id: String in ids:
+			result[id] = deposit(id)
+	return result
+
+
+static func deposit_slots(id: String, plot: Dictionary) -> int:
+	if plot.is_empty() or deposit(id).is_empty():
+		return 0
+	var level := maxi(0, int(plot["level"])) if plot["building"] in ["ferme", "scierie", "carriere"] else 0
+	return quality(coordinates(id)) + level
+
+
+static func deposit_output(id: String, plot: Dictionary, specialty: String, workers: int) -> Dictionary:
+	var site := deposit(id)
+	if site.is_empty() or plot.is_empty() or plot.get("damaged", false):
+		return {}
+	var resource: String = site["resource"]
+	var bonus := 1.5 if resource == specialty else 1.0
+	return {resource: mini(workers, deposit_slots(id, plot)) * float(site["richness"]) * bonus}
 
 
 static func title(id: String) -> String:

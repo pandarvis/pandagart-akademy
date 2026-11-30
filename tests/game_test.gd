@@ -458,6 +458,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 		root.size = Vector2i(390, 844)
 		await process_frame
 	var seeded := World.new(int(Time.get_unix_time_from_system()) - 420)
+	seeded.resources["vivres"] = 68.0
 	Territory.prepare(seeded, seeded.now)
 	_expect(Territory.perform(seeded, ["claim", "1:0", "0:0"])["ok"], "L’influence peut partir avant la fermeture")
 	_expect(Store.new(folder).save(seeded), "L’ordre territorial est sauvegardé")
@@ -502,8 +503,10 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game, "Depuis le grenier de Pandagart") != null, "La fiche du bourg indique la provenance des vivres")
 	_expect_touch_style(_find_button(game, "Recherche"))
 	await _capture(screenshot_dir, "mobile-bourg")
+	var food_before: float = game.world.resources["vivres"]
 	_press(game, "Envoyer 30 vivres")
-	_expect(Territory.state(game.world)["supplies"].has("1:1"), "Le bourg reçoit une caravane depuis la capitale")
+	_expect(Territory.state(game.world)["supplies"].has("1:1")
+		and is_equal_approx(game.world.resources["vivres"], food_before - 30.0), "Le ravitaillement débite le grenier de la cité")
 	_press(game, "Cité")
 	_press_site(game, "academie")
 	_press(game, "Recherche")
@@ -550,14 +553,17 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	var seat_world := World.new(game.world.now)
 	Strategy.ensure(seat_world)
 	seat_world.levels["academie"] = 2
+	seat_world.resources["vivres"] = 68.0
 	var atlas := Territory.new_map(seat_world.now, true)
 	var cities: Dictionary = atlas["cities"]
 	var tiles: Dictionary = atlas["tiles"]
 	cities["-1:1"] = cities["0:0"].duplicate()
 	cities["-1:1"]["name"] = "Bourg de la Source"
+	cities["-1:1"]["population"] = 24
 	tiles["-1:1"] = {"city": "-1:1", "building": "prevot", "level": 1}
 	cities["1:1"] = cities["2:2"].duplicate()
 	cities["1:1"]["name"] = "Bourg du Gué"
+	cities["2:2"]["food"] = seat_world.resources["vivres"]
 	tiles["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
 	tiles["2:1"] = {"city": "2:2", "building": "", "level": 0}
 	tiles["3:1"] = {"city": "2:2", "building": "guet", "level": 1, "damaged": true}
