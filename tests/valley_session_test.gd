@@ -273,7 +273,7 @@ func _check_legacy_save(source: String) -> void:
 	_expect(client.get("frontier") == null and not strategy.has("frontier") and not strategy.has("frontier_harvest"),
 		"Le client reçoit la carte et une sauvegarde débarrassée de l’ancien registre")
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
-	_expect(saved.get("version") == 2 and not saved.has("frontier"), "La carte migrée est enregistrée en version 2")
+	_expect(saved.get("version") == Session.SAVE_VERSION and not saved.has("frontier"), "La carte migrée est enregistrée au format courant")
 	client.free()
 	host.free()
 	host = TestHost.new()
