@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 240 240">
+  <title>Portrait indisponible</title>
+  <defs>
+    <linearGradient id="fond" x2="0" y2="1"><stop stop-color="#455954"/><stop offset="1" stop-color="#1b3036"/></linearGradient>
+  </defs>
+  <path fill="url(#fond)" d="M0 0h240v240H0z"/>
+  <path fill="#3c5451" stroke="#859a8c" stroke-width="1.5" d="M35 220V115Q37 60 120 19q83 41 85 96v105z"/>
+  <circle cx="120" cy="99" r="52" fill="#62766b" opacity=".56"/>
+  <path fill="#253b41" stroke="#839486" stroke-width="2" d="M46 220q5-40 23-58 7-8 29-19l5-19q-17-12-17-37 0-35 34-35 33 0 33 35 0 24-16 37l5 19q22 11 29 19 18 18 23 58z"/>
+  <path fill="#48615f" d="M46 219q5-39 24-58l13-8 37 36 37-36 13 8q18 19 24 58z"/>
+  <path fill="#d0bc93" d="m120 180 5 9-5 9-5-9z"/>
+  <path fill="none" stroke="#d7bb8d" opacity=".56" d="M4 20V4h16m200 0h16v16M4 220v16h16m200 0h16v-16"/>
+</svg>

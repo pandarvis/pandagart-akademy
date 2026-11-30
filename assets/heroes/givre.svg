@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 240 240">
+  <title>Nérée Gelargent</title>
+  <defs>
+    <linearGradient id="fond" x2="0" y2="1"><stop stop-color="#685461"/><stop offset="1" stop-color="#231e2b"/></linearGradient>
+    <linearGradient id="laine" x2="1" y2="1"><stop stop-color="#635d63"/><stop offset=".58" stop-color="#3e3946"/><stop offset="1" stop-color="#292936"/></linearGradient>
+    <linearGradient id="peau" x2="1" y2="1"><stop stop-color="#d8e2dc"/><stop offset=".54" stop-color="#92a8b7"/><stop offset="1" stop-color="#71788e"/></linearGradient>
+    <linearGradient id="verre" x2="1" y2="1"><stop stop-color="#e4ede7"/><stop offset=".55" stop-color="#9bb6c7"/><stop offset="1" stop-color="#617387"/></linearGradient>
+  </defs>
+  <path fill="url(#fond)" d="M0 0h240v240H0z"/>
+  <!-- Fer noir et cuivre riveté des forges de Cendrecime -->
+  <path fill="#423743" stroke="#99716c" stroke-width="1.5" d="m120 17 89 56 10 101-99 54-99-54L31 73z"/>
+  <path fill="#5c464d" opacity=".8" d="m120 30 78 50 9 88-87 48-87-48 9-88z"/>
+  <path d="M32 75h177M26 139h188M120 32 46 168l74 47 74-47z" fill="none" stroke="#ab8071" stroke-width="1.3" opacity=".45"/>
+  <g fill="#c18d76"><circle cx="32" cy="76" r="2.5"/><circle cx="208" cy="76" r="2.5"/><circle cx="26" cy="137" r="2"/><circle cx="214" cy="137" r="2"/><circle cx="120" cy="23" r="2"/></g>
+  <!-- Gabardine de biais et fermeture décalée, col gauche relevé -->
+  <path fill="#262532" stroke="#242432" stroke-width="4" d="M23 240 35 159q3-18 25-28l24-11 20-12 38 7 28-21 4 33q33 12 41 36l13 77z"/>
+  <path fill="url(#laine)" d="m29 240 9-77q6-19 25-27l27-14 40-3 21 9 19-25 2 32q28 7 39 32l13 73z"/>
+  <path fill="#2c2b38" d="M169 137q26 8 34 31l-13 72h-43l14-62zm-97 5-6 69 14 29H28l10-76z"/>
+  <path fill="#302d3b" stroke="#252733" stroke-width="2.4" d="m93 113 20 12 28-9 24-22 8 37-18 39-41 27-44-44z"/>
+  <path fill="#716b71" d="m96 115 18 13 13 6-14 44-37-26zm70-17 3 34-15 33-37 25 15-54z"/>
+  <path fill="#46424f" d="m168 106-11 36-32 44 31-23 13-34z"/>
+  <path d="m76 150 35 38-15 52m60-75-44 27m21-32 35-58" fill="none" stroke="#9e766c" stroke-width="1.4"/>
+  <path fill="#b18271" d="M110 194a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm-4 18a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm-4 18a4 4 0 1 1-8 0 4 4 0 0 1 8 0z"/>
+  <path d="m104 192 3 2m-6 16 2 3m-7 16 3 2" stroke="#5d464a" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="m39 176-6 56m32-85-7 67m96-23-9 45" fill="none" stroke="#928081" stroke-width="1.2" stroke-dasharray="2 3" opacity=".8"/>
+  <!-- Mâchoire découverte et visage bleui, tourné par-dessus l’épaule -->
+  <path fill="#7b8698" d="m106 103 34-6 7 22-18 25-31-13 8-12z"/>
+  <path fill="#a2b3be" d="m106 111 19 9 15-7-10 23-25-10z"/>
+  <path fill="#252933" stroke="#2b2834" stroke-width="3" d="M83 69q-2-29 17-39 17-8 43-3 27 8 26 33l-10 40-28 15-31-5z"/>
+  <path fill="url(#peau)" d="M96 48q15-18 46-11l17 12-1 27-5 13-1 15-16 20-19 1-16-9-9-20-10-7 7-14-1-16z"/>
+  <path fill="#8396a9" d="m123 79 16-9 11 2 2 18-3 17-14 16-18 2-12-9 24-8-4-16z"/>
+  <path fill="#ccd6d6" d="M89 66q8-11 23-8l9 12-19-2-12 6zm1 21 9-12 5 5-4 9zm14 3 9-5 12 3-2 7-12 1z"/>
+  <path fill="#252c36" d="M88 70q-10-4-9-20 1-8 15-18 14-13 39-9 28 1 38 19 8 15 1 32-6 10-17 16l-6-4 5-16-4-13q-19-1-30-13-10 13-28 14z"/>
+  <path fill="#4a5363" d="M82 54q1-12 14-22 14-10 35-8 23 0 36 14-23-11-40-8-25 2-45 24zm61-15q21 4 27 19l-1 13-9 9 3-17q-3-12-20-24z"/>
+  <path d="M93 41q15-12 34-13m-22 13q17-9 31-9m18 6q13 5 17 16" fill="none" stroke="#7d8798" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M89 71q4-3 10-1m9-1q11-6 25-4" fill="none" stroke="#e1e4dc" stroke-width="2.6" stroke-linecap="round"/>
+  <path fill="#e1e7de" d="M88 77q5-4 12-1-4 5-10 4zm20 0q11-7 22-5-5 7-17 8z"/>
+  <path fill="#526975" d="M93 75q5-1 6 2-1 3-5 3-3-1-1-5zm24-2 5-1q4 4-1 7-6 1-4-6z"/>
+  <path d="M88 77q6-3 12-1m8 1q8-6 20-5m-24 5q-5 7-4 11l5 3 5-2" fill="none" stroke="#495764" stroke-width="1.4" stroke-linecap="round"/>
+  <path fill="#877381" d="M100 101q8-4 17-5l-4 7-10 2z"/>
+  <path d="m99 101 7 1 12-4m-13 9 6 1m21-17 7-3" fill="none" stroke="#5d5264" stroke-width="1.4" stroke-linecap="round"/>
+  <path d="m102 99 2-4m3 5 2-4m2 3 1-3" stroke="#c6a9ae" stroke-width="1" stroke-linecap="round"/>
+  <!-- Buée prise dans le col et plaques de verre dépoli imbriquées -->
+  <path d="M91 111q-18-8-20-20 2-7-6-10m29 36q-5-10-14-9-9 0-13-10m28 22q16 4 33 0" fill="none" stroke="#c5d6dc" stroke-width="1.5" opacity=".55" stroke-linecap="round"/>
+  <path fill="#bed9e1" d="m94 113 4 7-2 7-4-8zm10 8 5-3 1 8-6 7-2-7zm41-4 5-8 1 9-7 6zm8-8 3 4-5 8-1-6zm-12 20 4-3-1 7-5 5z"/>
+  <path fill="#3c4353" stroke="#2c2c3b" stroke-width="3" d="M225 194q7 22-6 46h-60l11-40 28-46 17 11z"/>
+  <path fill="url(#verre)" stroke="#596b7d" stroke-width="1.8" d="m195 152 18 5 8 24-16-3-15 10-7-12z"/>
+  <path fill="url(#verre)" stroke="#596b7d" stroke-width="1.8" d="m188 172 20-4 15 17-4 17-22-9-15 8-4-12z"/>
+  <path fill="url(#verre)" stroke="#596b7d" stroke-width="1.8" d="m181 192 18-6 22 15-6 20-19-11-19 9-3-15z"/>
+  <path fill="url(#verre)" stroke="#596b7d" stroke-width="1.8" d="m174 213 19-9 22 16-12 20h-37z"/>
+  <path fill="none" stroke="#e4ece4" stroke-width="1.6" opacity=".85" d="m190 173 7-15 13 1m-28 30 9-12 14-5m-27 32 7-9 13-5m-25 40 4-12 17-8"/>
+  <path d="m200 160 4 7-2 6m-13 10 8-1 4-6m0 23-5 2-2 6-7 2m0 8 8 4 3 8" fill="none" stroke="#637d94" opacity=".65"/>
+  <path fill="none" stroke="#bc9184" opacity=".55" d="M4 20V4h16m200 0h16v16M4 220v16h16m200 0h16v-16"/>
+</svg>
