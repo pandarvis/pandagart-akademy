@@ -72,6 +72,21 @@ var _caravan_result: Dictionary = {}
 var _caravan_transport_error := ""
 var _caravan_arrivals: Array[String] = []
 var _caravan_arrival_until := 0
+var _wars: Dictionary = {}
+var _campaigns_open := false
+var _campaign_id := ""
+var _siege_battle_open := false
+var _war_action := ""
+var _war_reference := ""
+var _war_units: Dictionary = {}
+var _war_pending := false
+var _war_notice: VBoxContainer
+var _war_raid: HBoxContainer
+var _war_raid_text: Label
+var _war_raid_link: Button
+var _war_invitation: HBoxContainer
+var _war_invitation_text: Label
+var _war_invitation_link: Button
 
 var _frame: MarginContainer
 var _stage: Control
@@ -89,7 +104,8 @@ var _city_offset := Vector3.ZERO
 var _city_zoom := CityStage.DEFAULT_ZOOM
 var _sheet: Ui.Motion.DetailSheet
 var _sheet_title: Label
-var _population_feedback: Label
+var _sheet_close: Button
+var _sheet_feedback: Label
 var _sheet_context := ""
 var _sheet_ceiling := 0.0
 var _sheet_scroll_restore := -1
@@ -145,6 +161,7 @@ func _ready() -> void:
 	strategy_panels = StrategyPanels.new(self)
 	_territory_panel = TerritoryPanel.new(self)
 	_catch_up()
+	_sync_solo_wars()
 	_save()
 	_build_shell()
 	_built = true
@@ -164,11 +181,18 @@ func _process(delta: float) -> void:
 	if _remote_play:
 		_valley.refresh()
 		_update_caravan_time()
+		_update_war_notices()
+		if _campaigns_open:
+			for update in _live_updates:
+				update.call()
 		return
 	var report := _advance_world(_timestamp())
+	var wars_changed := _sync_solo_wars()
 	if not report["finished"].is_empty() or not report["rivals"].is_empty():
 		_note_completion(report)
 		_save()
+		_render(true)
+	elif wars_changed and _viewing_wars():
 		_render(true)
 	if world.now - _last_save >= 15:
 		_save()
@@ -205,6 +229,7 @@ func _notification(what: int) -> void:
 				_valley.refresh()
 				return
 			_catch_up()
+			_sync_solo_wars()
 			_save()
 			_render(true)
 		NOTIFICATION_WM_CLOSE_REQUEST:
@@ -352,6 +377,9 @@ func _leave_valley() -> void:
 	_caravans.clear()
 	_ally_summary.clear()
 	_remote_territory.clear()
+	_wars.clear()
+	_war_pending = false
+	_clear_campaign_view()
 	_valley_renames.clear()
 	_atlas_selected = ""
 	_valley_code = ""
@@ -365,6 +393,7 @@ func _leave_valley() -> void:
 		_latest_completion = ""
 		_completion_until = 0
 		_catch_up()
+		_sync_solo_wars()
 		_save()
 		_select_view("cité")
 		_hex_camera = Vector3.ZERO
@@ -379,6 +408,10 @@ func _valley_status_changed() -> void:
 			_valley_reconnecting = _remote_play
 			_caravan_waiting = false
 			_caravan_retry = not _caravan_manifest.is_empty()
+			if _war_pending:
+				_war_pending = false
+				_order_failed = true
+				_feedback = "Vallée hors connexion. Vérifiez la campagne après reconnexion."
 		_render(true)
 
 
@@ -388,6 +421,7 @@ func _receive_valley(response: Dictionary) -> void:
 	var caravan_result := not String(result.get("request_id", "")).is_empty()
 	var first := not _remote_play
 	var routes: Array = data.get("caravans", [])
+	var wars: Dictionary = data.get("wars", {})
 	var viewing_territory := view in ["territoires", "chronique"] or (view == "cité" and _inspect_visible
 		and selected_site == "academie" and academy_mode == "recherche")
 	var redraw := first or _valley_reconnecting or not result.is_empty() or (_valley_panel and _ally_summary != _valley.neighbor)
@@ -420,6 +454,8 @@ func _receive_valley(response: Dictionary) -> void:
 		_note_valley_renames(_valley.territory_map, target.now)
 	# Keep the last received map visible if the transport clears its snapshot on disconnect.
 	_remote_territory = _valley.territory_map.duplicate()
+	var wars_changed := _sync_wars(wars)
+	redraw = redraw or (wars_changed and _viewing_wars())
 	target.bind_deposit_map(_remote_territory, str(_valley_seat))
 	Strategy.ensure(target)
 	_caravans = routes.duplicate(true)
@@ -440,12 +476,15 @@ func _receive_valley(response: Dictionary) -> void:
 		_note_caravan_arrivals(previous_chronicle)
 		_note_completion(response["report"])
 		var followed_caravan := caravan_result and _finish_caravan(result)
-		if not caravan_result and not result.is_empty():
+		var followed_war := false
+		if _war_pending and not caravan_result and not result.is_empty():
+			followed_war = _finish_war(result)
+		elif not caravan_result and not result.is_empty():
 			_order_failed = not result.get("ok", false)
 			_feedback = result.get("message", "Cet ordre n’est plus disponible." if _order_failed else _remote_feedback)
 			_territory_panel.finish_rename(not _order_failed)
 		if redraw:
-			_render(not followed_caravan)
+			_render(not followed_caravan and not followed_war)
 		else:
 			_update_live()
 	if _caravan_retry and _valley.state == "connected" and not _valley.busy:
@@ -787,7 +826,7 @@ func _note_valley_renames(atlas: Dictionary, timestamp: int) -> void:
 
 
 func _territory_changed(atlas: Dictionary) -> bool:
-	for key in ["tiles", "kingdoms"]:
+	for key in ["tiles", "kingdoms", "bot_tiles"]:
 		if _remote_territory.get(key) != atlas.get(key):
 			return true
 	var cities: Dictionary = atlas["cities"]
@@ -871,6 +910,7 @@ func _build_shell() -> void:
 	shell.add_child(_caravan_notice)
 	_caravan_notice_text = Ui.label("", 14, Ui.MOSS, false, true)
 	_caravan_notice.add_child(_caravan_notice_text)
+	_build_war_notices(shell)
 
 	_summary = Ui.panel(Ui.box(Color("#233b38f6"), Color("#648771"), 11, 9, 4))
 	_summary.visible = false
@@ -924,11 +964,12 @@ func _build_shell() -> void:
 	_sheet_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sheet_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	sheet_bar.add_child(_sheet_title)
-	var close := Ui.button("Fermer")
-	close.custom_minimum_size.y = 49
-	close.add_theme_font_size_override("font_size", 13)
-	sheet_bar.add_child(close)
-	close.pressed.connect(_dismiss_details)
+	_sheet_close = Ui.button("Fermer")
+	_sheet_close.custom_minimum_size.y = 49
+	_sheet_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sheet_close.add_theme_font_size_override("font_size", 13)
+	sheet_bar.add_child(_sheet_close)
+	_sheet_close.pressed.connect(_dismiss_details)
 	sheet_content.add_child(Ui.Motion.StemRule.new())
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -949,9 +990,9 @@ func _build_shell() -> void:
 	_caravan_feedback = Ui.label("", 14, Ui.ALERT)
 	_caravan_feedback.hide()
 	_caravan_footer.add_child(_caravan_feedback)
-	_population_feedback = Ui.label("", 14, Ui.ALERT, false, true)
-	_population_feedback.hide()
-	sheet_content.add_child(_population_feedback)
+	_sheet_feedback = Ui.label("", 14, Ui.ALERT)
+	_sheet_feedback.hide()
+	sheet_content.add_child(_sheet_feedback)
 	_frame.minimum_size_changed.connect(_queue_sheet_fit)
 
 	var nav_rail := Ui.panel(Ui.dock_surface(20, 5, 4))
@@ -1080,10 +1121,11 @@ func _resize() -> void:
 
 func _select_view(next: String) -> void:
 	if next == view:
-		if next in ["cité", "territoires"] or not _resource_open.is_empty():
+		if next in ["cité", "territoires"] or _campaigns_open or not _resource_open.is_empty():
 			_dismiss_details()
 		return
 	strategy_panels.close_hero_gallery()
+	_clear_campaign_view()
 	view = next
 	_caravan_open = false
 	if view == "chronique":
@@ -1099,6 +1141,20 @@ func _dismiss_details() -> void:
 		if _resource_open == "population":
 			_feedback = ""
 		_resource_open = ""
+		_render(false)
+	elif not _war_action.is_empty():
+		_war_action = ""
+		_war_units.clear()
+		_feedback = ""
+		_render(false)
+	elif _campaigns_open and view == "expéditions":
+		if _siege_battle_open:
+			_siege_battle_open = false
+		elif not _campaign_id.is_empty():
+			_campaign_id = ""
+		else:
+			_campaigns_open = false
+		_feedback = ""
 		_render(false)
 	elif view == "territoires":
 		if _caravan_open:
@@ -1131,16 +1187,19 @@ func _render(keep_scroll: bool) -> void:
 	_update_stage()
 
 	var composing := view == "territoires" and _caravan_open and _resource_open.is_empty()
-	_sheet_title.add_theme_font_size_override("font_size", 30 if composing else 34)
+	var composing_war := not _war_action.is_empty() and _resource_open.is_empty()
+	_sheet_title.add_theme_font_size_override("font_size", 30 if composing or composing_war else 34)
+	_sheet_close.text = "Retour" if _resource_open.is_empty() and (composing_war or _campaigns_open) else "Fermer"
 	var settlement := ""
-	if view == "territoires" and not composing and not _atlas_cell_only and not _valley_panel and _resource_open.is_empty():
+	if view == "territoires" and not composing and not composing_war and not _atlas_cell_only and not _valley_panel and _resource_open.is_empty():
 		if _territory_map()["cities"].has(_atlas_selected):
 			settlement = _atlas_selected
 	_territory_panel.present_settlement(settlement, keep_scroll)
+	_territory_panel.place_war_notice(_war_notice, _caravan_notice)
 	_frame.visible = settlement.is_empty()
 	_caravan_footer.visible = composing
 	_sheet.present(not _resource_open.is_empty() or (view == "cité" and _inspect_visible)
-		or (view == "territoires" and settlement.is_empty() and (composing or _valley_panel or not _atlas_selected.is_empty()))
+		or (view == "territoires" and settlement.is_empty() and (composing or composing_war or _valley_panel or not _atlas_selected.is_empty()))
 		or view in ["marché", "expéditions", "chronique"])
 	if _sheet.visible:
 		if _options != null:
@@ -1153,6 +1212,8 @@ func _render(keep_scroll: bool) -> void:
 			_show_population()
 		elif not _resource_open.is_empty():
 			_show_resource(_resource_open)
+		elif composing_war:
+			_territory_panel.show_army_composition()
 		else:
 			match view:
 				"cité": _show_city()
@@ -1161,8 +1222,8 @@ func _render(keep_scroll: bool) -> void:
 				"expéditions": _show_expeditions()
 				"chronique": _show_journal()
 		var room := 280.0 if view == "cité" else (540.0 if view == "chronique" else 460.0)
-		var battle_sheet := view == "expéditions" and _resource_open.is_empty() and strategy_panels.has_battle()
-		if battle_sheet:
+		var battle_sheet := view == "expéditions" and _resource_open.is_empty() and not _campaigns_open and strategy_panels.has_battle()
+		if battle_sheet or composing_war or _campaigns_open:
 			room = 520.0
 		if _resource_open == "population":
 			room = 510.0
@@ -1173,9 +1234,8 @@ func _render(keep_scroll: bool) -> void:
 			_options.minimum_size_changed.connect(_queue_sheet_fit)
 		_queue_sheet_fit(old_scroll)
 		var context := _detail_context()
-		if had_sheet and context != _sheet_context and DisplayServer.get_name() != "headless":
-			_options.modulate.a = 0.50
-			_options.create_tween().tween_property(_options, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		if had_sheet and context != _sheet_context:
+			Ui.Motion.reveal_detail(_options)
 		_sheet_context = context
 	_sync_navigation()
 	strategy_panels.refresh_hero_gallery()
@@ -1185,6 +1245,10 @@ func _render(keep_scroll: bool) -> void:
 func _detail_context() -> String:
 	if not _resource_open.is_empty():
 		return _resource_open
+	if not _war_action.is_empty():
+		return "armée/" + _war_action + "/" + _war_reference
+	if _campaigns_open:
+		return "campagnes/" + _campaign_id + ("/bataille" if _siege_battle_open else "")
 	match view:
 		"cité": return selected_site + "/" + academy_mode
 		"territoires": return "caravane" if _caravan_open else ("vallée" if _valley_panel else _atlas_selected)
@@ -1266,6 +1330,8 @@ func _update_stage() -> void:
 	map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stage.add_child(map)
+	if _campaigns_open:
+		return
 	if view == "chronique":
 		var paper := ColorRect.new()
 		paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1580,8 +1646,151 @@ func _capital_name() -> String:
 	return atlas["cities"][atlas["seats"][_territory_seat()]["capital"]]["name"]
 
 
+func _sync_solo_wars() -> bool:
+	return _sync_wars(Territory.state(world)["wars"])
+
+
+func _sync_wars(snapshot: Dictionary) -> bool:
+	var current := snapshot.duplicate(true)
+	# Elapsed combat time is not displayed. Keep the controls stable between strikes.
+	for campaign: Dictionary in current.values():
+		if campaign.has("battle"):
+			campaign["battle"].erase("duration_seconds")
+	if _wars == current:
+		return false
+	_wars = current
+	return true
+
+
+func _viewing_wars() -> bool:
+	return _campaigns_open or (view == "territoires" and not _atlas_selected.is_empty())
+
+
+func _clear_campaign_view() -> void:
+	_war_action = ""
+	_war_units.clear()
+	_campaigns_open = false
+	_campaign_id = ""
+	_siege_battle_open = false
+
+
+func _add_campaigns_link() -> void:
+	var button := Ui.button("Campagnes", false, "territoires")
+	button.pressed.connect(_open_campaigns.bind(""))
+	_options.add_child(button)
+
+
+func _open_campaigns(id: String) -> void:
+	_enter_campaigns(id)
+	_feedback = ""
+	_render(false)
+
+
+func _enter_campaigns(id: String) -> void:
+	strategy_panels.close_hero_gallery()
+	_clear_campaign_view()
+	view = "expéditions"
+	_campaigns_open = true
+	_campaign_id = id
+	_resource_open = ""
+	_caravan_open = false
+	_inspect_visible = false
+
+
+func _open_siege_battle() -> void:
+	_siege_battle_open = true
+	_feedback = ""
+	_render(false)
+
+
+func _show_war_on_map(cell: String) -> void:
+	_atlas_selected = ""
+	_valley_panel = false
+	_select_view("territoires")
+	_hex_map.focus_cell(cell)
+
+
+func _compose_war(action: String, reference: String) -> void:
+	if _war_pending:
+		return
+	_war_action = action
+	_war_reference = reference
+	_war_units.clear()
+	_feedback = ""
+	_render(false)
+
+
+func _finish_war(result: Dictionary) -> bool:
+	_war_pending = false
+	_order_failed = not result.get("ok", false)
+	_feedback = result.get("message", "Cet ordre n’est plus disponible.")
+	if not _order_failed and _viewing_wars():
+		_enter_campaigns(result["war_id"])
+		return true
+	return false
+
+
+func _war_now() -> int:
+	if not _remote_play:
+		return world.now
+	return world.now + floori((Time.get_ticks_msec() - _caravan_snapshot_tick) / 1000.0)
+
+
+func _build_war_notices(parent: VBoxContainer) -> void:
+	_war_notice = Ui.stack(5)
+	parent.add_child(_war_notice)
+	_war_raid = _war_notice_row(Ui.ALERT)
+	_war_raid_text = _war_raid.get_child(0)
+	_war_raid_link = _war_raid.get_child(1)
+	_war_invitation = _war_notice_row(Ui.GOLD)
+	_war_invitation_text = _war_invitation.get_child(0)
+	_war_invitation_link = _war_invitation.get_child(1)
+	_war_raid_link.pressed.connect(func() -> void: _open_campaigns(_war_raid_link.get_meta("campaign", "")))
+	_war_invitation_link.pressed.connect(func() -> void: _open_campaigns(_war_invitation_link.get_meta("campaign", "")))
+
+
+func _war_notice_row(tint: Color) -> HBoxContainer:
+	var panel := Ui.panel(Ui.box(Ui.HUD, tint.darkened(0.35), 11, 9, 5))
+	_war_notice.add_child(panel)
+	var row := Ui.row(8)
+	panel.add_child(row)
+	var words := Ui.label("", 14, Ui.TEXT, false, true)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(words)
+	row.add_child(Ui.button("Voir"))
+	return row
+
+
+func _update_war_notices() -> void:
+	var raid_id := ""
+	var raid_at := 0
+	var invitation_id := ""
+	for id: String in _wars:
+		var war: Dictionary = _wars[id]
+		if _territory_panel.can_join(war) and invitation_id.is_empty():
+			invitation_id = id
+		var arrival := _territory_panel.incoming_raid_at(war)
+		if arrival > 0 and (raid_id.is_empty() or arrival < raid_at):
+			raid_id = id
+			raid_at = arrival
+	_war_raid.get_parent().visible = not raid_id.is_empty() and _campaign_id != raid_id
+	if _war_raid.get_parent().visible:
+		var target := _territory_panel.war_place(_wars[raid_id]["target"])
+		_war_raid_text.text = "Une armée bot marche vers %s.\nArrivée %s · Préparez des renforts." % [target, _territory_panel.war_date(raid_at)]
+		_war_raid_link.set_meta("campaign", raid_id)
+		_war_raid_link.accessibility_name = "Voir la marche du bot"
+	_war_invitation.get_parent().visible = not invitation_id.is_empty() and _campaign_id != invitation_id
+	if _war_invitation.get_parent().visible:
+		var target := _territory_panel.war_place(_wars[invitation_id]["target"])
+		_war_invitation_text.text = "Invitation de l’alliée · %s" % target
+		_war_invitation_link.set_meta("campaign", invitation_id)
+		_war_invitation_link.accessibility_name = "Voir l’invitation de l’alliée"
+	_war_notice.visible = _war_raid.get_parent().visible or _war_invitation.get_parent().visible
+
+
 func _choose_atlas_location(id: String) -> void:
-	if _valley_panel or _caravan_open:
+	if _valley_panel or _caravan_open or not _war_action.is_empty():
 		return
 	_atlas_selected = id
 	_atlas_cell_only = false
@@ -1592,6 +1801,7 @@ func _choose_atlas_location(id: String) -> void:
 func _open_deposit_cell(id: String) -> void:
 	_resource_open = ""
 	_caravan_open = false
+	_clear_campaign_view()
 	_valley_panel = false
 	_atlas_selected = id
 	_atlas_cell_only = true
@@ -1622,6 +1832,7 @@ func _show_atlas_selection() -> void:
 
 func _show_factions() -> void:
 	_heading(World.FACTIONS[selected_faction]["city"], "Cité voisine")
+	_territory_panel.add_war_actions(_options, _atlas_selected)
 	var data := Territory.seat_view(_territory_map(), _territory_seat())
 	_territory_panel.show_deposit(_atlas_selected, Territory.deposit(world, _atlas_selected, data))
 	var selector := Ui.row(7)
@@ -1673,10 +1884,15 @@ func _confirm_pledge(id: String) -> void:
 
 
 func _show_expeditions() -> void:
+	if _campaigns_open:
+		_territory_panel.show_campaigns(_campaign_id, _siege_battle_open)
+		return
 	if strategy_panels.has_battle():
 		strategy_panels.show_battle()
+		_add_campaigns_link()
 		return
 	_heading("Expéditions", "")
+	_add_campaigns_link()
 	_add_job("expédition", "Patrouille des mages en cours")
 	var selector := Ui.row(7)
 	_options.add_child(selector)
@@ -1733,7 +1949,7 @@ func _heading(title: String, text: String) -> void:
 	var headline := Ui.stack(1)
 	if not text.is_empty():
 		headline.add_child(Ui.label(text, 15, Ui.MUTED, false, true))
-	if not _feedback.is_empty():
+	if not _feedback.is_empty() and not _uses_sheet_feedback():
 		var feedback := Ui.label(_feedback, 14, Ui.ALERT if _order_failed else Ui.MOSS, false, true)
 		if _order_failed:
 			Ui.single_line(feedback)
@@ -1742,6 +1958,11 @@ func _heading(title: String, text: String) -> void:
 		_options.add_child(headline)
 	else:
 		headline.free()
+
+
+func _uses_sheet_feedback() -> bool:
+	return _resource_open == "population" or (_resource_open.is_empty()
+		and (_campaigns_open or not _war_action.is_empty()))
 
 
 func _entry(title: String, note: String, symbol: String, parent: VBoxContainer = null) -> VBoxContainer:
@@ -1839,8 +2060,12 @@ func _apply(order: Array, feedback := "") -> void:
 	_order_failed = false
 	var territorial_order: bool = order[0] == "territoire"
 	var rename: bool = territorial_order and order[1] == "rename"
+	var war_order: bool = order[0] == "guerre"
+	if war_order and _war_pending:
+		return
 	if _remote_play:
 		if _valley.send_order(order[0], order.slice(1)):
+			_war_pending = war_order
 			if rename:
 				_territory_panel.wait_for_rename()
 			_remote_feedback = feedback
@@ -1858,6 +2083,10 @@ func _apply(order: Array, feedback := "") -> void:
 	var report := _advance_world(_timestamp())
 	_note_completion(report)
 	var result := Territory.perform(world, order.slice(1)) if territorial_order else Actions.perform(world, order[0], order.slice(1))
+	var followed_war := false
+	if war_order:
+		_sync_solo_wars()
+		followed_war = _finish_war(result)
 	_order_failed = not result.get("ok", false)
 	if rename:
 		if not _order_failed:
@@ -1868,7 +2097,7 @@ func _apply(order: Array, feedback := "") -> void:
 	_feedback = "" if pending_territory else result.get("message", feedback if result.get("ok", false) else "")
 	if result.get("ok", false) or not report["finished"].is_empty() or not report["rivals"].is_empty():
 		_save()
-	_render(true)
+	_render(not followed_war)
 
 
 func _add_job(category: String, title: String) -> void:
@@ -2044,6 +2273,7 @@ func _update_live() -> void:
 	if is_instance_valid(_hex_map):
 		_hex_map.sync(_territory_map(), _territory_seat(), _atlas_selected)
 		_hex_map.sync_caravans(_caravans)
+		_hex_map.sync_wars(_wars)
 	var has_essences := false
 	for id in _stock_labels:
 		if id == "population":
@@ -2060,11 +2290,11 @@ func _update_live() -> void:
 		_stock_labels[id].text = stock
 		_stock_buttons[id].accessibility_name = "%s, %s en réserve" % [_stock_buttons[id].text, stock]
 	_essence_row.visible = has_essences
-	_population_feedback.visible = _resource_open == "population" and not _feedback.is_empty()
-	if _population_feedback.visible:
-		_population_feedback.text = _feedback
-		_population_feedback.add_theme_color_override("font_color", Ui.ALERT if _order_failed else Ui.MOSS)
-		Ui.single_line(_population_feedback)
+	_sheet_feedback.visible = _uses_sheet_feedback() and not _feedback.is_empty()
+	if _sheet_feedback.visible:
+		_sheet_feedback.text = _feedback
+		_sheet_feedback.add_theme_color_override("font_color", Ui.ALERT if _order_failed else Ui.MOSS)
+		Ui.single_line(_sheet_feedback)
 	if _remote_play:
 		var show_refusal := _order_failed and not _feedback.is_empty() and (not _sheet.visible
 			or (not _resource_open.is_empty() and _resource_open != "population"))
@@ -2077,6 +2307,7 @@ func _update_live() -> void:
 		update.call()
 	_update_caravan_footer()
 	_update_caravan_time()
+	_update_war_notices()
 	_update_activity()
 
 
