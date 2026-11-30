@@ -326,7 +326,17 @@ func _receive_valley(response: Dictionary) -> void:
 	redraw = redraw or (viewing_territory and _territory_changed(_valley.territory_map))
 	for key in ["levels", "lots", "lot_levels", "jobs", "rivals", "chronicle"]:
 		redraw = redraw or world.get(key) != data.get(key)
-	redraw = redraw or world.strategy_data != data.get("strategy")
+	var previous_strategy := world.strategy_data.duplicate()
+	previous_strategy.erase("battle")
+	var incoming: Variant = data.get("strategy")
+	var incoming_strategy: Dictionary = incoming.duplicate() if incoming is Dictionary else {}
+	var incoming_battle: Variant = incoming_strategy.get("battle", {})
+	incoming_strategy.erase("battle")
+	var previous_battle := Strategy.battle(world)
+	if not incoming_battle is Dictionary:
+		incoming_battle = {}
+	redraw = redraw or previous_strategy != incoming_strategy or previous_battle.is_empty() != incoming_battle.is_empty() \
+		or previous_battle.has("report") != incoming_battle.has("report")
 	var target := World.new(_timestamp()) if first else world
 	if not target.restore(data):
 		_valley.leave()
@@ -681,11 +691,18 @@ func _render(keep_scroll: bool) -> void:
 				"expéditions": _show_expeditions()
 				"chronique": _show_journal()
 		var room := 280.0 if view == "cité" else (540.0 if view == "chronique" else 460.0)
+		var battle_sheet := view == "expéditions" and _resource_open.is_empty() and strategy_panels.has_battle()
+		if battle_sheet:
+			room = 520.0
 		if _resource_open == "population":
 			room = 510.0
 		room = minf(room, size.y * 0.63)
 		_scroll.custom_minimum_size.y = minf(room, 156.0) if view == "cité" else room
-		_fit_sheet.call_deferred(weakref(_options), room, old_scroll)
+		var content: WeakRef = weakref(_options)
+		if battle_sheet and Strategy.battle_active(world):
+			_options.minimum_size_changed.connect(func() -> void:
+				_fit_sheet(content, room, _scroll.scroll_vertical))
+		_fit_sheet.call_deferred(content, room, old_scroll)
 		var context := _detail_context()
 		if had_sheet and context != _sheet_context and DisplayServer.get_name() != "headless":
 			_options.modulate.a = 0.50
@@ -1142,8 +1159,8 @@ func _show_expeditions() -> void:
 	if strategy_panels.has_battle():
 		strategy_panels.show_battle()
 		return
-	_heading("Expéditions", "Explorez la vallée avec les mages de Pandagart.")
-	_add_job("expédition", "Équipe en mission")
+	_heading("Expéditions", "")
+	_add_job("expédition", "Patrouille des mages en cours")
 	var selector := Ui.row(7)
 	_options.add_child(selector)
 	for id in World.EXPEDITIONS:
@@ -1155,16 +1172,9 @@ func _show_expeditions() -> void:
 
 	var id := selected_expedition
 	var spec: Dictionary = World.EXPEDITIONS[id]
-	_entry(spec["name"], spec["description"], "expéditions")
+	var detail: String = Strategy.ENCOUNTERS[id].get("description", spec["description"])
+	_entry(spec["name"], detail, "expéditions")
 	strategy_panels.add_battle_entry(id)
-	_options.add_child(Ui.rule())
-	_options.add_child(Ui.label("Patrouille automatique", 23, Ui.TEXT, true))
-	var required := world.expedition_requirement(id)
-	_options.add_child(Ui.label("%s mage%s requis" % [required, "s" if required > 1 else ""], 15, Ui.MOSS, false, true))
-	var reward := world.expedition_reward(id)
-	_options.add_child(Ui.label("Butin · " + _cost(reward), 14, Ui.TEXT, false, true))
-	_priced_action(_options, "Envoyer les mages", world.expedition_cost(id), world.expedition_duration(id), ["patrol", id],
-		_expedition_blocker.bind(required), "Vos mages ont pris la route.")
 
 
 func _show_journal() -> void:
@@ -1289,14 +1299,6 @@ func _training_blocker() -> String:
 		return "Un apprenti est déjà en formation."
 	if world.mages >= world.mage_capacity():
 		return "Améliorez l’académie pour libérer des places."
-	return ""
-
-
-func _expedition_blocker(required: int) -> String:
-	if world.jobs.has("expédition"):
-		return "Vos mages sont déjà en expédition."
-	if world.mages < required:
-		return "Formez %s mage%s de plus à l’académie." % [required - world.mages, "s" if required - world.mages > 1 else ""]
 	return ""
 
 
@@ -1428,6 +1430,8 @@ func _next_activity() -> Dictionary:
 			earliest = job
 	if not earliest.is_empty():
 		earliest["count"] = jobs.size()
+	elif strategy_panels.has_battle():
+		earliest = {"category": "battle", "id": Strategy.battle(world)["site"]}
 	return earliest
 
 
@@ -1443,7 +1447,7 @@ func _open_next_activity() -> void:
 		"caravane":
 			strategy_panels.market_city = job["id"]
 			_select_view("marché")
-		"expédition":
+		"expédition", "battle":
 			selected_expedition = job["id"]
 			_select_view("expéditions")
 		"territoires":
@@ -1470,6 +1474,14 @@ func _update_activity() -> void:
 		_activity_open.text = "Voir"
 		return
 	var category: String = job["category"]
+	if category == "battle":
+		var settled := Strategy.battle(world).has("report")
+		_activity_title.text = World.EXPEDITIONS[job["id"]]["name"]
+		_activity_time.text = "Terminée" if settled else "En cours"
+		_activity_icon.texture = Ui.image("expéditions")
+		_activity_progress.hide()
+		_activity_open.text = "Bilan" if settled else "Suivre"
+		return
 	var titles := {"formation": "Formation d’un mage", "expédition": "Expédition des mages",
 		"caravane": "Caravane", "hero": "Formation du héros", "unit": "Recrutement"}
 	var symbols := {"construction": "hammer", "formation": "academie", "expédition": "expéditions",

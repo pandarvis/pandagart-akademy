@@ -226,12 +226,12 @@ func _run() -> void:
 	await _capture(screenshot_dir, "mobile-marche")
 	_press(game, "Expéditions")
 	_press(game, "Tour du Voile")
-	_expect(_find_button(game, "Envoyer les mages").disabled, "Une mission exigeant plus de mages est bloquée")
-	_expect(_find_label(game, "Formez 2 mages de plus à l’académie.") != null, "La mission indique comment former un groupe suffisant")
+	var launch := _find_button(game, "Engager le combat")
+	_expect(launch != null and launch.disabled, "La tour attend le niveau d’académie requis")
+	_expect(_find_label(game, "Académie niveau 2 requis.") != null, "Le repaire indique son prérequis")
 	_press(game, "Les Lanternes")
 	await _capture(screenshot_dir, "mobile-expeditions")
-	_press(game, "Envoyer les mages")
-	_expect(game.world.jobs.has("expédition"), "Une expédition est jouable depuis son écran")
+	_expect(_find_button(game, "Envoyer les mages") == null, "L’écran d’expédition propose la bataille")
 	game.free()
 
 	# Relance complète de la scène avec une sauvegarde horodatée avant
@@ -389,6 +389,8 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_expect(city.start_upgrade("academie"), "L’académie peut démarrer son premier chantier")
 	var training := Strategy.train_hero(city, "flamme")
 	_expect(training.get("ok", false), "La magie peut être étudiée en parallèle du premier chantier")
+	city.strategy_data["units"]["eclaireur"] = 6
+	city.strategy_data["units"]["garde"] = 2
 	var sale := Strategy.dispatch_trade(city, "aube", "bois", "sell", 4)
 	_expect(sale.get("ok", false), "La première caravane est expédiée")
 	_expect(Store.new(folder).save(city), "Le chantier, la formation et la caravane sont sauvegardés ensemble")
@@ -425,12 +427,62 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Acheter")
 	_expect(game.world.strategy_data["shipments"].size() == 1, "L’achat part aussi de l’interface")
 	_press(game, "Expéditions")
+	var reserve := game.find_child("Retirer_garde", true, false) as Button
+	_expect(reserve != null, "Le départ permet de garder des unités en réserve")
+	if reserve != null:
+		reserve.pressed.emit()
+		reserve.pressed.emit()
 	_press(game, "Engager le combat")
-	_expect(game.strategy_panels.has_battle(), "Une rencontre tactique démarre depuis la carte des expéditions")
+	var battle := Strategy.battle(game.world)
+	_expect(not battle.is_empty(), "La bataille démarre depuis la carte des expéditions")
+	if battle.is_empty():
+		game.free()
+		return
+	var battle_start := int(battle["state"]["started_at"])
+	var initiative := game.find_child("Initiative_attacker", true, false) as ProgressBar
+	var charge := game.find_child("Capacite_attacker", true, false) as ProgressBar
+	var portrait := game.find_child("Portrait_attacker", true, false) as TextureRect
+	_expect(initiative != null and charge != null and portrait != null
+		and portrait.texture.resource_path.ends_with("/flamme.svg"), "Le portrait et les deux jauges du héros sont présents")
+	await process_frame
+	await process_frame
+	Actions.advance(game.world, battle_start + 164)
+	game._update_live()
+	await process_frame
+	await process_frame
+	await process_frame
+	_expect(initiative != null and initiative.value > 0 and charge != null and charge.value < charge.max_value,
+		"Les jauges se mettent à jour pendant l’affrontement")
+	_expect(game._options.get_combined_minimum_size().y <= game._scroll.custom_minimum_size.y,
+		"Le journal qui s’allonge laisse les renforts visibles sans redimensionner la fenêtre")
+	_expect(_find_button(game, "Feinte") == null and _find_button(game, "Brasier") == null, "Les ordres tactiques ont disparu")
+	var old_size := root.size
+	var old_canvas := root.content_scale_size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
+	await process_frame
+	await process_frame
+	_expect(game._options.get_combined_minimum_size().x <= game._scroll.size.x
+		and game._options.get_combined_minimum_size().y <= game._scroll.size.y + 1,
+		"Les armées, les jauges, le journal et l’action tiennent dans l’écran 390×844")
+	var canvas: Vector2 = game.get_viewport_rect().size
+	var top := ceili(canvas.y * 59.0 / 844.0)
+	var bottom := ceili(canvas.y * 34.0 / 844.0)
+	game.offset_top = top
+	game.offset_bottom = -bottom
+	game._resize()
+	await process_frame
+	await process_frame
+	var battle_sheet: Rect2 = game._sheet.get_global_rect()
+	_expect(battle_sheet.position.y >= top and battle_sheet.end.y <= canvas.y - bottom,
+		"La fiche de bataille reste entre les zones sûres de l’iPhone")
+	game.offset_top = 0
+	game.offset_bottom = 0
+	game._resize()
 	await _capture(screenshot_dir, "mobile-combat")
-	_press(game, "Brasier")
-	var turn_saved: int = game.world.strategy_data["combat"]["turn"]
-	var remaining_enemy: int = game.world.strategy_data["combat"]["enemy_hp"]
+	_press(game, "Envoyer des renforts")
+	_press(game, "Envoyer 2")
+	_expect(Strategy.army(game.world)["garde"] == 0, "Les gardes sont envoyés depuis l’écran de bataille")
 	var money_saved: float = game.world.resources["ecus"]
 	game.free()
 
@@ -438,15 +490,18 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	game.save_folder = folder
 	root.add_child(game)
 	await process_frame
-	var resumed: Dictionary = game.world.strategy_data["combat"]
-	_expect(resumed["turn"] == turn_saved and resumed["enemy_hp"] == remaining_enemy, "Le prochain ordre survit au redémarrage")
+	var resumed := Strategy.battle(game.world)
+	_expect(resumed.get("state", {}).get("elapsed_ms", -1) == 164_000, "La progression de la bataille survit au redémarrage")
 	_expect(game.world.resources["ecus"] == money_saved, "Rouvrir ne règle pas une seconde fois l’ancienne vente")
 	_press(game, "Expéditions")
-	var crystals: float = game.world.resources["cristaux"]
-	for order in ["Feinte", "Feinte", "Assaut", "Brasier"]:
-		_press(game, order)
-	_expect(resumed["status"] == "victory", "Choisir les ordres face à la riposte permet de gagner")
-	_expect(game.world.resources["cristaux"] >= crystals + 7.0, "Le butin tactique rejoint la réserve")
+	Actions.advance(game.world, battle_start + 3600)
+	game._render(true)
+	_expect(resumed.get("report", {}).get("winner") == "attacker", "La troupe remporte la bataille en temps réel")
+	_expect(_find_label(game, "Butin livré · 7 cristaux · 24 herbes") != null
+		or _find_label(game, "Butin livré · 24 herbes · 7 cristaux") != null, "Le bilan indique le butin livré")
+	await _capture(screenshot_dir, "mobile-bilan-bataille")
+	root.content_scale_size = old_canvas
+	root.size = old_size
 	var after: float = game.world.resources["cristaux"]
 	_press(game, "Revenir aux expéditions")
 	_expect(not game.strategy_panels.has_battle() and game.world.resources["cristaux"] < after + 1.0, "Fermer la victoire ne recrédite pas le butin")

@@ -220,6 +220,14 @@ static func progress_bar() -> ProgressBar:
 	return bar
 
 
+static func battle_gauge(caption: String, tint: Color) -> ProgressBar:
+	var bar := progress_bar()
+	bar.custom_minimum_size.y = 7
+	bar.add_theme_stylebox_override("fill", box(tint, Color.TRANSPARENT, 4))
+	bar.accessibility_name = caption
+	return bar
+
+
 static func stack(gap: int) -> VBoxContainer:
 	var result := VBoxContainer.new()
 	result.add_theme_constant_override("separation", gap)
