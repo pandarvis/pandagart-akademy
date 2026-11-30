@@ -1,0 +1,338 @@
+extends RefCounted
+## Bataille déterministe sans scène, horloge système ni hasard.
+
+const Catalog = preload("res://scripts/army_catalog.gd")
+const ArmyStats = preload("res://scripts/army_stats.gd")
+
+const BASE_TURN_SECONDS := 300
+const REFERENCE_INITIATIVE := 10
+const DEFENDER_TERRITORY_DEFENSE := 2.0
+const ATTACKER_BASE_MORTALITY := 30.0
+const DEFENDER_BASE_MORTALITY := 15.0
+
+# La simulation travaille à la milliseconde et au millième de point de stat.
+# Les jauges entières préservent les mêmes échéances quand advance est fractionné.
+const STAT_SCALE := 1000
+const BASE_TURN_MS := BASE_TURN_SECONDS * 1000
+const INITIATIVE_LIMIT := REFERENCE_INITIATIVE * STAT_SCALE * BASE_TURN_MS
+const MORTALITY_LIMIT := 100 * STAT_SCALE
+const ROLES := ["attacker", "defender"]
+const COUNTS := ["initial", "reinforcements", "survivors", "dead", "wounded"]
+
+
+## Chaque camp fournit {units: {id: effectif}, owner?, allies?, context?,
+## fortifications?, mortality_bonus?, infirmary_reduction?}.
+## Le contexte suit ArmyStats. Le terrain du champ de bataille s'applique aux
+## deux camps. Les fortifications du défenseur s'ajoutent aux technologies.
+## Les bonus de mortalité et d'infirmerie sont exprimés en points de pourcentage.
+## started_at est l'horodatage Unix en secondes fourni par l'appelant.
+static func begin(attacker: Dictionary, defender: Dictionary, terrain := "", started_at := 0) -> Dictionary:
+	var state := {
+		"started_at": started_at, "elapsed_ms": 0, "terrain": terrain,
+		"status": "active", "winner": "",
+		"forces": {
+			"attacker": _new_force("attacker", attacker, terrain),
+			"defender": _new_force("defender", defender, terrain),
+		},
+	}
+	_check_end(state)
+	return state
+
+
+## Fait avancer l'état sur place et le renvoie. Fournir des durées exprimables en
+## millisecondes pour conserver une égalité exacte entre différents découpages.
+## Un combat s'arrête à l'instant de sa dernière frappe, dans l'intervalle donné.
+static func advance(state: Dictionary, seconds: float) -> Dictionary:
+	if state.get("status") != "active" or not is_finite(seconds) or seconds <= 0.0:
+		return state
+	var remaining := roundi(seconds * 1000.0)
+	var attacker: Dictionary = state["forces"]["attacker"]
+	var defender: Dictionary = state["forces"]["defender"]
+	while remaining > 0 and state["status"] == "active":
+		var attack_rate := _initiative_rate(attacker)
+		var defense_rate := _initiative_rate(defender)
+		var step := _time_to_strike(attacker, attack_rate, remaining)
+		step = _time_to_strike(defender, defense_rate, step)
+		_fill_gauges(attacker, attack_rate, step)
+		_fill_gauges(defender, defense_rate, step)
+		state["elapsed_ms"] = int(state["elapsed_ms"]) + step
+		remaining -= step
+		if attacker["initiative"] >= INITIATIVE_LIMIT or defender["initiative"] >= INITIATIVE_LIMIT:
+			_resolve(attacker, defender)
+			_check_end(state)
+	return state
+
+
+## Ajoute les effectifs valides du propriétaire ou d'un allié déclaré.
+## Renvoie true si un apport a été engagé. À appeler après avoir avancé jusqu'à
+## l'heure d'arrivée des renforts. Chaque apport doit être appelé une seule fois.
+static func reinforce(state: Dictionary, role: String, sender: String, units: Dictionary) -> bool:
+	if state.get("status") != "active" or role not in ROLES or sender.is_empty():
+		return false
+	var force: Dictionary = state["forces"][role]
+	if sender != force["owner"] and sender not in force["allies"]:
+		return false
+	return _enroll(force, sender, units, "reinforcements")
+
+
+## Bilan indépendant de l'état, disponible pendant et après la bataille.
+## winner contient le rôle du vainqueur. Une bataille terminée avec winner vide
+## est une égalité. Les sources détaillent les mêmes comptes par type d'unité.
+static func report(state: Dictionary) -> Dictionary:
+	var forces := {}
+	for role in ROLES:
+		var force: Dictionary = state["forces"][role]
+		var sources: Dictionary = force["sources"]
+		var summary := {"owner": force["owner"], "sources": sources.duplicate(true)}
+		for key in COUNTS:
+			summary[key] = 0
+			for source in sources.values():
+				summary[key] += _sum_counts(source[key])
+		forces[role] = summary
+	return {
+		"started_at": int(state["started_at"]), "duration_seconds": float(state["elapsed_ms"]) / 1000.0,
+		"status": state["status"], "winner": state["winner"], "forces": forces,
+	}
+
+
+static func _new_force(role: String, spec: Dictionary, terrain: String) -> Dictionary:
+	var context: Dictionary = spec.get("context", {}).duplicate(true)
+	context["terrain"] = terrain
+	if role == "defender":
+		context["technologies"] = context.get("technologies", []) + spec.get("fortifications", []).duplicate(true)
+	var owner: String = spec.get("owner", role)
+	if owner.is_empty():
+		owner = role
+	var force := {
+		"role": role, "owner": owner, "allies": spec.get("allies", []).duplicate(),
+		"context": context, "sources": {},
+		"mortality_bonus": float(spec.get("mortality_bonus", 0.0)),
+		"infirmary_reduction": maxf(float(spec.get("infirmary_reduction", 0.0)), 0.0),
+		"initiative": 0, "hero_charge": 0, "strikes": 0, "hero_activations": 0,
+		"damage_carry": 0, "mortality_carry": 0, "barrier": 0, "morale_boost": 0.0,
+		"pending_damage": 0.0, "shield_bypass_percent": 0.0, "interrupt_next_strike": false,
+	}
+	force["sources"][owner] = _new_source()
+	force["hero_charge"] = int(_active(force).get("recharge", {}).get("initial", 0)) * BASE_TURN_MS
+	_enroll(force, owner, spec.get("units", {}), "initial")
+	return force
+
+
+static func _new_source() -> Dictionary:
+	return {"initial": {}, "reinforcements": {}, "survivors": {}, "dead": {}, "wounded": {}}
+
+
+static func _enroll(force: Dictionary, sender: String, units: Dictionary, entry: String) -> bool:
+	var groups := ArmyStats.effective_army(units, force["context"])
+	var sources: Dictionary = force["sources"]
+	var joined := false
+	for unit in groups:
+		var group: Dictionary = groups[unit]
+		if group["stats"]["hp"] <= 0.0:
+			continue
+		if not sources.has(sender):
+			sources[sender] = _new_source()
+		var source: Dictionary = sources[sender]
+		_add_count(source[entry], unit, group["count"])
+		_add_count(source["survivors"], unit, group["count"])
+		joined = true
+	return joined
+
+
+# L'attaque est la somme des attaques des combattants encore aptes à frapper.
+# Défense, bouclier, initiative et efficacité sont des moyennes pondérées par
+# l'effectif. Le défenseur reçoit toujours un bonus fixe de défense territoriale,
+# ajouté après ArmyStats, même sur un terrain sans modificateur dans le catalogue.
+static func _profile(force: Dictionary) -> Dictionary:
+	var profile := {"attack": 0.0, "defense": 0.0, "shield": 0.0, "initiative": 0.0, "efficiency": 0.0}
+	var sources: Dictionary = force["sources"]
+	var senders := sources.keys()
+	senders.sort()
+	senders.erase(force["owner"])
+	senders.push_front(force["owner"])
+	var targets := []
+	var total := 0
+	var context: Dictionary = force["context"]
+	var morale_boost: float = force["morale_boost"]
+	for unit in Catalog.UNITS:
+		var stats: Dictionary = {}
+		var count := 0
+		for sender in senders:
+			var source: Dictionary = sources[sender]
+			var alive := int(source["survivors"].get(unit, 0))
+			if alive == 0:
+				continue
+			if stats.is_empty():
+				var unit_context := context
+				if morale_boost > 0.0:
+					var morale: Variant = context.get("morale")
+					if not (morale is int or morale is float) or not is_finite(float(morale)):
+						morale = Catalog.UNITS[unit]["stats"]["morale"]
+					unit_context = context.duplicate()
+					unit_context["morale"] = clampf(float(morale), 0.0, 100.0) + morale_boost
+				stats = ArmyStats.effective_unit(unit, unit_context)
+			targets.append({"source": source, "unit": unit, "count": alive, "hp": maxi(_scaled(stats["hp"]), 1)})
+			count += alive
+		if count > 0:
+			total += count
+			for stat in profile:
+				profile[stat] += stats[stat] * count
+	for stat in ["defense", "shield", "initiative", "efficiency"]:
+		profile[stat] /= maxi(total, 1)
+	if force["role"] == "defender":
+		profile["defense"] += DEFENDER_TERRITORY_DEFENSE
+	profile["targets"] = targets
+	profile["count"] = total
+	return profile
+
+
+static func _initiative_rate(force: Dictionary) -> int:
+	return mini(_scaled(_profile(force)["initiative"]), INITIATIVE_LIMIT)
+
+
+static func _time_to_strike(force: Dictionary, rate: int, limit: int) -> int:
+	if rate == 0:
+		return limit
+	var missing := INITIATIVE_LIMIT - int(force["initiative"])
+	return mini(limit, _whole_units(missing + rate - 1, rate))
+
+
+static func _fill_gauges(force: Dictionary, rate: int, milliseconds: int) -> void:
+	force["initiative"] = int(force["initiative"]) + rate * milliseconds
+	var recharge: Dictionary = _active(force).get("recharge", {})
+	if not recharge.is_empty():
+		force["hero_charge"] = mini(int(recharge["max"]) * BASE_TURN_MS,
+			int(force["hero_charge"]) + int(recharge["per_turn"]) * milliseconds)
+
+
+# Les actifs pleins se déclenchent au prochain événement de frappe, quel que soit
+# le camp prêt. Les protections et le moral s'appliquent avant les deux frappes
+# simultanées. Les soins résorbent les dégâts partiels après les frappes.
+static func _resolve(attacker: Dictionary, defender: Dictionary) -> void:
+	var attack_effect := _activate_hero(attacker, defender)
+	var defense_effect := _activate_hero(defender, attacker)
+	var attack_profile := _profile(attacker)
+	var defense_profile := _profile(defender)
+	_strike(attacker, defender, attack_profile, defense_profile)
+	_strike(defender, attacker, defense_profile, attack_profile)
+	_heal(attacker, attack_effect)
+	_heal(defender, defense_effect)
+
+
+static func _active(force: Dictionary) -> Dictionary:
+	return Catalog.HEROES.get(force["context"].get("hero", ""), {}).get("active", {})
+
+
+static func _activate_hero(force: Dictionary, enemy: Dictionary) -> Dictionary:
+	var active := _active(force)
+	if active.is_empty() or force["hero_charge"] < int(active["recharge"]["max"]) * BASE_TURN_MS:
+		return {}
+	force["hero_charge"] = 0
+	force["hero_activations"] = int(force["hero_activations"]) + 1
+	var effect: Dictionary = active["effect"]
+	match effect["kind"]:
+		"bonus_damage":
+			force["pending_damage"] = float(effect["amount"])
+		"piercing_strike":
+			force["shield_bypass_percent"] = clampf(effect["shield_bypass_percent"], 0.0, 100.0)
+		"barrier":
+			force["barrier"] = maxi(int(force["barrier"]), _scaled(effect["amount"]))
+		"restore_morale":
+			force["morale_boost"] = minf(float(force["morale_boost"]) + float(effect["amount"]), 100.0)
+		"interrupt_retaliation":
+			enemy["interrupt_next_strike"] = true
+	return effect
+
+
+static func _heal(force: Dictionary, effect: Dictionary) -> void:
+	if effect.get("kind") == "heal":
+		force["damage_carry"] = maxi(int(force["damage_carry"]) - _scaled(effect["amount"]), 0)
+
+
+static func _strike(force: Dictionary, target: Dictionary, attack: Dictionary, defense: Dictionary) -> void:
+	if force["initiative"] < INITIATIVE_LIMIT:
+		return
+	force["initiative"] = int(force["initiative"]) - INITIATIVE_LIMIT
+	if force["interrupt_next_strike"]:
+		force["interrupt_next_strike"] = false
+		return
+	force["strikes"] = int(force["strikes"]) + 1
+	var shield: float = defense["shield"] * (1.0 - float(force["shield_bypass_percent"]) / 100.0)
+	var damage := _scaled(maxf(attack["attack"] - shield - defense["defense"], 0.0) + force["pending_damage"])
+	force["pending_damage"] = 0.0
+	force["shield_bypass_percent"] = 0.0
+	var absorbed := mini(damage, int(target["barrier"]))
+	target["barrier"] = int(target["barrier"]) - absorbed
+	if damage > absorbed:
+		_apply_damage(target, defense, damage - absorbed, _mortality(force, target, attack["efficiency"]))
+
+
+static func _mortality(force: Dictionary, target: Dictionary, efficiency: float) -> int:
+	# La base dépend du rôle de l'armée touchée.
+	var is_defender: bool = target["role"] == "defender"
+	var base := DEFENDER_BASE_MORTALITY if is_defender else ATTACKER_BASE_MORTALITY
+	var infirmary: float = target["infirmary_reduction"] if is_defender else 0.0
+	return _scaled(clampf(base + efficiency + force["mortality_bonus"] - infirmary, 0.0, 100.0))
+
+
+# Les pertes suivent l'ordre du catalogue, puis le propriétaire et les alliés
+# par identifiant. On arrondit les sorties et les morts à l'entier inférieur.
+# Le reste en PV s'ajoute à la prochaine frappe qui inflige des dégâts. Les
+# fractions de décès se cumulent dans le camp touché pour que les petites
+# pertes contribuent à la mortalité.
+static func _apply_damage(target: Dictionary, profile: Dictionary, damage: int, mortality: int) -> void:
+	var remaining := int(target["damage_carry"]) + damage
+	var living: int = profile["count"]
+	for group in profile["targets"]:
+		var hp: int = group["hp"]
+		var lost := mini(group["count"], _whole_units(remaining, hp))
+		if lost == 0:
+			break
+		remaining -= lost * hp
+		living -= lost
+		var credit := int(target["mortality_carry"]) + lost * mortality
+		var dead := _whole_units(credit, MORTALITY_LIMIT)
+		target["mortality_carry"] = credit % MORTALITY_LIMIT
+		var source: Dictionary = group["source"]
+		var unit: String = group["unit"]
+		_add_count(source["dead"], unit, dead)
+		_add_count(source["wounded"], unit, lost - dead)
+		if lost == group["count"]:
+			source["survivors"].erase(unit)
+		else:
+			source["survivors"][unit] = int(group["count"]) - lost
+			break
+	target["damage_carry"] = remaining if living > 0 else 0
+
+
+static func _check_end(state: Dictionary) -> void:
+	var surviving_roles := []
+	for role in ROLES:
+		for source in state["forces"][role]["sources"].values():
+			if not source["survivors"].is_empty():
+				surviving_roles.append(role)
+				break
+	if surviving_roles.size() < 2:
+		state["status"] = "finished"
+		state["winner"] = surviving_roles[0] if surviving_roles.size() == 1 else ""
+
+
+static func _add_count(counts: Dictionary, unit: String, count: int) -> void:
+	if count > 0:
+		counts[unit] = int(counts.get(unit, 0)) + count
+
+
+static func _sum_counts(counts: Dictionary) -> int:
+	var total := 0
+	for count in counts.values():
+		total += int(count)
+	return total
+
+
+static func _scaled(value: float) -> int:
+	return roundi(value * STAT_SCALE)
+
+
+static func _whole_units(value: int, divisor: int) -> int:
+	@warning_ignore("integer_division")
+	return value / divisor
