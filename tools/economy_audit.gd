@@ -2,7 +2,8 @@ extends SceneTree
 
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
-const Combat = preload("res://scripts/combat.gd")
+const Actions = preload("res://scripts/city_actions.gd")
+const Territory = preload("res://scripts/territory.gd")
 const START := 1_800_000_000
 const HORIZONS := [600, 3600, 28800, 604800]
 const CITY_ROUTE := [
@@ -22,6 +23,7 @@ func _initialize() -> void:
 func _simulate(approach: String) -> void:
 	var city := World.new(START)
 	Strategy.ensure(city)
+	Territory.prepare(city, START)
 	var next_action := 0
 	var next_sample := 0
 	var timestamp := START
@@ -36,9 +38,7 @@ func _simulate(approach: String) -> void:
 
 	print("\nParcours ", approach)
 	while next_sample < HORIZONS.size():
-		var previous := city.now
-		city.advance_to(timestamp)
-		Strategy.advance(city, previous)
+		Actions.advance(city, timestamp)
 		var elapsed := timestamp - START
 		if academy_opened < 0 and city.building_level("academie") >= 2:
 			academy_opened = elapsed
@@ -56,8 +56,15 @@ func _simulate(approach: String) -> void:
 			if not training_started:
 				training_started = Strategy.train_hero(city, "flamme")["ok"]
 			elif battle_won < 0 and Strategy.selected_hero(city) == "flamme":
-				if _win_forest(city):
-					battle_won = elapsed
+				var battle := Strategy.battle(city)
+				if battle.is_empty():
+					var scouts := int(Strategy.army(city)["eclaireur"])
+					if scouts < 6:
+						Strategy.train_units(city, "eclaireur", mini(4, 6 - scouts))
+					else:
+						Actions.perform(city, "start_battle", ["foret"])
+				elif battle.get("report", {}).get("winner") == "attacker":
+					battle_won = int(battle["report"]["started_at"]) - START + ceili(battle["report"]["duration_seconds"])
 
 		if next_action < CITY_ROUTE.size() and not city.jobs.has("construction"):
 			var step: Array = CITY_ROUTE[next_action]
@@ -84,18 +91,6 @@ func _simulate(approach: String) -> void:
 	print("Académie 2 : ", _time(academy_opened), " · premier manque : ", first_shortage,
 		" · vente livrée : ", _time(sale_arrived), " · victoire : ", _time(battle_won),
 		" · quinze bâtiments : ", _time(all_built))
-
-
-func _win_forest(city: World) -> bool:
-	var state := Combat.begin("foret", "flamme", Strategy.army(city))
-	for action in ["rituel", "feinte", "feinte", "assaut", "rituel"]:
-		if not Combat.play(state, action):
-			return false
-	if state["status"] != "victory" or not city.spend(city.expedition_cost("foret")):
-		return false
-	for resource in state["reward"]:
-		city.resources[resource] += state["reward"][resource]
-	return true
 
 
 func _print_state(city: World, elapsed: int) -> void:

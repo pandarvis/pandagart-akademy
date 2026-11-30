@@ -3,11 +3,15 @@ extends RefCounted
 const Ui = preload("res://scripts/ui.gd")
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
-const Combat = preload("res://scripts/combat.gd")
+const Battle = preload("res://scripts/battle_engine.gd")
+const Catalog = preload("res://scripts/army_catalog.gd")
+const Portraits = preload("res://scripts/hero_portraits.gd")
 
 var market_city := "aube"
 var _good := "bois"
 var _quantity := 1
+var _reinforcements_open := false
+var _deployment := {}
 var _host: Control
 
 
@@ -39,11 +43,14 @@ func show_heroes() -> void:
 		var details := "%s · %s" % [spec["role"], spec["description"]]
 		var entry: VBoxContainer = _host._entry(spec["name"], details, "academie")
 		if state["selected"]:
-			entry.add_child(Ui.label("À la tête de la troupe", 14, Ui.MOSS))
+			entry.add_child(Ui.label(state["message"], 14, Ui.MOSS))
 		elif state["trained"]:
 			var deploy := Ui.button("Choisir " + String(spec["name"]).get_slice(" ", 0))
+			deploy.disabled = not state["can_select"]
 			entry.add_child(deploy)
 			deploy.pressed.connect(_host._apply.bind(["select_hero", id]))
+			if deploy.disabled:
+				entry.add_child(Ui.label(state["message"], 13, Ui.MUTED, false, true))
 		elif state["training"]:
 			_countdown(entry, "Formation", state["due_at"])
 		else:
@@ -175,94 +182,248 @@ func _send_trade(side: String) -> void:
 
 
 func has_battle() -> bool:
-	return Combat.state_valid(_world().strategy_data.get("combat", {}))
+	return not Strategy.battle(_world()).is_empty()
 
 
 func add_battle_entry(site: String) -> void:
 	var world := _world()
-	var recruit := Strategy.selected_hero(world)
-	var names := ""
-	if not recruit.is_empty():
-		names = Strategy.HEROES[recruit]["name"]
-	var detail: String = names if not names.is_empty() else "Formez un héros à l’académie."
-	var entry: VBoxContainer = _host._entry("Rencontre tactique", detail, "expéditions")
-	var ranks := Strategy.army(world)
-	var troops: PackedStringArray = []
-	for id in Strategy.UNITS:
-		if ranks[id] > 0:
-			troops.append("%s × %s" % [ranks[id], Strategy.UNITS[id]["name"].to_lower()])
-	if not troops.is_empty():
-		entry.add_child(Ui.label(" · ".join(troops), 14, Ui.MOSS, false, true))
-	_host._priced_action(entry, "Engager le combat", world.expedition_cost(site), 0,
-		["start_battle", site], _battle_blocker.bind(site), "À vous de donner le premier ordre.")
+	var encounter: Dictionary = Strategy.ENCOUNTERS[site]
+	var hero := Strategy.selected_hero(world)
+	var parent: VBoxContainer = _host._options
+	_host._entry(encounter["enemy"], _unit_list(encounter["units"]), "expéditions")
+	parent.add_child(Ui.label("Butin · " + _host._cost(world.expedition_reward(site)), 14, Ui.MOSS, false, true))
+	parent.add_child(Ui.rule())
+	var leader: String = Catalog.HEROES.get(hero, {}).get("name", "Héros à former")
+	_host._entry("Votre armée", leader, "academie")
+	var selection := Strategy.army(world)
+	for id in selection:
+		if int(selection[id]) > 0:
+			var maximum := int(selection[id])
+			selection[id] = mini(int(_deployment.get(id, maximum)), maximum)
+			_deployment_row(parent, selection, id, maximum)
+	var blocker := func() -> String:
+		var message := Strategy.battle_blocker(_world(), site)
+		if message.is_empty() and not selection.values().any(func(count: int) -> bool: return count > 0):
+			return "Choisissez au moins une unité."
+		return message
+	_host._priced_action(parent, "Engager le combat", world.expedition_cost(site), 0,
+		["start_battle", site, selection], blocker, "")
 
 
-func _battle_blocker(site: String) -> String:
-	var world := _world()
-	if Strategy.selected_hero(world).is_empty():
-		return "Formez un héros à l’académie."
-	if site == "tour" and world.building_level("academie") < 2:
-		return "Académie niveau 2 requis."
-	if world.jobs.has("expédition"):
-		return "La patrouille est en cours."
-	return ""
+func _deployment_row(parent: Container, selection: Dictionary, id: String, maximum: int) -> void:
+	var row := Ui.row(5)
+	parent.add_child(row)
+	var title := Ui.label(Strategy.UNITS[id]["name"], 15, Ui.TEXT, false, true)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(title)
+	var less := Ui.button("−")
+	less.name = "Retirer_" + id
+	less.accessibility_name = "Retirer une unité · " + title.text
+	row.add_child(less)
+	var count := Ui.label("", 15, Ui.GOLD)
+	count.custom_minimum_size.x = 32
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(count)
+	var more := Ui.button("+")
+	more.accessibility_name = "Ajouter une unité · " + title.text
+	row.add_child(more)
+	var adjust := func(change: int) -> void:
+		var chosen := clampi(int(selection[id]) + change, 0, maximum)
+		selection[id] = chosen
+		_deployment[id] = chosen
+		count.text = "%s / %s" % [chosen, maximum]
+		less.disabled = chosen == 0
+		more.disabled = chosen == maximum
+		_host._update_live()
+	less.pressed.connect(adjust.bind(-1))
+	more.pressed.connect(adjust.bind(1))
+	count.text = "%s / %s" % [selection[id], maximum]
+	less.disabled = selection[id] == 0
+	more.disabled = selection[id] == maximum
 
 
 func show_battle() -> void:
-	var world := _world()
-	var state: Dictionary = world.strategy_data["combat"]
-	var scene: Dictionary = Combat.SCENARIOS[state["site"]]
-	var hero: Dictionary = Combat.HEROES[state["hero"]]
+	var battle := Strategy.battle(_world())
+	_deployment.clear()
+	var site: String = battle["site"]
 	var parent: VBoxContainer = _host._options
-	var status: String = state["status"]
-	_host._heading(scene["name"], "Tour %s" % int(state["turn"]) if status == "active"
-		else ("Victoire" if status == "victory" else "Défaite"))
-	_health(parent, hero["name"], state["player_hp"], state["player_max_hp"], Ui.MOSS)
-	_health(parent, scene["enemy"], state["enemy_hp"], state["enemy_max_hp"], Ui.ALERT)
-	if state["barrier"] > 0:
-		parent.add_child(Ui.label("Barrière · %s dégâts absorbables" % int(state["barrier"]), 14, Ui.MOSS))
-	if status == "active":
-		var intent := Ui.panel(Ui.box(Color("#3a303e"), Ui.EDGE, 8, 8, 7))
-		parent.add_child(intent)
-		intent.add_child(Ui.label("Prépare · " + String(state["incoming"]), 15, Ui.TEXT, false, true))
-		var orders := GridContainer.new()
-		orders.columns = 2
-		orders.add_theme_constant_override("h_separation", 7)
-		orders.add_theme_constant_override("v_separation", 7)
-		parent.add_child(orders)
-		for id in Combat.ORDERS:
-			var text: String = Combat.ORDERS[id]["name"] if id != "rituel" else hero["ability"]
-			var hint: String = Combat.ORDERS[id]["description"] if id != "rituel" else hero["description"]
-			var cell := Ui.stack(3)
-			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			orders.add_child(cell)
-			var order := Ui.button(text, id == "rituel")
-			order.add_theme_font_size_override("font_size", 14)
-			cell.add_child(order)
-			order.pressed.connect(_host._apply.bind(["battle_order", id]))
-			order.disabled = not Combat.can_play(state, id)
-			if order.disabled and id == "rituel":
-				hint = "Recharge · %s tours" % int(state["ritual_cooldown"])
-			cell.add_child(Ui.label(hint, 13, Ui.MUTED, false, true))
+	if battle.has("report"):
+		_show_battle_report(parent, site, battle)
+		return
+
+	_host._heading(World.EXPEDITIONS[site]["name"], "Bataille en cours")
+	var state: Dictionary = battle["state"]
+	var line := Ui.row(8)
+	parent.add_child(line)
+	_battle_force(line, "attacker", "Votre armée", state["forces"]["attacker"], Ui.MOSS)
+	_battle_force(line, "defender", Strategy.ENCOUNTERS[site]["enemy"], state["forces"]["defender"], Ui.ALERT)
+
+	parent.add_child(Ui.label("Dernières frappes", 18, Ui.TEXT, true))
+	var log := Ui.label("", 14, Ui.MUTED, false, true)
+	log.name = "JournalBataille"
+	parent.add_child(log)
+	_host._live_updates.append(func() -> void:
+		log.text = _battle_log(Strategy.battle(_world()), site))
+	_show_reinforcements(parent)
+
+
+func _battle_force(parent: Container, role: String, camp: String, force: Dictionary, tint: Color) -> void:
+	var card := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 10, 9, 8))
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(card)
+	var column := Ui.stack(4)
+	card.add_child(column)
+	var caption := Ui.label(camp, 13, tint, false, true)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(caption)
+	var hero_id: String = force["context"].get("hero", "")
+	var hero: Dictionary = Catalog.HEROES.get(hero_id, {})
+	var portrait := Ui.texture_icon(Ui.image("expéditions") if hero.is_empty() else Portraits.texture_for(hero_id), 68)
+	portrait.name = "Portrait_" + role
+	portrait.accessibility_name = hero.get("name", camp)
+	column.add_child(portrait)
+	var leader := Ui.label(hero.get("name", "Sans héros"), 18, Ui.TEXT, true, true)
+	leader.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(leader)
+	column.add_child(Ui.label("Initiative", 13, Ui.MUTED))
+	var initiative := Ui.battle_gauge("Initiative · " + camp, tint)
+	initiative.name = "Initiative_" + role
+	column.add_child(initiative)
+	var active: Dictionary = hero.get("active", {})
+	var charge: ProgressBar
+	var ability := Ui.stack(4)
+	column.add_child(ability)
+	if not active.is_empty():
+		ability.add_child(Ui.label(active["name"], 13, Ui.TEXT, false, true))
+		charge = Ui.battle_gauge(active["name"] + " · " + camp, Ui.GOLD)
+		charge.name = "Capacite_" + role
+		charge.tooltip_text = active["description"]
+		ability.add_child(charge)
 	else:
-		if status == "victory":
-			parent.add_child(Ui.label("Butin livré · " + _host._cost(state["reward"]), 15, Ui.MOSS, false, true))
-		var finish := Ui.button("Revenir aux expéditions", true)
-		parent.add_child(finish)
-		finish.pressed.connect(_host._apply.bind(["end_battle"]))
-	var combat_log: Array = state["log"]
-	for index in range(maxi(0, combat_log.size() - 2), combat_log.size()):
-		parent.add_child(Ui.label(combat_log[index], 13, Ui.MUTED, false, true))
+		# Réserve la hauteur de la capacité pour aligner les deux listes d’unités.
+		ability.custom_minimum_size.y = 28
+	column.add_child(Ui.rule())
+	var counts := Ui.label("", 14, Ui.TEXT, false, true)
+	column.add_child(counts)
+	_host._live_updates.append(func() -> void:
+		var current: Dictionary = Strategy.battle(_world())["state"]["forces"][role]
+		initiative.value = 100.0 * float(current["initiative"]) / Battle.INITIATIVE_LIMIT
+		if charge != null:
+			charge.value = 100.0 * float(current["hero_charge"]) / (int(active["recharge"]["max"]) * Battle.BASE_TURN_MS)
+		var source: Dictionary = current["sources"][current["owner"]]
+		var units: Dictionary = source["initial"].merged(source["reinforcements"])
+		for id in units:
+			units[id] = int(source["survivors"].get(id, 0))
+		counts.text = _unit_list(units, "\n"))
 
 
-func _health(parent: Container, name: String, hp: float, maximum: float, tint: Color) -> void:
-	parent.add_child(Ui.label("%s · %s / %s PV" % [name, int(hp), int(maximum)], 14, Ui.TEXT, false, true))
-	var meter := Ui.progress_bar()
-	meter.custom_minimum_size.y = 6
-	meter.add_theme_stylebox_override("fill", Ui.box(tint, Color.TRANSPARENT, 3))
-	meter.max_value = maximum
-	meter.value = hp
-	parent.add_child(meter)
+func _unit_list(units: Dictionary, separator := " · ") -> String:
+	var entries := PackedStringArray()
+	for id in Catalog.UNITS:
+		if units.has(id):
+			var unit: Dictionary = Strategy.UNITS.get(id, Catalog.UNITS[id])
+			entries.append("%s × %s" % [int(units[id]), unit["name"]])
+	return separator.join(entries)
+
+
+func _battle_log(battle: Dictionary, site: String) -> String:
+	var entries := PackedStringArray()
+	for event in battle["log"]:
+		var player: bool = event["role"] == "attacker"
+		var camp: String = "Votre armée" if player else Strategy.ENCOUNTERS[site]["enemy"]
+		var actions := PackedStringArray()
+		if event["struck"]:
+			var losses := int(event["losses"])
+			actions.append("frappe" if losses == 0 else "frappe · %s hors de combat" % losses)
+		if event["activated"]:
+			var hero: String = battle["state"]["forces"][event["role"]]["context"]["hero"]
+			actions.append(Catalog.HEROES[hero]["active"]["name"])
+		entries.append(camp + " · " + " · ".join(actions))
+	return "\n".join(entries) if not entries.is_empty() else "En attente de la première frappe."
+
+
+func _show_reinforcements(parent: Container) -> void:
+	var stock := Strategy.army(_world())
+	var available := stock.values().any(func(count: int) -> bool: return count > 0)
+	var toggle := Ui.button("Masquer les renforts" if _reinforcements_open and available else "Envoyer des renforts", true)
+	toggle.disabled = not available
+	toggle.pressed.connect(func() -> void:
+		_reinforcements_open = not _reinforcements_open
+		_host._render(true))
+	parent.add_child(toggle)
+	if not available:
+		parent.add_child(Ui.label("Aucune unité en réserve.", 13, Ui.MUTED))
+	elif _reinforcements_open:
+		for id in Strategy.UNITS:
+			var count := int(stock[id])
+			if count <= 0:
+				continue
+			var row := Ui.row(7)
+			parent.add_child(row)
+			var title := Ui.label(Strategy.UNITS[id]["name"], 15, Ui.TEXT, false, true)
+			title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			row.add_child(title)
+			var send := Ui.button("Envoyer %s" % count)
+			send.accessibility_name = "Envoyer %s en renfort · %s" % [count, title.text]
+			send.pressed.connect(_send_reinforcements.bind(id, count))
+			row.add_child(send)
+
+
+func _send_reinforcements(id: String, count: int) -> void:
+	_reinforcements_open = false
+	_host._apply(["battle_reinforce", id, count])
+
+
+func _show_battle_report(parent: Container, site: String, battle: Dictionary) -> void:
+	_reinforcements_open = false
+	var report: Dictionary = battle["report"]
+	var verdict := "Bataille indécise"
+	match report["winner"]:
+		"attacker": verdict = "Victoire"
+		"defender": verdict = "Défaite"
+	var title := "Ancienne expédition close" if battle.get("legacy", false) and report["winner"] == "" else verdict
+	var duration: String = _host._duration(ceili(float(report["duration_seconds"])))
+	_host._heading(World.EXPEDITIONS[site]["name"], title if battle.get("legacy", false) else title + " · " + duration)
+	var forces: Dictionary = report["forces"]
+	_add_casualties(parent, "Votre armée", forces["attacker"])
+	if not battle.get("legacy", false):
+		_add_casualties(parent, Strategy.ENCOUNTERS[site]["enemy"], forces["defender"])
+	parent.add_child(Ui.label("Butin livré · " + _host._cost(battle["reward"]) if not battle["reward"].is_empty()
+		else "Aucun butin", 15, Ui.MOSS, false, true))
+	var finish := Ui.button("Revenir aux expéditions", true)
+	finish.pressed.connect(_host._apply.bind(["end_battle"]))
+	parent.add_child(finish)
+
+
+func _add_casualties(parent: Container, camp: String, force: Dictionary) -> void:
+	var card := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 10, 10, 8))
+	parent.add_child(card)
+	var content := Ui.stack(4)
+	card.add_child(content)
+	content.add_child(Ui.label(camp, 19, Ui.TEXT, true, true))
+	_casualty_row(content, "Unité", ["Survivants", "Blessés", "Morts"], Ui.MUTED)
+	var source: Dictionary = force["sources"][force["owner"]]
+	var units: Dictionary = source["initial"].merged(source["reinforcements"])
+	for id in units:
+		var unit: Dictionary = Strategy.UNITS.get(id, Catalog.UNITS[id])
+		_casualty_row(content, unit["name"], [int(source["survivors"].get(id, 0)),
+			int(source["wounded"].get(id, 0)), int(source["dead"].get(id, 0))], Ui.TEXT)
+	_casualty_row(content, "Total", [int(force["survivors"]), int(force["wounded"]), int(force["dead"])], Ui.MOSS)
+
+
+func _casualty_row(parent: Container, unit: String, values: Array, tint: Color) -> void:
+	var row := Ui.row(5)
+	parent.add_child(row)
+	var name_cell := Ui.label(unit, 14, tint, false, true)
+	name_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_cell)
+	for value in values:
+		var cell := Ui.label(str(value), 13, tint)
+		cell.custom_minimum_size.x = 64
+		cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(cell)
 
 
 func _choose_row(parent: Container, values: Dictionary, active: String, select: Callable) -> void:

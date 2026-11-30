@@ -218,6 +218,12 @@ func free_workers() -> int:
 	return population - _worker_total(_worker_assignments)
 
 
+## Les blessés rentrent même si la cité est pleine. La croissance naturelle
+## attend que la population soit de nouveau en dessous du nombre de logements.
+func receive_wounded(count: int) -> void:
+	population += maxi(0, count)
+
+
 func worker_assignments() -> Dictionary:
 	sync_deposit_workers()
 	return _worker_assignments.duplicate()
@@ -591,6 +597,7 @@ func snapshot() -> Dictionary:
 		"lot_levels": lot_levels.duplicate(), "mages": mages, "allegiance": allegiance, "jobs": jobs.duplicate(true),
 		"rivals": rivals.duplicate(true), "chronicle": chronicle.duplicate(true), "strategy": strategy_data.duplicate(true),
 		"population": population, "worker_assignments": worker_assignments(), "population_progress": _population_progress,
+		"unhoused_wounded": maxi(0, population - housing_capacity()),
 		"acquired_technologies": acquired_technologies(), "research": research_in_progress()}
 
 
@@ -695,7 +702,12 @@ func restore(data: Dictionary) -> bool:
 		var residents: Variant = data["population"]
 		var assignments: Variant = data.get("worker_assignments")
 		var progress: Variant = data.get("population_progress", 0)
-		if not _integer_in_range(residents, MIN_POPULATION, housing) or not assignments is Dictionary:
+		var unhoused: Variant = data.get("unhoused_wounded", 0)
+		if not _integer_in_range(unhoused, 0, 9_007_199_254_740_991 - housing):
+			return false
+		if not _integer_in_range(residents, MIN_POPULATION, housing + int(unhoused)) or not assignments is Dictionary:
+			return false
+		if maxi(0, int(residents) - housing) != int(unhoused):
 			return false
 		if not _integer_in_range(progress, 1 - SHORTAGE_STEP, POPULATION_STEP - 1):
 			return false
