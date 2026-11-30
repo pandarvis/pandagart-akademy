@@ -6,6 +6,12 @@ const DAY := 86_400
 const MAX_LAND := 18
 const ESSENCE_RADIUS := 8
 const DEFAULT_AGGRESSIVENESS := 0.12
+const RAID_AGGRESSIVENESS := {"cendres": 0.65}
+const RAID_MIN_THREAT := 0.30
+const RAID_MAX_DAILY_CHANCE := 0.01
+const RAID_COOLDOWN := 30 * DAY
+const RAID_FORCE := {"garde": 18, "fusilier": 6}
+const GARRISON := {"garde": 6}
 const NEEDS := {"bois": 16.0, "herbes": 12.0, "cristaux": 4.0, "pierre": 16.0, "vivres": 24.0, "fer": 9.0}
 const PRICES := {"bois": 7, "herbes": 4, "cristaux": 9, "pierre": 5, "vivres": 2, "fer": 6}
 
@@ -22,8 +28,9 @@ static func ensure(atlas: Dictionary) -> void:
 		var bot: Dictionary = atlas["kingdoms"][id]
 		if not bot.has("faction"):
 			bot["faction"] = _faction(bot["id"])
-		if not bot.has("aggressiveness"):
-			bot["aggressiveness"] = DEFAULT_AGGRESSIVENESS
+		if not bot.has("aggressiveness") or (RAID_AGGRESSIVENESS.has(bot["id"]) \
+				and not bot.has("raid_again_at") and bot["aggressiveness"] == DEFAULT_AGGRESSIVENESS):
+			bot["aggressiveness"] = RAID_AGGRESSIVENESS.get(bot["id"], DEFAULT_AGGRESSIVENESS)
 		if not bot.has("grievances"):
 			bot["grievances"] = {}
 		if not bot.has("balance"):
@@ -89,6 +96,14 @@ static func threat(bot: Dictionary, production: Dictionary, defenses: int) -> fl
 	output += maxf(0.0, float(production.get("ecus", 0.0)))
 	var aggression := clampf(float(bot.get("aggressiveness", DEFAULT_AGGRESSIVENESS)), 0.0, 1.0)
 	return aggression / (1.0 + output / 100.0 + 0.25 * maxi(0, defenses))
+
+
+## Un tirage quotidien par bot, même quand plusieurs cases bordent son royaume.
+static func can_raid(bot: Dictionary, capital: String, at: int, danger: float) -> bool:
+	if danger < RAID_MIN_THREAT or at < int(bot.get("raid_again_at", 0)):
+		return false
+	var roll := float(("%s/%s" % [capital, at]).hash() % 100_000) / 100_000.0
+	return roll < RAID_MAX_DAILY_CHANCE * danger
 
 
 static func _economy(atlas: Dictionary, capital: String, specialty: String) -> Dictionary:

@@ -14,6 +14,7 @@ const STARTING_RESOURCES := {"bois": 105.0, "herbes": 72.0, "cristaux": 8.0, "pi
 # La barre de ressources actuelle lit cette liste. Les vivres, le fer et les essences sont exposés par le modèle.
 const RESOURCE_NAMES := {"bois": "Bois", "herbes": "Herbes", "cristaux": "Cristaux", "pierre": "Pierre", "ecus": "Écus"}
 const SECONDS_PER_HOUR := 3600
+const FOOD_RATE_SCALE := 1000
 const STARTING_POPULATION := 12
 const MIN_POPULATION := 2
 const LEGACY_FREE_RESIDENTS := 6
@@ -107,18 +108,21 @@ func _init(timestamp: int) -> void:
 	_log("cité", "Fondation de Pandagart", "Les premiers apprentis arrivent dans la vallée.", now)
 
 
-func production_rates(include_deposits := false) -> Dictionary:
+func production_rates(include_deposits := false, ignore_war := false) -> Dictionary:
 	var rates := {}
 	for resource in STARTING_RESOURCES.keys() + TechCatalog.ESSENCES.keys():
 		rates[resource] = 0.0
 	sync_deposit_workers()
+	var atlas := _deposit_map()
+	var capital: String = atlas.get("seats", {}).get(_deposit_seat, {}).get("capital", "")
+	var city_factor := 1.0 if ignore_war else TerritoryMap.production_multiplier(atlas, capital)
 	for id in _worker_assignments:
 		var workers: int = _worker_assignments[id]
 		if ":" in id:
 			if include_deposits:
 				var output := _deposit_output(id, workers)
 				for resource in output:
-					rates[resource] += output[resource]
+					rates[resource] += output[resource] * (1.0 if ignore_war else TerritoryMap.production_multiplier(atlas, id))
 			continue
 		var spec := _site_spec(id, lots)
 		var level := building_level(id)
@@ -127,8 +131,8 @@ func production_rates(include_deposits := false) -> Dictionary:
 			var staffed_fraction := float(workers) / _slots_for(spec, level)
 			# Un chantier améliore aussi le rendement des ouvriers déjà sur place.
 			var productivity := pow(float(level), PRODUCTION_LEVEL_EXPONENT) * pow(staffed_fraction, PRODUCTION_STAFFING_EXPONENT)
-			rates[spec["resource"]] += float(spec["rate"]) * productivity
-		rates["vivres"] += int(spec.get("food_per_worker", 0)) * workers
+			rates[spec["resource"]] += float(spec["rate"]) * productivity * city_factor
+		rates["vivres"] += int(spec.get("food_per_worker", 0)) * workers * city_factor
 	var bonuses := production_multipliers()
 	for resource in bonuses:
 		rates[resource] *= bonuses[resource]
@@ -773,14 +777,19 @@ func _schedule(category: String, id: String, price: Dictionary, duration: int) -
 func _produce_until(timestamp: int) -> void:
 	if timestamp <= now:
 		return
-	# Une unité interne vaut 1/3600 de vivres : les flux entiers par heure s’intègrent
-	# exactement, même si les appels s’arrêtent entre deux seuils démographiques.
-	var stock := roundi(float(resources["vivres"]) * SECONDS_PER_HOUR)
-	var growth_stock := GROWTH_FOOD_RESERVE * SECONDS_PER_HOUR
+	# Le stock entier en millièmes de vivres-secondes conserve les pertes
+	# fractionnaires de guerre entre deux seuils démographiques.
+	var stock_scale := FOOD_RATE_SCALE * SECONDS_PER_HOUR
+	var stock := roundi(float(resources["vivres"]) * stock_scale)
+	var growth_stock := GROWTH_FOOD_RESERVE * stock_scale
 	var housing := housing_capacity()
 	while now < timestamp:
 		var rates := production_rates(true)
-		var balance := int(rates["vivres"]) - population * FOOD_PER_RESIDENT
+		var made := int(rates["vivres"]) * FOOD_RATE_SCALE
+		if not _deposit_map().get("war_effects", {}).is_empty():
+			var normal: float = production_rates(true, true)["vivres"]
+			made = maxi(0, int(normal) * FOOD_RATE_SCALE + roundi((rates["vivres"] - normal) * FOOD_RATE_SCALE))
+		var balance := made - population * FOOD_PER_RESIDENT * FOOD_RATE_SCALE
 		var seconds := timestamp - now
 		var trend := 0
 		if balance > 0 and population < housing:
@@ -809,7 +818,7 @@ func _produce_until(timestamp: int) -> void:
 		if absi(_population_progress) == period:
 			_change_population(trend)
 			_population_progress = 0
-	resources["vivres"] = float(stock) / SECONDS_PER_HOUR
+	resources["vivres"] = float(stock) / stock_scale
 
 
 static func _seconds_to_threshold(distance: int, speed: int) -> int:
@@ -891,8 +900,10 @@ func record(category: String, title: String, detail: String, timestamp: int = -1
 
 func _log(category: String, title: String, detail: String, timestamp: int) -> Dictionary:
 	var entry := {"category": category, "title": title, "detail": detail, "at": timestamp}
-	chronicle.push_front(entry)
-	chronicle.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] > b["at"])
+	var index := 0
+	while index < chronicle.size() and chronicle[index]["at"] > timestamp:
+		index += 1
+	chronicle.insert(index, entry)
 	if chronicle.size() > MAX_LOG:
 		chronicle.resize(MAX_LOG)
 	return entry

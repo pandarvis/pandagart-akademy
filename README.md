@@ -33,9 +33,27 @@ Les deux joueurs parcourent la même carte hexagonale dans **Territoires**. Les 
 
 Clairval et le Val-du-Cerf rejoignent le Cercle de l’Aube, entre lumière et bois enchantés. Cendrecime et Brumelac relèvent du Pacte des Cendres, entre cendres et brumes. Haut-Regain et Silexbourg représentent les royaumes humains, entre terres agricoles et ateliers. Chaque cité garde sa spécialité tant que les gisements exploités dégagent un surplus, qui alimente son marché. Elle rattache au plus une case libre par jour, jusqu’à 18 en plus de sa capitale, en privilégiant les essences à huit cases ou moins. Les cités qui visent la même case le même jour sont départagées par coordonnées axiales croissantes. Un différend sur une essence laisse un grief. La production et les fortifications du siège réduisent la menace. Les mêmes règles s’appliquent en solo et en vallée, y compris au retour d’une absence.
 
-Le fichier `carte-vallee.json` dans le dossier du serveur contient `version` (3), la carte hexagonale (`map`), les deux sauvegardes de cité (`worlds`) et les échanges (`exchange`). Une écriture atomique enregistre ensemble les stocks, les chantiers, les caravanes en route et les réponses aux demandes. Une sauvegarde de version 1 ou 2 est chargée avec un registre d’échanges vide. En solo, la même structure de carte est enregistrée dans `strategy.territoires_hexagones`. Les clients et le serveur utilisent le protocole 5.
+Le fichier `carte-vallee.json` dans le dossier du serveur contient `version` (4), la carte hexagonale (`map`), les deux sauvegardes de cité (`worlds`) et les échanges (`exchange`). Une écriture atomique enregistre ensemble les stocks, les chantiers, les caravanes, les campagnes et les réponses aux demandes de caravane. Le serveur lit aussi les versions 1 à 3. Les versions 1 et 2 démarrent avec un registre d’échanges vide. En solo, la carte est enregistrée dans `strategy.territoires_hexagones`. Les clients et le serveur utilisent le protocole 6.
 
 L’ordre réseau `send_order("caravane", [destination, cargo, request_id])` débite la capitale du siège authentifié dès le départ. `destination` est l’identifiant hexagonal `q:r` de la capitale ou d’un bourg de l’alliée. `cargo` associe des clés de `world.resources` à des quantités de type `int` strictement positives, avec un plafond de 100 unités au total. Un bourg accepte uniquement `vivres`. Le trajet dure 68 secondes plus 9 secondes par case de distance hexagonale entre la capitale de départ et la destination. Le serveur livre aussi quand le destinataire est hors ligne et inscrit l’arrivée dans les deux chroniques.
+
+### Ordres de guerre
+
+En vallée, utilisez `send_order("guerre", paramètres)`. En solo, les mêmes paramètres passent par `Actions.perform(world, "guerre", paramètres)`. Les cases utilisent les coordonnées `q:r`. `unités` associe les identifiants de troupes formées à leurs effectifs entiers. Une armée de départ engage le héros sélectionné et les effectifs demandés. Les renforts engagent uniquement les troupes.
+
+| Paramètres | Action et champs de réponse supplémentaires |
+| --- | --- |
+| `["envoyer", cible, unités]` | Départ de la capitale vers un repaire ou une case bot. `arrival_at` indique l’arrivée prévue. |
+| `["inviter", cible, unités]` | Réserve la première armée pour une expédition commune en vallée. L’invitation expire à `expires_at` et rend les réserves si elle expire. |
+| `["rejoindre", war_id, unités]` | L’alliée engage sa propre armée. Chacune part de sa capitale. `arrival_at` est l’arrivée de la dernière armée. L’armée de tête fournit le contexte de combat commun. |
+| `["renfort", war_id, unités]` | Déploie des troupes vers un siège actif qui vise votre cité ou votre alliée. L’arrivée est prévue à `arrival_at`. Une armée alliée rejoint la bataille depuis une case limitrophe accessible. |
+| `["evacuer", war_id]` | Le défenseur évacue une seule fois la case assiégée. `evacuation` contient `tile`, `buildings_lost` et `residents_saved` par cité. Les travailleurs retrouvent une place libre dans la population et les résidents de la case rejoignent leur cité. |
+
+Une réponse contient `ok` et `message`. En cas de succès, elle contient aussi `war_id`. En vallée, elle est fournie dans `updated.order`. `snapshot.wars` est un dictionnaire indexé par `war_id` avec les campagnes auxquelles le siège participe, les invitations qui lui sont destinées et les campagnes bots qui visent un des deux alliés. En solo, la même vue est accessible dans `Territory.state(world)["wars"]`. Chaque campagne expose `status`, `target`, `lead`, `defender`, `invited`, `marches`, `reinforcements`, `returns`, `battle`, `attacked_tiles`, `zone`, `result`, `evacuation` et `finished_at`. Chaque trajet indique sa provenance, son héros éventuel, son chemin, sa position et `arrival_at`. Les dates sont exprimées en secondes Unix. Le bilan `battle.forces` répartit les effectifs et les pertes par provenance.
+
+Les armées des joueurs contournent les terres de l’alliée et les cases ennemies intermédiaires. Le défenseur déploie les troupes disponibles de son siège pour la cité qui possède la case. Les blessés rejoignent leur cité et les survivants redeviennent disponibles à leur retour. La cité de tête reçoit la case bot conquise. La prise d’une capitale bot libère les autres terres de ce royaume.
+
+Cendrecime a une agressivité de 0,65. Les autres cités bots démarrent à 0,12. À chaque échéance quotidienne, un bot peut choisir une seule exploitation frontalière et lancer un assaut si sa menace atteint 0,30. Le tirage dépend du bot et de la date, avec une probabilité de 1 % multipliée par la menace et 30 jours de repos après un départ. Le niveau de production et les fortifications abaissent cette menace. Un siège traite le temps de combat 24 fois plus lentement que les expéditions indépendantes et peut durer jusqu’à 72 heures. L’invitation commune reste ouverte 24 heures. Les durées et les effectifs se règlent dans `war_map.gd`, `war_march.gd`, `war_siege.gd` et `bot_cities.gd`.
 
 Le client génère `request_id`, une chaîne de 1 à 64 caractères contenant au moins un caractère autre qu’un blanc. Il réutilise cet identifiant pour réessayer la même demande. `updated` transmet `order.ok`, `order.message` et `order.request_id` lorsque l’identifiant a pu être lu. Un succès inclut `order.due_at`, l’heure Unix de livraison. Un identifiant déjà enregistré par ce siège renvoie la réponse initiale, y compris après reconnexion ou après livraison. Une erreur d’écriture annule la demande et permet de réessayer avec le même identifiant.
 
@@ -91,6 +109,7 @@ godot --headless --path . --script res://tests/exchange_test.gd
 godot --headless --path . --script res://tests/bourg_test.gd
 godot --headless --path . --script res://tests/war_test.gd
 godot --headless --path . --script res://tests/bot_test.gd
+godot --headless --path . --script res://tests/war_map_test.gd
 ```
 
 Le test d’interface peut aussi s’exécuter en mode graphique avec un chemin de sortie après `--`. Il capture la vue portrait. Les licences des polices sont dans `assets/`. La licence de Godot et celle de ses composants accompagnent l’exécutable dans `build/`.

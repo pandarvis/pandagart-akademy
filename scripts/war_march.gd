@@ -55,8 +55,8 @@ static func find_path(origin: String, destination: String, entry_seconds: Callab
 
 
 ## Coût par défaut sur un instantané fourni par l’appelant.
-static func tile_seconds(tiles: Dictionary, id: String) -> int:
-	var seconds: int = TERRAIN_SECONDS.get(tiles.get(id, {}).get("terrain", ""), 0)
+static func tile_seconds(tiles: Dictionary, id: String, terrain := "") -> int:
+	var seconds: int = TERRAIN_SECONDS.get(tiles.get(id, {}).get("terrain", terrain), 0)
 	if seconds > 0 and not defenses(tiles, id).is_empty():
 		seconds *= DEFENDED_MULTIPLIER
 	return seconds
@@ -142,6 +142,11 @@ static func position(state: Dictionary) -> String:
 
 static func remaining_ms(state: Dictionary) -> int:
 	return int(state["duration_ms"]) - int(state["elapsed_ms"])
+
+
+static func next_step_ms(state: Dictionary) -> int:
+	return int(state["step_ms"][int(state["index"]) + 1]) - int(state["step_elapsed_ms"]) \
+		if state["status"] == "marching" else 0
 
 
 ## Retour par les cases effectivement atteintes. On repart de la dernière

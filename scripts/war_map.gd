@@ -1,0 +1,706 @@
+extends RefCounted
+## Campagnes sur la carte commune. Les échéances sont appliquées après la production.
+
+const Map = preload("res://scripts/territory_map.gd")
+const March = preload("res://scripts/war_march.gd")
+const Siege = preload("res://scripts/war_siege.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const World = preload("res://scripts/world.gd")
+const Bots = preload("res://scripts/bot_cities.gd")
+
+const INVITATION_SECONDS := 24 * 3600
+const SIEGE_LIMIT_SECONDS := 72 * 3600
+const SIEGE_TIME_FACTOR := 24
+const HISTORY_LIMIT := 36
+const RETURN_RETRY_SECONDS := 3600
+const ARITY := {"envoyer": 3, "inviter": 3, "rejoindre": 3, "renfort": 3, "evacuer": 2}
+
+
+static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: Array) -> Dictionary:
+	if not worlds.has(seat) or args.size() < 2 or not args[0] is String \
+			or args.size() != ARITY.get(args[0], -1) or not args[1] is String or args[1].length() > 32:
+		return _failure("Ordre de guerre invalide.")
+	var world: World = worlds[seat]
+	var action: String = args[0]
+	var reference: String = args[1]
+	var wars: Dictionary = atlas.get("wars", {})
+	var campaign: Dictionary = wars.get(reference, {})
+	if action == "evacuer":
+		return _evacuate(atlas, worlds, seat, reference, campaign)
+	if not args[2] is Dictionary or args[2].size() > Strategy.UNITS.size():
+		return _failure("Effectifs invalides.")
+	Strategy.ensure(world)
+	var units := Strategy.war_troops(world, args[2])
+	if units.is_empty():
+		return _failure("Choisissez des unités formées et disponibles.")
+	var capital: String = atlas["seats"][seat]["capital"]
+	if action == "renfort":
+		return _reinforce(atlas, worlds, seat, capital, reference, campaign, units)
+	var hero := Strategy.selected_hero(world)
+	if hero.is_empty() or Strategy.hero_in_war(world, hero) or Strategy.battle_active(world):
+		return _failure("Choisissez un héros formé et disponible.")
+	var army := {"owner": seat, "home_city": capital, "units": units,
+		"hero": hero, "context": Strategy.combat_context(world, hero)}
+	if action == "rejoindre":
+		return _join(atlas, worlds, seat, reference, campaign, army)
+	if not Map.valid(reference) or _busy_target(atlas, reference):
+		return _failure("Cette case est inconnue ou fait déjà l’objet d’une campagne.")
+	var enemy := _owner(atlas, reference)
+	if enemy.is_empty() or atlas["seats"].has(enemy):
+		return _failure("Choisissez un repaire ou une case d’un royaume bot.")
+	var tiles := _battlefield(atlas, reference)
+	var trip := _trip(tiles, atlas, capital, reference, army, world.now)
+	if trip.is_empty():
+		return _failure("Aucun trajet terrestre autorisé vers cette case.")
+	var ally := "2" if seat == "1" else "1"
+	if action == "inviter" and not worlds.has(ally):
+		return _failure("Cette expédition commune requiert une alliée dans la vallée.")
+	var id := _allocate_id(atlas)
+	campaign = {"target": reference, "enemy": enemy, "lead": seat, "invited": "",
+		"state": {}, "finished_at": 0}
+	if action == "inviter":
+		campaign.merge({"army": army, "expires_at": world.now + INVITATION_SECONDS, "invited": ally}, true)
+	else:
+		campaign["state"] = _begin_campaign(tiles, [trip], world.now)
+		if campaign["state"].is_empty():
+			return _failure("Impossible d’engager cette armée.")
+	atlas["wars"][id] = campaign
+	Strategy.reserve_for_war(world, units, hero, id)
+	if action == "inviter":
+		_record(worlds, campaign, "Invitation à une expédition commune", world.now)
+		return _success(id, "Invitation envoyée.", {"expires_at": campaign["expires_at"]})
+	_record(worlds, campaign, "Départ d’une armée", world.now)
+	return _success(id, "Armée en marche.", {"arrival_at": _arrival(trip)})
+
+
+static func _join(atlas: Dictionary, worlds: Dictionary, seat: String, id: String,
+		campaign: Dictionary, army: Dictionary) -> Dictionary:
+	var world: World = worlds[seat]
+	if _status(campaign) != "invited" or campaign["invited"] != seat or world.now >= int(campaign["expires_at"]):
+		return _failure("Cette invitation n’est pas disponible pour votre siège.")
+	var target: String = campaign["target"]
+	if _owner(atlas, target) != campaign["enemy"]:
+		return _failure("La cible de l’expédition a changé de propriétaire.")
+	var lead: Dictionary = campaign["army"]
+	var tiles := _battlefield(atlas, target)
+	var first := _trip(tiles, atlas, lead["home_city"], target, lead, world.now)
+	var second := _trip(tiles, atlas, army["home_city"], target, army, world.now)
+	if first.is_empty() or second.is_empty():
+		return _failure("Les deux armées doivent disposer d’un trajet terrestre autorisé.")
+	var state := _begin_campaign(tiles, [first, second], world.now)
+	if state.is_empty():
+		return _failure("Impossible d’engager cette expédition.")
+	campaign["state"] = state
+	campaign.erase("army")
+	Strategy.reserve_for_war(world, army["units"], army["hero"], id)
+	_record(worlds, campaign, "Départ de l’expédition commune", world.now)
+	return _success(id, "Les deux armées sont en marche.", {"arrival_at": maxi(_arrival(first), _arrival(second))})
+
+
+static func _reinforce(atlas: Dictionary, worlds: Dictionary, seat: String, capital: String,
+		id: String, campaign: Dictionary, units: Dictionary) -> Dictionary:
+	if _status(campaign) != "besieging" or not worlds.has(campaign["enemy"]):
+		return _failure("Ce siège ne peut pas recevoir vos renforts.")
+	var state: Dictionary = campaign["state"]
+	var target: String = campaign["target"]
+	var world: World = worlds[seat]
+	var army := {"owner": seat, "home_city": capital, "units": units}
+	var tiles := _battlefield(atlas, target)
+	var trip: Dictionary = {}
+	# L’alliée rejoint le combat depuis le bord de la case qu’elle vient défendre.
+	var approaches := [target] if campaign["enemy"] == seat else March.neighbors(target)
+	for endpoint: String in approaches:
+		var candidate := _trip(tiles, atlas, capital, endpoint, army, world.now, false)
+		if not candidate.is_empty() and (trip.is_empty() or candidate["duration_ms"] < trip["duration_ms"]):
+			trip = candidate
+	if trip.is_empty() or not Siege.send_reinforcement(state, capital, army, tiles, trip):
+		return _failure("Aucun trajet de renfort autorisé.")
+	Strategy.reserve_for_war(world, units, "", id)
+	_record(worlds, campaign, "Renforts envoyés", world.now)
+	if trip["status"] == "arrived":
+		_record(worlds, campaign, "Renforts arrivés", world.now)
+	return _success(id, "Renforts engagés.", {"arrival_at": _arrival(trip)})
+
+
+static func _evacuate(atlas: Dictionary, worlds: Dictionary, seat: String,
+		id: String, campaign: Dictionary) -> Dictionary:
+	if _status(campaign) != "besieging" or campaign["enemy"] != seat:
+		return _failure("Vous devez être propriétaire de la case assiégée.")
+	var state: Dictionary = campaign["state"]
+	var target: String = campaign["target"]
+	var tile: Dictionary = atlas["tiles"][target]
+	var city: String = tile["city"]
+	var world: World = worlds[seat]
+	var workers := int(world.worker_assignments().get(target, 0))
+	var residents := int(tile.get("population", 0))
+	state["tile"]["city"] = city
+	state["tile"]["building"] = tile["building"]
+	state["tile"]["population"] = residents + workers
+	var effect := Siege.evacuate(state, seat)
+	if effect.is_empty():
+		return _failure("Cette case a déjà été évacuée.")
+	if workers > 0:
+		world.release_workers(target, workers)
+	_receive_residents(atlas, world, seat, city, residents)
+	_clear_work(atlas, seat, city, target)
+	atlas["tiles"][target] = {"city": city, "building": "", "level": 0}
+	_record(worlds, campaign, "Évacuation", world.now)
+	return _success(id, "Les habitants ont regagné leur cité.", {"evacuation": effect})
+
+
+static func next_boundary(atlas: Dictionary, from: int, limit: int) -> int:
+	var next := limit
+	for campaign: Dictionary in atlas.get("wars", {}).values():
+		match _status(campaign):
+			"invited":
+				next = mini(next, int(campaign["expires_at"]))
+			"marching", "besieging", "retreating":
+				var state: Dictionary = campaign["state"]
+				var elapsed := Siege.next_event_ms(state, (next - from) * 1000)
+				next = mini(next, from + maxi(1, ceili(elapsed / 1000.0)))
+				for trip: Dictionary in state["retreats"]:
+					if trip["status"] == "waiting":
+						next = mini(next, maxi(from + 1, int(trip["retry_at"])))
+	return next
+
+
+static func advance(atlas: Dictionary, worlds: Dictionary, from: int, at: int, events: Dictionary) -> void:
+	var wars: Dictionary = atlas.get("wars", {})
+	for id: String in wars:
+		var campaign: Dictionary = wars[id]
+		match _status(campaign):
+			"invited":
+				if at >= int(campaign["expires_at"]):
+					var army: Dictionary = campaign["army"]
+					_return_army(worlds, id, army)
+					campaign.erase("army")
+					campaign["state"] = {"status": "finished", "result": {"outcome": "expired"}}
+					campaign["finished_at"] = at
+					_record(worlds, campaign, "Invitation expirée", at, events)
+			"marching", "besieging", "retreating":
+				_advance_campaign(atlas, worlds, id, campaign, at, at - from, events)
+	_prune(wars)
+
+
+static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String, campaign: Dictionary,
+		at: int, seconds: int, events: Dictionary) -> void:
+	var state: Dictionary = campaign["state"]
+	var previous: String = state["status"]
+	var previous_joins := _joined_count(state)
+	var was_zone := not Siege.zone_penalty(state).is_empty()
+	var had_result: bool = not state["result"].is_empty()
+	var arrivals: Array = []
+	var waiting: Array = []
+	if previous == "marching":
+		arrivals = state["marches"].filter(func(trip: Dictionary) -> bool: return trip["status"] == "marching")
+	elif previous == "besieging":
+		for reinforcement: Dictionary in state["reinforcements"]:
+			if reinforcement["status"] == "marching" and _allied_step_blocked(atlas, reinforcement["march"], seconds * 1000):
+				reinforcement["status"] = "blocked"
+	elif previous == "retreating":
+		for trip: Dictionary in state["retreats"]:
+			if _allied_step_blocked(atlas, trip, seconds * 1000):
+				trip["status"] = "waiting"
+				trip["retry_at"] = at
+			if trip["status"] == "waiting" and at >= int(trip["retry_at"]):
+				waiting.append(trip)
+	if previous == "marching" and _outbound_blocked(atlas, campaign, seconds * 1000):
+		Siege.advance(state, seconds - 0.001)
+		Siege.recall(state, at * 1000)
+	else:
+		Siege.advance(state, seconds)
+	for trip: Dictionary in arrivals:
+		if trip["status"] == "arrived":
+			var home: String = trip["army"]["home_city"]
+			var name: String = atlas["cities"].get(home, {}).get("name", Map.title(home))
+			_record(worlds, campaign, "Arrivée de l’armée · " + name, at, events)
+	if state["status"] == "arrived":
+		_open_siege(atlas, worlds, id, campaign, at, events)
+	for trip: Dictionary in waiting:
+		var army: Dictionary = trip["army"]
+		var replan := _trip(_battlefield(atlas), atlas, March.position(trip), army["home_city"], army, at, false)
+		if not replan.is_empty():
+			trip.clear()
+			trip.merge(replan)
+		else:
+			trip["retry_at"] = at + RETURN_RETRY_SECONDS
+	if not was_zone and not Siege.zone_penalty(state).is_empty():
+		_record(worlds, campaign, "Guerre de zone", at, events)
+	if _joined_count(state) > previous_joins:
+		_record(worlds, campaign, "Renforts arrivés", at, events)
+	if not had_result and not state["result"].is_empty():
+		_settle_battle(atlas, worlds, id, campaign, at)
+		var outcome: String = state["result"]["outcome"]
+		var titles := {"victory": "Victoire de l’assaillant", "rout": "Assaut repoussé",
+			"draw": "Fin du siège · bataille indécise", "recalled": "Armée rappelée"}
+		_record(worlds, campaign, titles[outcome], at, events)
+	for trip: Dictionary in state["retreats"]:
+		if trip["status"] == "arrived" and not trip.get("credited", false):
+			var army: Dictionary = trip["army"]
+			_return_army(worlds, id, army)
+			if state["result"]["outcome"] == "victory" and state["tile"].get("kind") == "lair":
+				var home: World = worlds[army["owner"]]
+				var rewards := home.expedition_reward(_lair_site(campaign["target"]))
+				for resource in rewards:
+					home.resources[resource] += rewards[resource]
+			trip["credited"] = true
+			_record(worlds, campaign, "Retour de l’armée", at, events)
+	if state["status"] == "finished" or (state["status"] == "retreating"
+			and state["retreats"].all(func(trip: Dictionary) -> bool: return trip["status"] == "arrived")):
+		state["status"] = "finished"
+		campaign["finished_at"] = at
+
+
+static func _open_siege(atlas: Dictionary, worlds: Dictionary, id: String, campaign: Dictionary,
+		at: int, events: Dictionary) -> void:
+	var state: Dictionary = campaign["state"]
+	var target: String = campaign["target"]
+	var defender: String = campaign["enemy"]
+	if _owner(atlas, target) != defender:
+		Siege.recall(state, at * 1000)
+		return
+	var tiles := _battlefield(atlas, target)
+	if worlds.has(defender):
+		var world: World = worlds[defender]
+		Strategy.ensure(world)
+		var hero := Strategy.selected_hero(world)
+		if Strategy.hero_in_war(world, hero) or Strategy.battle_active(world):
+			hero = ""
+		var units := Strategy.garrison(world)
+		if units.is_empty():
+			hero = ""
+		tiles[target]["defender"] = {"units": units, "hero": hero, "home_city": tiles[target]["city"],
+			"context": Strategy.combat_context(world, hero),
+			"allies": worlds.keys().filter(func(player: String) -> bool: return player != defender)}
+		Strategy.reserve_for_war(world, units, hero, id)
+	_record(worlds, campaign, "Début du siège", at, events)
+	Siege.open_siege(state, tiles)
+
+
+static func _settle_battle(atlas: Dictionary, worlds: Dictionary, id: String, campaign: Dictionary, at: int) -> void:
+	var state: Dictionary = campaign["state"]
+	var report := Siege.battle_report(state)
+	if report.is_empty():
+		return
+	var defender: String = campaign["enemy"]
+	if worlds.has(defender):
+		var sources: Dictionary = report["forces"]["defender"]["sources"]
+		var world: World = worlds[defender]
+		var native: Dictionary = sources.get(defender, {})
+		_return_defenders(atlas, world, defender, state["defender"]["home_city"], native)
+		Strategy.release_war_hero(world, state["defender"].get("hero", ""), id)
+		var returned := {}
+		for reinforcement: Dictionary in state["reinforcements"]:
+			var trip: Dictionary = reinforcement["march"]
+			var seat: String = trip["army"]["owner"]
+			if seat == defender or returned.has(seat) or reinforcement["status"] != "joined":
+				continue
+			returned[seat] = true
+			var source: Dictionary = sources[seat]
+			var army: Dictionary = trip["army"].merged({"units": source["survivors"], "wounded": source["wounded"]}, true)
+			var returning := March.return_from(trip, army, at * 1000)
+			state["retreats"].append(returning)
+			if returning["status"] == "marching":
+				state["status"] = "retreating"
+	var transfer: Dictionary = state["result"]["ownership_change"]
+	if not transfer.is_empty() and not _transfer(atlas, worlds, transfer):
+		state["result"]["ownership_change"] = {}
+
+
+static func _transfer(atlas: Dictionary, worlds: Dictionary, change: Dictionary) -> bool:
+	var target: String = change["tile"]
+	var old_owner: String = change["from_owner"]
+	if _owner(atlas, target) != old_owner:
+		return false
+	var owner: String = change["to_owner"]
+	if worlds.has(owner):
+		if atlas["kingdoms"].erase(target):
+			for id in atlas["bot_tiles"].keys():
+				if atlas["bot_tiles"][id] == target:
+					atlas["bot_tiles"].erase(id)
+		else:
+			atlas["bot_tiles"].erase(target)
+		atlas["tiles"][target] = {"city": change["to_city"], "building": "", "level": 0}
+	elif atlas["kingdoms"].has(owner) and not atlas["cities"].has(target):
+		# Les raids bots prennent les exploitations frontalières. Les sièges de cité subsistent.
+		var world: World = worlds[old_owner]
+		_clear_work(atlas, old_owner, atlas["tiles"][target]["city"], target)
+		atlas["tiles"].erase(target)
+		atlas["bot_tiles"][target] = owner
+		world.sync_deposit_workers()
+	else:
+		return false
+	return true
+
+
+static func _return_defenders(atlas: Dictionary, world: World, seat: String, city: String, source: Dictionary) -> void:
+	var wounded := 0
+	for quantity in source.get("wounded", {}).values():
+		wounded += int(quantity)
+	_receive_residents(atlas, world, seat, city, wounded)
+	Strategy.return_troops(world, {"survivors": source.get("survivors", {})})
+
+
+static func _receive_residents(atlas: Dictionary, world: World, seat: String, city: String, count: int) -> void:
+	if city == atlas["seats"][seat]["capital"]:
+		world.receive_wounded(count)
+		atlas["cities"][city]["population"] = world.population
+	else:
+		atlas["cities"][city]["population"] = int(atlas["cities"][city]["population"]) + count
+
+
+static func _return_army(worlds: Dictionary, id: String, army: Dictionary) -> void:
+	if worlds.has(army["owner"]):
+		var world: World = worlds[army["owner"]]
+		Strategy.return_troops(world, {"survivors": army["units"], "wounded": army.get("wounded", {})})
+		Strategy.release_war_hero(world, army.get("hero", ""), id)
+
+
+static func _clear_work(atlas: Dictionary, seat: String, city: String, target: String) -> void:
+	var work: Dictionary = atlas["seats"][seat]["work"]
+	if work.get(city, {}).get("tile") == target:
+		work.erase(city)
+
+
+static func _outbound_blocked(atlas: Dictionary, campaign: Dictionary, milliseconds: int) -> bool:
+	if not atlas["seats"].has(campaign["lead"]) and not atlas["kingdoms"].has(campaign["lead"]):
+		return true
+	for trip: Dictionary in campaign["state"]["marches"]:
+		var next := March.next_step_ms(trip)
+		if next == 0 or next > milliseconds:
+			continue
+		var cell: String = trip["path"][int(trip["index"]) + 1]
+		var owner := _owner(atlas, cell)
+		var allowed: String = campaign["enemy"] if cell == campaign["target"] else ""
+		if not owner.is_empty() and owner not in [trip["army"]["owner"], allowed]:
+			return true
+	return false
+
+
+static func _allied_step_blocked(atlas: Dictionary, trip: Dictionary, milliseconds: int) -> bool:
+	var seat: String = trip["army"]["owner"]
+	var next := March.next_step_ms(trip)
+	if not atlas["seats"].has(seat) or next == 0 or next > milliseconds:
+		return false
+	var owner := _owner(atlas, trip["path"][int(trip["index"]) + 1])
+	return owner != seat and atlas["seats"].has(owner)
+
+
+static func launch_bot_raids(atlas: Dictionary, worlds: Dictionary, at: int, events: Dictionary) -> void:
+	var capitals: Array = atlas["kingdoms"].keys()
+	capitals.sort()
+	var plots: Array = atlas["tiles"].keys()
+	plots.sort()
+	var strength := {}
+	for seat: String in worlds:
+		strength[seat] = worlds[seat].production_rates(true)
+	var map_tiles := _battlefield(atlas)
+	for capital: String in capitals:
+		var bot: Dictionary = atlas["kingdoms"][capital]
+		var danger := 0.0
+		var origin := ""
+		var target := ""
+		for cell: String in plots:
+			if atlas["cities"].has(cell) or _busy_target(atlas, cell):
+				continue
+			var seat: String = map_tiles[cell]["owner"]
+			var threat := Bots.threat(bot, strength[seat], March.defenses(map_tiles, cell).size())
+			if threat <= danger:
+				continue
+			for neighbor: String in March.neighbors(cell):
+				if map_tiles.get(neighbor, {}).get("owner") == capital:
+					origin = neighbor
+					target = cell
+					danger = threat
+					break
+		if target.is_empty() or not Bots.can_raid(bot, capital, at, danger):
+			continue
+		var army := {"owner": capital, "home_city": capital, "units": Bots.RAID_FORCE}
+		var cost := func(cell: String) -> int: return March.tile_seconds(map_tiles, cell)
+		var trip := March.begin([origin, target], army, cost, at * 1000)
+		if trip.is_empty():
+			continue
+		var id := _allocate_id(atlas)
+		var campaign := {"target": target, "enemy": map_tiles[target]["owner"], "lead": capital,
+			"invited": "", "state": _begin_campaign(map_tiles, [trip], at), "finished_at": 0}
+		atlas["wars"][id] = campaign
+		bot["raid_again_at"] = at + Bots.RAID_COOLDOWN
+		_record(worlds, campaign, "Départ d’une armée bot", at, events)
+
+
+static func production_effects(atlas: Dictionary) -> Dictionary:
+	var effects := {}
+	for campaign: Dictionary in atlas.get("wars", {}).values():
+		var state: Dictionary = campaign["state"]
+		var zone := Siege.zone_penalty(state)
+		for tile: String in zone.get("tiles", []):
+			if _owner(atlas, tile) == campaign["enemy"] and not effects.has(tile):
+				effects[tile] = zone["production_multiplier"]
+		for tile: String in Siege.attacked_tiles(state):
+			effects[tile] = 0.0
+	return effects
+
+
+static func has_activity(atlas: Dictionary) -> bool:
+	return atlas.get("wars", {}).values().any(func(campaign: Dictionary) -> bool: return _status(campaign) != "finished")
+
+
+static func valid_save(atlas: Dictionary) -> bool:
+	var wars: Variant = atlas.get("wars", {})
+	var next: Variant = atlas.get("next_war_id", 1)
+	var effects: Variant = atlas.get("war_effects", {})
+	if not wars is Dictionary or not _whole(next, 1) or not effects is Dictionary:
+		return false
+	for tile in effects:
+		if not tile is String or not Map.valid(tile) or effects[tile] not in [0.0, Siege.ZONE_PRODUCTION_MULTIPLIER]:
+			return false
+	for id in wars:
+		if not id is String or not id.is_valid_int() or str(int(id)) != id or int(id) < 1 or int(id) >= int(next):
+			return false
+		var campaign: Variant = wars[id]
+		if not campaign is Dictionary or not campaign.get("state") is Dictionary:
+			return false
+		for key in ["target", "enemy", "lead", "invited"]:
+			if not campaign.get(key) is String:
+				return false
+		if not Map.valid(campaign["target"]) or not _whole(campaign.get("finished_at"), 0):
+			return false
+		var state: Dictionary = campaign["state"]
+		match _status(campaign):
+			"invited":
+				if not _whole(campaign.get("expires_at"), 1) or not _valid_army(campaign.get("army")):
+					return false
+			"finished":
+				if not _whole(campaign["finished_at"], 1) or not state.get("result") is Dictionary:
+					return false
+				if state.get("result", {}).get("outcome") != "expired" and not _valid_campaign(state):
+					return false
+			"marching", "besieging", "retreating":
+				if not _valid_campaign(state):
+					return false
+			_:
+				return false
+	return true
+
+
+static func _valid_campaign(state: Dictionary) -> bool:
+	for key in ["marches", "retreats", "reinforcements", "contingents", "zone_tiles"]:
+		if not state.get(key) is Array:
+			return false
+	for key in ["tile", "defender", "battle", "result", "evacuation", "unopposed_partner"]:
+		if not state.get(key) is Dictionary:
+			return false
+	if not state.get("target") is String or not Map.valid(state["target"]) \
+			or not _whole(state.get("started_at"), 1) or not _whole(state.get("elapsed_ms"), 0) \
+			or not _whole(state.get("battle_limit_ms"), 1) or not _whole(state.get("battle_time_factor"), 1) \
+			or not _whole(state.get("siege_elapsed_ms"), 0) or state["marches"].size() not in [1, 2] \
+			or state["marches"].size() != state["contingents"].size():
+		return false
+	for army in state["contingents"]:
+		if not _valid_army(army):
+			return false
+	for trip in state["marches"] + state["retreats"]:
+		if not _valid_trip(trip):
+			return false
+	for reinforcement in state["reinforcements"]:
+		if not reinforcement is Dictionary or reinforcement.get("status") not in ["marching", "joined", "blocked", "recalled"] \
+				or not _valid_trip(reinforcement.get("march")):
+			return false
+	var battle: Dictionary = state["battle"]
+	if battle.is_empty():
+		return state["status"] != "besieging"
+	if not battle.get("forces") is Dictionary or battle.get("status") not in ["active", "finished"] \
+			or not _whole(battle.get("started_at"), 1) or not _whole(battle.get("elapsed_ms"), 0):
+		return false
+	for role in ["attacker", "defender"]:
+		var force: Variant = battle["forces"].get(role)
+		if not force is Dictionary or not force.get("sources") is Dictionary or not force.get("context") is Dictionary:
+			return false
+		for source in force["sources"].values():
+			if not source is Dictionary:
+				return false
+			for key in ["initial", "reinforcements", "survivors", "wounded", "dead"]:
+				if not source.get(key) is Dictionary:
+					return false
+	return true
+
+
+static func _valid_trip(trip: Variant) -> bool:
+	if not trip is Dictionary or not _valid_army(trip.get("army")) \
+			or trip.get("status") not in ["marching", "arrived", "waiting"] \
+			or not trip.get("path") is Array or not trip.get("step_ms") is Array \
+			or not _whole(trip.get("index"), 0) or int(trip["index"]) >= trip["path"].size() \
+			or trip["path"].size() != trip["step_ms"].size():
+		return false
+	for key in ["started_at_ms", "step_elapsed_ms", "elapsed_ms", "duration_ms"]:
+		if not _whole(trip.get(key), 0):
+			return false
+	if trip["status"] != "arrived" and int(trip["index"]) + 1 >= trip["path"].size():
+		return false
+	if trip["status"] == "waiting" and not _whole(trip.get("retry_at"), 1):
+		return false
+	for index in trip["path"].size():
+		if not trip["path"][index] is String or not Map.valid(trip["path"][index]) or not _whole(trip["step_ms"][index], 1):
+			return false
+	return true
+
+
+static func _valid_army(army: Variant) -> bool:
+	return army is Dictionary and army.get("owner") is String and army.get("home_city") is String \
+		and Map.valid(army["home_city"]) and army.get("units") is Dictionary
+
+
+static func _whole(value: Variant, minimum: int) -> bool:
+	return World.valid_number(value) and value >= minimum and value <= 9_007_199_254_740_991 and int(value) == value
+
+
+static func seat_view(atlas: Dictionary, seat: String) -> Dictionary:
+	var result := {}
+	for id: String in atlas.get("wars", {}):
+		var campaign: Dictionary = atlas["wars"][id]
+		if seat not in _observers(campaign, atlas["seats"]):
+			continue
+		var state: Dictionary = campaign["state"]
+		var row := {"status": _status(campaign), "target": campaign["target"], "lead": campaign["lead"],
+			"defender": campaign["enemy"], "invited": campaign["invited"], "marches": [],
+			"reinforcements": [], "returns": [], "battle": Siege.battle_report(state),
+			"attacked_tiles": Siege.attacked_tiles(state), "zone": Siege.zone_penalty(state),
+			"result": state.get("result", {}), "evacuation": state.get("evacuation", {}),
+			"finished_at": int(campaign["finished_at"])}
+		if row["status"] == "invited":
+			row["expires_at"] = int(campaign["expires_at"])
+		for trip: Dictionary in state.get("marches", []):
+			row["marches"].append(_trip_view(trip))
+		for reinforcement: Dictionary in state.get("reinforcements", []):
+			var view := _trip_view(reinforcement["march"])
+			view["status"] = reinforcement["status"]
+			row["reinforcements"].append(view)
+		for trip: Dictionary in state.get("retreats", []):
+			row["returns"].append(_trip_view(trip))
+		result[id] = row
+	return result
+
+
+static func _trip_view(trip: Dictionary) -> Dictionary:
+	return {"seat": trip["army"]["owner"], "hero": trip["army"].get("hero", ""),
+		"origin": trip["path"][0], "destination": trip["path"][-1], "position": March.position(trip),
+		"path": trip["path"], "status": trip["status"], "arrival_at": _arrival(trip)}
+
+
+static func _arrival(trip: Dictionary) -> int:
+	return ceili((int(trip["started_at_ms"]) + int(trip["duration_ms"])) / 1000.0)
+
+
+static func _trip(tiles: Dictionary, atlas: Dictionary, origin: String, target: String, army: Dictionary,
+		at: int, assault := true) -> Dictionary:
+	var cost := func(id: String) -> int:
+		var owner: String = tiles.get(id, {}).get("owner", "")
+		if id != origin and not owner.is_empty() and owner != army["owner"]:
+			if not assault or id != target or atlas["seats"].has(owner):
+				return 0
+		return March.tile_seconds(tiles, id, Map.terrain(Map.coordinates(id)))
+	return March.begin(March.find_path(origin, target, cost), army, cost, at * 1000)
+
+
+static func _begin_campaign(tiles: Dictionary, trips: Array, at: int) -> Dictionary:
+	var first: Dictionary = trips[0]
+	var origin: String = first["path"][0]
+	var target: String = first["path"][-1]
+	var options := {"marches": trips, "battle_limit_ms": SIEGE_LIMIT_SECONDS * 1000, "battle_time_factor": SIEGE_TIME_FACTOR}
+	if trips.size() == 2:
+		return Siege.begin_joint(origin, target, first["army"], trips[1]["army"], tiles, at, options)
+	return Siege.begin(origin, target, first["army"], tiles, at, options)
+
+
+static func _battlefield(atlas: Dictionary, target := "") -> Dictionary:
+	var tiles := {}
+	for id: String in atlas["tiles"]:
+		var tile: Dictionary = atlas["tiles"][id]
+		tiles[id] = tile.merged({"owner": atlas["cities"][tile["city"]]["seat"],
+			"terrain": Map.terrain(Map.coordinates(id))}, true)
+	for id: String in atlas["kingdoms"]:
+		tiles[id] = _bot_tile(id, id)
+	for id: String in atlas["bot_tiles"]:
+		tiles[id] = _bot_tile(id, atlas["bot_tiles"][id])
+	for id: String in Map.RAID_SITES:
+		if not tiles.has(id):
+			var spec: Dictionary = Strategy.ENCOUNTERS[_lair_site(id)]
+			tiles[id] = {"owner": id, "kind": "lair", "terrain": Map.terrain(Map.coordinates(id)),
+				"defender": {"units": spec["units"], "context": {"hero": spec.get("hero", "")}}}
+	if not target.is_empty() and tiles.get(target, {}).get("kind") == "bot":
+		tiles[target]["defender"] = {"units": Bots.GARRISON}
+	return tiles
+
+
+static func _bot_tile(id: String, capital: String) -> Dictionary:
+	return {"owner": capital, "city": capital, "kind": "bot", "terrain": Map.terrain(Map.coordinates(id))}
+
+
+static func _lair_site(id: String) -> String:
+	return "foret" if id == Map.RAID_SITES[0] else "tour"
+
+
+static func _owner(atlas: Dictionary, id: String) -> String:
+	if atlas["tiles"].has(id):
+		return atlas["cities"][atlas["tiles"][id]["city"]]["seat"]
+	if atlas["kingdoms"].has(id):
+		return id
+	return atlas["bot_tiles"].get(id, id if id in Map.RAID_SITES else "")
+
+
+static func _joined_count(state: Dictionary) -> int:
+	return state["reinforcements"].filter(func(order: Dictionary) -> bool: return order["status"] == "joined").size()
+
+
+static func _busy_target(atlas: Dictionary, id: String) -> bool:
+	for campaign: Dictionary in atlas.get("wars", {}).values():
+		if campaign["target"] == id and _status(campaign) in ["invited", "marching", "besieging"]:
+			return true
+	return false
+
+
+static func _status(campaign: Dictionary) -> String:
+	return "missing" if campaign.is_empty() else campaign["state"].get("status", "invited")
+
+
+static func _allocate_id(atlas: Dictionary) -> String:
+	if not atlas.has("wars"):
+		atlas["wars"] = {}
+	var next := int(atlas.get("next_war_id", 1))
+	atlas["next_war_id"] = next + 1
+	return str(next)
+
+
+static func _prune(wars: Dictionary) -> void:
+	var finished := wars.keys().filter(func(id: String) -> bool: return _status(wars[id]) == "finished")
+	if finished.size() <= HISTORY_LIMIT:
+		return
+	finished.sort_custom(func(a: String, b: String) -> bool:
+		var left := int(wars[a]["finished_at"])
+		var right := int(wars[b]["finished_at"])
+		return left < right if left != right else int(a) < int(b))
+	for index in finished.size() - HISTORY_LIMIT:
+		wars.erase(finished[index])
+
+
+static func _observers(campaign: Dictionary, seats: Dictionary) -> Array:
+	if seats.has(campaign["enemy"]):
+		return seats.keys()
+	return [campaign["lead"], campaign["invited"]]
+
+
+static func _record(worlds: Dictionary, campaign: Dictionary, title: String, at: int, events := {}) -> void:
+	var detail := Map.title(campaign["target"])
+	for seat: String in _observers(campaign, worlds):
+		if worlds.has(seat):
+			var entry: Dictionary = worlds[seat].record("guerre", title, detail, at)
+			if events.has(seat):
+				events[seat].append(entry)
+
+
+static func _success(id: String, message: String, extra := {}) -> Dictionary:
+	return {"ok": true, "message": message, "war_id": id}.merged(extra)
+
+
+static func _failure(message: String) -> Dictionary:
+	return {"ok": false, "message": message}

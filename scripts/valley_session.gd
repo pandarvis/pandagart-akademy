@@ -11,12 +11,13 @@ const Actions = preload("res://scripts/city_actions.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
+const WarMap = preload("res://scripts/war_map.gd")
 const TerritoryMigration = preload("res://scripts/territory_migration.gd")
 const PORT := 24422
-const PROTOCOL := 5
+const PROTOCOL := 6
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
-const SAVE_VERSION := 3
+const SAVE_VERSION := 4
 const CARAVAN_CAPACITY := 100
 const CARAVAN_BASE_SECONDS := 68
 const CARAVAN_SECONDS_PER_HEX := 9
@@ -37,7 +38,7 @@ var _waiting := {}
 var _worlds := {}
 var _caravans: Array = []
 var _exchange_requests := {"1": {}, "2": {}}
-var _next_delivery_check := 0
+var _next_map_check := 0
 var _pending_finished := {}
 var _last_saved := 0
 var _save_path := ""
@@ -76,6 +77,8 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 		peer.close()
 		return ERR_FILE_CORRUPT
 	Bots.ensure(territory_map)
+	if territory_map.has("wars"):
+		territory_map["war_effects"] = WarMap.production_effects(territory_map)
 	for seat in [1, 2]:
 		var world: World = _worlds[seat]
 		world.strategy_data.erase(Territory.KEY)
@@ -109,8 +112,11 @@ func _load_state(folder: String, now: int) -> bool:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(_save_path))
 	if not data is Dictionary or not data.get("worlds") is Dictionary:
 		return false
-	var version: Variant = data.get("version")
-	if (version != 1 and version != 2 and version != SAVE_VERSION) or not Territory.valid_map(data.get("map"), ["1", "2"]):
+	var saved_version: Variant = data.get("version")
+	if not World.valid_number(saved_version) or floorf(saved_version) != saved_version:
+		return false
+	var version := int(saved_version)
+	if version not in [1, 2, 3, SAVE_VERSION] or not Territory.valid_map(data.get("map"), ["1", "2"]):
 		return false
 	for seat in [1, 2]:
 		var saved: Variant = data["worlds"].get(str(seat))
@@ -119,7 +125,7 @@ func _load_state(folder: String, now: int) -> bool:
 			return false
 		_worlds[seat] = world
 	territory_map = data["map"]
-	if version == SAVE_VERSION:
+	if version in [3, SAVE_VERSION]:
 		return _load_exchange(data.get("exchange"))
 	if version == 2:
 		return true
@@ -251,10 +257,12 @@ func _process(_delta: float) -> void:
 			if now >= _waiting[id]:
 				_waiting.erase(id)
 				_peer.disconnect_peer(id)
-		if not _caravans.is_empty() and now >= _next_delivery_check:
-			_next_delivery_check = now + 1000
+		if now >= _next_map_check:
+			_next_map_check = now + 1000
 			var timestamp := _timestamp()
-			if _caravans.any(func(caravan: Dictionary) -> bool: return caravan["due_at"] <= timestamp):
+			if WarMap.has_activity(territory_map) and timestamp > _worlds[1].now \
+					or Bots.next_tick(territory_map) <= timestamp \
+					or _caravans.any(func(caravan: Dictionary) -> bool: return caravan["due_at"] <= timestamp):
 				_advance(0)
 	elif (state == "connecting" or busy) and now >= _deadline:
 		_fail("Le serveur ne répond pas. Vous pouvez réessayer.")
@@ -326,21 +334,25 @@ func _order(command: String, parameters: Array) -> void:
 	var seat: int = _seats[sender]
 	var world: World = _worlds[seat]
 	var report := _advance(seat)
+	if report.is_empty():
+		_send_snapshot(sender, _empty_report(), {"ok": false, "message": SAVE_ERROR})
+		return
 	if command == "caravane":
 		_send_snapshot(sender, report, _exchange_order(seat, parameters))
 		return
-	var previous := world.snapshot()
-	var previous_map := territory_map.duplicate(true) if command == "territoire" else {}
+	var previous := {seat: world.snapshot()}
+	if command == "guerre":
+		previous[3 - seat] = _worlds[3 - seat].snapshot()
+	var previous_map := territory_map.duplicate(true) if command in ["territoire", "guerre"] else {}
 	var result: Dictionary
 	if command == "territoire":
 		result = Territory.perform_on_map(world, territory_map, str(seat), parameters)
+	elif command == "guerre":
+		result = WarMap.perform(territory_map, _war_worlds(), str(seat), parameters)
 	else:
 		result = Actions.perform(world, command, parameters)
 	if result.get("ok", false) and not _save_state(world.now):
-		world.restore(previous)
-		if command == "territoire":
-			territory_map = previous_map
-		world.bind_deposit_map(territory_map, str(seat))
+		_restore_checkpoint(previous, previous_map)
 		result = {"ok": false, "message": SAVE_ERROR}
 	_send_snapshot(sender, report, result)
 
@@ -426,6 +438,8 @@ func _caravan(id: String, seat: int, destination: String, cargo: Dictionary, sta
 
 func _advance(seat: int) -> Dictionary:
 	var reports := _advance_valley(_timestamp())
+	if reports.is_empty():
+		return {}
 	var response := {}
 	for player in [1, 2]:
 		var report: Dictionary = reports.get(player, _empty_report())
@@ -446,16 +460,13 @@ func _advance(seat: int) -> Dictionary:
 
 func _advance_valley(now: int, starting := false) -> Dictionary:
 	var due := _caravans.filter(func(caravan: Dictionary) -> bool: return caravan["due_at"] <= now)
-	if due.is_empty():
+	if due.is_empty() and not starting and not WarMap.has_activity(territory_map) and Bots.next_tick(territory_map) > now:
 		var ordinary := _advance_cities(now)
-		if starting:
-			return ordinary if _save_state(now) else {}
 		if now - _last_saved >= 15 or not ordinary[1]["finished"].is_empty() or not ordinary[2]["finished"].is_empty():
 			_save_state(now)
 		return ordinary
 
-	# Step through arrivals before simulating later consumption and production.
-	# Roll back the batch if its credits and removal from the queue cannot be persisted together.
+	# Les arrivées et les campagnes partagent la sauvegarde des deux cités.
 	var previous := {1: _worlds[1].snapshot(), 2: _worlds[2].snapshot()}
 	var previous_map := territory_map.duplicate(true)
 	var pending := _caravans.duplicate()
@@ -471,12 +482,10 @@ func _advance_valley(now: int, starting := false) -> Dictionary:
 		_caravans.erase(caravan)
 	if at < now:
 		_merge_reports(reports, _advance_cities(now))
-	if not _save_state(now):
-		territory_map = previous_map
+	var completed: bool = not reports[1]["finished"].is_empty() or not reports[2]["finished"].is_empty()
+	if (starting or not due.is_empty() or completed or now - _last_saved >= 15) and not _save_state(now):
 		_caravans = pending
-		for player in [1, 2]:
-			_worlds[player].restore(previous[player])
-			_worlds[player].bind_deposit_map(territory_map, str(player))
+		_restore_checkpoint(previous, previous_map)
 		return {}
 	for player in [1, 2]:
 		var world: World = _worlds[player]
@@ -487,30 +496,21 @@ func _advance_valley(now: int, starting := false) -> Dictionary:
 
 
 func _advance_cities(at: int) -> Dictionary:
-	Bots.ensure(territory_map)
-	if Bots.next_tick(territory_map) > at:
-		return _advance_seats(at)
-	var reports := {1: _empty_report(), 2: _empty_report()}
-	var before := {1: _worlds[1].resources.duplicate(), 2: _worlds[2].resources.duplicate()}
-	var tick := Bots.next_tick(territory_map)
-	while tick <= at:
-		_merge_reports(reports, _advance_seats(tick))
-		Bots.advance(territory_map, tick)
-		for seat in [1, 2]:
-			Strategy.sync_markets(_worlds[seat], territory_map, tick)
-		tick = Bots.next_tick(territory_map)
-	if int(territory_map["bots_at"]) < at:
-		_merge_reports(reports, _advance_seats(at))
-	for seat in [1, 2]:
-		for resource in World.RESOURCE_NAMES:
-			reports[seat]["gains"][resource] = maxi(0, floori(_worlds[seat].resources[resource] + 0.000001) \
-				- floori(before[seat][resource] + 0.000001))
-	return reports
+	var reports := Actions.advance_map(_war_worlds(), at, territory_map)
+	return {1: reports["1"], 2: reports["2"]}
 
 
-func _advance_seats(at: int) -> Dictionary:
-	return {1: Actions.advance(_worlds[1], at, territory_map, "1"),
-		2: Actions.advance(_worlds[2], at, territory_map, "2")}
+func _war_worlds() -> Dictionary:
+	return {"1": _worlds[1], "2": _worlds[2]}
+
+
+func _restore_checkpoint(worlds: Dictionary, atlas: Dictionary) -> void:
+	if not atlas.is_empty():
+		territory_map = atlas
+	for player: int in worlds:
+		_worlds[player].restore(worlds[player])
+	for player in [1, 2]:
+		_worlds[player].bind_deposit_map(territory_map, str(player))
 
 
 static func _empty_report() -> Dictionary:
@@ -556,7 +556,11 @@ func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void
 	var data := world.snapshot()
 	data["caravans"] = _caravans.filter(func(caravan: Dictionary) -> bool:
 		return seat in [caravan["from_seat"], caravan["to_seat"]])
-	_deliver.rpc_id(sender, data, summary, territory_map, report, result)
+	data["wars"] = WarMap.seat_view(territory_map, str(seat))
+	var map_view := territory_map.duplicate()
+	map_view.erase("wars")
+	map_view.erase("next_war_id")
+	_deliver.rpc_id(sender, data, summary, map_view, _empty_report() if report.is_empty() else report, result)
 
 
 @rpc("authority", "call_remote", "reliable")
