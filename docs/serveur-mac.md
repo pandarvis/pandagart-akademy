@@ -39,7 +39,7 @@ Pour que cette étape se fasse toute seule sur macOS Ventura ou plus récent, va
 
 Si tu veux démarrer sans ouvrir de session, un **LaunchDaemon** peut démarrer au niveau système après le démarrage de macOS. Sa mise en place demande des droits administrateur. Il faut configurer un compte de service et lui donner accès au projet, aux journaux et aux sauvegardes. Pour retrouver les parties existantes sous ce compte, copie le dossier `vallee` et indique son chemin absolu dans `PANDAGART_VALLEY_DIR`. Désinstalle le LaunchAgent avant de basculer pour libérer le port. Le disque doit être déverrouillé pour que macOS puisse démarrer. Les scripts de ce guide installent le LaunchAgent utilisateur. [Guide Apple sur launchd](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html)
 
-Une fois le démarrage configuré, ferme les deux apps, redémarre le Mac, puis rejoins la vallée depuis les deux iPhone. Vérifie que chacun retrouve sa cité et sa progression. Si l’adresse a changé, relève la nouvelle avec le script d’état.
+Une fois le démarrage configuré, ferme les deux apps, redémarre le Mac et rouvre les apps. Elles rejoignent automatiquement la vallée mémorisée après le redémarrage du serveur. Vérifie que chaque cité retrouve sa progression depuis `carte-vallee.json`. Si l’adresse a changé, relève la nouvelle avec le script d’état et utilise **Changer de vallée / se déconnecter** sur les deux iPhone. [Essai sur le Mac mini et les deux iPhone](ios.md#essai-sur-le-mac-mini-et-les-deux-iphone)
 
 ## 4. Copier ou restaurer les sauvegardes
 

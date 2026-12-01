@@ -57,6 +57,8 @@ func _check_exchange() -> void:
 	first.free()
 	second.free()
 	host.free()
+	if not _save_as_version_4():
+		return
 	if not _start_host(due - 1):
 		return
 	first = _client(1)
@@ -198,6 +200,22 @@ func _refresh(client: Session) -> void:
 func _saved_iron(seat: String) -> float:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join(Session.SAVE_FILE)))
 	return float(data["worlds"][seat]["resources"]["fer"]) if data is Dictionary else -1.0
+
+
+func _save_as_version_4() -> bool:
+	var path := folder.path_join(Session.SAVE_FILE)
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not _expect(data is Dictionary and data.has("requests"), "La sauvegarde contient les reçus"):
+		return false
+	data["version"] = 4
+	data["exchange"]["requests"] = data["requests"]
+	data.erase("requests")
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if not _expect(file != null, "La sauvegarde au format 4 peut être écrite"):
+		return false
+	file.store_string(JSON.stringify(data))
+	file.close()
+	return true
 
 
 func _arrival_count(client: Session, due: int) -> int:

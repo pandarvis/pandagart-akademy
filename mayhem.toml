@@ -21,5 +21,6 @@ commands = [
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/tech_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/population_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/research_test.gd",
-  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/forge_test.gd"
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/forge_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/reconnect_test.gd"
 ]

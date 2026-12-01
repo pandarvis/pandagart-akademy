@@ -153,6 +153,7 @@ var _valley_code := ""
 var _valley_seat := 1
 var _valley_reconnecting := false
 var _remote_feedback := ""
+var _remote_order_pending := false
 var _order_failed := false
 var _ally_summary: Dictionary = {}
 var _remote_territory: Dictionary = {}
@@ -168,7 +169,6 @@ var _caravan_cargo: Dictionary = {}
 var _caravan_id := ""
 var _caravan_manifest: Array = []
 var _caravan_waiting := false
-var _caravan_retry := false
 var _caravan_result: Dictionary = {}
 var _caravan_transport_error := ""
 var _caravan_arrivals: Array[String] = []
@@ -221,6 +221,7 @@ var _activity_progress: ProgressBar
 var _activity_open: Button
 var _reset_map: Button
 var _status: Label
+var _order_status: Label
 var _caravan_notice: PanelContainer
 var _caravan_notice_text: Label
 var _caravan_footer: VBoxContainer
@@ -269,6 +270,9 @@ func _ready() -> void:
 	_built = true
 	get_viewport().size_changed.connect(_resize)
 	_resize()
+	if not demo_city and not OS.has_feature("web"):
+		_valley.connection_path = save_folder.path_join(Valley.CONNECTION_FILE)
+		_valley.restore_connection()
 
 
 func _process(delta: float) -> void:
@@ -281,7 +285,6 @@ func _process(delta: float) -> void:
 		return
 	_clock = 0.0
 	if _remote_play:
-		_valley.refresh()
 		_update_caravan_time()
 		_update_war_notices()
 		if _campaigns_open:
@@ -330,7 +333,6 @@ func _notification(what: int) -> void:
 			_background = false
 			SafeArea.apply(self)
 			if _remote_play:
-				_valley.refresh()
 				return
 			_catch_up()
 			_sync_solo_wars()
@@ -393,6 +395,8 @@ func _show_valley() -> void:
 	var connected := _valley.state == "connected"
 	_heading("Vallée à deux", "Cité %s · votre progression est enregistrée sur le serveur." % _valley_seat if connected
 		else "Rejoignez le serveur du foyer avec le code de votre cité.")
+	if not _valley.message.is_empty() and _valley.state != "retrying":
+		_options.add_child(Ui.label(_valley.message, 14, Ui.ALERT, false, true))
 	if _remote_play and connected:
 		var presence := "En ligne" if _ally_summary.get("online", false) else "Hors connexion"
 		var capital := _ally_capital()
@@ -407,30 +411,25 @@ func _show_valley() -> void:
 		elif _caravan_result.get("ok", false):
 			_options.add_child(Ui.label("Envoi confirmé", 14, Ui.MOSS))
 		_show_caravans()
-	if not connected:
-		var connecting := _valley.state == "connecting"
+	if not _remote_play and _valley.state in ["idle", "failed"]:
 		var seats := Ui.row(8)
 		_options.add_child(seats)
 		for seat in [1, 2]:
 			var choose := Ui.button("Cité %s" % seat, _valley_seat == seat)
 			choose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			choose.disabled = connecting or _remote_play
 			choose.pressed.connect(func() -> void:
 				_valley_seat = seat
 				_render(true))
 			seats.add_child(choose)
-		var address := _valley_field("Adresse du Mac mini", _valley_address, false, connecting or _remote_play)
+		var address := _valley_field("Adresse du Mac mini", _valley_address, false)
 		address.text_changed.connect(func(value: String) -> void: _valley_address = value)
-		var code := _valley_field("Code de la cité", _valley_code, true, connecting)
+		var code := _valley_field("Code de la cité", _valley_code, true)
 		code.text_changed.connect(func(value: String) -> void: _valley_code = value)
-		if not _valley.message.is_empty():
-			_options.add_child(Ui.label(_valley.message, 14, Ui.ALERT, false, true))
-		var connect_button := Ui.button("Connexion…" if connecting else "Rejoindre la vallée", true)
-		connect_button.disabled = connecting
+		var connect_button := Ui.button("Rejoindre la vallée", true)
 		connect_button.pressed.connect(_join_valley)
 		_options.add_child(connect_button)
-	if _remote_play or _valley.state == "connecting":
-		var leave := Ui.button("Revenir à la partie solo")
+	if _remote_play or _valley.state != "idle":
+		var leave := Ui.button("Changer de vallée / se déconnecter")
 		leave.pressed.connect(_leave_valley)
 		_options.add_child(leave)
 	var back := Ui.button("Retour aux territoires")
@@ -440,14 +439,13 @@ func _show_valley() -> void:
 	_options.add_child(back)
 
 
-func _valley_field(placeholder: String, value: String, secret: bool, locked: bool) -> LineEdit:
+func _valley_field(placeholder: String, value: String, secret: bool) -> LineEdit:
 	var input := LineEdit.new()
 	input.placeholder_text = placeholder
 	input.accessibility_name = placeholder
 	input.text = value
 	input.secret = secret
-	input.editable = not locked
-	input.max_length = 128
+	input.max_length = Valley.CODE_LIMIT if secret else 128
 	input.custom_minimum_size.y = 46
 	input.add_theme_stylebox_override("normal", Ui.box(Ui.HUD, Ui.EDGE, 8, 11, 6))
 	_options.add_child(input)
@@ -461,7 +459,7 @@ func _join_valley() -> void:
 		var parts := address.split(":")
 		address = parts[0]
 		port = parts[1].to_int()
-	if address.is_empty() or port < 1 or port > 65535 or _valley_code.length() < 6:
+	if address.is_empty() or port < 1 or port > 65535 or _valley_code.length() < 6 or _valley_code.length() > Valley.CODE_LIMIT:
 		_valley.message = "Saisissez l’adresse du serveur et le code de votre cité."
 		_render(true)
 		return
@@ -471,9 +469,9 @@ func _join_valley() -> void:
 func _leave_valley() -> void:
 	_valley.leave()
 	_valley_reconnecting = false
+	_remote_order_pending = false
 	_caravan_open = false
 	_caravan_waiting = false
-	_caravan_retry = false
 	_caravan_manifest = []
 	_caravan_result.clear()
 	_caravan_transport_error = ""
@@ -487,7 +485,9 @@ func _leave_valley() -> void:
 	_clear_campaign_view()
 	_valley_renames.clear()
 	_atlas_selected = ""
+	_valley_address = ""
 	_valley_code = ""
+	_valley_seat = 1
 	_valley_panel = false
 	if _remote_play:
 		_remote_play = false
@@ -511,20 +511,26 @@ func _valley_status_changed() -> void:
 		if _valley.state != "connected":
 			_territory_panel.finish_rename(false)
 			_valley_reconnecting = _remote_play
+			if _caravan_waiting:
+				_caravan_transport_error = "Envoi non confirmé. Vérifiez les caravanes ou réessayez."
 			_caravan_waiting = false
-			_caravan_retry = not _caravan_manifest.is_empty()
-			if _war_pending:
+			if _remote_order_pending:
+				_remote_order_pending = false
 				_war_pending = false
 				_order_failed = true
-				_feedback = "Vallée hors connexion. Vérifiez la campagne après reconnexion."
-		_render(true)
+				_feedback = "Ordre non confirmé. Vérifiez le dernier état reçu après la reconnexion."
+			_render(true)
+		else:
+			_update_status()
 
 
 func _receive_valley(response: Dictionary) -> void:
 	var data: Dictionary = _valley.snapshot
 	var result: Dictionary = response["order"]
-	var caravan_result := not String(result.get("request_id", "")).is_empty()
+	var caravan_result: bool = not _caravan_manifest.is_empty() and result.get("request_id") == _caravan_id
 	var first := not _remote_play
+	if first and _valley.requested_seat() in [1, 2]:
+		_valley_seat = _valley.requested_seat()
 	var routes: Array = data.get("caravans", [])
 	var wars: Dictionary = data.get("wars", {})
 	var viewing_territory := view in ["territoires", "marché", "chronique"] or (view == "cité" and _inspect_visible
@@ -553,9 +559,7 @@ func _receive_valley(response: Dictionary) -> void:
 	var target := World.new(_timestamp()) if first else world
 	var previous_chronicle := world.chronicle.duplicate()
 	if not target.restore(data):
-		_valley.leave()
-		_valley.message = "La vallée a envoyé une sauvegarde illisible."
-		_render(true)
+		_valley.fail("La vallée a envoyé une sauvegarde illisible.")
 		return
 	_ally_summary = _valley.neighbor.duplicate()
 	if not first:
@@ -568,6 +572,11 @@ func _receive_valley(response: Dictionary) -> void:
 	Strategy.ensure(target)
 	_caravans = routes.duplicate(true)
 	_caravan_snapshot_tick = Time.get_ticks_msec()
+	if _feedback == Valley.OFFLINE_ORDER:
+		_feedback = ""
+		_order_failed = false
+	if _caravan_transport_error == Valley.OFFLINE_ORDER:
+		_caravan_transport_error = ""
 	_valley_reconnecting = false
 	if first:
 		_save()
@@ -591,13 +600,12 @@ func _receive_valley(response: Dictionary) -> void:
 			_order_failed = not result.get("ok", false)
 			_feedback = result.get("message", "Cet ordre n’est plus disponible." if _order_failed else _remote_feedback)
 			_territory_panel.finish_rename(not _order_failed)
+		if not caravan_result and not result.is_empty():
+			_remote_order_pending = false
 		if redraw:
 			_render(not followed_caravan and not followed_war)
 		else:
 			_update_live()
-	if _caravan_retry and _valley.state == "connected" and not _valley.busy:
-		_caravan_retry = false
-		_send_caravan()
 
 
 func _ally_capital() -> String:
@@ -610,6 +618,7 @@ func _map_city_name(id: String) -> String:
 
 func _add_caravan_button(parent: Container, destination := "") -> void:
 	var button := Ui.button("Envoyer une caravane", true)
+	button.disabled = _valley.state != "connected"
 	button.pressed.connect(_open_caravan.bind(destination))
 	parent.add_child(button)
 
@@ -793,6 +802,10 @@ func _edit_caravan() -> void:
 func _send_caravan() -> void:
 	if not _remote_play or _caravan_waiting or _caravan_cargo.is_empty():
 		return
+	if _valley.state != "connected":
+		_caravan_transport_error = Valley.OFFLINE_ORDER
+		_update_caravan_footer()
+		return
 	var retry := not _caravan_manifest.is_empty()
 	if not retry:
 		_caravan_manifest = [_caravan_destination, _caravan_cargo.duplicate(), _caravan_id]
@@ -802,7 +815,7 @@ func _send_caravan() -> void:
 		_caravan_waiting = false
 		if not retry:
 			_caravan_manifest = []
-		_caravan_transport_error = "L’envoi n’a pas abouti. Réessayez."
+		_caravan_transport_error = Valley.OFFLINE_ORDER if _valley.state != "connected" else "L’envoi n’a pas abouti. Réessayez."
 	for update in _live_updates:
 		update.call()
 	_update_caravan_footer()
@@ -813,8 +826,8 @@ func _finish_caravan(result: Dictionary) -> bool:
 		return false
 	_caravan_manifest = []
 	_caravan_waiting = false
-	_caravan_retry = false
 	_caravan_result = result
+	_caravan_transport_error = ""
 	if not result.get("ok", false):
 		return false
 	_caravan_cargo.clear()
@@ -1010,7 +1023,11 @@ func _build_shell() -> void:
 	legend.add_child(Ui.label("Cités bots", 13, HexAtlas.KINGDOM_TINT))
 
 	_status = Ui.label("Ville de démonstration" if demo_city else "", 12, Ui.MUTED if demo_city else Ui.ALERT, false, true)
+	_status.name = "EtatVallee"
 	shell.add_child(_status)
+	_order_status = Ui.label("", 12, Ui.ALERT, false, true)
+	_order_status.hide()
+	shell.add_child(_order_status)
 
 	_caravan_notice = Ui.panel(Ui.box(Color("#233b38f6"), Color("#648771"), 11, 9, 6))
 	_caravan_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2172,8 +2189,9 @@ func _apply(order: Array, feedback := "") -> void:
 	var war_order: bool = order[0] == "guerre"
 	if war_order and _war_pending:
 		return
-	if _remote_play:
+	if _remote_play or _valley.state in ["connecting", "retrying", "paused"]:
 		if _valley.send_order(order[0], order.slice(1)):
+			_remote_order_pending = true
 			_war_pending = war_order
 			if rename:
 				_territory_panel.wait_for_rename()
@@ -2182,7 +2200,7 @@ func _apply(order: Array, feedback := "") -> void:
 		else:
 			_order_failed = true
 			if _valley.state != "connected":
-				_feedback = "Reconnectez-vous à la vallée pour donner un ordre."
+				_feedback = _valley.message if _valley.state == "failed" else Valley.OFFLINE_ORDER
 			elif _valley.busy:
 				_feedback = "Un autre ordre est en cours."
 			else:
@@ -2404,20 +2422,42 @@ func _update_live() -> void:
 		_sheet_feedback.text = _feedback
 		_sheet_feedback.add_theme_color_override("font_color", Ui.ALERT if _order_failed else Ui.MOSS)
 		Ui.single_line(_sheet_feedback)
-	if _remote_play:
-		var show_refusal := _order_failed and not _feedback.is_empty() and (not _sheet.visible
-			or (not _resource_open.is_empty() and _resource_open != "population"))
-		_status.visible = _valley.state != "connected" or show_refusal
-		_status.text = _feedback if show_refusal else "Vallée hors connexion"
-	elif not demo_city:
-		_status.visible = not _save_ok or store.recovered
-		_status.text = "Sauvegarde précédente récupérée" if store.recovered else "Sauvegarde locale indisponible"
+	_update_status()
 	for update in _live_updates:
 		update.call()
 	_update_caravan_footer()
 	_update_caravan_time()
 	_update_war_notices()
 	_update_activity()
+
+
+func _update_status() -> void:
+	_order_status.visible = _order_failed and not _feedback.is_empty() and (_remote_play or _valley.state != "idle") \
+		and (not _sheet.visible or (not _resource_open.is_empty() and _resource_open != "population"))
+	_order_status.text = _feedback
+	if _remote_play or _valley.state != "idle":
+		var caption := "Hors ligne"
+		var color := Ui.ALERT
+		match _valley.state:
+			"connected":
+				caption = "En ligne"
+				color = Ui.MOSS
+			"connecting", "retrying":
+				caption = "Reconnexion…"
+				color = Ui.GOLD
+		if not _valley.last_received_time.is_empty():
+			caption += " · " + _valley.last_received_time
+		if not _valley.message.is_empty() and _valley.state != "retrying":
+			caption += "\n" + _valley.message
+		_status.text = caption
+		_status.visible = true
+		_status.add_theme_color_override("font_color", color)
+	elif not demo_city:
+		_status.visible = not _save_ok or store.recovered or not _valley.message.is_empty()
+		_status.text = _valley.message
+		if _status.text.is_empty():
+			_status.text = "Sauvegarde précédente récupérée" if store.recovered else "Sauvegarde locale indisponible"
+		_status.add_theme_color_override("font_color", Ui.ALERT)
 
 
 func _resource_rates() -> Dictionary:
