@@ -13,6 +13,7 @@ const WAR_OUTCOMES := {"victory": "Victoire de l’attaque", "rout": "La défens
 	"draw": "Siège sans vainqueur", "expired": "Invitation expirée", "recalled": "Armée rappelée",
 	"arrived": "Armée arrivée"}
 const Format = preload("res://scripts/ui_format.gd")
+const EVACUATION_WARNING := "Évacuer protège les habitants. Les bâtiments de la case seront perdus."
 
 
 var wars: Dictionary = {}
@@ -98,8 +99,6 @@ func _show_war_on_map(cell: String) -> void:
 
 
 func _compose_war(action: String, reference: String) -> void:
-	if order_pending:
-		return
 	order_action = action
 	order_target = reference
 	_war_units.clear()
@@ -121,6 +120,42 @@ func _war_now() -> int:
 	if not context._remote_play:
 		return game_world.now
 	return game_world.now + floori((Time.get_ticks_msec() - context._remote_snapshot_tick) / 1000.0)
+
+
+func order_blocker() -> String:
+	if _valley_unavailable():
+		return "La connexion à la vallée est interrompue."
+	if order_pending or context._remote_order_pending or (context._remote_play and session.busy):
+		return "Attendez la réponse à l’ordre en cours."
+	return ""
+
+
+func _valley_unavailable() -> bool:
+	return session.state in ["connecting", "retrying", "paused"] or (context._remote_play and session.state != "connected")
+
+
+func add_order_blocker(parent: Container, blocker: String) -> void:
+	parent.add_child(Ui.label(blocker, 14, Ui.ALERT, false, true))
+	if _valley_unavailable():
+		action_button(parent, "Ouvrir la vallée", _open_valley)
+
+
+func add_empty_reserve(parent: Container) -> void:
+	parent.add_child(Ui.label("Aucune troupe en réserve", 14, Ui.ALERT, false, true))
+	action_button(parent, "Ouvrir les unités", _open_academy.bind("unités"))
+
+
+func _open_valley() -> void:
+	clear_view()
+	context._feedback = ""
+	context.navigate("territoires")
+	context.valley_screen.open()
+
+
+func _open_academy(tab: String) -> void:
+	clear_view()
+	context.navigate("cité")
+	context.city.select_site("academie", tab)
 
 
 func mount_notices(parent: VBoxContainer) -> void:
@@ -165,9 +200,10 @@ func update_notices() -> void:
 	_war_raid.get_parent().visible = not raid_id.is_empty() and selected_campaign != raid_id
 	if _war_raid.get_parent().visible:
 		var target := war_place(wars[raid_id]["target"])
-		_war_raid_text.text = "Une armée bot marche vers %s.\nArrivée %s · Préparez des renforts." % [target, war_date(raid_at)]
+		_war_raid_text.text = "Cités rivales · Une armée marche vers %s.\nArrive dans %s · Préparez des renforts." % [
+			target, Format.duration(raid_at - _war_now())]
 		_war_raid_link.set_meta("campaign", raid_id)
-		_war_raid_link.accessibility_name = "Voir la marche du bot"
+		_war_raid_link.accessibility_name = "Voir la marche de la cité rivale"
 	_war_invitation.get_parent().visible = not invitation_id.is_empty() and selected_campaign != invitation_id
 	if _war_invitation.get_parent().visible:
 		var target := war_place(wars[invitation_id]["target"])
@@ -203,15 +239,24 @@ func show_army_composition() -> void:
 		"renfort": "Envoyer des renforts"}
 	context.shell.heading(title[action], war_place(target))
 	var hero := Strategy.selected_hero(game_world)
-	var hero_blocked := false
+	var hero_blocker := ""
 	if action != "renfort":
-		context.heroes.add_hero_choice(parent, "Galerie des héros", true)
-		hero_blocked = hero.is_empty() or Strategy.hero_in_war(game_world, hero) or Strategy.battle_active(game_world)
-		if hero_blocked:
-			parent.add_child(Ui.label("Choisissez un héros formé et disponible.", 14, Ui.ALERT, false, true))
+		if hero.is_empty():
+			hero_blocker = "Il vous faut un héros formé."
+			parent.add_child(Ui.label(hero_blocker, 14, Ui.ALERT, false, true))
+			action_button(parent, "Ouvrir Héros", _open_academy.bind("héros"))
+		else:
+			context.heroes.add_hero_choice(parent, "Galerie des héros", true)
+			if Strategy.battle_active(game_world):
+				hero_blocker = "Votre armée est déjà en bataille. Attendez la fin du combat."
+			elif Strategy.hero_in_war(game_world, hero):
+				hero_blocker = "Ce héros est déjà en campagne. Choisissez un autre héros dans la galerie."
+			if not hero_blocker.is_empty():
+				parent.add_child(Ui.label(hero_blocker, 14, Ui.ALERT, false, true))
 	parent.add_child(Ui.rule())
 	parent.add_child(Ui.label("Unités disponibles", 20, Ui.TEXT, true))
 	var available := Strategy.army(game_world)
+	var has_reserve: bool = context.battle.reserve_count(available) > 0
 	var units: Dictionary = _war_units
 	var refresh_rows: Array[Callable] = []
 	var seconds := _estimate_march(target, action, war)
@@ -221,14 +266,21 @@ func show_army_composition() -> void:
 	elif seconds < 0:
 		estimate = "Aucun trajet terrestre autorisé."
 	var submit := Ui.button("Envoyer" if action == "envoyer" else title[action], true)
+	var instruction := Ui.label("", 14, Ui.MUTED, false, true)
 	var invite: Button
 	if action == "envoyer" and context._remote_play:
 		invite = Ui.button("Proposer une expédition commune")
 	var refresh_submit := func() -> void:
-		var blocked: bool = order_pending or units.is_empty() or hero_blocked or seconds < 0 \
-			or (context._remote_play and session.state != "connected")
-		blocked = blocked or (action == "rejoindre" and not can_join(war)) \
-			or (action == "renfort" and not _can_reinforce(war))
+		var blocker := order_blocker()
+		if blocker.is_empty() and action == "rejoindre" and not can_join(war):
+			blocker = "Cette invitation n’est plus disponible. Revenez aux campagnes."
+		elif blocker.is_empty() and action == "renfort" and not _can_reinforce(war):
+			blocker = "Ce siège ne peut plus recevoir de renforts. Revenez aux campagnes."
+		elif blocker.is_empty() and units.is_empty() and has_reserve and hero_blocker.is_empty() and seconds >= 0:
+			blocker = "Ajoutez au moins une unité avec le bouton +."
+		instruction.text = blocker
+		instruction.visible = not blocker.is_empty()
+		var blocked := not blocker.is_empty() or units.is_empty() or not hero_blocker.is_empty() or seconds < 0
 		submit.disabled = blocked
 		if invite != null:
 			invite.disabled = blocked
@@ -239,8 +291,16 @@ func show_army_composition() -> void:
 			continue
 		refresh_rows.append(_army_unit(parent, id, maximum, units, refresh_submit))
 	if refresh_rows.is_empty():
-		parent.add_child(Ui.label("Aucune unité en réserve.", 14, Ui.MUTED))
+		add_empty_reserve(parent)
 	parent.add_child(Ui.label(estimate, 14, Ui.ALERT if seconds < 0 else Ui.GOLD, false, true))
+	parent.add_child(instruction)
+	if _valley_unavailable():
+		action_button(parent, "Ouvrir la vallée", _open_valley)
+	if seconds < 0 or (context._order_failed and not context._feedback.is_empty()):
+		if action == "envoyer":
+			action_button(parent, "Choisir une autre case", _show_war_on_map.bind(target))
+		else:
+			action_button(parent, "Voir les campagnes", _open_campaigns.bind(""))
 	parent.add_child(submit)
 	submit.pressed.connect(func() -> void:
 		if not submit.disabled:
@@ -355,6 +415,10 @@ func refresh() -> void:
 			card.add_child(content)
 			content.add_child(Ui.label(war_place(war["target"]), 23, Ui.TEXT, true, true))
 			show_status(content, war)
+			for trips in [war.get("marches", []), war.get("reinforcements", []), war.get("returns", [])]:
+				for trip: Dictionary in trips:
+					if trip["status"] == "marching":
+						_add_arrival_countdown(content, trip)
 			if can_join(war):
 				_add_invitation(content, key, war)
 			action_button(content, "Voir la campagne", _open_campaigns.bind(key))
@@ -407,6 +471,8 @@ func _show_campaign(id: String, war: Dictionary) -> void:
 func show_status(parent: Container, war: Dictionary) -> void:
 	var status: String = war["status"]
 	parent.add_child(Ui.label(WAR_PHASES.get(status, "Campagne"), 15, Ui.GOLD))
+	if status == "besieging":
+		parent.add_child(Ui.label("Siège : la production de cette case est arrêtée.", 14, Ui.ALERT, false, true))
 	var due := _campaign_deadline(war)
 	if due <= 0 or status == "invited":
 		if status == "invited" and not can_join(war) and due > 0:
@@ -446,19 +512,33 @@ func show_war_trips(parent: Container, heading: String, trips: Array) -> void:
 		var caption := "%s · %s" % [war_camp(trip["seat"]), WAR_PHASES.get(status, "En route")]
 		parent.add_child(Ui.label(caption, 15, Ui.TEXT, false, true))
 		var position := "À %s · vers %s" % [war_place(trip["position"]), war_place(trip["destination"])]
-		if status == "marching":
-			position += " · " + war_date(int(trip["arrival_at"]))
 		parent.add_child(Ui.label(position, 14, Ui.MUTED, false, true))
+		if status == "marching":
+			_add_arrival_countdown(parent, trip)
+
+
+func _add_arrival_countdown(parent: Container, trip: Dictionary) -> void:
+	var arrival := int(trip["arrival_at"])
+	var countdown := war_pair(parent, "Arrive dans", "")
+	context.live_updates.append(func() -> void:
+		countdown.text = Format.duration(arrival - _war_now()))
 
 
 func _add_invitation(parent: Container, id: String, war: Dictionary) -> void:
 	parent.add_child(Ui.label("Invitation de %s" % war_camp(war["lead"]), 15, Ui.TEXT, false, true))
 	var countdown := war_pair(parent, "Expire dans", "")
 	var join := action_button(parent, "Rejoindre l’expédition", _compose_war.bind("rejoindre", id), true)
+	var instruction := Ui.label("", 14, Ui.ALERT, false, true)
+	parent.add_child(instruction)
+	var valley := action_button(parent, "Ouvrir la vallée", _open_valley)
 	context.live_updates.append(func() -> void:
 		var remaining: int = int(war["expires_at"]) - _war_now()
+		var blocker := order_blocker()
 		countdown.text = Format.duration(remaining) if remaining > 0 else "Expirée"
-		join.disabled = remaining <= 0 or order_pending)
+		join.disabled = remaining <= 0 or not blocker.is_empty()
+		instruction.text = "L’invitation a expiré. Vous pouvez proposer une nouvelle expédition." if remaining <= 0 else blocker
+		instruction.visible = join.disabled
+		valley.visible = _valley_unavailable())
 
 
 func can_join(war: Dictionary) -> bool:
@@ -484,39 +564,73 @@ func _can_evacuate(war: Dictionary) -> bool:
 
 
 func add_siege_actions(parent: Container, id: String, war: Dictionary) -> void:
+	if not _can_reinforce(war) and not _can_evacuate(war):
+		return
+	var blocker := order_blocker()
+	if not blocker.is_empty():
+		add_order_blocker(parent, blocker)
 	if _can_reinforce(war):
+		var reserve: int = context.battle.reserve_count(Strategy.army(game_world))
 		var reinforce := action_button(parent, "Envoyer des renforts", _compose_war.bind("renfort", id))
-		reinforce.disabled = order_pending
+		reinforce.disabled = not blocker.is_empty() or reserve == 0
+		if reserve == 0:
+			add_empty_reserve(parent)
+		else:
+			parent.add_child(Ui.label("%s en réserve. Les renforts rejoignent la défense à leur arrivée." % reserve,
+				14, Ui.MUTED, false, true))
 	if _can_evacuate(war):
+		parent.add_child(Ui.label(EVACUATION_WARNING, 14, Ui.ALERT, false, true))
 		var evacuate := action_button(parent, "Évacuer", _confirm_evacuation.bind(id))
-		evacuate.disabled = order_pending
+		evacuate.disabled = not blocker.is_empty()
+
+
+func _evacuation_blocker(war: Dictionary) -> String:
+	var blocker := order_blocker()
+	if not blocker.is_empty():
+		return blocker
+	if not war.get("evacuation", {}).is_empty():
+		return "Cette case a déjà été évacuée."
+	if not _can_evacuate(war):
+		return "Cette case ne peut plus être évacuée. Consultez l’état du siège."
+	if not context.territory_map()["tiles"].has(war["target"]):
+		return "Cette case a changé de propriétaire. Consultez l’état du siège."
+	return ""
+
+
+func _check_evacuation(war: Dictionary) -> bool:
+	var blocker := _evacuation_blocker(war)
+	if blocker.is_empty():
+		return true
+	context._order_failed = true
+	context._feedback = blocker
+	context.render(true)
+	return false
 
 
 func _confirm_evacuation(id: String) -> void:
 	var war: Dictionary = wars.get(id, {})
-	if not _can_evacuate(war) or order_pending:
+	if not _check_evacuation(war):
 		return
 	var target: String = war["target"]
-	var tile: Dictionary = context.territory_map()["tiles"].get(target, {})
-	if tile.is_empty():
-		return
+	var tile: Dictionary = context.territory_map()["tiles"][target]
 	var building: String = tile.get("building", "")
 	var people: int = int(tile.get("population", 0)) + int(game_world.worker_assignments().get(target, 0))
 	var preview := {"buildings_lost": [] if building.is_empty() else [building],
 		"residents_saved": {tile["city"]: people} if people > 0 else {}}
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "Évacuer cette case"
-	dialog.dialog_text = war_place(target) + "\n" + _evacuation_summary(preview)
+	dialog.dialog_text = "%s\n%s\n\n%s" % [war_place(target), EVACUATION_WARNING, _evacuation_summary(preview)]
 	dialog.ok_button_text = "Évacuer"
 	dialog.cancel_button_text = "Revenir"
 	dialog.theme = context.theme
 	dialog.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	context.add_child(dialog)
 	dialog.confirmed.connect(func() -> void:
-		context.submit_order(["guerre", "evacuer", id])
+		if _check_evacuation(wars.get(id, {})):
+			context.submit_order(["guerre", "evacuer", id])
 		dialog.queue_free())
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup_centered(Vector2i(320, 164))
+	dialog.popup_centered(Vector2i(320, 220))
 
 
 func _evacuation_summary(effect: Dictionary) -> String:
@@ -561,6 +675,8 @@ func war_camp(seat: String) -> String:
 	var atlas: Dictionary = context.territory_map()
 	if atlas["seats"].has(seat):
 		return war_place(atlas["seats"][seat]["capital"])
+	if atlas["kingdoms"].has(seat):
+		return "%s (cité rivale)" % war_place(seat)
 	return war_place(seat)
 
 
