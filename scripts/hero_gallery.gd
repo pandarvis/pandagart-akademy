@@ -58,7 +58,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		back_requested.emit()
 
 
-func display(id: String, selected: String, choosing: bool) -> VBoxContainer:
+func display(id: String, selected: String, choosing: bool, equipment: Callable) -> VBoxContainer:
 	var entering := id != _page
 	var scroll_position := 0
 	if _page.is_empty():
@@ -82,7 +82,7 @@ func display(id: String, selected: String, choosing: bool) -> VBoxContainer:
 			content.add_child(_card(hero_id, hero_id == selected))
 	else:
 		_title.text = "Fiche du héros"
-		_detail(content, id)
+		_detail(content, id, equipment)
 		_footer.add_child(Ui.rule())
 		if entering:
 			Ui.Motion.reveal_detail(content)
@@ -126,7 +126,7 @@ func _card(id: String, selected: bool) -> Button:
 	return card
 
 
-func _detail(content: VBoxContainer, id: String) -> void:
+func _detail(content: VBoxContainer, id: String, equipment: Callable) -> void:
 	var hero: Dictionary = Catalog.HEROES[id]
 	var faction: String = hero["faction"]
 	var tint: Color = FACTION_COLORS[faction]
@@ -176,9 +176,7 @@ func _detail(content: VBoxContainer, id: String) -> void:
 		passives.add_child(Ui.label(_passive_description(passive), 17, Ui.TEXT, false, true))
 	_show_army_example(content, id, faction)
 
-	var equipment := _section(content, "Équipement")
-	equipment.add_child(Ui.label("Aucun artefact porté", 18))
-	equipment.add_child(Ui.label("bientôt : artefacts forgés avec les essences", 16, Ui.MUTED, false, true))
+	equipment.call(_section(content, "Équipement"), id)
 
 
 func _portrait(id: String, size_px: int) -> TextureRect:

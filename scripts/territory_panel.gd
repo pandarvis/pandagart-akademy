@@ -1065,6 +1065,10 @@ func _structure(id: String, owned: Dictionary, data: Dictionary) -> void:
 	var entry: VBoxContainer = _game._entry("%s · Niveau %s" % [spec["name"], owned["level"]], note, spec["icon"])
 	if Territory.is_protected_in(data, id) and kind != "fortin":
 		entry.add_child(Ui.label("Sous la protection d’un fortin", 14, Ui.MOSS))
+	if int(owned["level"]) >= World.MAX_BUILDING_LEVEL:
+		entry.add_child(Ui.label("Niveau maximum", 15, Ui.MOSS))
+		if not owned.get("damaged", false):
+			return
 	var action := "repair" if owned.get("damaged", false) else "upgrade"
 	_game._priced_action(entry, "Réparer" if action == "repair" else "Améliorer",
 		Territory.building_price(world, action, id, "", data), Territory.building_duration(world, action, id, "", data),

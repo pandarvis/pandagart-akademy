@@ -1,6 +1,7 @@
 extends RefCounted
 
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
+const RelicCatalog = preload("res://scripts/relic_catalog.gd")
 const TerritoryMap = preload("res://scripts/territory_map.gd")
 
 const BUILDINGS := {
@@ -102,6 +103,7 @@ var chronicle: Array = []
 var strategy_data: Dictionary = {}
 var _acquired_technologies: Array[String] = []
 var _research: Dictionary = {}
+var _forged_items: Array[String] = []
 
 
 func _init(timestamp: int) -> void:
@@ -185,33 +187,42 @@ func research_in_progress() -> Dictionary:
 
 
 func can_research(id: String) -> bool:
-	return _research_blocker(id).is_empty() and can_afford(TechCatalog.TECHNOLOGIES[id]["cost"])
+	return research_blocker(id).is_empty()
 
 
 func start_research(id: String) -> Dictionary:
-	var blocker := _research_blocker(id)
+	var blocker := research_blocker(id)
 	if not blocker.is_empty():
 		return {"ok": false, "message": blocker}
 	var spec: Dictionary = TechCatalog.TECHNOLOGIES[id]
-	if not spend(spec["cost"]):
-		return {"ok": false, "message": "Ressources insuffisantes."}
+	spend(spec["cost"])
 	# L’arbre de la cité avance à une seconde par seconde réelle. Les bourgs accélèrent la cartographie territoriale.
 	var due_at := now + int(spec["duration"])
 	_research = {"id": id, "start": now, "end": due_at}
 	return {"ok": true, "message": "Recherche lancée · " + spec["name"], "due_at": due_at}
 
 
-func _research_blocker(id: String) -> String:
+func research_blocker(id: String) -> String:
 	if not TechCatalog.TECHNOLOGIES.has(id):
 		return "Recherche inconnue."
 	if id in _acquired_technologies:
 		return "Recherche déjà acquise."
+	var missing := missing_research_prerequisites(id)
+	if not missing.is_empty():
+		return "Prérequis manquant · " + TechCatalog.TECHNOLOGIES[missing[0]]["name"]
 	if not _research.is_empty():
 		return "Une recherche est déjà en cours."
-	var missing := _missing_prerequisite(id, _acquired_technologies)
-	if not missing.is_empty():
-		return "Prérequis manquant · " + TechCatalog.TECHNOLOGIES[missing]["name"]
+	if not can_afford(TechCatalog.TECHNOLOGIES[id]["cost"]):
+		return "Ressources insuffisantes."
 	return ""
+
+
+func missing_research_prerequisites(id: String) -> Array[String]:
+	var missing: Array[String] = []
+	for prerequisite: String in TechCatalog.TECHNOLOGIES.get(id, {}).get("prerequisites", []):
+		if prerequisite not in _acquired_technologies:
+			missing.append(prerequisite)
+	return missing
 
 
 static func _missing_prerequisite(id: String, acquired: Array[String]) -> String:
@@ -219,6 +230,35 @@ static func _missing_prerequisite(id: String, acquired: Array[String]) -> String
 		if prerequisite not in acquired:
 			return prerequisite
 	return ""
+
+
+func forged_items() -> Array[String]:
+	return _forged_items.duplicate()
+
+
+func forge_blocker(id: String) -> String:
+	var spec := _forge_spec(id)
+	if spec.is_empty():
+		return "Objet inconnu."
+	if id in _forged_items:
+		return "Cet objet est déjà forgé."
+	if not can_afford(spec["cost"]):
+		return "Ressources insuffisantes."
+	return ""
+
+
+func forge(id: String) -> Dictionary:
+	var blocker := forge_blocker(id)
+	if not blocker.is_empty():
+		return {"ok": false, "message": blocker}
+	var spec := _forge_spec(id)
+	spend(spec["cost"])
+	_forged_items.append(id)
+	return {"ok": true, "message": "Objet forgé · " + spec["name"]}
+
+
+static func _forge_spec(id: String) -> Dictionary:
+	return RelicCatalog.ARTIFACTS.get(id, RelicCatalog.WEAPONS.get(id, {}))
 
 
 func housing_capacity() -> int:
@@ -626,7 +666,8 @@ func snapshot() -> Dictionary:
 		"rivals": rivals.duplicate(true), "chronicle": chronicle.duplicate(true), "strategy": strategy_data.duplicate(true),
 		"population": population, "worker_assignments": worker_assignments(), "population_progress": _population_progress,
 		"unhoused_wounded": maxi(0, population - housing_capacity()),
-		"acquired_technologies": acquired_technologies(), "research": research_in_progress()}
+		"acquired_technologies": acquired_technologies(), "research": research_in_progress(),
+		"forged_items": forged_items()}
 
 
 func restore(data: Dictionary) -> bool:
@@ -641,6 +682,14 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if not data["allegiance"].is_empty() and not FACTIONS.has(data["allegiance"]):
 		return false
+	var saved_items: Variant = data.get("forged_items", [])
+	if not saved_items is Array:
+		return false
+	var restored_items: Array[String] = []
+	for id in saved_items:
+		if not id is String or _forge_spec(id).is_empty() or id in restored_items:
+			return false
+		restored_items.append(id)
 	var restored_resources := {}
 	for id in STARTING_RESOURCES:
 		var fallback: Variant = STARTING_RESOURCES[id] if id in ["pierre", "ecus", "vivres", "fer"] else null
@@ -756,6 +805,7 @@ func restore(data: Dictionary) -> bool:
 	resources = restored_resources
 	_acquired_technologies = restored_technologies
 	_research = restored_research
+	_forged_items = restored_items
 	population = restored_population
 	_worker_assignments = restored_assignments
 	_population_progress = restored_progress

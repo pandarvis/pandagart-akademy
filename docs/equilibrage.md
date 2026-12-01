@@ -44,7 +44,7 @@ La pierre et le fer passent à des prix de référence de 6 et 8 écus, contre 5
 
 L’audit relève l’état avant la visite du matin à J1, J7, J30, J60, J90 et J120. Il sonde aussi la disponibilité des actions utiles au moins une fois par heure et après les visites. Une nuit de dix heures sans jouer laisse tourner l’économie. L’attente mesurée porte sur la disponibilité d’une action pendant cette période. Les manques comptent les ressources sous le prix du chantier prioritaire à une visite où la file urbaine est libre. Les investissements comptabilisent les débits de la visite hors ventes et hors entretien courant de la population.
 
-L’arbre de technologies est exercé par le modèle et ses tests. L’écran de recherche territorial affiche la cartographie. Les fortifications du territoire offrent aussi des débouchés en jeu pour le fer et les essences. Le bouton d’amélioration urbaine peut rester proposé au niveau 5 dans l’interface actuelle. Le modèle refuse alors le chantier.
+L’académie donne accès aux technologies militaires et économiques, en plus de la cartographie runique. La forge dépense les essences des gisements. Chaque objet du catalogue peut être forgé une seule fois par cité. Un héros formé porte un artefact à la fois et garde son équipement en campagne. Un artefact retiré revient aussitôt dans la réserve. L’armurerie affecte chaque arme à un seul type compatible parmi les unités recrutables de la cité. Les affectations et les technologies acquises sont prises en compte au départ d’une armée. Dans une expédition commune, les deux contingents combattent avec le contexte de l’armée de tête. Les bâtiments au niveau 5 affichent « Niveau maximum ».
 
 ## Mesures
 

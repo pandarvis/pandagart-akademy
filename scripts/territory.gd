@@ -356,7 +356,7 @@ static func _building_blocker(data: Dictionary, world: World, action: String, id
 	if action == "upgrade":
 		if existing.get("damaged", false):
 			return "Réparez le bâtiment avant de l’améliorer."
-		if int(existing["level"]) >= 5:
+		if int(existing["level"]) >= World.MAX_BUILDING_LEVEL:
 			return "Niveau 5 atteint."
 		var maximum := world.building_level("academie")
 		if existing["building"] != "prevot":

@@ -3,6 +3,8 @@ extends RefCounted
 const Battle = preload("res://scripts/battle_engine.gd")
 const ArmyLoadout = preload("res://scripts/army_loadout.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
+const Catalog = preload("res://scripts/army_catalog.gd")
+const RelicCatalog = preload("res://scripts/relic_catalog.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 
 const BATTLE_LIMIT_SECONDS := 6 * 3600
@@ -222,6 +224,87 @@ static func combat_context(world, hero: String) -> Dictionary:
 	var weapons: Variant = data.get("equipped_weapons", {})
 	return ArmyLoadout.context_for(world.military_technologies(), artifacts if artifacts is Array else [],
 		weapons if weapons is Dictionary else {}, {"hero": hero})
+
+
+static func hero_artifact(world, hero: String) -> String:
+	var assignments := _equipment(world, "hero_artifacts")
+	var items: Variant = assignments.get(hero)
+	if items is Array and not items.is_empty() and items[0] is String:
+		return items[0]
+	return ""
+
+
+static func unit_weapon(world, unit: String) -> String:
+	var id: Variant = _equipment(world, "equipped_weapons").get(unit)
+	return id if id is String else ""
+
+
+static func artifact_blocker(world, hero: String, id: String) -> String:
+	var roster: Variant = world.strategy_data.get("heroes")
+	if not HEROES.has(hero) or not roster is Dictionary or roster.get(hero) != true:
+		return "Ce héros doit terminer sa formation."
+	if hero_in_war(world, hero) or (battle_active(world) and selected_hero(world) == hero):
+		return "Ce héros est déjà engagé."
+	if id.is_empty():
+		return "Aucun artefact porté." if hero_artifact(world, hero).is_empty() else ""
+	var spec: Dictionary = RelicCatalog.ARTIFACTS.get(id, {})
+	if spec.is_empty() or id not in world.forged_items():
+		return "Cet artefact n’est pas dans la réserve."
+	var faction: String = Catalog.HEROES[hero]["faction"]
+	if spec.get("faction", faction) != faction:
+		return "Cet artefact est réservé à une autre faction."
+	for bearer: String in _equipment(world, "hero_artifacts"):
+		if bearer != hero and hero_artifact(world, bearer) == id:
+			return "Déjà porté par %s." % Catalog.HEROES.get(bearer, {}).get("name", bearer)
+	return ""
+
+
+static func equip_artifact(world, hero: String, id: String) -> Dictionary:
+	var blocker := artifact_blocker(world, hero, id)
+	if not blocker.is_empty():
+		return _failure(blocker)
+	var assignments := _equipment(world, "hero_artifacts")
+	if id.is_empty():
+		assignments.erase(hero)
+	else:
+		assignments[hero] = [id]
+	world.strategy_data["hero_artifacts"] = assignments
+	return {"ok": true, "message": "Artefact retiré." if id.is_empty() else "Artefact équipé."}
+
+
+static func weapon_blocker(world, unit: String, id: String) -> String:
+	if not UNITS.has(unit):
+		return "Ce type d’unité ne peut pas être recruté dans la cité."
+	if id.is_empty():
+		return "Aucune arme affectée." if unit_weapon(world, unit).is_empty() else ""
+	var spec: Dictionary = RelicCatalog.WEAPONS.get(id, {})
+	if spec.is_empty() or id not in world.forged_items():
+		return "Cette arme n’est pas dans la réserve."
+	var faction: String = Catalog.UNITS[unit]["faction"]
+	if unit not in spec["units"] or spec.get("faction", faction) != faction:
+		return "Cette arme est incompatible avec ce type d’unité."
+	for target: String in _equipment(world, "equipped_weapons"):
+		if target != unit and unit_weapon(world, target) == id:
+			return "Déjà attribuée à %s." % Catalog.UNITS.get(target, {}).get("name", target)
+	return ""
+
+
+static func equip_weapon(world, unit: String, id: String) -> Dictionary:
+	var blocker := weapon_blocker(world, unit, id)
+	if not blocker.is_empty():
+		return _failure(blocker)
+	var assignments := _equipment(world, "equipped_weapons")
+	if id.is_empty():
+		assignments.erase(unit)
+	else:
+		assignments[unit] = id
+	world.strategy_data["equipped_weapons"] = assignments
+	return {"ok": true, "message": "Arme retirée." if id.is_empty() else "Arme attribuée."}
+
+
+static func _equipment(world, key: String) -> Dictionary:
+	var assignments: Variant = world.strategy_data.get(key)
+	return assignments if assignments is Dictionary else {}
 
 
 static func hero_in_war(world, hero: String) -> bool:

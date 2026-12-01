@@ -45,6 +45,18 @@ func _run() -> void:
 		return first.snapshot["jobs"].has("construction") and second.snapshot["jobs"].has("construction"))
 	_expect(first.snapshot["jobs"].get("construction", {}).get("id") == "academie", "La première cité lance son chantier")
 	_expect(second.snapshot["jobs"].get("construction", {}).get("id") == "futaie", "La seconde cité gère son propre chantier")
+	host._worlds[1].resources["ambre_de_lisiere"] = 4.0
+	host._worlds[1].strategy_data["heroes"]["runes"] = true
+	await _city_order(first, "research", ["sylviculture"], true)
+	await _city_order(first, "forge", ["sceau_des_lanternes"], true)
+	await _city_order(first, "equip_artifact", ["runes", "sceau_des_lanternes"], true)
+	await _city_order(first, "forge", ["prisme_ambre"], true)
+	await _city_order(first, "equip_weapon", ["arcaniste", "prisme_ambre"], true)
+	await _city_order(second, "forge", ["sceau_des_lanternes"], false)
+	await _city_order(second, "equip_artifact", ["runes", "sceau_des_lanternes"], false)
+	_expect(first.snapshot.get("research", {}).get("id") == "sylviculture"
+		and first.snapshot.get("forged_items", []).size() == 2 and second.snapshot.get("forged_items", []).is_empty(),
+		"Les technologies et les objets appartiennent au siège qui a donné l’ordre")
 	first.refresh()
 	second.refresh()
 	await _wait(func() -> bool: return first.neighbor.get("online", false) and second.neighbor.get("online", false))
@@ -76,6 +88,10 @@ func _run() -> void:
 	await _wait(func() -> bool: return first.state == "connected")
 	_expect(first.snapshot.get("jobs", {}).get("construction", {}).get("id") == "academie", "Le chantier est retrouvé sur le serveur après relance")
 	_expect(_tile_seat(first.territory_map, "1:0") == "1", "La case reste contrôlée après redémarrage")
+	var saved_strategy: Dictionary = first.snapshot.get("strategy", {})
+	_expect(saved_strategy.get("hero_artifacts", {}).get("runes") == ["sceau_des_lanternes"]
+		and saved_strategy.get("equipped_weapons", {}).get("arcaniste") == "prisme_ambre",
+		"L’équipement du siège survit au redémarrage du serveur")
 	first.free()
 	reopened.free()
 	_remove_save(folder)
@@ -194,14 +210,18 @@ func _check_hex_map() -> void:
 
 
 func _hex_order(client: Session, args: Array, accepted: bool) -> void:
+	await _city_order(client, "territoire", args, accepted)
+
+
+func _city_order(client: Session, command: String, args: Array, accepted: bool) -> void:
 	var result := {}
 	var on_updated := func(update: Dictionary) -> void: result.merge(update["order"], true)
 	client.updated.connect(on_updated)
-	_expect(client.send_order("territoire", args), "L’ordre territorial est envoyé")
+	_expect(client.send_order(command, args), "L’ordre %s est envoyé" % command)
 	await _wait(func() -> bool: return not client.busy)
 	client.updated.disconnect(on_updated)
 	_expect(result.get("ok") == accepted and not result.get("message", "").is_empty(),
-		"L’ordre territorial %s reçoit le résultat attendu et un motif" % [args])
+		"L’ordre %s %s reçoit le résultat attendu et un motif" % [command, args])
 
 
 func _remove_save(folder: String) -> void:
