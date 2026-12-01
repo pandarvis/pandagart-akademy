@@ -32,7 +32,7 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 	Strategy.ensure(world)
 	var units := Strategy.war_troops(world, args[2])
 	if units.is_empty():
-		return _failure("Choisissez des unités formées et disponibles.")
+		return _failure(Strategy.INVALID_ARMY)
 	var capital: String = atlas["seats"][seat]["capital"]
 	if action == "renfort":
 		return _reinforce(atlas, worlds, seat, capital, reference, campaign, units)
@@ -330,6 +330,8 @@ static func _transfer(atlas: Dictionary, worlds: Dictionary, change: Dictionary)
 		world.sync_deposit_workers()
 	else:
 		return false
+	for world: World in worlds.values():
+		Strategy.sync_markets(world, atlas, world.now)
 	return true
 
 

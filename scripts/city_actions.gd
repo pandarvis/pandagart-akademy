@@ -78,32 +78,42 @@ static func _advance_seat(world: World, timestamp: int, atlas: Dictionary, seat:
 static func perform(world: World, command: String, args: Array) -> Dictionary:
 	if command == "guerre":
 		return WarMap.perform(Territory.map_state(world), {"1": world}, "1", args)
+	if not ARITY.has(command):
+		return _failure("Ordre de cité inconnu.")
 	var custom_army := command == "start_battle" and args.size() == 2
-	if not custom_army and args.size() != ARITY.get(command, -1):
-		return {"ok": false}
+	if not custom_army and args.size() != ARITY[command]:
+		return _failure("Nombre d’arguments incorrect pour cet ordre.")
 	for index in args.size():
 		if command == "trade" and index == 3:
 			if not args[index] is int or args[index] < 1 or args[index] > 1024:
-				return {"ok": false}
+				return _failure("La quantité à échanger doit être un entier de 1 à 1 024.")
 		elif custom_army and index == 1:
 			if not args[index] is Dictionary or args[index].size() > Strategy.UNITS.size():
-				return {"ok": false}
+				return _failure("Effectifs de l’expédition invalides.")
 		elif command == "battle_reinforce" and index == 1:
 			if not args[index] is int or args[index] < 1:
-				return {"ok": false}
+				return _failure("Le nombre de renforts doit être un entier strictement positif.")
 		elif not args[index] is String or args[index].length() > 32:
-			return {"ok": false}
+			return _failure("Argument %s invalide pour cet ordre." % (index + 1))
 	match command:
-		"upgrade": return {"ok": world.start_upgrade(args[0])}
-		"build": return {"ok": world.build_on(args[0], args[1])}
-		"train_mage": return {"ok": world.start_training()}
-		"pledge": return {"ok": world.pledge(args[0])}
+		"upgrade": return _upgrade(world, args[0])
+		"build": return _build(world, args[0], args[1])
+		"train_mage":
+			if world.start_training():
+				return {"ok": true}
+			if world.mages >= world.mage_capacity():
+				return _failure("L’académie a atteint sa capacité de mages.")
+			return _schedule_failure(world, "formation", "Une formation de mage est déjà en cours.")
+		"pledge":
+			if world.pledge(args[0]):
+				return {"ok": true}
+			return _failure("Cette faction est inconnue." if not World.FACTIONS.has(args[0]) else "Vous avez déjà prêté allégeance.")
 		"train_hero": return Strategy.train_hero(world, args[0])
 		"select_hero": return Strategy.select_hero(world, args[0])
 		"train_unit": return Strategy.train_units(world, args[0], 1)
 		"trade": return Strategy.dispatch_trade(world, args[0], args[1], args[2], args[3])
 		"start_battle", "patrol":
-			return Strategy.start_battle(world, args[0], args[1] if custom_army else Strategy.army(world))
+			return Strategy.start_battle(world, args[0], args[1] if custom_army else Strategy.garrison(world))
 		"battle_reinforce": return Strategy.reinforce_battle(world, args[0], args[1])
 		"assign_worker": return _assign_worker(world, args[0])
 		"research": return world.start_research(args[0])
@@ -115,8 +125,38 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 				return {"ok": true}
 			return {"ok": false, "message": "Aucun habitant affecté ici."}
 		"end_battle":
-			return {"ok": Strategy.close_battle(world)}
-	return {"ok": false}
+			return {"ok": true} if Strategy.close_battle(world) else _failure("Aucun bilan de bataille à fermer.")
+	return _failure("Ordre de cité inconnu.")
+
+
+static func _upgrade(world: World, site: String) -> Dictionary:
+	if world.start_upgrade(site):
+		return {"ok": true}
+	if world.upgrade_duration(site) == 0:
+		return _failure("Aucun bâtiment à améliorer à cet emplacement.")
+	if world.building_level(site) >= World.MAX_BUILDING_LEVEL:
+		return _failure("Ce bâtiment a atteint son niveau maximal.")
+	return _schedule_failure(world, "construction", "Un chantier est déjà en cours.")
+
+
+static func _build(world: World, lot: String, building: String) -> Dictionary:
+	if world.build_on(lot, building):
+		return {"ok": true}
+	if not World.LOTS.has(lot):
+		return _failure("Terrain inconnu.")
+	if not World.LOT_BUILDINGS.has(building):
+		return _failure("Bâtiment inconnu.")
+	if not world.available_buildings(lot).has(building):
+		return _failure("Ce bâtiment ne peut pas être construit sur ce terrain.")
+	return _schedule_failure(world, "construction", "Un chantier est déjà en cours.")
+
+
+static func _schedule_failure(world: World, job: String, busy_message: String) -> Dictionary:
+	return _failure(busy_message if world.jobs.has(job) else "Ressources insuffisantes.")
+
+
+static func _failure(message: String) -> Dictionary:
+	return {"ok": false, "message": message}
 
 
 static func _assign_worker(world: World, site: String) -> Dictionary:

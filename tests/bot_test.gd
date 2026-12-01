@@ -16,6 +16,7 @@ var failures := 0
 func _initialize() -> void:
 	_check_factions()
 	_check_specialty_and_market()
+	_check_market_deposit_control()
 	_check_expansion()
 	_check_essence_rivalry("8:-8")
 	_check_essence_rivalry("9:-9")
@@ -64,6 +65,17 @@ func _check_specialty_and_market() -> void:
 	_expect(int(wood.get("buy", 0)) < int(other.get("buy", 0)), "Un fort surplus rend le bois moins cher")
 	Actions.advance(world, START + DAY)
 	_expect(bot.get("specialty") == "bois", "La cité conserve une spécialité rentable")
+
+
+func _check_market_deposit_control() -> void:
+	var world := World.new(START)
+	var atlas := Territory.map_state(world)
+	Strategy.ensure(world)
+	var before := Strategy.trade_quote(world, "aube", "bois")
+	atlas["tiles"]["-2:0"] = _plot()
+	var after := Strategy.trade_quote(world, "aube", "bois")
+	_expect(after["balance"] < before["balance"] and after["buy"] > before["buy"],
+		"Un gisement de bois passé sous contrôle du joueur n’alimente plus le prix de Clairval")
 
 
 func _check_expansion() -> void:

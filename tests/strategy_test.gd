@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Actions = preload("res://scripts/city_actions.gd")
 const START := 1_800_000_000
 var failures := 0
 
@@ -14,6 +15,8 @@ func _initialize() -> void:
 	_test_roster(strategy, world)
 	_test_trade(strategy, world)
 	_test_market_building(strategy, world)
+	_test_legacy_market_purchase(strategy, world)
+	_test_order_refusals(world)
 	if failures == 0:
 		print("OK — académie, prix locaux, stocks et caravanes persistantes")
 	quit(failures)
@@ -91,6 +94,51 @@ func _test_market_building(strategy: Script, world_script: Script) -> void:
 	var first: Dictionary = strategy.dispatch_trade(city, "aube", "bois", "sell", int(starter["capacity"]) + 1)
 	var second: Dictionary = strategy.dispatch_trade(city, "cendres", "herbes", "sell", 1)
 	_expect(first["ok"] and second["ok"], "Le marché ouvre une seconde caravane pendant que la première est en route")
+
+
+func _test_legacy_market_purchase(strategy: Script, world_script: Script) -> void:
+	var city = world_script.new(START)
+	strategy.ensure(city)
+	var market: Dictionary = city.strategy_data["markets"]["aube"]
+	market["stock"]["bois"] = 61
+	market["balance"]["bois"] = 16.0
+	var quote: Dictionary = strategy.trade_quote(city, "aube", "bois")
+	_expect(quote["buy"] > 0 and quote["max_buy"] == 0 and quote["stock"] == 61,
+		"Un stock hérité de 61 unités garde un prix positif et ne permet aucun achat sans écus")
+	var richer = world_script.new(START)
+	strategy.ensure(richer)
+	richer.strategy_data["markets"]["aube"]["stock"]["bois"] = 36
+	richer.strategy_data["markets"]["aube"]["balance"]["bois"] = 16.0
+	_expect(quote["buy"] == strategy.trade_quote(richer, "aube", "bois")["buy"],
+		"Le stock au-delà de la capacité du comptoir ne réduit plus le prix")
+	var free_order: Dictionary = strategy.dispatch_trade(city, "aube", "bois", "buy")
+	_expect(not free_order["ok"] and city.strategy_data["shipments"].is_empty(),
+		"Le comptoir refuse un achat que la cité ne peut pas payer")
+	richer.strategy_data["markets"]["aube"]["stock"]["bois"] = 61
+	richer.resources["ecus"] = 100.0
+	var purchase: Dictionary = strategy.dispatch_trade(richer, "aube", "bois", "buy")
+	_expect(purchase["ok"] and purchase["total"] == quote["buy"] and richer.resources["ecus"] == 100 - quote["buy"],
+		"L’achat débite le prix coté")
+	if not purchase["ok"]:
+		return
+	var restored = world_script.new(START)
+	_expect(restored.restore(JSON.parse_string(JSON.stringify(richer.snapshot()))), "La commande d’achat peut être relue")
+	strategy.ensure(restored)
+	restored.advance_to(int(purchase["due_at"]))
+	var stock: float = restored.resources["bois"]
+	_expect(strategy.advance(restored, START).size() == 1 and restored.resources["bois"] == stock + 1,
+		"Le contrat validé survit au chargement et livre sa marchandise")
+
+
+func _test_order_refusals(world_script: Script) -> void:
+	var city = world_script.new(START)
+	for order in [["upgrade", "inconnu"], ["build", "inconnu", "marche"], ["build", "porte", "inconnu"],
+			["trade", "aube", "bois", "sell", 0], ["trade", "aube", "bois", "sell", -1],
+			["battle_reinforce", "garde", 0], ["build", "porte"], ["upgrade", 5],
+			["train_mage", "argument"], ["pledge", "inconnue"], ["end_battle"], ["inconnu"]]:
+		var result := Actions.perform(city, order[0], order.slice(1))
+		_expect(not result["ok"] and not str(result.get("message", "")).is_empty(),
+			"L’ordre refusé explique le motif · %s" % [order])
 
 
 func _expect(condition: bool, message: String) -> void:
