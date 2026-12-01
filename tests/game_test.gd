@@ -11,6 +11,7 @@ const Catalog = preload("res://scripts/army_catalog.gd")
 const Territory = preload("res://scripts/territory.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
 const HexMap = preload("res://scripts/territory_map.gd")
+const Relics = preload("res://scripts/relic_catalog.gd")
 
 class RecordingValley extends "res://scripts/valley_session.gd":
 	var orders: Array = []
@@ -322,7 +323,9 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 	city.levels["academie"] = World.MAX_BUILDING_LEVEL
 	city.lots["clos"] = "jardin"
 	city.lot_levels["clos"] = World.MAX_BUILDING_LEVEL
-	city.resources["ambre_de_lisiere"] = 4.0
+	for recipe: Dictionary in [Relics.ARTIFACTS["sceau_des_lanternes"], Relics.WEAPONS["prisme_ambre"]]:
+		for resource: String in recipe["cost"]:
+			city.resources[resource] += recipe["cost"][resource]
 	city.resources["ecus"] = 6.0
 	Territory.map_state(city)["tiles"]["1:0"] = {"city": "0:0", "building": "scierie", "level": World.MAX_BUILDING_LEVEL}
 	Strategy.ensure(city)
@@ -347,8 +350,12 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Économie")
 	_expect(_find_label(game, "Acquise") != null and _find_label(game, "Disponible") != null
 		and _find_label(game, "Verrouillée") != null, "L’arbre indique les trois états de recherche")
+	_expect(game.find_child("Recherche_ententes_des_gisements", true, false) != null,
+		"L’onglet Économie affiche la dernière étude du catalogue")
 	await _capture(screenshot_dir, "mobile-recherches-economie")
 	_press(game, "Militaire")
+	_expect(game.find_child("Recherche_serment_des_compagnies", true, false) != null,
+		"L’onglet Militaire affiche la dernière étude du catalogue")
 	var maneuvers := game.find_child("Recherche_manoeuvres_de_place", true, false) as Control
 	if maneuvers != null:
 		_press(maneuvers, "Rechercher")
@@ -359,8 +366,12 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 	await _capture(screenshot_dir, "mobile-recherches")
 	_press(game, "Forge")
 	var seal := game.find_child("Forge_sceau_des_lanternes", true, false) as Control
-	_expect(seal != null and _find_label(seal, "Ambre de lisière ×2") != null,
-		"La forge affiche le coût en essences")
+	var seal_cost: Dictionary = Relics.ARTIFACTS["sceau_des_lanternes"]["cost"]
+	_expect(seal != null and _find_label(seal, "Ambre de lisière ×%s · Givre de scories ×%s" % [
+		seal_cost["ambre_de_lisiere"], seal_cost["givre_de_scories"]]) != null, "La forge affiche le coût en essences")
+	var banner := game.find_child("Forge_etendard_des_compagnies", true, false) as Control
+	_expect(banner != null and _find_label(banner, "Recherche requise · Serment des compagnies") != null,
+		"La forge affiche l’artefact avancé et son prérequis")
 	await _capture(screenshot_dir, "mobile-forge")
 	if seal != null:
 		_press(seal, "Forger")

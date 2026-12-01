@@ -6,6 +6,7 @@ const Actions = preload("res://scripts/city_actions.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
+const Relics = preload("res://scripts/relic_catalog.gd")
 
 const START := 1_800_000_000 # 8 h du premier jour de jeu
 const HOUR := 3600
@@ -22,9 +23,17 @@ const UPGRADE_ORDER := ["academie", "rives", "porte", "serre", "futaie", "clos",
 	"atelier", "estacade", "coteau", "bosquet", "tours", "halles", "belvedere", "remparts", "hauts"]
 const BOURG := "1:1"
 const FIRST_PLOTS := ["1:-1", "1:0", BOURG, "2:1"]
-const ESSENCE_GOALS := ["ambre_de_lisiere", "givre_de_scories", "foudre_de_veine"]
+const DEPOSIT_GOALS := ["fer", "ambre_de_lisiere", "givre_de_scories", "foudre_de_veine"]
+const FIRST_WEAPON := "prisme_ambre"
+const FIRST_ARTIFACT := "sceau_des_lanternes"
+const WEAPON_PLAN := {FIRST_WEAPON: "arcaniste", "arc_de_brume": "eclaireur", "estoc_du_relais": "garde"}
+# Le dernier artefact disponible de cette liste est celui que porte Flamme.
+const ARTIFACT_PLAN := [FIRST_ARTIFACT, "montre_des_passes", "vitrail_des_serments",
+	"cuirasse_des_trois_veines", "etendard_des_compagnies"]
 const SCOUTS := 6
 const TERRAIN_PROJECTS := {"vivres": "ferme", "pierre": "carriere", "bois": "scierie"}
+
+static var _deposits := {}
 
 
 func _initialize() -> void:
@@ -33,6 +42,10 @@ func _initialize() -> void:
 		print("\n", visits.size(), " visites par jour · capitale maximale à ", _time(result["maximum"]))
 		for sample: Dictionary in result["samples"]:
 			_print_sample(sample)
+		print("Première arme à ", _time(result["first_weapon"]), " · premier artefact à ",
+			_time(result["first_artifact"]), " · arbre complet à ", _time(result["research_complete"]))
+		for id: String in result["forging"]:
+			print("  ", _item_spec(id)["name"], " forgé à ", _time(result["forging"][id]))
 		print("Attente observée sans action utile ≤ ", _time(result["idle_bound"]), " · minimum de vivres : ",
 			"%.1f" % result["min_food"], " · départs : ", result["departures"], " · pénuries des bourgs : ", result["bourg_shortages"])
 		print("Investissements cumulés, hors ventes : ", result["spent"])
@@ -47,7 +60,8 @@ static func simulate(visits: Array, horizons: Array) -> Dictionary:
 	# Une période entre deux sondes peut durer jusqu’à une heure.
 	var result := {"maximum": -1, "idle_bound": HOUR, "min_food": city.resources["vivres"],
 		"departures": 0, "bourg_shortages": 0, "samples": [], "spent": {}, "blockers": {},
-		"sales": 0, "wins": 0, "supplies": 0}
+		"sales": 0, "wins": 0, "supplies": 0, "first_weapon": -1, "first_artifact": -1,
+		"research_complete": -1, "forging": {}}
 	for id: String in city.resources:
 		result["spent"][id] = 0.0
 		result["blockers"][id] = 0
@@ -70,6 +84,8 @@ static func simulate(visits: Array, horizons: Array) -> Dictionary:
 				result["wins"] += 1
 			if event["title"].begins_with("Pénurie · "):
 				result["bourg_shortages"] += 1
+			if event["category"] == "recherche" and city.acquired_technologies().size() == Tech.TECHNOLOGIES.size():
+				result["research_complete"] = event["at"] - START
 		result["min_food"] = minf(result["min_food"], city.resources["vivres"])
 		# L’échantillon est pris avant la visite du matin suivante.
 		var was_available := _useful_now(city, atlas)
@@ -127,7 +143,8 @@ static func _construction_choices(city: World) -> Array[Dictionary]:
 
 static func _visit(city: World, atlas: Dictionary, result: Dictionary) -> void:
 	var before := city.resources.duplicate()
-	_staff(city, atlas)
+	var needs := _resource_needs(city)
+	_staff(city, atlas, needs)
 
 	var reserve := {}
 	if not city.jobs.has("construction"):
@@ -147,23 +164,77 @@ static func _visit(city: World, atlas: Dictionary, result: Dictionary) -> void:
 			reserve = {}
 			break
 
-	_expand(city, atlas, reserve)
+	_expand(city, atlas, reserve, needs)
 	if _should_supply(city, atlas) and Territory.perform(city, ["supply", BOURG])["ok"]:
 		result["supplies"] += 1
-	if city.research_in_progress().is_empty():
-		for branch: String in ["economie", "militaire"]:
-			for id: String in Tech.TECHNOLOGIES:
-				var spec: Dictionary = Tech.TECHNOLOGIES[id]
-				if spec["branch"] == branch and _affords_both(city, spec["cost"], reserve) and city.can_research(id):
-					city.start_research(id)
-					break
-			if not city.research_in_progress().is_empty():
-				break
-
+	_research(city, reserve)
+	_forge(city, reserve, result)
+	_equip(city)
 	_expedition(city, reserve)
 	for id: String in before:
 		result["spent"][id] += maxf(0.0, before[id] - float(city.resources[id]))
 	_trade(city, reserve, result)
+
+
+static func _research(city: World, reserve: Dictionary) -> void:
+	if not city.research_in_progress().is_empty():
+		return
+	for branch: String in ["economie", "militaire"]:
+		for id: String in Tech.TECHNOLOGIES:
+			var spec: Dictionary = Tech.TECHNOLOGIES[id]
+			if (spec["duration"] < DAY and spec["branch"] == branch and city.can_research(id)
+					and _affords_both(city, spec["cost"], reserve)):
+				city.start_research(id)
+				return
+	# Les études longues suivent l’ordre des rangs dès que leurs prérequis sont acquis.
+	var acquired := city.acquired_technologies()
+	for id: String in Tech.TECHNOLOGIES:
+		var spec: Dictionary = Tech.TECHNOLOGIES[id]
+		if spec["duration"] < DAY or id in acquired or not city.missing_research_prerequisites(id).is_empty():
+			continue
+		if _affords_both(city, spec["cost"], reserve):
+			city.start_research(id)
+		return
+
+
+static func _forge_plan(city: World) -> Array:
+	var forged := city.forged_items()
+	for id: String in [FIRST_WEAPON, FIRST_ARTIFACT]:
+		if id not in forged:
+			return [id]
+	return WEAPON_PLAN.keys() + ARTIFACT_PLAN
+
+
+static func _item_spec(id: String) -> Dictionary:
+	return Relics.WEAPONS.get(id, Relics.ARTIFACTS.get(id, {}))
+
+
+static func _forge(city: World, reserve: Dictionary, result: Dictionary) -> void:
+	for id: String in _forge_plan(city):
+		if (city.forge_blocker(id).is_empty() and _affords_both(city, _item_spec(id)["cost"], reserve)
+				and Actions.perform(city, "forge", [id])["ok"]):
+			var elapsed := city.now - START
+			result["forging"][id] = elapsed
+			var key := "first_weapon" if Relics.WEAPONS.has(id) else "first_artifact"
+			if result[key] < 0:
+				result[key] = elapsed
+			return
+
+
+static func _equip(city: World) -> void:
+	var forged := city.forged_items()
+	for id: String in WEAPON_PLAN:
+		var unit: String = WEAPON_PLAN[id]
+		if id in forged and Strategy.unit_weapon(city, unit) != id:
+			Actions.perform(city, "equip_weapon", [unit, id])
+	if Strategy.selected_hero(city) != "flamme":
+		return
+	for index in range(ARTIFACT_PLAN.size() - 1, -1, -1):
+		var id: String = ARTIFACT_PLAN[index]
+		if id in forged:
+			if Strategy.hero_artifact(city, "flamme") != id:
+				Actions.perform(city, "equip_artifact", ["flamme", id])
+			return
 
 
 static func _affords_both(city: World, price: Dictionary, reserve: Dictionary) -> bool:
@@ -173,14 +244,13 @@ static func _affords_both(city: World, price: Dictionary, reserve: Dictionary) -
 	return true
 
 
-static func _staff(city: World, atlas: Dictionary) -> void:
+static func _staff(city: World, atlas: Dictionary, needs: Dictionary) -> void:
 	var assignments := city.worker_assignments()
 	var food_rate := float(city.production_rates(true)["vivres"])
 	var target_food := maxi(city.housing_capacity(), city.population) + 2
-	var needed := _research_needs(city)
 	var deposits := _owned_deposits(atlas)
-	for resource: String in ["vivres", "fer"] + ESSENCE_GOALS:
-		var target := float(needed.get(resource, 0))
+	for resource: String in ["vivres"] + DEPOSIT_GOALS:
+		var target := float(needs.get(resource, 0))
 		var sites: Array = deposits.get(resource, [])
 		for site: String in sites:
 			var staffed := int(assignments.get(site, 0))
@@ -191,7 +261,7 @@ static func _staff(city: World, atlas: Dictionary) -> void:
 				elif staffed == 0 and city.free_workers() > 0:
 					Territory.perform(city, ["workers", site, "1"])
 				continue
-			var rate: float = Map.deposit(site)["richness"]
+			var rate: float = _deposit(site)["richness"]
 			var wanted := mini(city.worker_slots(site) - staffed, ceili(maxf(0.0, target_food - food_rate) / rate))
 			var count := mini(wanted, city.free_workers())
 			if count > 0 and Territory.perform(city, ["workers", site, str(count)])["ok"]:
@@ -209,7 +279,7 @@ static func _staff(city: World, atlas: Dictionary) -> void:
 			break
 		var sites: Array = deposits.get(resource, [])
 		sites.sort_custom(func(a: String, b: String) -> bool:
-			return Map.deposit(a)["richness"] > Map.deposit(b)["richness"])
+			return _deposit(a)["richness"] > _deposit(b)["richness"])
 		for site: String in sites:
 			if available <= 0:
 				break
@@ -221,23 +291,42 @@ static func _staff(city: World, atlas: Dictionary) -> void:
 				available -= count
 
 
-static func _research_needs(city: World) -> Dictionary:
+static func _resource_needs(city: World) -> Dictionary:
 	var acquired := city.acquired_technologies()
 	var current: String = city.research_in_progress().get("id", "")
 	var needed := {}
 	for id: String in Tech.TECHNOLOGIES:
 		if id == current or id in acquired:
 			continue
-		for resource: String in Tech.TECHNOLOGIES[id]["cost"]:
-			needed[resource] = needed.get(resource, 0) + Tech.TECHNOLOGIES[id]["cost"][resource]
+		var missing := city.missing_research_prerequisites(id)
+		if missing.is_empty() or (missing.size() == 1 and missing[0] == current):
+			_add_needs(needed, Tech.TECHNOLOGIES[id]["cost"])
+	var forged := city.forged_items()
+	for id: String in _forge_plan(city):
+		var spec := _item_spec(id)
+		var research: String = spec.get("research", "")
+		if id not in forged and (research.is_empty() or research == current or research in acquired):
+			_add_needs(needed, spec["cost"])
 	return needed
+
+
+static func _add_needs(needed: Dictionary, price: Dictionary) -> void:
+	for resource: String in DEPOSIT_GOALS:
+		if price.has(resource):
+			needed[resource] = needed.get(resource, 0) + price[resource]
+
+
+static func _deposit(id: String) -> Dictionary:
+	if not _deposits.has(id):
+		_deposits[id] = Map.deposit(id)
+	return _deposits[id]
 
 
 static func _owned_deposits(atlas: Dictionary) -> Dictionary:
 	var result := {}
 	for id: String in atlas["tiles"]:
 		var plot: Dictionary = atlas["tiles"][id]
-		var deposit := Map.deposit(id)
+		var deposit := _deposit(id)
 		if deposit.is_empty() or plot.get("damaged", false) or atlas["cities"][plot["city"]]["seat"] != "1":
 			continue
 		var resource: String = deposit["resource"]
@@ -247,7 +336,7 @@ static func _owned_deposits(atlas: Dictionary) -> Dictionary:
 	return result
 
 
-static func _expand(city: World, atlas: Dictionary, reserve: Dictionary) -> void:
+static func _expand(city: World, atlas: Dictionary, reserve: Dictionary, needs: Dictionary) -> void:
 	var data := Territory.seat_view(atlas, "1", false)
 	var capital: String = data["capital"]
 	var has_bourg: bool = atlas["cities"].has(BOURG)
@@ -264,12 +353,11 @@ static func _expand(city: World, atlas: Dictionary, reserve: Dictionary) -> void
 		Territory.perform(city, ["research"])
 
 	var deposits := _owned_deposits(atlas)
-	var needs := _research_needs(city)
 	var pursued := {}
 	for owner: String in ([capital, BOURG] if has_bourg else [capital]):
 		if data["claims"].has(owner):
 			continue
-		for resource: String in ["fer"] + ESSENCE_GOALS:
+		for resource: String in DEPOSIT_GOALS:
 			if pursued.has(resource) or deposits.has(resource) or needs.get(resource, 0) <= city.resources[resource]:
 				continue
 			var step := _claim_step(data, owner, resource)
@@ -305,7 +393,7 @@ static func _territory_project(city: World, data: Dictionary, owner: String, res
 			if id == BOURG or id == data["capital"]:
 				continue
 			var plot: Dictionary = data["tiles"][id]
-			if plot["city"] != owner or Map.deposit(id).get("resource") != resource:
+			if plot["city"] != owner or _deposit(id).get("resource") != resource:
 				continue
 			var kind: String = TERRAIN_PROJECTS[resource]
 			var action := "upgrade"
@@ -346,7 +434,7 @@ static func _claim_step(data: Dictionary, owner: String, resource: String) -> St
 	while head < queue.size():
 		var id := queue[head]
 		head += 1
-		if id in goals or (goals.is_empty() and Map.deposit(id).get("resource") == resource):
+		if id in goals or (goals.is_empty() and _deposit(id).get("resource") == resource):
 			return first_step[id]
 		for offset: Vector2i in Map.NEIGHBORS:
 			var neighbor := Map.key(Map.coordinates(id) + offset)
@@ -358,7 +446,7 @@ static func _claim_step(data: Dictionary, owner: String, resource: String) -> St
 
 static func _open_tile(data: Dictionary, id: String) -> bool:
 	return not data["tiles"].has(id) and not data["bot_tiles"].has(id) and not data["kingdoms"].has(id) \
-		and not data["reserved_claims"].has(id) and Map.valid(id) and Map.terrain(Map.coordinates(id)) != "eau"
+		and not data["reserved_claims"].has(id) and not _deposit(id).is_empty()
 
 
 static func _productive_frontier(data: Dictionary, owner: String) -> String:
@@ -375,7 +463,7 @@ static func _productive_frontier(data: Dictionary, owner: String) -> String:
 			checked[neighbor] = true
 			if not _open_tile(data, neighbor):
 				continue
-			var deposit := Map.deposit(neighbor)
+			var deposit := _deposit(neighbor)
 			if TERRAIN_PROJECTS.has(deposit.get("resource")) and deposit["richness"] > richness:
 				best = neighbor
 				richness = deposit["richness"]
@@ -447,6 +535,9 @@ static func _useful_now(city: World, atlas: Dictionary) -> bool:
 		for id: String in Tech.TECHNOLOGIES:
 			if city.can_research(id):
 				return true
+	for id: String in _forge_plan(city):
+		if city.forge_blocker(id).is_empty():
+			return true
 	if Strategy.selected_hero(city).is_empty():
 		if Strategy.hero_status(city, "flamme")["can_train"]:
 			return true
@@ -495,6 +586,11 @@ static func _snapshot(city: World, atlas: Dictionary, day: int, result: Dictiona
 	var stagnant: Array[String] = []
 	var previous: Dictionary = {} if result["samples"].is_empty() else result["samples"].back()["spent"]
 	var rates := city.production_rates(true)
+	var forged := city.forged_items()
+	var acquired := city.acquired_technologies()
+	var essences := {}
+	for id: String in Tech.ESSENCES:
+		essences[id] = city.resources[id]
 	for id: String in city.resources:
 		if rates[id] > 0 and result["spent"][id] <= 0:
 			unused.append(id)
@@ -504,7 +600,10 @@ static func _snapshot(city: World, atlas: Dictionary, day: int, result: Dictiona
 				stagnant.append(id)
 	return {"day": day, "levels": levels, "max_buildings": maximum,
 		"population": city.population, "tiles": tiles, "bourgs": bourgs, "bourg_population": bourg_population,
-		"technologies": city.acquired_technologies(), "stocks": city.resources.duplicate(),
+		"technologies": acquired, "research_share": float(acquired.size()) / Tech.TECHNOLOGIES.size(),
+		"forged": forged, "artifact": Strategy.hero_artifact(city, "flamme"),
+		"weapons": city.strategy_data.get("equipped_weapons", {}).duplicate(),
+		"essences": essences, "stocks": city.resources.duplicate(),
 		"rates": rates, "deposit_rates": Territory.yield_rates(city),
 		"food_balance": rates["vivres"] - city.population * World.FOOD_PER_RESIDENT,
 		"unused": unused, "saturated": saturated, "stagnant": stagnant,
@@ -516,7 +615,9 @@ static func _print_sample(sample: Dictionary) -> void:
 	print("J", sample["day"], " · ", sample["max_buildings"], "/15 au maximum · ", sample["population"],
 		" habitants · ", sample["tiles"], " cases · ", sample["bourgs"], " bourg(s), ", sample["bourg_population"], " habitants · ",
 		sample["sales"], " ventes · ", sample["wins"], " victoires · ", sample["supplies"], " ravitaillements")
-	print("  Niveaux : ", sample["levels"], " · recherches : ", sample["technologies"])
+	print("  Niveaux : ", sample["levels"], " · recherches : %.0f %% (%d/%d) · " % [
+		100 * sample["research_share"], sample["technologies"].size(), Tech.TECHNOLOGIES.size()], sample["technologies"])
+	print("  Forge : ", sample["forged"], " · armurerie : ", sample["weapons"], " · artefact de Flamme : ", sample["artifact"])
 	var quantities: PackedStringArray = []
 	for id: String in sample["stocks"]:
 		quantities.append("%s %.1f / %.2f" % [id, sample["stocks"][id], sample["rates"][id]])

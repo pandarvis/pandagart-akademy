@@ -45,6 +45,8 @@ const ESSENCE_SITES := {
 	"givre_de_scories": ["-5:-10", "17:-13", "-18:0", "20:-14"], # 15 et 18 cases, montagnes
 	"foudre_de_veine": ["-14:12", "16:-10", "-7:-9", "18:-9"], # 14 et 16 cases, collines
 }
+# Une unité par jour et par poste sur un filon de qualité 1.
+const ESSENCE_RATE := 0.04
 const DEPOSIT_RICHNESS := {
 	"bois": [9.0, 11.0, 13.0], "pierre": [6.0, 8.0, 10.0],
 	"vivres": [8.0, 10.0, 12.0], "herbes": [5.0, 7.0, 9.0],
@@ -117,7 +119,7 @@ static func deposit(id: String) -> Dictionary:
 	var grade := quality(cell)
 	for essence in ESSENCE_SITES:
 		if id in ESSENCE_SITES[essence]:
-			return {"resource": essence, "richness": grade * 0.125}
+			return {"resource": essence, "richness": grade * ESSENCE_RATE}
 	var resource := ""
 	match ground:
 		"foret": resource = "bois"

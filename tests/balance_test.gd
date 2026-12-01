@@ -3,6 +3,7 @@ extends SceneTree
 const World = preload("res://scripts/world.gd")
 const Audit = preload("res://tools/economy_audit.gd")
 const Territory = preload("res://scripts/territory.gd")
+const Tech = preload("res://scripts/tech_catalog.gd")
 const DAY := 86_400
 var failures := 0
 
@@ -13,7 +14,7 @@ func _initialize() -> void:
 	_check_fortifications()
 	_check_playthroughs()
 	if failures == 0:
-		print("OK — progression sur deux mois, actions utiles, vivres et dépenses")
+		print("OK — progression jusqu’à J120, recherche, forge, actions utiles et dépenses")
 	quit(failures)
 
 
@@ -67,18 +68,45 @@ func _check_storage() -> void:
 
 
 func _check_playthroughs() -> void:
-	var model := Audit.simulate(Audit.VISITS, [30, 60])
-	var active := Audit.simulate(Audit.ACTIVE_VISITS, [30, 60])
+	var model := Audit.simulate(Audit.VISITS, [30, 60, 90, 120])
+	var active := Audit.simulate(Audit.ACTIVE_VISITS, [30, 60, 90, 120])
 	_expect(model["maximum"] >= 35 * DAY and model["maximum"] <= 60 * DAY,
 		"Quatre visites par jour terminent la capitale entre J35 et J60")
-	_expect(active["maximum"] >= 30 * DAY and active["samples"][0]["max_buildings"] < 15,
-		"Six visites par jour laissent la capitale inachevée à J30")
+	_expect(active["maximum"] >= 35 * DAY and active["maximum"] <= 60 * DAY
+		and active["samples"][0]["max_buildings"] < 15,
+		"Six visites par jour laissent la capitale inachevée à J30 et la terminent entre J35 et J60")
+	var day_30: Dictionary = model["samples"][0]
+	var day_60: Dictionary = model["samples"][1]
+	var day_90: Dictionary = model["samples"][2]
+	var day_120: Dictionary = model["samples"][3]
+	var share_30: float = day_30["research_share"]
+	var share_60: float = day_60["research_share"]
+	_expect(share_30 >= 0.55 and share_30 <= 0.70, "Environ 60 % des recherches sont acquises à J30")
+	_expect(share_60 >= 0.80 and share_60 <= 0.90, "Environ 85 % des recherches sont acquises à J60")
+	_expect(day_90["research_share"] < 1.0 and day_120["technologies"].size() == Tech.TECHNOLOGIES.size(),
+		"Les dernières recherches se terminent entre J90 et J120")
+	var first_weapon: int = model["first_weapon"]
+	var first_artifact: int = model["first_artifact"]
+	_expect(first_weapon >= 10 * DAY and first_weapon < 16 * DAY, "La première arme est forgée vers J10–J15")
+	_expect(first_artifact >= 20 * DAY and first_artifact < 26 * DAY, "Le premier artefact est forgé vers J20–J25")
+	_expect(day_30["weapons"].get("arcaniste") == Audit.FIRST_WEAPON and day_30["artifact"] == Audit.FIRST_ARTIFACT,
+		"La cité équipe sa première arme et son premier artefact")
+	_expect(day_60["forged"].size() > day_30["forged"].size() and day_90["forged"].size() > day_60["forged"].size()
+		and day_120["forged"].size() > day_90["forged"].size(), "La forge s’enrichit après chaque relevé de J30 à J120")
+	var storage := World.new(Audit.START)
+	storage.levels["academie"] = World.MAX_BUILDING_LEVEL
+	for sample: Dictionary in [day_30, day_60, day_90, day_120]:
+		for resource: String in sample["essences"]:
+			_expect(sample["essences"][resource] < storage.storage_capacity(resource) * 0.6,
+				"%s reste sous 60 %% de la réserve à J%d" % [resource, sample["day"]])
 	for result: Dictionary in [model, active]:
-		_expect(result["idle_bound"] < 8 * Audit.HOUR, "Une action utile est accessible en moins de huit heures sur J0–J60")
+		_expect(result["idle_bound"] < 8 * Audit.HOUR, "Une action utile est accessible en moins de huit heures sur J0–J120")
 		_expect(result["min_food"] > 0.0 and result["departures"] == 0 and result["bourg_shortages"] == 0,
 			"Les habitants de la capitale et des bourgs disposent toujours de vivres")
 		for resource: String in result["spent"]:
-			_expect(result["spent"][resource] > 0.0, "%s finance au moins une action sur deux mois" % resource)
+			_expect(result["samples"][1]["spent"][resource] > 0.0, "%s finance au moins une action avant J60" % resource)
+			_expect(result["spent"][resource] > result["samples"][1]["spent"][resource],
+				"%s finance encore une action après J60" % resource)
 		var deposits: Dictionary = result["samples"].back()["deposit_rates"]
 		_expect(deposits["bois"] > 0 and deposits["pierre"] > 0, "Les chantiers de carte alimentent aussi les stocks de bois et de pierre")
 
