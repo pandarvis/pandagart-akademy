@@ -3,6 +3,7 @@ extends SceneTree
 
 const Game = preload("res://main.tscn")
 const Store = preload("res://scripts/world_store.gd")
+const Session = preload("res://scripts/valley_session.gd")
 
 
 func _initialize() -> void:
@@ -35,7 +36,7 @@ func _run() -> void:
 		_finish("La cité %s ne voit pas son alliée. %s" % [seat, game._valley.message])
 		return
 	if not game._valley.snapshot.get("caravans") is Array or not game._valley.snapshot.get("wars") is Dictionary:
-		_finish("La cité %s ne reçoit pas les caravanes et campagnes du protocole 6." % seat)
+		_finish("La cité %s ne reçoit pas les caravanes et campagnes du protocole %s." % [seat, Session.PROTOCOL])
 		return
 	var target := "academie" if seat == 1 else "atelier"
 	(game.find_child("site_" + target, true, false) as Button).pressed.emit()
@@ -54,7 +55,7 @@ func _run() -> void:
 	# Give both clients time to receive the shared state.
 	await create_timer(1.2).timeout
 	_press(game, "Votre vallée")
-	_press(game, "Revenir à la partie solo")
+	_press(game, "Changer de vallée / se déconnecter")
 	var solo = Store.new(folder).load_world(int(Time.get_unix_time_from_system()))
 	if game._remote_play or solo.jobs.has("construction"):
 		_finish("Le chantier du serveur a contaminé la partie solo.")

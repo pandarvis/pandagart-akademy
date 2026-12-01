@@ -14,10 +14,15 @@ const Bots = preload("res://scripts/bot_cities.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const TerritoryMigration = preload("res://scripts/territory_migration.gd")
 const PORT := 24422
-const PROTOCOL := 6
+const PROTOCOL := 7
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
-const SAVE_VERSION := 4
+const SAVE_VERSION := 5
+const CONNECTION_FILE := "connexion-vallee.cfg"
+const OFFLINE_ORDER := "Vallée hors ligne, nouvel essai en cours."
+const REFRESH_MS := 1000
+const CODE_LIMIT := 128
+const DEVICE_ID_LENGTH := 32
 const CARAVAN_CAPACITY := 100
 const CARAVAN_BASE_SECONDS := 68
 const CARAVAN_SECONDS_PER_HEX := 9
@@ -29,26 +34,40 @@ var snapshot: Dictionary = {}
 var neighbor: Dictionary = {}
 var territory_map: Dictionary = {}
 var busy := false
+var last_received_time := ""
+var connection_path := ""
+var retry_delays_ms := PackedInt32Array([1000, 2000, 5000, 10000, 30000])
+var response_timeout_ms := HANDSHAKE_MS
 var _network: SceneMultiplayer
 var _peer: ENetMultiplayerPeer
 var _hosting := false
 var _codes := PackedStringArray()
 var _seats := {}
+var _devices := {}
 var _waiting := {}
 var _worlds := {}
 var _caravans: Array = []
-var _exchange_requests := {"1": {}, "2": {}}
+var _order_requests := {"1": {}, "2": {}}
 var _next_map_check := 0
 var _pending_finished := {}
 var _last_saved := 0
 var _save_path := ""
-var _seat_requested := 0
-var _code_requested := ""
+var _profile := {}
+var _profile_saved := false
+var _paused := false
+var _unfocused := false
+var _retry_at := 0
+var _retry_index := 0
+var _resolve_id := IP.RESOLVER_INVALID_ID
 var _deadline := 0
+var _next_pull := 0
+var _pull_pending := false
+var _snapshot_deadline := 0
 
 
 func _ready() -> void:
 	_network = SceneMultiplayer.new()
+	_network.server_relay = false
 	get_tree().set_multiplayer(_network, get_path())
 	_network.connected_to_server.connect(_send_login)
 	_network.connection_failed.connect(_lost_connection)
@@ -58,14 +77,16 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	if _peer != null:
-		_peer.close()
+	_close_peer()
 	get_tree().set_multiplayer(null, get_path())
 
 
 func serve(address: String, port: int, folder: String, codes: PackedStringArray) -> Error:
-	if codes.size() != 2 or codes[0].length() < 6 or codes[1].length() < 6 or codes[0] == codes[1]:
+	if codes.size() != 2 or codes[0] == codes[1]:
 		return ERR_INVALID_PARAMETER
+	for code in codes:
+		if code.length() < 6 or code.length() > CODE_LIMIT:
+			return ERR_INVALID_PARAMETER
 	var peer := ENetMultiplayerPeer.new()
 	peer.set_bind_ip(address)
 	var result := peer.create_server(port, 4)
@@ -98,7 +119,7 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 func _load_state(folder: String, now: int) -> bool:
 	_worlds.clear()
 	_caravans.clear()
-	_exchange_requests = {"1": {}, "2": {}}
+	_order_requests = {"1": {}, "2": {}}
 	if not FileAccess.file_exists(_save_path):
 		for seat in [1, 2]:
 			var store := Store.new(folder.path_join("cite-%s" % seat))
@@ -116,7 +137,7 @@ func _load_state(folder: String, now: int) -> bool:
 	if not World.valid_number(saved_version) or floorf(saved_version) != saved_version:
 		return false
 	var version := int(saved_version)
-	if version not in [1, 2, 3, SAVE_VERSION] or not Territory.valid_map(data.get("map"), ["1", "2"]):
+	if version not in [1, 2, 3, 4, SAVE_VERSION] or not Territory.valid_map(data.get("map"), ["1", "2"]):
 		return false
 	for seat in [1, 2]:
 		var saved: Variant = data["worlds"].get(str(seat))
@@ -125,8 +146,12 @@ func _load_state(folder: String, now: int) -> bool:
 			return false
 		_worlds[seat] = world
 	territory_map = data["map"]
-	if version in [3, SAVE_VERSION]:
-		return _load_exchange(data.get("exchange"))
+	if version >= 3:
+		var exchange: Variant = data.get("exchange")
+		if not exchange is Dictionary:
+			return false
+		var requests: Variant = data.get("requests") if version == SAVE_VERSION else exchange.get("requests")
+		return _load_requests(requests) and _load_caravans(exchange.get("caravans"))
 	if version == 2:
 		return true
 	var key := TerritoryMigration.REGISTRY_KEY
@@ -137,39 +162,57 @@ func _migrate_outposts(registry: Variant, now: int) -> bool:
 	return TerritoryMigration.migrate_valley(territory_map, registry, {"1": _worlds[1], "2": _worlds[2]}, now)
 
 
-func _load_exchange(data: Variant) -> bool:
-	if not data is Dictionary or not data.get("requests") is Dictionary or not data.get("caravans") is Array:
+func _load_requests(requests: Variant) -> bool:
+	if not requests is Dictionary:
 		return false
-	var requests: Dictionary = data["requests"]
 	for seat in ["1", "2"]:
 		if not requests.get(seat) is Dictionary:
 			return false
 		for id in requests[seat]:
 			var receipt: Variant = requests[seat][id]
 			if not _valid_request_id(id) or not receipt is Dictionary or receipt.get("request_id") != id \
-					or not receipt.get("ok") is bool or not receipt.get("message") is String:
+					or not receipt.get("ok") is bool or not receipt.get("message", "") is String:
 				return false
-			if receipt["ok"]:
-				if not World.valid_number(receipt.get("due_at")) or receipt["due_at"] <= 0 \
-						or int(receipt["due_at"]) != receipt["due_at"]:
+			for key in ["due_at", "arrival_at", "expires_at", "total"]:
+				if not receipt.has(key):
+					continue
+				var value: Variant = receipt[key]
+				if not World.valid_number(value) or int(value) != value:
 					return false
-				receipt["due_at"] = int(receipt["due_at"])
+				receipt[key] = int(value)
+			if receipt.has("evacuation"):
+				var evacuation: Variant = receipt["evacuation"]
+				if not evacuation is Dictionary or not evacuation.get("residents_saved") is Dictionary:
+					return false
+				var residents: Dictionary = evacuation["residents_saved"]
+				for city in residents:
+					var count: Variant = residents[city]
+					if not World.valid_number(count) or int(count) != count:
+						return false
+					residents[city] = int(count)
+	_order_requests = requests
+	return true
+
+
+func _load_caravans(caravans: Variant) -> bool:
+	if not caravans is Array:
+		return false
 	var active := {"1": {}, "2": {}}
-	for caravan in data["caravans"]:
+	for caravan in caravans:
 		if not caravan is Dictionary or not _valid_request_id(caravan.get("request_id")) \
 				or not World.valid_number(caravan.get("from_seat")) or caravan["from_seat"] not in [1.0, 2.0]:
 			return false
 		var seat := int(caravan["from_seat"])
 		var other := 3 - seat
 		var id: String = caravan["request_id"]
-		var receipt: Dictionary = requests[str(seat)].get(id, {})
+		var receipt: Dictionary = _order_requests[str(seat)].get(id, {})
 		var destination: Variant = caravan.get("destination")
 		var started_at: Variant = caravan.get("started_at")
 		var due_at: Variant = caravan.get("due_at")
 		if active[str(seat)].has(id) or not receipt.get("ok", false) \
 				or not World.valid_number(started_at) or started_at <= 0 or int(started_at) != started_at \
 				or not World.valid_number(due_at) or due_at <= started_at or int(due_at) != due_at \
-				or int(due_at) != receipt["due_at"] \
+				or int(due_at) != receipt.get("due_at") \
 				or not _allied_destination(destination, other):
 			return false
 		var cargo: Variant = caravan.get("cargo")
@@ -179,7 +222,6 @@ func _load_exchange(data: Variant) -> bool:
 			cargo[resource] = int(cargo[resource])
 		_caravans.append(_caravan(id, seat, destination, cargo, int(started_at), int(due_at)))
 		active[str(seat)][id] = true
-	_exchange_requests = requests
 	return true
 
 
@@ -187,14 +229,13 @@ func _save_state(now: int) -> bool:
 	var worlds := {}
 	for seat in [1, 2]:
 		worlds[str(seat)] = _worlds[seat].snapshot()
-	# Stage both worlds, the map and the exchange ledger in the same commit.
+	# Stage the two cities, the map, the caravans and the order receipts together.
 	var staged := _save_path + ".next"
 	var file := FileAccess.open(staged, FileAccess.WRITE)
 	if file == null:
 		return false
-	var exchange := {"requests": _exchange_requests, "caravans": _caravans}
 	file.store_string(JSON.stringify({"version": SAVE_VERSION, "map": territory_map, "worlds": worlds,
-		"exchange": exchange}, "", false, true))
+		"exchange": {"caravans": _caravans}, "requests": _order_requests}, "", false, true))
 	file.flush()
 	var written := file.get_error() == OK
 	file.close()
@@ -206,47 +247,190 @@ func _save_state(now: int) -> bool:
 
 
 func join(address: String, port: int, seat: int, code: String) -> void:
-	leave()
-	var peer := ENetMultiplayerPeer.new()
-	var result := peer.create_client(address, port)
-	if result != OK:
-		_fail("Impossible de joindre le serveur de la vallée.")
+	var device := String(_profile.get("device", ""))
+	if device.is_empty():
+		device = Crypto.new().generate_random_bytes(16).hex_encode()
+	_close_peer()
+	_clear_snapshot()
+	_profile = {"address": address, "port": port, "seat": seat, "code": code, "device": device}
+	_profile_saved = false
+	_retry_index = 0
+	_connect()
+
+
+func restore_connection() -> void:
+	if connection_path.is_empty() or not _profile.is_empty():
 		return
+	var config := ConfigFile.new()
+	if config.load(connection_path) != OK:
+		return
+	var profile := {}
+	for field in ["address", "port", "seat", "code", "device"]:
+		profile[field] = config.get_value("vallee", field, null) if config.has_section_key("vallee", field) else null
+	if not profile["address"] is String or profile["address"].strip_edges().is_empty() \
+			or not profile["port"] is int or profile["port"] < 1 or profile["port"] > 65535 \
+			or not profile["seat"] is int or profile["seat"] not in [1, 2] \
+			or not profile["code"] is String or profile["code"].length() < 6 or profile["code"].length() > CODE_LIMIT \
+			or not _valid_device_id(profile["device"]):
+		return
+	_profile = profile
+	_profile_saved = true
+	_connect()
+
+
+func requested_seat() -> int:
+	return _profile.get("seat", 0)
+
+
+func _remember_connection() -> void:
+	if _profile_saved or connection_path.is_empty() or _profile.is_empty():
+		return
+	var config := ConfigFile.new()
+	for field: String in _profile:
+		config.set_value("vallee", field, _profile[field])
+	var staged := connection_path + ".next"
+	_profile_saved = config.save(staged) == OK and DirAccess.rename_absolute(staged, connection_path) == OK
+	if not _profile_saved:
+		if FileAccess.file_exists(staged):
+			DirAccess.remove_absolute(staged)
+		message = "Les réglages de la vallée n’ont pas pu être mémorisés."
+
+
+func _connect() -> void:
+	if _paused or _unfocused:
+		_set_status("paused")
+		return
+	_deadline = Time.get_ticks_msec() + response_timeout_ms
+	var address: String = _profile["address"]
+	if address.is_valid_ip_address():
+		if not _open_peer(address):
+			return
+	else:
+		_resolve_id = IP.resolve_hostname_queue_item(address)
+		if _resolve_id == IP.RESOLVER_INVALID_ID:
+			_schedule_retry()
+			return
+	_set_status("connecting")
+
+
+func _open_peer(address: String) -> bool:
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_client(address, _profile["port"]) != OK:
+		_schedule_retry()
+		return false
 	_peer = peer
 	_network.multiplayer_peer = peer
-	_seat_requested = seat
-	_code_requested = code
-	_deadline = Time.get_ticks_msec() + HANDSHAKE_MS
-	state = "connecting"
-	status_changed.emit()
+	return true
+
+
+func _poll_resolver() -> void:
+	var status := IP.get_resolve_item_status(_resolve_id)
+	if status == IP.RESOLVER_STATUS_WAITING:
+		return
+	var address := IP.get_resolve_item_address(_resolve_id) if status == IP.RESOLVER_STATUS_DONE else ""
+	_clear_resolver()
+	if address.is_valid_ip_address():
+		_open_peer(address)
+	else:
+		_schedule_retry()
+
+
+func _clear_resolver() -> void:
+	if _resolve_id != IP.RESOLVER_INVALID_ID:
+		IP.erase_resolve_item(_resolve_id)
+		_resolve_id = IP.RESOLVER_INVALID_ID
 
 
 func leave() -> void:
-	if _peer != null:
-		_peer.close()
-		_network.multiplayer_peer = null
-		_peer = null
+	_close_peer()
+	_profile.clear()
+	_profile_saved = false
+	_clear_snapshot()
 	state = "idle"
 	message = ""
-	_code_requested = ""
+	if not connection_path.is_empty():
+		for path in [connection_path, connection_path + ".next"]:
+			if FileAccess.file_exists(path) and DirAccess.remove_absolute(path) != OK:
+				message = "Impossible d’effacer les réglages de connexion de cet appareil."
+
+
+func _clear_snapshot() -> void:
 	snapshot.clear()
 	neighbor.clear()
 	territory_map.clear()
+	last_received_time = ""
+
+
+func _close_peer() -> void:
+	_clear_resolver()
+	if _peer != null:
+		_network.multiplayer_peer = null
+		_peer.close()
+		_peer = null
 	busy = false
+	_pull_pending = false
+
+
+func _set_status(next: String, note := "") -> void:
+	state = next
+	message = note
+	status_changed.emit()
+
+
+func _schedule_retry() -> void:
+	_close_peer()
+	_retry_at = Time.get_ticks_msec() + retry_delays_ms[_retry_index]
+	_retry_index = mini(_retry_index + 1, retry_delays_ms.size() - 1)
+	_set_status("retrying", OFFLINE_ORDER)
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_paused = true
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_unfocused = true
+		NOTIFICATION_APPLICATION_RESUMED:
+			_paused = false
+			_unfocused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_unfocused = false
+		_:
+			return
+	if _hosting:
+		return
+	if _paused or _unfocused:
+		if state in ["connecting", "connected", "retrying"] and not _profile.is_empty():
+			_close_peer()
+			_set_status("paused")
+	elif state == "paused":
+		_retry_index = 0
+		_connect()
 
 
 func refresh() -> void:
-	if state == "connected":
-		_pull.rpc_id(1)
+	if state != "connected" or _peer == null or _pull_pending:
+		return
+	if rpc_id(1, "_pull") != OK:
+		_lost_connection()
+		return
+	_pull_pending = true
 
 
-func send_order(command: String, parameters: Array) -> bool:
+func send_order(command: String, parameters: Array, request_id := "") -> bool:
 	if state != "connected" or busy:
 		return false
-	if rpc_id(1, "_order", command, parameters) != OK:
+	if request_id.is_empty() and command == "caravane" and parameters.size() == 3 and _valid_request_id(parameters[2]):
+		request_id = parameters[2]
+	if request_id.is_empty():
+		request_id = Crypto.new().generate_random_bytes(16).hex_encode()
+	if not _valid_request_id(request_id):
+		return false
+	if rpc_id(1, "_order", command, parameters, request_id) != OK:
+		_lost_connection()
 		return false
 	busy = true
-	_deadline = Time.get_ticks_msec() + HANDSHAKE_MS
+	_deadline = Time.get_ticks_msec() + response_timeout_ms
 	return true
 
 
@@ -264,8 +448,17 @@ func _process(_delta: float) -> void:
 					or Bots.next_tick(territory_map) <= timestamp \
 					or _caravans.any(func(caravan: Dictionary) -> bool: return caravan["due_at"] <= timestamp):
 				_advance(0)
+	elif state == "retrying" and now >= _retry_at:
+		_connect()
 	elif (state == "connecting" or busy) and now >= _deadline:
-		_fail("Le serveur ne répond pas. Vous pouvez réessayer.")
+		_lost_connection()
+	elif _resolve_id != IP.RESOLVER_INVALID_ID:
+		_poll_resolver()
+	elif state == "connected" and _peer != null:
+		if now >= _snapshot_deadline:
+			_lost_connection()
+		elif now >= _next_pull:
+			refresh()
 
 
 func _peer_arrived(id: int) -> void:
@@ -275,48 +468,63 @@ func _peer_arrived(id: int) -> void:
 
 func _peer_left(id: int) -> void:
 	_waiting.erase(id)
-	_pending_finished.erase(_seats.get(id))
-	_seats.erase(id)
+	_devices.erase(id)
+	if _seats.has(id):
+		_pending_finished.erase(_seats[id])
+		_seats.erase(id)
 
 
 func _send_login() -> void:
-	_login.rpc_id(1, PROTOCOL, _seat_requested, _code_requested)
-	_code_requested = ""
+	# Keep the login RPC shape compatible so older builds can report a version mismatch.
+	_login.rpc_id(1, PROTOCOL, _profile["seat"], _profile["device"] + ":" + _profile["code"])
 
 
 func _lost_connection() -> void:
-	if state == "connecting" or state == "connected":
-		_fail("Connexion au serveur interrompue.")
+	if state in ["connecting", "connected"]:
+		_schedule_retry()
 
 
-func _fail(note: String) -> void:
-	leave()
-	state = "failed"
-	message = note
-	status_changed.emit()
+func fail(note: String) -> void:
+	_close_peer()
+	_set_status("failed", note)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _login(version: int, seat: int, code: String) -> void:
+func _login(version: int, seat: int, credentials: String) -> void:
 	var sender := _network.get_remote_sender_id()
 	if not _hosting or not _waiting.has(sender):
 		return
 	if version != PROTOCOL:
 		_denied.rpc_id(sender, "Cette vallée utilise une autre version de Pandagart.")
-	elif seat not in [1, 2] or code.length() > 128 or code != _codes[seat - 1]:
+		return
+	if seat not in [1, 2]:
+		_denied.rpc_id(sender, "Le serveur refuse ce siège. Choisissez Cité 1 ou Cité 2.")
+		return
+	if credentials.length() > DEVICE_ID_LENGTH + 1 + CODE_LIMIT:
 		_denied.rpc_id(sender, "Le code ne correspond pas à cette cité.")
-	elif seat in _seats.values():
-		_denied.rpc_id(sender, "Cette cité est déjà ouverte sur un autre appareil.")
-	else:
-		_waiting.erase(sender)
-		_seats[sender] = seat
-		_send_snapshot(sender, _advance(seat), {})
+		return
+	var parts := credentials.split(":", true, 1)
+	if parts.size() != 2 or not _valid_device_id(parts[0]) or parts[1] != _codes[seat - 1]:
+		_denied.rpc_id(sender, "Le code ne correspond pas à cette cité.")
+		return
+	var previous: Variant = _seats.find_key(seat)
+	if previous != null:
+		if _devices[previous] != parts[0]:
+			_denied.rpc_id(sender, "Cette cité est déjà ouverte sur un autre appareil.")
+			return
+		# A Wi-Fi outage can leave the old UDP peer alive on the host.
+		_peer_left(previous)
+		_peer.disconnect_peer(previous)
+	_waiting.erase(sender)
+	_seats[sender] = seat
+	_devices[sender] = parts[0]
+	_send_snapshot(sender, _advance(seat), {})
 
 
 @rpc("authority", "call_remote", "reliable")
 func _denied(note: String) -> void:
 	if state == "connecting":
-		_fail(note)
+		fail(note)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -327,73 +535,71 @@ func _pull() -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _order(command: String, parameters: Array) -> void:
+func _order(command: String, parameters: Array, id: String) -> void:
 	var sender := _network.get_remote_sender_id()
 	if not _hosting or not _seats.has(sender):
 		return
 	var seat: int = _seats[sender]
-	var world: World = _worlds[seat]
 	var report := _advance(seat)
-	if report.is_empty():
-		_send_snapshot(sender, _empty_report(), {"ok": false, "message": SAVE_ERROR})
-		return
-	if command == "caravane":
-		_send_snapshot(sender, report, _exchange_order(seat, parameters))
-		return
+	var requests: Dictionary = _order_requests[str(seat)]
+	var result: Dictionary
+	if not _valid_request_id(id):
+		result = {"ok": false, "message": "Identifiant d’ordre invalide."}
+	elif requests.has(id):
+		result = requests[id]
+	elif report.is_empty():
+		result = {"ok": false, "request_id": id, "message": SAVE_ERROR}
+	else:
+		result = _commit_order(seat, command, parameters, id, requests)
+	_send_snapshot(sender, report, result)
+
+
+func _commit_order(seat: int, command: String, parameters: Array, id: String, requests: Dictionary) -> Dictionary:
+	var world: World = _worlds[seat]
 	var previous := {seat: world.snapshot()}
 	if command == "guerre":
 		previous[3 - seat] = _worlds[3 - seat].snapshot()
-	var previous_map := territory_map.duplicate(true) if command in ["territoire", "guerre"] else {}
+	var previous_map := territory_map.duplicate(true) if command in ["territoire", "guerre", "caravane"] else {}
+	var previous_routes := _caravans.size()
 	var result: Dictionary
 	if command == "territoire":
 		result = Territory.perform_on_map(world, territory_map, str(seat), parameters)
 	elif command == "guerre":
 		result = WarMap.perform(territory_map, _war_worlds(), str(seat), parameters)
+	elif command == "caravane":
+		result = _exchange_order(seat, parameters, id)
 	else:
 		result = Actions.perform(world, command, parameters)
-	if result.get("ok", false) and not _save_state(world.now):
-		_restore_checkpoint(previous, previous_map)
-		result = {"ok": false, "message": SAVE_ERROR}
-	_send_snapshot(sender, report, result)
-
-
-func _exchange_order(seat: int, parameters: Array) -> Dictionary:
-	if parameters.size() != 3 or not _valid_request_id(parameters[2]):
-		return {"ok": false, "message": "Identifiant ou paramètres de caravane invalides."}
-	var id: String = parameters[2]
-	var requests: Dictionary = _exchange_requests[str(seat)]
-	if requests.has(id):
-		return requests[id]
-	var world: World = _worlds[seat]
-	var other := 3 - seat
-	var destination: Variant = parameters[0]
-	var cargo: Variant = parameters[1]
-	var result := {"ok": false, "request_id": id}
-	var previous_stock := world.resources.duplicate()
-	if not _allied_destination(destination, other):
-		result["message"] = "La destination doit être la capitale ou un bourg de votre alliée."
-	else:
-		var error := _cargo_error(world, cargo, destination != _capital(other))
-		if not error.is_empty():
-			result["message"] = error
-		elif not world.spend(cargo):
-			result["message"] = "Les ressources à la capitale sont insuffisantes."
-		else:
-			var distance := Map.distance(Map.coordinates(_capital(seat)), Map.coordinates(destination))
-			var due_at := world.now + CARAVAN_BASE_SECONDS + distance * CARAVAN_SECONDS_PER_HEX
-			_caravans.append(_caravan(id, seat, destination, cargo, world.now, due_at))
-			territory_map["cities"][_capital(seat)]["food"] = world.resources["vivres"]
-			result.merge({"ok": true, "due_at": due_at,
-				"message": "Caravane en route vers %s." % territory_map["cities"][destination]["name"]}, true)
+	result["request_id"] = id
 	requests[id] = result
 	if _save_state(world.now):
 		return result
 	requests.erase(id)
-	if result["ok"]:
-		_caravans.pop_back()
-		world.resources = previous_stock
-		territory_map["cities"][_capital(seat)]["food"] = previous_stock["vivres"]
+	_caravans.resize(previous_routes)
+	_restore_checkpoint(previous, previous_map)
 	return {"ok": false, "request_id": id, "message": SAVE_ERROR}
+
+
+func _exchange_order(seat: int, parameters: Array, id: String) -> Dictionary:
+	if parameters.size() != 3 or parameters[2] != id:
+		return {"ok": false, "message": "Identifiant ou paramètres de caravane invalides."}
+	var world: World = _worlds[seat]
+	var other := 3 - seat
+	var destination: Variant = parameters[0]
+	var cargo: Variant = parameters[1]
+	if not _allied_destination(destination, other):
+		return {"ok": false, "message": "La destination doit être la capitale ou un bourg de votre alliée."}
+	var error := _cargo_error(world, cargo, destination != _capital(other))
+	if not error.is_empty():
+		return {"ok": false, "message": error}
+	if not world.spend(cargo):
+		return {"ok": false, "message": "Les ressources à la capitale sont insuffisantes."}
+	var distance := Map.distance(Map.coordinates(_capital(seat)), Map.coordinates(destination))
+	var due_at := world.now + CARAVAN_BASE_SECONDS + distance * CARAVAN_SECONDS_PER_HEX
+	_caravans.append(_caravan(id, seat, destination, cargo, world.now, due_at))
+	territory_map["cities"][_capital(seat)]["food"] = world.resources["vivres"]
+	return {"ok": true, "due_at": due_at,
+		"message": "Caravane en route vers %s." % territory_map["cities"][destination]["name"]}
 
 
 func _capital(seat: int) -> String:
@@ -407,6 +613,10 @@ func _allied_destination(destination: Variant, seat: int) -> bool:
 
 static func _valid_request_id(id: Variant) -> bool:
 	return id is String and id.length() <= 64 and not id.strip_edges().is_empty()
+
+
+static func _valid_device_id(id: Variant) -> bool:
+	return id is String and id.length() == DEVICE_ID_LENGTH and id.is_valid_hex_number(false)
 
 
 static func _cargo_error(world: World, cargo: Variant, to_bourg: bool, from_save := false) -> String:
@@ -567,14 +777,25 @@ func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void
 func _deliver(data: Dictionary, other: Dictionary, atlas: Dictionary, report: Dictionary, result: Dictionary) -> void:
 	if state not in ["connecting", "connected"]:
 		return
+	var connected_now := state == "connecting"
+	var now := Time.get_ticks_msec()
+	last_received_time = Time.get_time_string_from_system()
+	_next_pull = now + REFRESH_MS
+	_snapshot_deadline = _next_pull + response_timeout_ms
 	snapshot = data
 	neighbor = other
 	territory_map = atlas
 	if not result.is_empty():
 		busy = false
+	else:
+		_pull_pending = false
 	state = "connected"
+	_retry_index = 0
 	var response := {"order": result, "report": report}
 	updated.emit(response)
+	if connected_now and state == "connected":
+		_remember_connection()
+		status_changed.emit()
 
 
 func _timestamp() -> int:

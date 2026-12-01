@@ -19,7 +19,7 @@ class RecordingValley extends "res://scripts/valley_session.gd":
 	var orders: Array = []
 	var accept_orders := true
 
-	func send_order(command: String, parameters: Array) -> bool:
+	func send_order(command: String, parameters: Array, _request_id := "") -> bool:
 		if not accept_orders:
 			return false
 		orders.append([command, parameters])
@@ -597,7 +597,7 @@ func _verify_remote_hero_selection(game: Control, city: World) -> void:
 	_press(game, "Choisir Orren")
 	_expect(valley.orders == [["select_hero", ["runes"]]] and Strategy.selected_hero(game.world) == "flamme",
 		"Le héros reste en attente de la réponse du serveur")
-	valley._fail("Le serveur ne répond pas. Vous pouvez réessayer.")
+	valley.fail("Connexion au serveur interrompue.")
 	retry = _find_button(game, "Choisir Orren")
 	_expect(retry != null and not retry.disabled, "Une perte de connexion libère le choix du héros")
 	valley.state = "connected"
@@ -1340,7 +1340,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {"ok": false, "message": refusal})
 	_expect(_find_label(game, refusal) != null, "Le refus reste visible lorsque la fiche est fermée avant la réponse")
 	_press(game, "Votre vallée")
-	_press(game, "Revenir à la partie solo")
+	_press(game, "Changer de vallée / se déconnecter")
 	_press(game, "Territoires")
 	game._choose_atlas_location("1:0")
 	_expect(_find_button(game, "Rattacher à Pandagart") != null, "Quitter la vallée restaure les actions de la carte solo")
@@ -1437,15 +1437,17 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 				_press(game, "Votre vallée")
 				valley.state = "connecting"
 				valley._deliver(city.snapshot(), neighbor, atlas, report, {})
+				_expect(valley.orders.size() == 1, "La reconnexion ne réexpédie pas la caravane sans un nouvel appui")
+				_press(game, "Envoyer une caravane")
+				_press(game, "Envoyer")
 				_expect(valley.orders.size() == 2 and valley.orders.back() == order,
-					"La reconnexion réexpédie le même chargement avec le même identifiant")
+					"La reprise manuelle conserve le chargement et son identifiant")
 				var refusal := "Les ressources à la capitale sont insuffisantes."
 				valley._deliver(city.snapshot(), neighbor, atlas, report,
 					{"ok": false, "request_id": request_id, "message": refusal})
 				var feedback := _find_label(game, refusal)
 				_expect(feedback != null and feedback.autowrap_mode == TextServer.AUTOWRAP_OFF,
 					"Le refus du serveur apparaît sur une ligne après reconnexion")
-				_press(game, "Envoyer une caravane")
 				_expect(_find_label(game, refusal) != null, "Le formulaire reprend le chargement refusé")
 				_press(game, "Envoyer")
 				_expect(valley.orders.size() == 3 and valley.orders.back() == order,
