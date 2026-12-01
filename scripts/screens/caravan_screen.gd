@@ -308,6 +308,7 @@ func note_arrivals(previous: Array) -> void:
 			if amount.size() == 2:
 				goods.append("%s %s" % [amount[0], amount[1].to_lower()])
 		if not goods.is_empty():
+			context.audio.play_effect("ressources")
 			_caravan_arrivals.append("Caravane de %s arrivée : %s" % [
 				split[0].trim_prefix(CARAVAN_DELIVERY_PREFIX), ", ".join(goods)])
 

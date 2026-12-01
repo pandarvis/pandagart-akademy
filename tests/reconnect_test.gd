@@ -44,6 +44,8 @@ func _run() -> void:
 	for node in [game, ally, host]:
 		if is_instance_valid(node):
 			node.free()
+	# La dernière cité vient de lancer sa musique. Laisser le pilote terminer son arrêt.
+	await create_timer(0.25).timeout
 	for file in ["a.json", "b.json", Session.CONNECTION_FILE, Session.SAVE_FILE]:
 		var path := folder.path_join(file)
 		if FileAccess.file_exists(path):
