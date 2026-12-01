@@ -73,7 +73,11 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 			return false
 		if not settlement.get("name") is String or not SPECIALTIES.has(settlement.get("specialty")):
 			return false
-		if not World.valid_number(settlement.get("population")) or not World.valid_number(settlement.get("food")):
+		var population: Variant = settlement.get("population")
+		var food: Variant = settlement.get("food")
+		if not World.valid_number(population) or population < 0 or floorf(population) != population \
+				or not World.valid_number(food) or food < 0:
+			push_warning("Carte territoriale · effectifs ou réserves invalides pour %s." % city_id)
 			return false
 	for id in atlas["tiles"]:
 		var plot: Variant = atlas["tiles"][id]
