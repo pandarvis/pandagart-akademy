@@ -24,8 +24,8 @@ func _run() -> void:
 	_press(game, "Territoires")
 	_press(game, "Jouer à deux")
 	_press(game, "Cité %s" % seat)
-	var address := _field(game._options, "Adresse du Mac mini")
-	var code := _field(game._options, "Code de la cité")
+	var address := _field(game.shell.options, "Adresse du Mac mini")
+	var code := _field(game.shell.options, "Code de la cité")
 	if address == null or code == null:
 		_finish("Formulaire de connexion introuvable")
 		return
@@ -47,7 +47,7 @@ func _run() -> void:
 	_press(game, "Territoires")
 	var shared_claim := _shared_claim.bind(game)
 	if seat == 1 and not shared_claim.call():
-		game._choose_atlas_location("1:0")
+		game.map.select_cell("1:0")
 		_press(game, "Rattacher à Pandagart")
 	if not await _wait(shared_claim):
 		_finish("Le client %s ne voit pas le rattachement partagé du Bois des Lanternes." % seat)
