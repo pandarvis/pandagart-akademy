@@ -32,8 +32,20 @@ commands = [
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/bot_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/war_map_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/balance_test.gd"
+  ,
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_army_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_city_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_heroes_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_map_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_population_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_research_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_valley_test.gd"
 ]
 
 # Modèle Codex du projet ; Astra pour les chantiers créatifs, repasser à gpt-6.2-sol pour le reste.
 [engines.codex]
-model = "gpt-6.2-astra"
+model = "gpt-6.2-sol"
+
+[scheduler]
+# Nombre de tickets du projet qui tournent en même temps.
+capacity = 5
