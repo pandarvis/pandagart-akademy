@@ -14,6 +14,10 @@ const START := 1_800_000_000
 const AMBER := "ambre_de_lisiere"
 const SEAL := "sceau_des_lanternes"
 const WEAPON := "prisme_ambre"
+const BEFORE_TREMPE := [
+	"manoeuvres_de_place", "sylviculture", "greffes_lunaires", "taille_de_carriere", "prismes_de_veille",
+	"pavois_de_scories", "signaux_de_lisiere", "cadence_des_batteries", "remparts_de_vitrail",
+	"distillation_des_prismes", "registres_de_foire", "chartes_des_bourgs", "rondes_des_cols", "gardes_des_convois"]
 var failures := 0
 
 
@@ -23,6 +27,7 @@ func _initialize() -> void:
 	_test_deployment()
 	_test_old_save()
 	_test_advanced_recipe()
+	_test_signatures()
 	if failures == 0:
 		print("OK — forge, inventaire et équipement en bataille")
 	quit(failures)
@@ -145,10 +150,7 @@ func _test_advanced_recipe() -> void:
 	_expect(not refusal["ok"] and "Trempe des trois veines" in refusal["message"]
 		and city.snapshot() == before, "La cuirasse reste verrouillée sans débiter de ressources avant la Trempe")
 	# Le jeu recharge une cité qui a terminé le tronc des deux branches.
-	before["acquired_technologies"] = [
-		"manoeuvres_de_place", "sylviculture", "greffes_lunaires", "taille_de_carriere", "prismes_de_veille",
-		"pavois_de_scories", "signaux_de_lisiere", "cadence_des_batteries", "remparts_de_vitrail",
-		"distillation_des_prismes", "registres_de_foire", "chartes_des_bourgs", "rondes_des_cols", "gardes_des_convois"]
+	before["acquired_technologies"] = BEFORE_TREMPE
 	_expect(city.restore(before), "Le tronc historique et les deux études avancées survivent au chargement")
 	for resource: String in Tech.TECHNOLOGIES[research]["cost"]:
 		city.resources[resource] += Tech.TECHNOLOGIES[research]["cost"][resource]
@@ -160,6 +162,32 @@ func _test_advanced_recipe() -> void:
 	_expect(Actions.perform(city, "forge", [item])["ok"] and item in city.forged_items(),
 		"La recette se déverrouille à la fin de la recherche")
 	_expect(not Actions.perform(city, "forge", [item])["ok"], "La recette avancée reste limitée à un exemplaire")
+
+
+func _test_signatures() -> void:
+	var signatures := {"agathe": "clef_du_preau", "silve": "plaque_du_dernier_four", "izel": "fiole_jumelle",
+		"aubin": "cachet_des_rations", "ysee": "lacet_des_depeches"}
+	var city := World.new(START)
+	Strategy.ensure(city)
+	for hero: String in signatures:
+		var id: String = signatures[hero]
+		_stock(city, id)
+		_expect(not Actions.perform(city, "forge", [id])["ok"], "La signature exige la recherche · " + id)
+	var snapshot := city.snapshot()
+	snapshot["acquired_technologies"] = BEFORE_TREMPE + ["ateliers_de_la_vallee", "greniers_de_relais",
+		"alambics_a_contre_courant", "trempe_des_trois_veines", "ententes_des_gisements", "serment_des_compagnies"]
+	_expect(city.restore(snapshot), "Cité de fin de partie")
+	Strategy.ensure(city)
+	for hero: String in signatures:
+		var id: String = signatures[hero]
+		city.strategy_data["heroes"][hero] = true
+		_expect(Actions.perform(city, "forge", [id])["ok"], "Signature forgeable · " + id)
+		_expect(Actions.perform(city, "equip_artifact", [hero, id])["ok"]
+			and Strategy.combat_context(city, hero)["artifacts"].size() == 1, "Signature équipée · " + hero)
+	city.strategy_data["heroes"]["runes"] = true
+	Actions.perform(city, "equip_artifact", ["agathe", ""])
+	_expect(not Actions.perform(city, "equip_artifact", ["runes", "clef_du_preau"])["ok"],
+		"La clef est réservée à sa propriétaire même au sein du Cercle")
 
 
 func _stock(city: World, id: String) -> void:

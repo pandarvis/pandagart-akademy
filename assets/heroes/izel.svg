@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 240 240">
+  <title>Izel Lieverre</title>
+  <defs>
+    <linearGradient id="fond" x2="0" y2="1"><stop stop-color="#685461"/><stop offset="1" stop-color="#231e2b"/></linearGradient>
+    <linearGradient id="soie" x2="1" y2="1"><stop stop-color="#9a7593"/><stop offset=".55" stop-color="#684861"/><stop offset="1" stop-color="#392e47"/></linearGradient>
+    <linearGradient id="visage" x2="1" y2="1"><stop stop-color="#dfa47c"/><stop offset=".55" stop-color="#b9785b"/><stop offset="1" stop-color="#865353"/></linearGradient>
+    <linearGradient id="verre" x2="1" y2="1"><stop stop-color="#ecf5cf"/><stop offset=".55" stop-color="#a7c7ac"/><stop offset="1" stop-color="#658f89"/></linearGradient>
+  </defs>
+  <path fill="url(#fond)" d="M0 0h240v240H0z"/>
+  <!-- Fer noir et cuivre riveté des forges de Cendrecime -->
+  <path fill="#423743" stroke="#99716c" stroke-width="1.5" d="m120 17 89 56 10 101-99 54-99-54L31 73z"/>
+  <path fill="#5c464d" opacity=".8" d="m120 30 78 50 9 88-87 48-87-48 9-88z"/>
+  <path d="M32 75h177M26 139h188M120 32 46 168l74 47 74-47z" fill="none" stroke="#ab8071" stroke-width="1.3" opacity=".45"/>
+  <g fill="#c18d76"><circle cx="32" cy="76" r="2.5"/><circle cx="208" cy="76" r="2.5"/><circle cx="26" cy="137" r="2"/><circle cx="214" cy="137" r="2"/><circle cx="120" cy="23" r="2"/></g>
+<!-- Robe d’étude en biais, manches pagode et toile de laboratoire. -->
+  <path fill="url(#soie)" stroke="#352a3d" stroke-width="3" d="M37 241q8-46 26-72l21-19 39-21 29 1 32 19q17 17 21 41l14 51z"/>
+  <path fill="#d2c4b5" stroke="#766876" stroke-width="2" d="m108 138 37 1 22 17-11 38 7 47h-59l4-60-13-24z"/>
+  <path fill="#a2989c" d="m139 145 19 10-13 30 9 54h-13l-6-52zm-33 42 17 12-18 25z"/>
+  <path fill="url(#soie)" stroke="#4d384e" stroke-width="2" d="m82 107 22 11 18 26 12 28-33-10-12-17zm54 37 30-28 15-7-8 39-29 24z"/>
+  <path fill="none" stroke="#d3aca6" stroke-width="1.7" d="m85 114 17 42 27 11m14-1 25-21 9-28m-8 65 6 56"/>
+  <path fill="#533b55" d="m164 238 16-61 8-11-3 32 15 42zm-116 1 22-62-4 40-6 23z"/>
+  <path fill="none" stroke="#cfb58c" stroke-dasharray="3 3" stroke-width="1.2" d="m101 183 3 55m49-47 8 46"/>
+  <!-- Le volume des cheveux suit un arc continu du front jusqu’à l’omoplate. -->
+  <path fill="#302435" stroke="#352a3a" stroke-width="2" d="M86 89q-13-24-1-47 13-27 49-30 23-1 39 15 23 24 11 54-13 32-1 46l12 15q-23-4-33-22-9-18-9-36l-31 31z"/>
+  <path fill="#564154" d="M94 41q24-29 50-24 34 8 34 44-15-35-43-32zm68 47 13-18q-8 41 8 62-24-15-21-44z"/>
+  <path fill="#a36f61" d="m114 101 30-9 4 25 13 13-23 27-23-14 3-20z"/>
+  <path fill="url(#visage)" stroke="#684452" stroke-width="1.8" d="M94 58q13-19 32-22 8 20 24 26l5 14q10-6 13 2 3 11-11 20l-7 11-21 20-10 2-17-12-7-15-9-5 7-14-2-14z"/>
+  <path fill="#b97b63" d="m126 40 6 3q9 15 21 18l2 15-5 15-10 7 5-18-15-17zm-16 62 12-9 17-6-8 12-12 9 1 8 10-2-9 10-9-7z"/>
+  <path fill="#e1a47d" d="m94 80 13-8 5 4-7 6-10 2zm20 4 6-9 12-6 5 3-17 11z"/>
+  <path fill="#352b38" d="M86 77q-13-21-1-40 22-26 52-17 21 5 31 25l-7 18q-28-14-36-30-10 19-28 25zm75-13 12-11q2 18-11 28z"/>
+  <path fill="#e3d8c2" d="M87 52q10-30 40-29 20-1 35 17-22-13-35-11-22 0-40 23z"/>
+  <path fill="none" stroke="#766172" stroke-width="1.4" d="M88 61q8-18 23-28m24-2q7 12 22 21m9 12 6-13m-6 52q1 14 7 20"/>
+  <path fill="#4a3041" d="m93 79 4-6 10-3-1 4zm20-8 11-9 13-1 2 3-12 2z"/>
+  <path fill="#efcfaa" d="m93 84 11-6 3 1q-3 6-11 8zm23-8q9-10 20-9-6 8-18 12z"/>
+  <path fill="#51404a" d="m96 81 5-2 2 2-3 4-4 1zm26-9 6-4 3 1-3 6-6 2z"/>
+  <path fill="none" stroke="#7d5051" stroke-width="1.4" stroke-linecap="round" d="m109 82-6 14 5 2 4-3m-3 15 9-6 7-2m-11 11 6-3m-22-20 6-2m21-7 7-4m26 6q6-8 6-2l-5 8"/>
+  <circle cx="158" cy="96" r="2.7" fill="#d3b88a"/>
+  <!-- Deux ventres soufflés sous un goulot commun, gravés d’un et de deux traits. -->
+  <path fill="url(#verre)" stroke="#414f53" stroke-width="2.2" d="m51 73 19 2-1 8-4 3-2 13q13 4 15 13 3 12-4 19-9 7-17-2-9 7-17 1-10-10-5-21 4-9 14-13l4-13-4-3z"/>
+  <path fill="#bacf61" d="M37 110q9 3 17 0l1 11q-5 12-13 6-7-5-5-17z"/>
+  <path fill="#6b8148" d="M59 113q10 3 16-2 5 15-3 19-10 5-13-6z"/>
+  <path fill="#a28765" stroke="#5d4c50" stroke-width="1.5" d="m53 65 17 2-2 9-14-1z"/>
+  <path fill="none" stroke="#faf7cf" stroke-linecap="round" stroke-width="2" d="m52 78 15 2m-11 5-4 13-9 5-4 6m17-10q4 6 2 17m9-14 5 4"/>
+  <path fill="none" stroke="#718457" stroke-width="1.2" d="m40 119 6 2m19-1 7-1m-6 4 6-1"/>
+  <!-- Le pouce soutient le verre, le petit doigt se détache dans la lumière. -->
+  <path fill="url(#visage)" stroke="#714b52" stroke-width="1.8" d="m65 169-10-15-11-8-10-3-9-13q-2-4 1-5 3-2 6 2l7 8 6 1-11-14q-3-5 1-7 3-2 7 4l10 12-9-15q-2-4 2-6 3-1 6 5l9 15 5 4 2-12q1-6 5-5 4 1 3 7l-2 16 6 15z"/>
+  <path fill="#e1a27d" d="m51 132 10 5 8-10-2 13 6 13-8 9-7-14-8-7-9-2-9-11 10 9 12 1z"/>
+  <path fill="none" stroke="#925f5b" stroke-width="1.2" d="m40 132 7 8 9 3m-13-18 7 10 8 4m4 8 6-7m-11 11 8 5"/>
+  <path fill="url(#soie)" stroke="#49354b" stroke-width="2.4" d="m30 166 32-16 17-7 15 11q-5 25-3 44l15 42H57l-14-31z"/>
+  <path fill="#ba949d" d="m32 167 47-21 12 8-49 23z"/>
+  <path fill="#63465f" d="m46 179 36-16-19 20 14 48-15-9z"/>
+  <path fill="none" stroke="#d5b19d" stroke-width="1.5" d="m38 172 49-21m14 76 6 10"/>
+  <path fill="none" stroke="#dacba9" opacity=".58" d="M4 20V4h16m200 0h16v16M4 220v16h16m200 0h16v-16"/>
+</svg>

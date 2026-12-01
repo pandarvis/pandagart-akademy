@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 240 240">
+  <title>Silve Contrepoids</title>
+  <defs>
+    <linearGradient id="fond" x2="0" y2="1"><stop stop-color="#685461"/><stop offset="1" stop-color="#231e2b"/></linearGradient>
+    <linearGradient id="cotte" x2="1" y2="1"><stop stop-color="#ae807d"/><stop offset=".55" stop-color="#754e62"/><stop offset="1" stop-color="#453347"/></linearGradient>
+    <linearGradient id="visage" x2="1" y2="1"><stop stop-color="#b78063"/><stop offset=".55" stop-color="#94614f"/><stop offset="1" stop-color="#5c4144"/></linearGradient>
+    <linearGradient id="fer" x2="1" y2="1"><stop stop-color="#9fa9aa"/><stop offset=".55" stop-color="#617582"/><stop offset="1" stop-color="#364655"/></linearGradient>
+  </defs>
+  <path fill="url(#fond)" d="M0 0h240v240H0z"/>
+  <!-- Fer noir et cuivre riveté des forges de Cendrecime -->
+  <path fill="#423743" stroke="#99716c" stroke-width="1.5" d="m120 17 89 56 10 101-99 54-99-54L31 73z"/>
+  <path fill="#5c464d" opacity=".8" d="m120 30 78 50 9 88-87 48-87-48 9-88z"/>
+  <path d="M32 75h177M26 139h188M120 32 46 168l74 47 74-47z" fill="none" stroke="#ab8071" stroke-width="1.3" opacity=".45"/>
+  <g fill="#c18d76"><circle cx="32" cy="76" r="2.5"/><circle cx="208" cy="76" r="2.5"/><circle cx="26" cy="137" r="2"/><circle cx="214" cy="137" r="2"/><circle cx="120" cy="23" r="2"/></g>
+<!-- Le harnais est pris entre deux gros bourrelets de laine piquée. -->
+  <path fill="url(#cotte)" stroke="#332c3d" stroke-width="3" d="M-5 241q3-52 17-74 13-19 41-24l39-13 36 2q34-4 61 19 29 24 48 90z"/>
+  <path fill="#9c7076" stroke="#573d50" stroke-width="2.3" d="M4 197q7-41 36-49l23-7 14 35-20 21-26 8z"/>
+  <path fill="#58394e" d="M5 195q32 1 60-22l9-10 4 14q-18 25-52 30l-24-4zm74-29 54-12 44 14-7 18-31 16-34 2z"/>
+  <path fill="none" stroke="#d19c92" stroke-width="1.5" d="m18 169 34 27m-26-35 36 29m-26-36 35 27m-24-32 27 22m-58 5 26 23"/>
+  <path fill="#735449" stroke="#44343c" stroke-width="2.3" d="m37 146 16-6 68 100H98z"/>
+  <path fill="none" stroke="#c6a188" stroke-width="1.5" stroke-dasharray="3 3" d="m42 145 63 94"/>
+  <path fill="#dfbc82" fill-rule="evenodd" d="m61 176 20-12 14 21-20 12zm6 1 9 14 13-8-10-13z"/>
+  <path fill="#583f48" d="M67 125h58l10 32-19 19-33-9-24-14z"/>
+  <!-- Crâne ras, nez cassé et barbe qui laisse le menton découvert. -->
+  <path fill="url(#visage)" stroke="#503c40" stroke-width="2.5" d="M48 82q-2-29 20-43 18-13 47-6 26 7 28 38l-1 22q11-10 17-2 6 11-2 24-5 7-14 8l-5 16-19 14-22 2-23-8-14-15-6-20q-11 0-14-13-3-10 8-11z"/>
+  <path fill="#a16b58" d="M51 79q-3-26 17-39 17-13 39-8-31 4-42 28l-4 25-8 9zm35 47 24 8 18-6-7 14-18 7-15-6z"/>
+  <path fill="#63474a" d="m128 59 12 6 2 28-5 16-6 9-6-2 5-18-8-8zm19 42q10-16 11-4 1 10-10 18l3-10-5 2z"/>
+  <path fill="#b77e67" d="m60 98 18-5 9 5-7 7-18 3zm42-5 20 1 3 6-16 6-11-3z"/>
+  <path fill="#684b50" stroke="#3b303e" stroke-width="2" d="M44 76q-3-17 2-25 16-15 51-16 29-1 43 12l5 14-5 13q-19-13-44-11-28 1-49 19z"/>
+  <path fill="#986e78" d="M46 59q14-17 47-20 26-3 44 8l3 7q-25-10-48-6-24 2-46 17z"/>
+  <path fill="none" stroke="#c19491" stroke-width="1.4" d="m49 62 4-9m4 5 5-10m4 7 4-10m5 7 5-10m6 8 4-10m6 8 4-10m5 9 3-9m7 11 2-9m7 12 1-9m7 13v-8"/>
+  <path fill="#42363c" d="m52 85 10-8 17 2 4 5-18-1-11 5zm45-9 13-4 17 6 1 6-15-4-15 2z"/>
+  <path fill="#e1c4a4" d="M55 91q12-8 23-3-7 7-20 6zm44-5q13-8 25 0-12 7-23 4z"/>
+  <path fill="#443b3c" d="m64 86 7-1 2 4-4 4-5-1zm45-4 8-1 1 4-4 4-5-1z"/>
+  <path fill="#c08969" d="m81 85 9-2-2 10 5 9 5 2-4 6-12-2-6 3-4-4 9-11z"/>
+  <path fill="none" stroke="#67494a" stroke-linecap="round" stroke-width="1.6" d="m81 93-3 7-6 7 6 4m5-3 7-1 3 3 6-4m-44-8 10 1m53-6 10-3m-70 13 7 2m25 21 9 2 11-4"/>
+  <path fill="#554a4b" d="M51 101q2 18 13 27l5-7 8-7q13-6 20-1 11-4 23-3l11 8 10-15-3 24-11 13-7-8-3-10-10-2-11 3-13-2-8 3-2 14-6 3-12-11z"/>
+  <path fill="none" stroke="#beb5a4" stroke-linecap="round" stroke-width="1.7" d="m58 117 3 7m0-4 4 9m2-4 2 7m13-15-4 3m9-4-4 4m29-7 6 3m1-3 6 5m2 2 2 8m5-8-2 9m-29 11 7-1"/>
+  <!-- Plaque de four cintrée, ourlet roulé, cabosse en croissant. -->
+  <path fill="url(#fer)" stroke="#382f39" stroke-width="4" d="m158 110 20-49q5-10 15-12l39-3 13 5v191h-93z"/>
+  <path fill="#435561" stroke="#958583" stroke-width="2" d="m169 111 19-48 40-6v168l-65 6z"/>
+  <path fill="#75858b" d="m173 115 18-48 21-5-12 22-12 49-18 53z"/>
+  <path fill="#354550" d="m181 143 22-28 18-7q-13 19-12 40l-8 11 1-24z"/>
+  <path fill="none" stroke="#afaea6" stroke-width="1.5" d="m182 143 20-30 18-6m-56 101 12-10m-9 15 13-12m27-133 13-3"/>
+  <g fill="#c0ac90" stroke="#514553" stroke-width="1.6"><circle cx="187" cy="58" r="3.3"/><circle cx="229" cy="52" r="3.3"/><circle cx="165" cy="112" r="3.3"/><circle cx="157" cy="220" r="3.3"/></g>
+  <!-- Une main large épouse le rebord, quatre doigts inégalement pliés. -->
+  <path fill="url(#visage)" stroke="#5c4145" stroke-width="2" d="m97 206 13-22 18-11 10-15 6-14q3-5 7-2 3 2 1 8l-4 12 12-9 12-13q5-4 8 0 2 3-2 9l-10 13 10-5q7-3 8 2 1 3-4 7l-14 10 9-3q7-1 6 4-1 3-5 5l-16 7 11-1q6 0 4 5l-15 7-15 2-18 13-13 14z"/>
+  <path fill="#be8567" d="m112 193 18-16 12-20 6-13-2 12-5 14 6 2 15-12 16-18-6 12-18 20-9 1-10 13-15 8z"/>
+  <path fill="none" stroke="#795551" stroke-width="1.6" d="m147 178 15-3 8-6m-23 16 15-3 8-4m-21 13 14-3m-31-10 3 7"/>
+  <path fill="url(#cotte)" stroke="#523949" stroke-width="2" d="M62 240q10-33 42-53l26 26-18 27z"/>
+  <path fill="none" stroke="#cc9c8b" stroke-width="2" d="m100 192 25 25m-29-21 25 26"/>
+  <path fill="none" stroke="#dacba9" opacity=".58" d="M4 20V4h16m200 0h16v16M4 220v16h16m200 0h16v-16"/>
+</svg>

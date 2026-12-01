@@ -1,6 +1,8 @@
 extends RefCounted
 ## Artefacts de héros et armes de groupe, payés en essences du catalogue de recherches.
 
+const Catalog = preload("res://scripts/army_catalog.gd")
+
 const RARITIES := {"rare": "Rare", "epique": "Épique", "legendaire": "Légendaire"}
 
 # Une faction indiquée réserve l’objet aux héros ou unités de cette faction.
@@ -50,6 +52,36 @@ const ARTIFACTS := {
 		"cost": {"herbes": 2600, "cristaux": 1800, "ambre_de_lisiere": 26, "givre_de_scories": 18, "foudre_de_veine": 28},
 		"modifier": {"flat": {"initiative": 3}, "percent": {"attack": 8}},
 	},
+	"clef_du_preau": {
+		"name": "Clef du préau", "description": "Agathe fit fondre dans le panneton les sonnettes des dortoirs punis.",
+		"rarity": "legendaire", "faction": "aube", "hero": "agathe", "research": "serment_des_compagnies",
+		"cost": {"herbes": 2400, "cristaux": 1500, "ambre_de_lisiere": 60},
+		"modifier": {"conditions": {"role": "ligne"}, "flat": {"shield": 4, "defense": 2}},
+	},
+	"plaque_du_dernier_four": {
+		"name": "Plaque du dernier four", "description": "Les apprentis ont frappé leurs initiales au revers du pavois de Silve.",
+		"rarity": "legendaire", "faction": "cendres", "hero": "silve", "research": "serment_des_compagnies",
+		"cost": {"herbes": 2400, "cristaux": 1500, "givre_de_scories": 60},
+		"modifier": {"conditions": {"role": "ligne"}, "flat": {"shield": 5}},
+	},
+	"fiole_jumelle": {
+		"name": "Fiole jumelle", "description": "Les deux panses du verre d’Izel distillent un baume pour les apprentis comme pour les bêtes du Pacte.",
+		"rarity": "legendaire", "faction": "cendres", "hero": "izel", "research": "serment_des_compagnies",
+		"cost": {"herbes": 2400, "cristaux": 1500, "givre_de_scories": 60},
+		"modifier": {"flat": {"defense": 4, "initiative": 2}},
+	},
+	"cachet_des_rations": {
+		"name": "Cachet des rations", "description": "Le prévôt Aubin scelle de sa main le registre dont dépend la solde des compagnies.",
+		"rarity": "legendaire", "faction": "humains", "hero": "aubin", "research": "serment_des_compagnies",
+		"cost": {"herbes": 2400, "cristaux": 1500, "foudre_de_veine": 60},
+		"modifier": {"flat": {"attack": 4, "defense": 2}},
+	},
+	"lacet_des_depeches": {
+		"name": "Lacet des dépêches", "description": "Ysée a fait sertir le tube de sa chouette d’un verre qui renvoie même la lumière des étoiles.",
+		"rarity": "legendaire", "faction": "humains", "hero": "ysee", "research": "serment_des_compagnies",
+		"cost": {"herbes": 2400, "cristaux": 1500, "foudre_de_veine": 60},
+		"modifier": {"conditions": {"role": "tireur"}, "flat": {"initiative": 4, "attack": 2}},
+	},
 }
 
 const WEAPONS := {
@@ -57,21 +89,21 @@ const WEAPONS := {
 		"name": "Prisme d’ambre",
 		"description": "Serti au bout d’un bâton ou noué à une ramure, le prisme libère le trait dès le premier éclat.",
 		"rarity": "rare", "faction": "aube", "cost": {"ambre_de_lisiere": 8},
-		"units": ["arcaniste", "cerf_lanterne"],
+		"units": ["arcaniste", "cerf_lanterne", "veille_vitrail"],
 		"modifier": {"flat": {"attack": 2, "initiative": 4}},
 	},
 	"lame_de_braise": {
 		"name": "Lame de braise",
 		"description": "Le fil de l’épée rougit au pied du pavois quand les légionnaires se mettent en marche.",
 		"rarity": "rare", "faction": "cendres", "cost": {"givre_de_scories": 9},
-		"units": ["legionnaire_cendres"],
+		"units": ["legionnaire_cendres", "portier_du_four"],
 		"modifier": {"flat": {"attack": 3, "shield": 1}},
 	},
 	"estoc_du_relais": {
 		"name": "Estoc du relais",
 		"description": "Les maîtres de poste équilibrent cette lame assez près de la garde pour parer au sortir d’un galop.",
 		"rarity": "rare", "cost": {"ambre_de_lisiere": 5, "foudre_de_veine": 7},
-		"units": ["garde", "fusilier", "dragon_monte"],
+		"units": ["garde", "fusilier", "dragon_monte", "guide_du_relais"],
 		"modifier": {"flat": {"attack": 2, "defense": 2}},
 	},
 	"arc_de_brume": {
@@ -89,3 +121,9 @@ const WEAPONS := {
 		"modifier": {"flat": {"attack": 8, "defense": -2, "initiative": -1}},
 	},
 }
+
+
+static func fits_hero(artifact: Dictionary, id: String) -> bool:
+	var hero: Dictionary = Catalog.HEROES.get(id, {})
+	return not hero.is_empty() and artifact.get("hero", id) == id \
+		and artifact.get("faction", hero["faction"]) == hero["faction"]
