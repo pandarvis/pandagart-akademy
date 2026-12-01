@@ -45,6 +45,9 @@ var _data: Dictionary = {}
 var _claimable: Dictionary = {}
 var _protected: Dictionary = {}
 var _caravan_destinations: Dictionary = {}
+var _army_markers: Array[Dictionary] = []
+var _besieged: Dictionary = {}
+var _war_zone: Dictionary = {}
 var _selected := ""
 var _seat := "1"
 var _stamp := -1
@@ -113,6 +116,36 @@ func sync_caravans(routes: Array) -> void:
 	if destinations != _caravan_destinations:
 		_caravan_destinations = destinations
 		queue_redraw()
+
+
+func sync_wars(wars: Dictionary) -> void:
+	var armies: Array[Dictionary] = []
+	var besieged := {}
+	var zone := {}
+	for war: Dictionary in wars.values():
+		for cell: String in war.get("attacked_tiles", []):
+			if Map.valid(cell):
+				besieged[cell] = true
+		for cell: String in war.get("zone", {}).get("tiles", []):
+			if Map.valid(cell):
+				zone[cell] = true
+		for group: String in ["marches", "reinforcements", "returns"]:
+			for trip: Dictionary in war.get(group, []):
+				var cell: String = trip.get("position", "")
+				var path: Array = trip.get("path", [])
+				var step := path.find(cell)
+				if trip.get("status") != "marching" or step < 0 or not Map.valid(cell):
+					continue
+				armies.append({"cell": cell, "path": path.slice(step), "seat": trip["seat"]})
+	if _army_markers != armies or _besieged != besieged or _war_zone != zone:
+		_army_markers = armies
+		_besieged = besieged
+		_war_zone = zone
+		queue_redraw()
+
+
+func army_markers() -> Array[Dictionary]:
+	return _army_markers.duplicate(true)
 
 
 func _home_center() -> Vector2:
@@ -273,6 +306,10 @@ func _draw() -> void:
 	if _zoom >= 0.23:
 		cells = _visible_cells(visible)
 		_draw_nearby(cells, line)
+	for id: String in _war_zone:
+		var point := _war_surface(id)
+		if visible.has_point(point):
+			draw_colored_polygon(_hex(point, 0.97), Color("#f0af9639"))
 	var ownership: Dictionary = _data.get("tiles", {})
 	var cities: Dictionary = _data.get("cities", {})
 	if _zoom >= 0.36:
@@ -316,6 +353,7 @@ func _draw() -> void:
 		var tint: Color = SEAT_TINTS[seat] if _data["seats"].has("2") else Ui.GOLD
 		_draw_orders(_data["seats"][seat], visible, line, tint)
 	draw_set_transform(Vector2.ZERO)
+	_draw_war_paths()
 	_draw_deposits(cells, ownership, cities)
 	_draw_titles()
 	for id: String in _caravan_destinations:
@@ -327,6 +365,37 @@ func _draw() -> void:
 		draw_circle(marker, 10.0, Ui.HUD)
 		draw_arc(marker, 10.0, 0.0, TAU, 22, Ui.GOLD, 1.0, true)
 		draw_texture_rect(Ui.image("marché"), Rect2(marker - Vector2(7, 7), Vector2(14, 14)), false, Ui.GOLD)
+	_draw_war_markers()
+
+
+func _war_surface(id: String) -> Vector2:
+	var coords := Map.coordinates(id)
+	return _surface(coords) if _zoom >= 0.23 else _position(coords)
+
+
+func _draw_war_paths() -> void:
+	for army: Dictionary in _army_markers:
+		var path: Array = army["path"]
+		var tint: Color = SEAT_TINTS.get(army["seat"], KINGDOM_TINT)
+		for i in range(1, path.size()):
+			var start := _screen(_war_surface(path[i - 1]))
+			var finish := _screen(_war_surface(path[i]))
+			draw_dashed_line(start, finish, Ui.HUD, 3.8, 6.0, true, true)
+			draw_dashed_line(start, finish, tint, 1.8, 6.0, true, true)
+
+
+func _draw_war_markers() -> void:
+	for id: String in _besieged:
+		var point := _screen(_war_surface(id)) + Vector2(13, -7)
+		_art.siege_marker(point)
+	var overlaps := {}
+	for army: Dictionary in _army_markers:
+		var cell: String = army["cell"]
+		var stack := int(overlaps.get(cell, 0))
+		overlaps[cell] = stack + 1
+		var offset := Vector2(0, 9) + Vector2((stack % 3) * 13, floori(stack / 3.0) * 11)
+		var tint: Color = SEAT_TINTS.get(army["seat"], KINGDOM_TINT)
+		_art.army_marker(_screen(_war_surface(cell)) + offset, tint)
 
 
 func _draw_deposits(cells: Array[Vector2i], ownership: Dictionary, cities: Dictionary) -> void:

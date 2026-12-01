@@ -20,6 +20,19 @@ func _init(canvas: CanvasItem) -> void:
 	_canvas = canvas
 
 
+func army_marker(base: Vector2, tint: Color) -> void:
+	_canvas.draw_circle(base + Vector2(0, 2), 10.0, Ui.HUD, true, -1.0, true)
+	_poly(base, [Vector2(-7, -7), Vector2(7, -7), Vector2(6, 2), Vector2(0, 7), Vector2(-6, 2)], tint)
+	_canvas.draw_line(base + Vector2(0, -4), base + Vector2(0, 3), Ui.INK, 1.5, true)
+	_canvas.draw_line(base + Vector2(-3, -1), base + Vector2(3, -1), Ui.INK, 1.5, true)
+
+
+func siege_marker(point: Vector2) -> void:
+	_canvas.draw_circle(point, 10.5, Ui.HUD, true, -1.0, true)
+	_canvas.draw_arc(point, 10.0, 0.0, TAU, 26, Ui.ALERT, 1.8, true)
+	_canvas.draw_texture_rect(Ui.image("expéditions"), Rect2(point - Vector2(7, 7), Vector2(14, 14)), false, Ui.ALERT)
+
+
 func deposit(point: Vector2, resource: String, owner: Color, zoom: float) -> float:
 	var controlled := owner.a > 0.0
 	var rare := ESSENCE_LIGHT.has(resource)
