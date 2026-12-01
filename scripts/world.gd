@@ -242,6 +242,9 @@ func forge_blocker(id: String) -> String:
 		return "Objet inconnu."
 	if id in _forged_items:
 		return "Cet objet est déjà forgé."
+	var research: String = spec.get("research", "")
+	if not research.is_empty() and research not in _acquired_technologies:
+		return "Recherche requise · " + TechCatalog.TECHNOLOGIES[research]["name"]
 	if not can_afford(spec["cost"]):
 		return "Ressources insuffisantes."
 	return ""

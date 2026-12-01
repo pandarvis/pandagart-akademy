@@ -3,6 +3,7 @@ extends SceneTree
 const World = preload("res://scripts/world.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Territory = preload("res://scripts/territory.gd")
+const Relics = preload("res://scripts/relic_catalog.gd")
 
 class TestHost extends Session:
 	var clock := 1_800_000_000
@@ -45,7 +46,9 @@ func _run() -> void:
 		return first.snapshot["jobs"].has("construction") and second.snapshot["jobs"].has("construction"))
 	_expect(first.snapshot["jobs"].get("construction", {}).get("id") == "academie", "La première cité lance son chantier")
 	_expect(second.snapshot["jobs"].get("construction", {}).get("id") == "futaie", "La seconde cité gère son propre chantier")
-	host._worlds[1].resources["ambre_de_lisiere"] = 4.0
+	for recipe: Dictionary in [Relics.ARTIFACTS["sceau_des_lanternes"], Relics.WEAPONS["prisme_ambre"]]:
+		for resource: String in recipe["cost"]:
+			host._worlds[1].resources[resource] += recipe["cost"][resource]
 	host._worlds[1].strategy_data["heroes"]["runes"] = true
 	await _city_order(first, "research", ["sylviculture"], true)
 	await _city_order(first, "forge", ["sceau_des_lanternes"], true)

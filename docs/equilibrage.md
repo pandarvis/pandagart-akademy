@@ -1,6 +1,6 @@
 # Équilibrage de la capitale
 
-La capitale est au maximum quand ses quinze bâtiments, académie comprise, sont au niveau 5. La cible est de 35 à 60 jours avec quatre visites courtes par jour et d’au moins 30 jours avec six visites. Le chronomètre part de la fondation.
+La capitale est au maximum quand ses quinze bâtiments, académie comprise, sont au niveau 5. La cible est de 35 à 60 jours avec quatre ou six visites courtes par jour, avec une capitale encore inachevée à J30. Le chronomètre part de la fondation.
 
 ## Courbe des chantiers
 
@@ -27,56 +27,72 @@ La réserve de production d’une cité augmente d’un facteur 1,6 à chaque ni
 | Cristaux | Académie, travaux urbains à partir du niveau 4 et recherches |
 | Vivres | Consommation des habitants, ravitaillement des bourgs, Signaux de lisière et Chartes des bourgs |
 | Fer | Pavois de scories, Cadence des batteries et modernisation des fortins |
-| Ambre, givre et foudre | Recherches propres à chaque essence, tours de guet avancées pour l’ambre et la foudre, fortins avancés pour le givre |
+| Ambre, givre et foudre | Armes, artefacts et recherches. L’ambre et la foudre servent aussi aux tours de guet avancées, le givre aux fortins avancés. |
 
-Les premières recherches restent rapides. Plusieurs recherches intermédiaires prennent une heure, et les projets avec essences les plus longs durent jusqu’à huit heures. Le fer et les essences viennent des gisements. Les embauches sur ces cases suivent les besoins de recherche. Les taux de gisement et la cadence de croissance de la population suffisent aux parcours mesurés. L’affectation aux fermes et à la serre passe en premier, avec une marge de vivres pour les blessés. Le bourg du Gué se spécialise en vivres, avec un ravitaillement si sa réserve se rapproche d’une journée d’autonomie.
+L’affectation aux fermes et à la serre passe en premier, avec une marge de vivres pour les blessés. Le bourg du Gué se spécialise en vivres, avec un ravitaillement si sa réserve se rapproche d’une journée d’autonomie.
 
 Sur la carte, les améliorations de niveau 3 et plus ajoutent de la pierre et des écus. Leur coût croît comme le carré du niveau en cours. Les fortins de niveau 4 et 5 utilisent du fer et le niveau 5 demande aussi 3 givres. Les tours de guet de niveau 4 et 5 demandent de l’ambre, avec 2 foudres au niveau 5.
 
 La pierre et le fer passent à des prix de référence de 6 et 8 écus, contre 5 et 6 auparavant. Les marchés continuent d’ajuster leurs prix au stock et à la production des cités bots.
 
+## Recherche et forge
+
+L’arbre passe de 12 à 20 recherches. Les 12 premières conservent leurs effets, leurs prérequis, leur prix et leur durée de 90 secondes à 8 heures. Une seule étude avance à la fois, même en l’absence du joueur. Les nouveaux rangs prolongent les deux branches. Le Serment des compagnies demande la Trempe des trois veines et les Ententes des gisements.
+
+| Branche | Recherche | Durée | Effet |
+|---|---|---:|---|
+| Économie | Ateliers de la vallée | 7 j | +5 % de bois |
+| Militaire | Rondes des cols | 8 j | +2 de défense aux tireurs |
+| Économie | Greniers de relais | 8 j | +6 % de vivres |
+| Militaire | Gardes des convois | 9 j | +2 de bouclier aux unités de ligne |
+| Économie | Alambics à contre-courant | 9 j | +8 % de cristaux |
+| Militaire | Trempe des trois veines | 15 j | +8 % de défense à la cavalerie et accès à la Cuirasse des trois veines |
+| Économie | Ententes des gisements | 17 j | +8 % de production pour les trois essences |
+| Militaire | Serment des compagnies | 20 j | +1 d’initiative et +5 % de défense aux unités de ligne, accès à l’Étendard des compagnies |
+
+Il y a quatre filons par essence, deux près de chaque capitale. Un poste produit 0,04 essence par heure et par point de qualité avant bonus. Sur un filon de qualité 2, un ouvrier extrait donc 1,92 unité par jour. Chaque filon propose autant de postes que sa qualité. Exploiter davantage de postes ou prendre un second filon accélère l’équipement et les recherches qui consomment les mêmes stocks.
+
+Le Prisme d’ambre demande 8 ambres. Le Sceau des Lanternes en demande 15 ainsi que 9 givres. La Cuirasse des trois veines et l’Étendard des compagnies utilisent les trois essences et des ressources de la capitale. Les deux recettes s’ouvrent à la fin de leur recherche respective. Chaque objet peut être forgé une fois par cité.
+
+Un héros formé porte un artefact à la fois et garde son équipement en campagne. Un artefact retiré revient aussitôt dans la réserve. L’armurerie affecte chaque arme à un seul type compatible parmi les unités recrutables de la cité. Les affectations et les technologies acquises sont prises en compte au départ d’une armée. Dans une expédition commune, les deux contingents combattent avec le contexte de l’armée de tête.
+
 ## Joueur simulé
 
 - Quatre visites à 8 h, 12 h 30, 19 h et 22 h. Le parcours à six visites joue à 8 h, 10 h 30, 13 h, 16 h, 19 h et 22 h. Les files tournent aussi pendant les dix heures sans visite la nuit.
 - La visite commence par les affectations de la main-d’œuvre. Elle lance ensuite le premier chantier urbain abordable parmi l’académie, les parcelles ouvertes et les améliorations. La priorité va aux bâtiments de niveau inférieur, avec la carrière et le marché en tête de ce groupe.
-- La ville rattache des cases proches, fonde le bourg du Gué et cherche le chemin libre le plus court vers le fer et les essences. Les deux centres continuent d’ouvrir et de développer des exploitations utiles quand leurs files sont libres. Les habitants libres renforcent en particulier les scieries et les carrières les plus riches.
-- Les études économiques passent avant les militaires quand elles peuvent être payées. Au marché, la ville comble un manque ponctuel sur un chantier ou vend un surplus. Aux Lanternes, une expédition mobilise six éclaireurs quand les cristaux peuvent servir et que la réserve de vivres permet d’accueillir les blessés.
+- La ville rattache des cases proches, fonde le bourg du Gué et cherche le chemin libre le plus court vers le fer et les essences. Elle exploite un gisement par ressource rare avec un ouvrier, en fonction des études et des recettes accessibles ou sur le point de l’être. Les deux centres développent des exploitations utiles quand leurs files sont libres. Les habitants libres renforcent en particulier les scieries et les carrières les plus riches.
+- Les études initiales abordables passent en premier, économie puis militaire. Pour les études avancées, le joueur suit l’ordre des rangs du catalogue dès que les prérequis sont acquis et attend d’avoir le budget de la prochaine étude. La visite lance au plus une étude et forge au plus un objet, avec le budget qui reste après le chantier prioritaire.
+- Le joueur vise d’abord le Prisme d’ambre pour ses arcanistes, puis le Sceau des Lanternes pour Flamme. Il continue avec l’Arc de brume des éclaireurs, l’Estoc du relais des gardes et les artefacts compatibles, selon leur prix et leur disponibilité. Flamme passe du Sceau à la Montre des passes, puis au Vitrail des serments, à la Cuirasse ou à l’Étendard lorsqu’ils sont disponibles. Le joueur attend le retour du héros avant de changer son artefact.
+- Au marché, la ville comble un manque ponctuel sur un chantier ou vend un surplus. Aux Lanternes, une expédition mobilise six éclaireurs quand les cristaux peuvent servir et que la réserve de vivres permet d’accueillir les blessés.
 
 L’audit relève l’état avant la visite du matin à J1, J7, J30, J60, J90 et J120. Il sonde aussi la disponibilité des actions utiles au moins une fois par heure et après les visites. Une nuit de dix heures sans jouer laisse tourner l’économie. L’attente mesurée porte sur la disponibilité d’une action pendant cette période. Les manques comptent les ressources sous le prix du chantier prioritaire à une visite où la file urbaine est libre. Les investissements comptabilisent les débits de la visite hors ventes et hors entretien courant de la population.
 
-L’académie donne accès aux technologies militaires et économiques, en plus de la cartographie runique. La forge dépense les essences des gisements. Chaque objet du catalogue peut être forgé une seule fois par cité. Un héros formé porte un artefact à la fois et garde son équipement en campagne. Un artefact retiré revient aussitôt dans la réserve. L’armurerie affecte chaque arme à un seul type compatible parmi les unités recrutables de la cité. Les affectations et les technologies acquises sont prises en compte au départ d’une armée. Dans une expédition commune, les deux contingents combattent avec le contexte de l’armée de tête. Les bâtiments au niveau 5 affichent « Niveau maximum ».
-
 ## Mesures
 
-La capitale atteint le maximum après **50 j 16 h 15 min à quatre visites** et **46 j 16 h 15 min à six visites**. Les deux parcours ont une attente observée d’au plus une heure entre des actions utiles, sur les 120 jours simulés. Le minimum de vivres observé à la capitale est de 24 unités à quatre visites et de 17,1 à six visites. Aucun habitant n’est parti et le bourg n’a connu aucune pénurie.
+Les temps sont écoulés depuis la fondation. Dans les deux parcours, l’attente observée entre deux actions utiles est d’au plus une heure. Le minimum de vivres à la capitale est de 24 unités à quatre visites et de 17,1 à six visites. Aucun habitant n’est parti et le bourg n’a connu aucune pénurie.
 
-Les valeurs doubles suivent l’ordre quatre puis six visites par jour. Les cases comprennent les centres et les exploitations. La population indiquée est celle de la capitale. Le bourg compte 26 habitants à chacun de ces relevés.
+| Jalon | 4 visites par jour | 6 visites par jour |
+|---|---:|---:|
+| Première arme, Prisme d’ambre | 12 j 11 h | 7 j |
+| Premier artefact, Sceau des Lanternes | 24 j 11 h | 23 j 2 h 30 |
+| Capitale au niveau maximum | 50 j 16 h 15 | 46 j 16 h 15 |
+| Cuirasse des trois veines | 75 j 11 h | 74 j |
+| Arbre complet et Étendard des compagnies | 112 j 11 h | 111 j |
 
-| Jour | Académie | Bâtiments niveau 5 | Habitants | Cases | Bourgs | Recherches | Vivres nets/h |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 30 | 5 | 5 / 8 | 98 / 104 | 61 / 81 | 1 | 12 | +60 / +66 |
-| 60 | 5 | 15 / 15 | 109 / 110 | 101 / 141 | 1 | 12 | +61 / +60 |
-| 90 | 5 | 15 / 15 | 109 / 110 | 141 / 201 | 1 | 12 | +61 / +60 |
-| 120 | 5 | 15 / 15 | 109 / 110 | 181 / 261 | 1 | 12 | +61 / +60 |
+Les valeurs doubles suivent l’ordre quatre puis six visites par jour. Le nombre d’objets regroupe les armes et les artefacts forgés depuis la fondation.
 
-Les stocks ci-dessous sont identiques aux quatre relevés. À partir de J60, les productions horaires brutes se stabilisent aussi dans les deux parcours.
+| Jour | Bâtiments niveau 5 | Recherches | Objets forgés | Ambre | Givre | Foudre |
+|---|---:|---:|---:|---:|---:|---:|
+| J1 | 0 | 4/20 (20 %) / 6/20 (30 %) | 0 | 0 | 0 | 0 |
+| J7 | 1 | 7/20 (35 %) | 0 | 5,8 / 8,2 | 0,8 / 5,1 | 4,6 / 7,5 |
+| J30 | 5 / 8 | 13/20 (65 %) | 3 | 5,5 / 8,2 | 22,8 / 25,7 | 3,4 / 6,0 |
+| J60 | 15 | 17/20 (85 %) | 6 | 28,2 / 17,8 | 32,4 / 17,3 | 30,0 / 18,6 |
+| J90 | 15 | 18/20 (90 %) | 7 | 18,2 / 18,2 | 24,0 / 24,2 | 20,1 / 20,0 |
+| J120 | 15 | 20/20 (100 %) | 8 | 0,3 / 0,0 | 0,4 / 0,7 | 0,3 / 0,9 |
 
-| Ressource | Stock, 4 / 6 visites | Production/h à J30, 4 / 6 visites | Production/h de J60 à J120, 4 / 6 visites |
-|---|---:|---:|---:|
-| Bois | 19 661 | 655,51 / 702,23 | 702,23 / 702,23 |
-| Pierre | 12 452 | 382,28 / 407,80 | 391,56 / 407,80 |
-| Herbes | 15 729 | 529,74 / 566,38 | 600,71 / 600,71 |
-| Cristaux | 3 933 | 76,09 / 86,77 | 93,01 / 93,01 |
-| Écus | 9 176 | 130,60 / 130,60 | 130,60 / 130,60 |
-| Vivres | 4 916 | 158 / 170 | 170 / 170 |
-| Fer | 35 / 2,5 | 0 / 0 | 0 / 0 |
-| Ambre | 0,3 / 1,7 | 0 / 0 | 0 / 0 |
-| Givre | 0,3 / 0,3 | 0 / 0 | 0 / 0 |
-| Foudre | 0,6 / 2,4 | 0 / 0 | 0 / 0 |
+Le relevé de J7 précède la forge du matin à six visites. À J30, les deux cités ont forgé le Prisme, le Sceau et l’Estoc. À J60, elles ont ajouté l’Arc, la Montre et le Vitrail. La Cuirasse et l’Étendard suivent après la fin des chantiers urbains.
 
-Les deux parcours ont investi 300 vivres, 125 unités de fer, 9 ambres, 11 givres et 15 foudres. À J30, les gisements rares sont au repos après la fin des études. Les manques sur le chantier prioritaire à quatre visites concernent les écus (11 visites), le bois (8), les cristaux (7), la pierre (6) et les herbes (3). Une même visite peut compter plusieurs manques. Le joueur peut avancer sur un autre bâtiment en attendant.
-
-Les ressources courantes peuvent être au plafond entre deux gros chantiers. Les chantiers territoriaux dépensent encore du bois, de la pierre et des écus après J60. Les cristaux restent au plafond sans nouvel investissement à J90 et J120 dans les deux parcours. Les herbes font de même à J120 dans le parcours à six visites.
+Chaque ressource finance au moins une action avant J60 et une autre après. Sur 120 jours, chaque parcours investit au total 4 600 vivres, 595 fers, 170 ambres, 168 givres et 159 foudres. Les stocks d’essences relevés restent sous un tiers du plafond de 105 unités de l’académie au niveau 5.
 
 ```text
 godot --headless --path . --script res://tools/economy_audit.gd

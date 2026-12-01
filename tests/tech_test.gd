@@ -65,7 +65,7 @@ func _test_technologies() -> void:
 			"economie":
 				_expect(not economy.is_empty() and military.is_empty(), "%s a des effets économiques" % id)
 				for effect in economy:
-					_expect(World.RESOURCE_NAMES.has(effect.get("resource")) and _is_number(effect.get("percent"))
+					_expect(resources.has(effect.get("resource")) and _is_number(effect.get("percent"))
 						and effect["percent"] > 0, "%s contient un effet économique valide" % id)
 			_:
 				_expect(false, "%s appartient à une branche connue" % id)
@@ -98,7 +98,11 @@ func _test_equipment_catalog() -> void:
 			var faction: String = item.get("faction", "")
 			_expect_named(item, id)
 			_expect(item["rarity"] in relic.RARITIES, "%s a une rareté connue" % id)
-			_expect(_valid_cost(item["cost"], tech.ESSENCES), "%s coûte uniquement des essences" % id)
+			var cost: Dictionary = item["cost"]
+			_expect(_valid_cost(cost, World.STARTING_RESOURCES.merged(tech.ESSENCES))
+				and cost.keys().any(func(resource: String) -> bool: return tech.ESSENCES.has(resource)),
+				"%s a un coût valide avec au moins une essence" % id)
+			_expect(not item.has("research") or tech.TECHNOLOGIES.has(item["research"]), "%s a un prérequis connu" % id)
 			_expect(faction.is_empty() or Catalog.FACTIONS.has(faction), "%s a une faction connue ou est libre" % id)
 			_expect(_valid_modifier(item["modifier"]), "%s a un modificateur d’armée valide" % id)
 			var modifier: Dictionary = item["modifier"]
