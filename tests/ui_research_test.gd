@@ -70,6 +70,10 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 	var banner := game.find_child("Forge_etendard_des_compagnies", true, false) as Control
 	_expect(banner != null and _find_label(banner, "Recherche requise · Serment des compagnies") != null,
 		"La forge affiche l’artefact avancé et son prérequis")
+	for id: String in ["clef_du_preau", "plaque_du_dernier_four", "fiole_jumelle", "cachet_des_rations", "lacet_des_depeches"]:
+		var card := game.find_child("Forge_" + id, true, false) as Control
+		_expect(card != null and _find_label(card, Relics.ARTIFACTS[id]["name"]) != null,
+			"La forge affiche la signature · " + id)
 	await _capture(screenshot_dir, "mobile-forge")
 	if seal != null:
 		_press(seal, "Forger")
@@ -80,6 +84,8 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 		"La forge alimente l’inventaire")
 	await _verify_academy_width(game, game.shell.options, game.shell.scroll)
 	_press(game, "Armurerie")
+	for id: String in ["veille_vitrail", "portier_du_four", "guide_du_relais"]:
+		_expect(game.find_child("Arme_" + id, true, false) != null, "Élite présente à l’armurerie · " + id)
 	_press(game, "Équiper Prisme d’ambre")
 	_expect(Strategy.combat_context(game.world, "")["weapons"].size() == 1, "L’armurerie équipe un type d’unité")
 	await _verify_academy_width(game, game.shell.options, game.shell.scroll)

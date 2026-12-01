@@ -8,6 +8,12 @@ boot_splash/show_image=false
 boot_splash/bg_color=Color(0.063, 0.106, 0.133, 1)
 config/icon="res://assets/pandagart.svg"
 
+[audio]
+buses/default_bus_layout="res://assets/audio/bus_layout.tres"
+
+[autoload]
+AudioDirector="*res://scripts/audio/audio_director.gd"
+
 [display]
 window/size/viewport_width=430
 window/size/viewport_height=932

@@ -17,6 +17,7 @@ const PORT := 24422
 const PROTOCOL := 7
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
+const PREVIOUS_SAVE := SAVE_FILE + ".previous"
 const SAVE_VERSION := 5
 const CONNECTION_FILE := "connexion-vallee.cfg"
 const OFFLINE_ORDER := "Vallée hors ligne, nouvel essai en cours."
@@ -27,6 +28,7 @@ const CARAVAN_CAPACITY := 100
 const CARAVAN_BASE_SECONDS := 68
 const CARAVAN_SECONDS_PER_HEX := 9
 const SAVE_ERROR := "Le serveur n’a pas pu enregistrer cet ordre."
+const ADVANCE_SAVE_ERROR := "La sauvegarde de la vallée est temporairement indisponible."
 
 var state := "idle"
 var message := ""
@@ -52,6 +54,8 @@ var _next_map_check := 0
 var _pending_finished := {}
 var _last_saved := 0
 var _save_path := ""
+var _primary_save_hash := ""
+var _recovery_notice := ""
 var _profile := {}
 var _profile_saved := false
 var _paused := false
@@ -109,6 +113,8 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 	if DirAccess.make_dir_recursive_absolute(folder) != OK or _advance_valley(now, true).is_empty():
 		peer.close()
 		return ERR_CANT_CREATE
+	if not _recovery_notice.is_empty():
+		push_warning(_recovery_notice)
 	_codes = codes
 	_hosting = true
 	_peer = peer
@@ -117,20 +123,53 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 
 
 func _load_state(folder: String, now: int) -> bool:
+	_primary_save_hash = ""
+	_recovery_notice = ""
+	var staged := _save_path + ".next"
+	var previous := folder.path_join(PREVIOUS_SAVE)
+	var has_save := false
+	for path: String in [_save_path, staged, previous]:
+		var is_file := FileAccess.file_exists(path)
+		if not is_file and not DirAccess.dir_exists_absolute(path):
+			continue
+		has_save = true
+		var contents := FileAccess.get_file_as_string(path) if is_file else ""
+		var parser := JSON.new()
+		if parser.parse(contents) != OK or not _restore_save(parser.data, folder, now):
+			push_warning("Vallée · sauvegarde illisible ou invalide : %s." % path.get_file())
+			continue
+		if path != _save_path:
+			_recovery_notice = "Sauvegarde de la vallée reprise depuis %s." % path.get_file()
+		# Protect the recovered staging file before the startup save reuses its name.
+		if path == staged and DirAccess.rename_absolute(path, _save_path) != OK:
+			push_warning("Vallée · impossible de rétablir %s." % path.get_file())
+			return false
+		if path != previous:
+			_primary_save_hash = contents.sha256_text()
+		return true
+	if has_save:
+		return false
+
+	_reset_saved_state()
+	for seat in [1, 2]:
+		var store := Store.new(folder.path_join("cite-%s" % seat))
+		var world: World = store.load_world(now, false)
+		if store.read_only:
+			return false
+		_worlds[seat] = world
+	territory_map = Territory.new_map(now, true)
+	return _migrate_outposts(TerritoryMigration.load_registry(folder), now)
+
+
+func _reset_saved_state() -> void:
 	_worlds.clear()
 	_caravans.clear()
+	territory_map = {}
 	_order_requests = {"1": {}, "2": {}}
-	if not FileAccess.file_exists(_save_path):
-		for seat in [1, 2]:
-			var store := Store.new(folder.path_join("cite-%s" % seat))
-			var world: World = store.load_world(now, false)
-			if store.read_only:
-				return false
-			_worlds[seat] = world
-		territory_map = Territory.new_map(now, true)
-		return _migrate_outposts(TerritoryMigration.load_registry(folder), now)
 
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(_save_path))
+
+func _restore_save(data: Variant, folder: String, now: int) -> bool:
+	_reset_saved_state()
 	if not data is Dictionary or not data.get("worlds") is Dictionary:
 		return false
 	var saved_version: Variant = data.get("version")
@@ -230,20 +269,47 @@ func _save_state(now: int) -> bool:
 	for seat in [1, 2]:
 		worlds[str(seat)] = _worlds[seat].snapshot()
 	# Stage the two cities, the map, the caravans and the order receipts together.
+	var contents := JSON.stringify({"version": SAVE_VERSION, "map": territory_map, "worlds": worlds,
+		"exchange": {"caravans": _caravans}, "requests": _order_requests}, "", false, true)
+	var next_hash := contents.sha256_text()
 	var staged := _save_path + ".next"
-	var file := FileAccess.open(staged, FileAccess.WRITE)
-	if file == null:
+	if not _write_save(staged, contents):
 		return false
-	file.store_string(JSON.stringify({"version": SAVE_VERSION, "map": territory_map, "worlds": worlds,
-		"exchange": {"caravans": _caravans}, "requests": _order_requests}, "", false, true))
-	file.flush()
-	var written := file.get_error() == OK
-	file.close()
-	if not written or DirAccess.rename_absolute(staged, _save_path) != OK:
+	if not _preserve_primary(next_hash) or DirAccess.rename_absolute(staged, _save_path) != OK:
 		DirAccess.remove_absolute(staged)
 		return false
+	_primary_save_hash = next_hash
 	_last_saved = now
 	return true
+
+
+func _preserve_primary(next_hash: String) -> bool:
+	if _primary_save_hash.is_empty() or _primary_save_hash == next_hash or not FileAccess.file_exists(_save_path):
+		return true
+	var contents := FileAccess.get_file_as_string(_save_path)
+	# Only rotate a generation this server has validated or successfully written.
+	if contents.sha256_text() != _primary_save_hash:
+		return true
+	var previous := _save_path.get_base_dir().path_join(PREVIOUS_SAVE)
+	var staged := previous + ".next"
+	if _write_save(staged, contents) and DirAccess.rename_absolute(staged, previous) == OK:
+		return true
+	if FileAccess.file_exists(staged):
+		DirAccess.remove_absolute(staged)
+	return false
+
+
+static func _write_save(path: String, contents: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return false
+	var written := file.store_string(contents)
+	file.flush()
+	written = written and file.get_error() == OK
+	file.close()
+	if not written:
+		DirAccess.remove_absolute(path)
+	return written
 
 
 func join(address: String, port: int, seat: int, code: String) -> void:
@@ -293,7 +359,6 @@ func _remember_connection() -> void:
 	if not _profile_saved:
 		if FileAccess.file_exists(staged):
 			DirAccess.remove_absolute(staged)
-		message = "Les réglages de la vallée n’ont pas pu être mémorisés."
 
 
 func _connect() -> void:
@@ -670,16 +735,20 @@ func _advance(seat: int) -> Dictionary:
 
 func _advance_valley(now: int, starting := false) -> Dictionary:
 	var due := _caravans.filter(func(caravan: Dictionary) -> bool: return caravan["due_at"] <= now)
-	if due.is_empty() and not starting and not WarMap.has_activity(territory_map) and Bots.next_tick(territory_map) > now:
-		var ordinary := _advance_cities(now)
-		if now - _last_saved >= 15 or not ordinary[1]["finished"].is_empty() or not ordinary[2]["finished"].is_empty():
-			_save_state(now)
-		return ordinary
-
-	# Les arrivées et les campagnes partagent la sauvegarde des deux cités.
+	# Keep both cities and the shared map at the checkpoint if the write fails.
 	var previous := {1: _worlds[1].snapshot(), 2: _worlds[2].snapshot()}
 	var previous_map := territory_map.duplicate(true)
 	var pending := _caravans.duplicate()
+	var reports := _advance_cities(now) if due.is_empty() else _advance_arrivals(now, due, previous)
+	var completed: bool = not reports[1]["finished"].is_empty() or not reports[2]["finished"].is_empty()
+	if (starting or not due.is_empty() or completed or now - _last_saved >= 15) and not _save_state(now):
+		_caravans = pending
+		_restore_checkpoint(previous, previous_map)
+		return {}
+	return reports
+
+
+func _advance_arrivals(now: int, due: Array, previous: Dictionary) -> Dictionary:
 	var reports := {1: _empty_report(), 2: _empty_report()}
 	var at := 0
 	due.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["due_at"] < b["due_at"])
@@ -692,11 +761,6 @@ func _advance_valley(now: int, starting := false) -> Dictionary:
 		_caravans.erase(caravan)
 	if at < now:
 		_merge_reports(reports, _advance_cities(now))
-	var completed: bool = not reports[1]["finished"].is_empty() or not reports[2]["finished"].is_empty()
-	if (starting or not due.is_empty() or completed or now - _last_saved >= 15) and not _save_state(now):
-		_caravans = pending
-		_restore_checkpoint(previous, previous_map)
-		return {}
 	for player in [1, 2]:
 		var world: World = _worlds[player]
 		for resource in world.resources:
@@ -770,7 +834,15 @@ func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void
 	var map_view := territory_map.duplicate()
 	map_view.erase("wars")
 	map_view.erase("next_war_id")
-	_deliver.rpc_id(sender, data, summary, map_view, _empty_report() if report.is_empty() else report, result)
+	var reply := _empty_report() if report.is_empty() else report
+	var notices := PackedStringArray()
+	if not _recovery_notice.is_empty():
+		notices.append(_recovery_notice)
+	if report.is_empty():
+		notices.append(ADVANCE_SAVE_ERROR)
+	if not notices.is_empty():
+		reply["notice"] = "\n".join(notices)
+	_deliver.rpc_id(sender, data, summary, map_view, reply, result)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -793,8 +865,17 @@ func _deliver(data: Dictionary, other: Dictionary, atlas: Dictionary, report: Di
 	_retry_index = 0
 	var response := {"order": result, "report": report}
 	updated.emit(response)
-	if connected_now and state == "connected":
+	if state != "connected":
+		return
+	if connected_now:
 		_remember_connection()
+	var note: String = report.get("notice", "")
+	if not _profile_saved and not connection_path.is_empty() and not _profile.is_empty():
+		if not note.is_empty():
+			note += "\n"
+		note += "Les réglages de la vallée n’ont pas pu être mémorisés."
+	if connected_now or message != note:
+		message = note
 		status_changed.emit()
 
 

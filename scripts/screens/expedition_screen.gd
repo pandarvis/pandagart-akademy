@@ -51,15 +51,13 @@ func add_battle_entry(site: String) -> void:
 	parent.add_child(Ui.rule())
 	parent.add_child(Ui.label("Votre armée", 27, Ui.TEXT, true))
 	context.heroes.add_hero_choice(parent, "Choisir un héros" if hero.is_empty() else "Changer de héros", true)
-	var selection := Strategy.army(world)
-	for id in selection:
-		if int(selection[id]) > 0:
-			var maximum := int(selection[id])
-			selection[id] = mini(int(_deployment.get(id, maximum)), maximum)
-			_deployment_row(parent, selection, id, maximum)
+	var selection := {}
+	var available := Strategy.garrison(world)
+	for id: String in available:
+		_deployment_row(parent, selection, id, available[id])
 	var blocker := func() -> String:
 		var message := Strategy.battle_blocker(game_world, site)
-		if message.is_empty() and not selection.values().any(func(count: int) -> bool: return count > 0):
+		if message.is_empty() and selection.is_empty():
 			return "Choisissez au moins une unité."
 		return message
 	context.shell.priced_action(parent, "Engager le combat", world.expedition_cost(site), 0,
@@ -85,15 +83,18 @@ func _deployment_row(parent: Container, selection: Dictionary, id: String, maxim
 	more.accessibility_name = "Ajouter une unité · " + title.text
 	row.add_child(more)
 	var adjust := func(change: int) -> void:
-		var chosen := clampi(int(selection[id]) + change, 0, maximum)
-		selection[id] = chosen
-		_deployment[id] = chosen
+		var previous := mini(int(_deployment.get(id, maximum)), maximum)
+		var chosen := clampi(previous + change, 0, maximum)
+		if chosen > 0:
+			selection[id] = chosen
+		else:
+			selection.erase(id)
 		count.text = "%s / %s" % [chosen, maximum]
 		less.disabled = chosen == 0
 		more.disabled = chosen == maximum
-		context.shell.refresh_live()
+		if change != 0:
+			_deployment[id] = chosen
+			context.shell.refresh_live()
 	less.pressed.connect(adjust.bind(-1))
 	more.pressed.connect(adjust.bind(1))
-	count.text = "%s / %s" % [selection[id], maximum]
-	less.disabled = selection[id] == 0
-	more.disabled = selection[id] == maximum
+	adjust.call(0)

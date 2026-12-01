@@ -13,6 +13,7 @@ var failures := 0
 
 func _initialize() -> void:
 	_check_expedition()
+	_check_invalid_army_rows()
 	_check_catch_up()
 	_check_casualties()
 	_check_reinforcements()
@@ -64,6 +65,17 @@ func _check_expedition() -> void:
 	_expect(battle.get("report", {}).get("winner") == "attacker" and not battle["log"].is_empty(),
 		"Une bataille terminée expose un bilan et les dernières frappes")
 	_expect(Actions.perform(city, "select_hero", ["runes"])["ok"], "Un autre héros peut diriger la prochaine expédition")
+
+
+func _check_invalid_army_rows() -> void:
+	for count in [0, -1, 0.5, "1"]:
+		var city := _city({"garde": 1, "eclaireur": 1})
+		var herbs: float = city.resources["herbes"]
+		var order := Actions.perform(city, "start_battle", ["foret", {"garde": 1, "eclaireur": count}])
+		_expect(not order["ok"] and not str(order.get("message", "")).is_empty(),
+			"Une ligne d’effectif invalide bloque la bataille et explique le refus · %s" % count)
+		_expect(_battle(city).is_empty() and city.resources["herbes"] == herbs and Strategy.army(city)["garde"] == 1,
+			"Une ligne d’effectif invalide ne réserve ni unités ni provisions")
 
 
 func _check_catch_up() -> void:

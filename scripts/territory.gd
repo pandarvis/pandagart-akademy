@@ -92,10 +92,12 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 			return false
 		if not settlement.get("name") is String or not SPECIALTIES.has(settlement.get("specialty")):
 			return false
-		if not World.valid_number(settlement.get("population")) or settlement["population"] < 0 \
-				or floorf(settlement["population"]) != settlement["population"] \
-				or not World.valid_number(settlement.get("food")) or settlement["food"] < 0.0 \
-				or settlement["food"] > World.MAX_SAVED_STOCK or not settlement.get("hungry", false) is bool:
+		var population: Variant = settlement.get("population")
+		var food: Variant = settlement.get("food")
+		if not World.valid_number(population) or population < 0 or floorf(population) != population \
+				or not World.valid_number(food) or food < 0.0 or food > World.MAX_SAVED_STOCK \
+				or not settlement.get("hungry", false) is bool:
+			push_warning("Carte territoriale · effectifs ou réserves invalides pour %s." % city_id)
 			return false
 	for id in atlas["tiles"]:
 		var plot: Variant = atlas["tiles"][id]

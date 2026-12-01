@@ -34,6 +34,11 @@ const UNITS := {
 		"description": "Cet esprit des Lanternes guide les voyageurs avant de charger, ramure éclairée.",
 		"stats": {"attack": 16, "defense": 11, "shield": 2, "hp": 31, "morale": 85, "initiative": 22, "efficiency": 7},
 	},
+	"veille_vitrail": {
+		"faction": "aube", "name": "Veilleur du vitrail", "role": "mage", "tags": ["magique"],
+		"description": "Les veilleurs tirent de leurs panneaux de verre une lumière assez solide pour tenir la porte du collège.",
+		"stats": {"attack": 23, "defense": 16, "shield": 6, "hp": 36, "morale": 95, "initiative": 13, "efficiency": 10},
+	},
 	"legionnaire_cendres": {
 		"faction": "cendres", "name": "Légionnaire de Cendrecime", "role": "ligne", "tags": [],
 		"description": "Avance derrière un pavois de fer noir dont les rivets sont encore rouges.",
@@ -53,6 +58,11 @@ const UNITS := {
 		"faction": "cendres", "name": "Molosse des scories", "role": "creature", "tags": ["magique"],
 		"description": "Court avec son collier de forge brisé. Ses empreintes fument sur la pierre froide.",
 		"stats": {"attack": 19, "defense": 10, "shield": 1, "hp": 33, "morale": 75, "initiative": 21, "efficiency": 14},
+	},
+	"portier_du_four": {
+		"faction": "cendres", "name": "Portier du four", "role": "ligne", "tags": [],
+		"description": "Les portiers s’abritent derrière des battants de four montés sur un harnais de levage.",
+		"stats": {"attack": 17, "defense": 22, "shield": 9, "hp": 44, "morale": 90, "initiative": 8, "efficiency": 11},
 	},
 	"fusilier": {
 		"faction": "humains", "name": "Fusilier de ligne", "role": "ligne", "tags": [],
@@ -74,6 +84,11 @@ const UNITS := {
 		"description": "Sert une pièce de campagne avec un avant-train qui alourdit ses déplacements.",
 		"stats": {"attack": 24, "defense": 6, "shield": 0, "hp": 25, "morale": 85, "initiative": 6, "efficiency": 18},
 	},
+	"guide_du_relais": {
+		"faction": "humains", "name": "Guide du relais", "role": "tireur", "tags": [],
+		"description": "Choisis parmi les courriers de nuit, ces guides couvrent les courbes de la route depuis les bornes de poste.",
+		"stats": {"attack": 21, "defense": 12, "shield": 2, "hp": 30, "morale": 95, "initiative": 23, "efficiency": 14},
+	},
 }
 
 # Une jauge pleine rend l’active disponible. Son usage vide sa jauge, puis la
@@ -82,6 +97,7 @@ const UNITS := {
 const HEROES := {
 	"flamme": {
 		"faction": "aube", "name": "Maëlys Braisevive", "role": "Assaut",
+		"alignment": "héroïque", "origin": "mage",
 		"active": {
 			"name": "Brasier", "description": "Concentre ses flammes en une frappe qui ouvre une brèche.",
 			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
@@ -102,6 +118,7 @@ const HEROES := {
 	},
 	"runes": {
 		"faction": "aube", "name": "Orren Scriptorune", "role": "Barrière",
+		"alignment": "héroïque", "origin": "mage",
 		"active": {
 			"name": "Rempart runique", "description": "Trace devant ses alliés une barrière qui tient jusqu’à épuisement.",
 			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
@@ -122,6 +139,7 @@ const HEROES := {
 	},
 	"vie": {
 		"faction": "aube", "name": "Liora Sèveclaire", "role": "Soin",
+		"alignment": "héroïque", "origin": "mage",
 		"active": {
 			"name": "Sève vive", "description": "Rend des forces aux alliés par un réseau de racines lumineuses.",
 			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
@@ -140,8 +158,30 @@ const HEROES := {
 			"quote": "Respire à mon rythme. Les racines viendront jusqu’à toi.",
 		},
 	},
+	"agathe": {
+		"faction": "aube", "name": "Agathe Cléclose", "role": "Discipline",
+		"alignment": "méchant", "origin": "humain",
+		"active": {
+			"name": "Tour de clef", "description": "Abat la grille du préau entre les deux lignes et coupe la riposte.",
+			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
+			"effect": {"kind": "interrupt_retaliation", "target": "enemy"},
+		},
+		"passives": [
+			{"name": "Consigne du seuil", "conditions": {"role": "ligne"}, "flat": {"defense": 3}},
+		],
+		"chara_design": {
+			"silhouette": "À soixante-huit ans, la préfète a le dos court et la nuque très droite. Sa cape en cloche lui donne la largeur d’une porte de dortoir.",
+			"outfit": "Laine de drap vert bouteille, camail plissé à petits tuyaux et coiffe de lin amidonné. Un ruban de velours retient le trousseau contre sa poitrine pour qu’il ne tinte jamais.",
+			"palette": "Vert de buis et lin crème. Le laiton poli par le pouce tranche sur les ombres bleues du drap.",
+			"posture": "Écoute de trois quarts, paupières basses. Son index passe dans l’anneau des clefs pendant que le pouce choisit un panneton au toucher.",
+			"features": "Nez busqué, plis en éventail à la tempe et petit grain de beauté sous la bouche. La plus grande clef a trois dents inégales, limées par ses soins.",
+			"personality": "Née sans magie au-dessus de la loge, elle connaît chaque serrure de l’école. Elle a fait murer la sonnette du cachot pour pouvoir y oublier les élèves qui la contredisent.",
+			"quote": "On vous entendait jusque dans la cour. Ici, vous pourrez crier.",
+		},
+	},
 	"givre": {
 		"faction": "cendres", "name": "Nérée Gelargent", "role": "Contrôle",
+		"alignment": "méchant", "origin": "mage",
 		"active": {
 			"name": "Gel soudain", "description": "Fige l’ennemi pour interrompre sa riposte.",
 			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
@@ -162,6 +202,7 @@ const HEROES := {
 	},
 	"ombre": {
 		"faction": "cendres", "name": "Sélène Pasdombre", "role": "Précision",
+		"alignment": "ambigu", "origin": "mage",
 		"active": {
 			"name": "Frappe précise", "description": "Exploite une jointure et traverse la protection de la cible.",
 			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
@@ -180,8 +221,51 @@ const HEROES := {
 			"quote": "J’ai repéré la jointure. Fais-le se tourner.",
 		},
 	},
+	"silve": {
+		"faction": "cendres", "name": "Silve Contrepoids", "role": "Porte-pavois",
+		"alignment": "héroïque", "origin": "humain",
+		"active": {
+			"name": "Mise en appui", "description": "Cale son grand pavois pour abriter les premiers rangs.",
+			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
+			"effect": {"kind": "barrier", "target": "allies", "amount": 15},
+		},
+		"passives": [
+			{"name": "Dos au pavois", "conditions": {"role": "ligne"}, "flat": {"shield": 2}},
+		],
+		"chara_design": {
+			"silhouette": "Ancien porteur de four de cinquante ans, torse large et cou rentré. Son pavois voûté lui arrive à l’oreille, comme un second dos.",
+			"outfit": "Un bourrelet de laine protège son crâne ras. Sur sa cotte prune, des épaulières matelassées portent la marque des sangles de levage.",
+			"palette": "Prune de mûre et fer bleui, parements lie-de-vin. L’anse de laiton du bouclier a pris la couleur du miel là où la main la frotte.",
+			"posture": "Prend tout le poids sur une épaule. La main libre reste à plat sur le bord du pavois pour sentir les chocs à travers le métal.",
+			"features": "Arête du nez cassée, barbe poivre et sel en fer à cheval. Une plaque de four rivetée, cabossée en croissant, lui sert encore de bouclier.",
+			"personality": "Sans le moindre don, il s’est engagé au Pacte pour accompagner les apprentis de la fonderie. Il siffle l’air de la pause quand un novice a peur de sortir de son abri.",
+			"quote": "Si tu vois mes bottes, tu es encore à couvert.",
+		},
+	},
+	"izel": {
+		"faction": "cendres", "name": "Izel Lieverre", "role": "Maîtresse des potions",
+		"alignment": "ambigu", "origin": "mage",
+		"active": {
+			"name": "Goutte double", "description": "Sa liqueur de greffe referme les plaies de la troupe.",
+			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
+			"effect": {"kind": "heal", "target": "allies", "amount": 14},
+		},
+		"passives": [
+			{"name": "Peau de lie", "conditions": {}, "flat": {"defense": 3}},
+		],
+		"chara_design": {
+			"silhouette": "À peine sortie du rang des élèves, elle est longue et osseuse. Ses cheveux noirs dessinent un croissant au-dessus d’un col aussi raide qu’un cornet de laboratoire.",
+			"outfit": "Robe d’étude aubergine à manches pagode, plastron de toile lavée à la cendre. Les plis intérieurs dissimulent les poches où refroidissent ses éprouvettes.",
+			"palette": "Violet d’encre, blanc de cendre et peau cuivrée. Un vert de céleri presque jaune traverse les deux ventres de la fiole.",
+			"posture": "Tête inclinée vers le ménisque, elle porte la fiole devant son œil. Le petit doigt écarté sert de contrepoids aux autres doigts.",
+			"features": "Une mèche blanche suit sa raie en arc. Sa fiole jumelle tient deux liquides séparés jusqu’au dernier renversement du poignet.",
+			"personality": "Elle goûte toutes ses préparations avant de les distribuer, mais omet volontiers de dire quels souvenirs lui confient ensuite les fiévreux.",
+			"quote": "Bois le côté clair. Garde le rêve pour moi.",
+		},
+	},
 	"constance": {
 		"faction": "humains", "name": "Constance Delorme", "role": "Commandement",
+		"alignment": "héroïque", "origin": "humain",
 		"active": {
 			"name": "Ralliement au fanion", "description": "Rassemble le régiment autour du fanion et lui rend du moral.",
 			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
@@ -202,6 +286,7 @@ const HEROES := {
 	},
 	"bastien": {
 		"faction": "humains", "name": "Bastien Rivet", "role": "Artillerie",
+		"alignment": "héroïque", "origin": "humain",
 		"active": {
 			"name": "Salve réglée", "description": "Fait tirer la batterie sur une cible repérée depuis son poste d’observation.",
 			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
@@ -218,6 +303,48 @@ const HEROES := {
 			"features": "Une oreille encochée, visière tordue et montre à gousset fendue qu’il remonte avec une clef d’atelier.",
 			"personality": "Ancien contremaître, il enseigne volontiers aux plus jeunes. Passe après tout le monde au repas pour s’assurer qu’aucun servant ne manque.",
 			"quote": "Je l’ai en vue. Attendez mon signal.",
+		},
+	},
+	"aubin": {
+		"faction": "humains", "name": "Aubin Taillepart", "role": "Intendance",
+		"alignment": "méchant", "origin": "humain",
+		"active": {
+			"name": "Part du prévôt", "description": "Fait avancer la ligne par une distribution de rations sous son sceau.",
+			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
+			"effect": {"kind": "restore_morale", "target": "allies", "amount": 16},
+		},
+		"passives": [
+			{"name": "Poids de la taxe", "conditions": {}, "flat": {"attack": 2}},
+		],
+		"chara_design": {
+			"silhouette": "Très grand, sec comme un compas, il semble encore gagner une tête sous son chapeau tuyau. Le livre pressé contre sa poitrine lui donne un flanc carré.",
+			"outfit": "Redingote de drap tabac, gilet rayé, haut col de papier et gants beurre frais. Une chaînette courte relie son cachet au dernier bouton de son gilet.",
+			"palette": "Bruns de tabac et noir d’encre. Le col blanc découpe le profil. Une tache de cire vermillon arrête le regard au coin du registre.",
+			"posture": "De profil devant la file de rationnement, il tient son livre à la verticale et suspend le cachet juste au-dessus du papier.",
+			"features": "Favoris en pattes de lièvre, oreille décollée, feutre haut à bord plat. Le cachet de cuivre imprime sur chaque reçu un épi coupé en deux.",
+			"personality": "Cet intendant sans magie fait disparaître une mesure de grain par sac au nom des Royaumes. Il facture même aux veuves le papier de leur demande de secours.",
+			"quote": "Le reçu est gratuit. C’est la signature qui se paie.",
+		},
+	},
+	"ysee": {
+		"faction": "humains", "name": "Ysée Courteplume", "role": "Liaison nocturne",
+		"alignment": "héroïque", "origin": "humain",
+		"active": {
+			"name": "Passe de nuit", "description": "Au rappel de sa chouette, les tireurs contournent les boucliers adverses.",
+			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
+			"effect": {"kind": "piercing_strike", "target": "enemy", "shield_bypass_percent": 75},
+		},
+		"passives": [
+			{"name": "Relais d’affût", "conditions": {"role": "tireur"}, "flat": {"initiative": 3}},
+		],
+		"chara_design": {
+			"silhouette": "Petite postière aux bras ronds, le menton haut pour voir par-dessus sa chouette. Une casquette molle descend en oblique sur ses boucles rousses.",
+			"outfit": "Paletot de velours côtelé, foulard à carreaux et manchette de fauconnière cousue dans un vieux sac postal. La poche à dépêches ferme par un bouton de corne.",
+			"palette": "Ocre de poste, indigo délavé et brun roux. Le disque facial ivoire de la chouette reprend la lumière du foulard.",
+			"posture": "Avant-bras levé en perchoir, l’autre main abritant les serres. Ses yeux suivent le regard de l’oiseau avant de se porter sur le chemin.",
+			"features": "Joues semées de rousseur, visière en croissant et petite chouette à face de cœur. Un tube à messages pend au lacet de cuir.",
+			"personality": "Sans pouvoirs, elle assure la malle entre les gares des Royaumes et les volières des écoles. Elle porte les lettres des renvoyés aussi soigneusement que les plis des recteurs.",
+			"quote": "Deux coups de bec pour le courrier. Trois si tu veux rentrer.",
 		},
 	},
 }

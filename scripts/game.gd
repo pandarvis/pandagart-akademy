@@ -12,6 +12,7 @@ const Territory = preload("res://scripts/territory.gd")
 const GameValley = preload("res://scripts/game_valley.gd")
 const BotChronicle = preload("res://scripts/bot_chronicle.gd")
 const AUTOSAVE_INTERVAL_MSEC := 15_000
+const Audio = preload("res://scripts/audio/audio_director.gd")
 
 
 var save_folder := "user://"
@@ -46,6 +47,9 @@ var _order_failed := false
 var _ally_summary: Dictionary = {}
 var _remote_territory: Dictionary = {}
 var _remote_snapshot_tick := 0
+@onready var audio: Audio = get_node("/root/AudioDirector")
+var _audio_detail := ""
+var _remote_audio_order: Array = []
 
 var shell := preload("res://scripts/interface_shell.gd").new()
 var city := preload("res://scripts/screens/city_screen.gd").new()
@@ -144,6 +148,7 @@ func _process(delta: float) -> void:
 
 func _note_completion(report: Dictionary) -> void:
 	var finished: Array = report["finished"]
+	audio.completions(finished)
 	for index in range(finished.size() - 1, -1, -1):
 		var event: Dictionary = finished[index]
 		if event.get("category") == BotChronicle.BOT_EVENT:
@@ -183,15 +188,19 @@ func _notification(what: int) -> void:
 
 
 func _catch_up() -> void:
-	var report := _advance_world(_timestamp())
+	var report := _advance_world(_timestamp(), false)
 	report["finished"] = report["finished"].filter(func(event: Dictionary) -> bool: return event["category"] != BotChronicle.BOT_EVENT)
 	if report["seconds"] >= 30 or not report["finished"].is_empty() or not report["rivals"].is_empty():
 		absence = report
 		_recap_read = false
 
 
-func _advance_world(timestamp: int) -> Dictionary:
-	return BotChronicle.advance(Territory.map_state(world), {"1": world}, timestamp)["1"]
+func _advance_world(timestamp: int, audible := true) -> Dictionary:
+	var population_before := world.population
+	var report: Dictionary = BotChronicle.advance(Territory.map_state(world), {"1": world}, timestamp)["1"]
+	if audible and world.population > population_before:
+		audio.play_effect("habitant")
+	return report
 
 
 func _save() -> void:
@@ -267,6 +276,7 @@ func _start_valley_server() -> void:
 func _leave_valley() -> void:
 	tutorial.clear_pending()
 	_valley.leave()
+	_remote_audio_order.clear()
 	_valley_reconnecting = false
 	_remote_order_pending = false
 	caravan.reset()
@@ -304,6 +314,7 @@ func _valley_status_changed() -> void:
 			caravan.connection_lost()
 			if _remote_order_pending:
 				_remote_order_pending = false
+				_remote_audio_order.clear()
 				campaigns.order_pending = false
 				_order_failed = true
 				_feedback = "Ordre non confirmé. Vérifiez le dernier état reçu après la reconnexion."
@@ -345,6 +356,7 @@ func _receive_valley(response: Dictionary) -> void:
 	redraw = redraw or previous_strategy != incoming_strategy or previous_battle.is_empty() != incoming_battle.is_empty() \
 		or previous_battle.has("report") != incoming_battle.has("report")
 	var target := World.new(_timestamp()) if first else world
+	var population_before := target.population
 	var previous_chronicle := world.chronicle.duplicate()
 	if not target.restore(data):
 		_valley.fail("La vallée a envoyé une sauvegarde illisible.")
@@ -378,6 +390,8 @@ func _receive_valley(response: Dictionary) -> void:
 		map.camera_state = Vector3.ZERO
 	else:
 		caravan.note_arrivals(previous_chronicle)
+		if target.population > population_before:
+			audio.play_effect("habitant")
 		tutorial.receive_reply(result, caravan_result)
 		_note_completion(response["report"])
 		var followed_caravan := caravan_result and caravan.finish_order(result)
@@ -389,6 +403,8 @@ func _receive_valley(response: Dictionary) -> void:
 			_feedback = result.get("message", "Cet ordre n’est plus disponible." if _order_failed else _remote_feedback)
 			settlement.finish_rename(not _order_failed)
 		if not caravan_result and not result.is_empty():
+			audio.order_result(_remote_audio_order, result)
+			_remote_audio_order.clear()
 			_remote_order_pending = false
 		if redraw:
 			render(not followed_caravan and not followed_war)
@@ -513,8 +529,53 @@ func render(keep_scroll: bool) -> void:
 		shell.sheet_context = context
 	shell.sync_navigation()
 	heroes.refresh_hero_gallery()
+	_sync_audio(settlement_id)
 	shell.refresh_live()
 	tutorial.refresh()
+
+
+func _sync_audio(settlement_id: String) -> void:
+	var detail := shell.detail_key() if shell.sheet.visible else settlement_id
+	audio.sheet_changed(_audio_detail, detail)
+	_audio_detail = detail
+	match view:
+		"territoires":
+			if valley_screen.opened or caravan.opened:
+				audio.set_scene("vallee", "oiseaux")
+			else:
+				audio.set_scene("carte", "vent")
+		"expéditions":
+			var war: Dictionary = campaigns.wars.get(campaigns.selected_campaign, {})
+			if campaigns.opened and not war.is_empty():
+				var verdict := audio.siege_verdict(war)
+				if not verdict.is_empty():
+					audio.set_scene(verdict)
+				elif war.get("status") == "besieging" or campaigns.siege_battle_open:
+					audio.set_scene("siege", "vent")
+				else:
+					audio.set_scene("carte", "vent")
+			elif not campaigns.opened and battle.has_battle():
+				var encounter := Strategy.battle(world)
+				if encounter.has("report"):
+					var winner: String = encounter["report"]["winner"]
+					audio.set_scene({"attacker": "victoire", "defender": "defaite"}.get(winner, "carte"))
+				else:
+					audio.set_scene("bataille")
+			else:
+				audio.set_scene("carte", "vent")
+		"cité":
+			if city.inspecting and city.selected_site == "academie" and _resource_open.is_empty():
+				var theme_id := "recherche" if city.academy_mode in ["technologies", "recherche"] else "academie"
+				audio.set_scene(theme_id, "feu" if city.academy_mode == "forge" else "")
+			else:
+				audio.set_scene("cite", "ville")
+		_:
+			audio.set_scene("cite", "ville")
+
+
+func _exit_tree() -> void:
+	if _built and is_instance_valid(audio):
+		audio.end_session()
 
 
 func territory_map() -> Dictionary:
@@ -541,6 +602,7 @@ func submit_order(order: Array, feedback := "") -> void:
 		if _valley.send_order(order[0], order.slice(1)):
 			tutorial.pending = order.duplicate(true)
 			_remote_order_pending = true
+			_remote_audio_order = order.duplicate()
 			campaigns.order_pending = war_order
 			if rename:
 				settlement.wait_for_rename()
@@ -559,6 +621,7 @@ func submit_order(order: Array, feedback := "") -> void:
 	var report := _advance_world(_timestamp())
 	_note_completion(report)
 	var result := Territory.perform(world, order.slice(1)) if territorial_order else Actions.perform(world, order[0], order.slice(1))
+	audio.order_result(order, result)
 	var followed_war := false
 	if war_order:
 		campaigns.sync_solo()

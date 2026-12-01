@@ -19,6 +19,9 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	await _check_save_generations()
+	await _check_invalid_bourgs()
+	await _check_completion_write_failure()
 	await _check_legacy_save("embedded")
 	await _check_legacy_save("standalone")
 	await _check_legacy_save("external")
@@ -101,6 +104,159 @@ func _run() -> void:
 	if failures == 0:
 		print("OK — deux clients, deux cités, contrôle des accès et reprise côté serveur")
 	quit(failures)
+
+
+func _check_save_generations() -> void:
+	var folder := "user://valley-generations-test-%s" % Time.get_ticks_usec()
+	var path := folder.path_join(Session.SAVE_FILE)
+	var staged := path + ".next"
+	var port := 32000 + randi_range(0, 9000)
+	var host := TestHost.new()
+	root.add_child(host)
+	_expect(host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"]) == OK,
+		"B02 · la première génération est créée")
+	var clock := host.clock
+	host.free()
+	var main: Dictionary = _read_save(path)
+	if main.is_empty():
+		_remove_save(folder)
+		return
+	var next := main.duplicate(true)
+	next["worlds"]["1"]["levels"]["academie"] = 2
+	next["worlds"]["2"]["levels"]["academie"] = 3
+
+	FileAccess.open(staged, FileAccess.WRITE).store_string("{")
+	await _check_recovered_valley(folder, port, clock, [1, 1], "")
+	_write_json(staged, next)
+	FileAccess.open(path, FileAccess.WRITE).store_string("{")
+	await _check_recovered_valley(folder, port, clock, [2, 3], ".next")
+
+	host = TestHost.new()
+	root.add_child(host)
+	var started := host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"])
+	_expect(started == OK, "B02 · la génération reprise est à nouveau lisible dans le principal")
+	if started == OK:
+		host._worlds[1].levels["academie"] = 3
+		host._worlds[2].levels["academie"] = 4
+		_expect(host._save_state(clock), "B02 · une nouvelle écriture conserve la génération précédente")
+	host.free()
+	if started == OK:
+		FileAccess.open(path, FileAccess.WRITE).store_string("{")
+		FileAccess.open(staged, FileAccess.WRITE).store_string("{")
+		await _check_recovered_valley(folder, port, clock, [2, 3], ".previous")
+		await _check_recovered_valley(folder, port, clock, [2, 3], "")
+	_remove_save(folder)
+
+
+func _check_invalid_bourgs() -> void:
+	var folder := "user://valley-invalid-bourg-test-%s" % Time.get_ticks_usec()
+	var path := folder.path_join(Session.SAVE_FILE)
+	var port := 32000 + randi_range(0, 9000)
+	var clock := 1_800_000_000
+	var atlas := Territory.new_map(clock, true)
+	atlas["cities"]["2:1"] = {"seat": "2", "name": "Bourg Lunaire",
+		"population": 12, "food": 150.5, "specialty": "equilibre"}
+	atlas["tiles"]["2:1"] = {"city": "2:1", "building": "prevot", "level": 1}
+	var healthy := {"version": 2, "map": atlas, "worlds": {
+		"1": World.new(clock).snapshot(), "2": World.new(clock).snapshot()}}
+	_expect(DirAccess.make_dir_recursive_absolute(folder) == OK, "I10 · le dossier de test est créé")
+	_write_json(path + ".previous", healthy)
+	for values in [[-7, -4.0], [3.5, 150.5], [12, -4.0], [-7, 150.5]]:
+		var invalid := healthy.duplicate(true)
+		var bourg: Dictionary = invalid["map"]["cities"]["2:1"]
+		bourg["population"] = values[0]
+		bourg["food"] = values[1]
+		_write_json(path, invalid)
+		_write_json(path + ".next", invalid)
+		await _check_recovered_valley(folder, port, clock, [1, 1], ".previous", atlas["cities"]["2:1"])
+	_remove_save(folder)
+
+
+func _check_recovered_valley(folder: String, port: int, clock: int, levels: Array,
+		source: String, bourg := {}) -> void:
+	var host := TestHost.new()
+	host.clock = clock
+	root.add_child(host)
+	var started := host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"])
+	_expect(started == OK, "La vallée redémarre avec la génération %s" % (source if not source.is_empty() else "principale"))
+	if started == OK:
+		for seat in [1, 2]:
+			var client := Session.new()
+			root.add_child(client)
+			client.join("127.0.0.1", port, seat, "forme-une" if seat == 1 else "forme-deux")
+			await _wait(func() -> bool: return client.state == "connected")
+			_expect(client.snapshot.get("levels", {}).get("academie") == levels[seat - 1],
+				"La cité %s reçoit le niveau de la génération retenue" % seat)
+			_expect(client.message.is_empty() if source.is_empty() else source in client.message,
+				"La cité %s reçoit l’avis de reprise attendu" % seat)
+			if not bourg.is_empty():
+				var restored: Dictionary = client.territory_map.get("cities", {}).get("2:1", {})
+				_expect(restored.get("population") == bourg["population"] and restored.get("food") == bourg["food"],
+					"I10 · la cité %s reçoit les effectifs et les vivres de la génération saine" % seat)
+			client.free()
+	host.free()
+
+
+func _check_completion_write_failure() -> void:
+	var folder := "user://valley-completion-test-%s" % Time.get_ticks_usec()
+	var path := folder.path_join(Session.SAVE_FILE)
+	var port := 32000 + randi_range(0, 9000)
+	var host := TestHost.new()
+	var client := Session.new()
+	root.add_child(host)
+	root.add_child(client)
+	var started := host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"])
+	_expect(started == OK, "I02 · le serveur de test démarre")
+	if started == OK:
+		client.join("127.0.0.1", port, 1, "forme-une")
+		await _wait(func() -> bool: return client.state == "connected")
+		_expect(client.send_order("upgrade", ["academie"]), "I02 · l’ordre d’amélioration est envoyé")
+		await _wait(func() -> bool: return not client.busy)
+		var checkpoint: Dictionary = _read_save(path).get("worlds", {}).get("1", {})
+		var job: Dictionary = checkpoint.get("jobs", {}).get("construction", {})
+		_expect(not job.is_empty() and checkpoint.get("levels", {}).get("academie") == 1,
+			"I02 · le chantier en cours est enregistré au niveau 1")
+		if not job.is_empty():
+			host.clock = int(job["end"]) - 1
+			await _refresh_report(client)
+			checkpoint = _read_save(path).get("worlds", {}).get("1", {})
+			_expect(checkpoint.get("now") == host.clock, "I02 · le point de reprise est enregistré juste avant la fin")
+			var staged := path + ".next"
+			_expect(DirAccess.make_dir_absolute(staged) == OK, "I02 · l’écriture temporaire est bloquée")
+			host.clock = int(job["end"])
+			var failed := await _refresh_report(client)
+			_expect(client.snapshot.get("levels", {}).get("academie") == 1
+				and client.snapshot.get("jobs", {}).has("construction")
+				and failed.get("finished") == [] and "temporairement" in client.message,
+				"I02 · l’actualisation signale l’échec temporaire sans annoncer la fin du chantier")
+			_expect(_read_save(path).get("worlds", {}).get("1") == checkpoint,
+				"I02 · le point de reprise reste sur disque")
+			DirAccess.remove_absolute(staged)
+			var committed := await _refresh_report(client)
+			var saved: Dictionary = _read_save(path).get("worlds", {}).get("1", {})
+			_expect(client.snapshot.get("levels", {}).get("academie") == 2 and saved.get("levels", {}).get("academie") == 2
+				and not saved.get("jobs", {}).has("construction") and not committed.get("finished", []).is_empty()
+				and client.message.is_empty(), "I02 · la fin du chantier est annoncée après son écriture")
+			var repeated := await _refresh_report(client)
+			_expect(repeated.get("finished") == [], "I02 · la fin du chantier n’est annoncée qu’une fois")
+	client.free()
+	host.free()
+	_remove_save(folder)
+
+
+func _refresh_report(client: Session) -> Dictionary:
+	var replies := []
+	var collect := func(update: Dictionary) -> void: replies.append(update["report"])
+	client.updated.connect(collect)
+	client.refresh()
+	await _wait(func() -> bool: return not replies.is_empty())
+	client.updated.disconnect(collect)
+	return replies[0] if not replies.is_empty() else {}
+
+
+func _read_save(path: String) -> Dictionary:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return parsed if parsed is Dictionary else {}
 
 
 func _check_hex_map() -> void:
@@ -232,7 +388,7 @@ func _remove_save(folder: String) -> void:
 		for slot in ["a.json", "b.json"]:
 			DirAccess.remove_absolute(folder.path_join("cite-%s" % seat).path_join(slot))
 		DirAccess.remove_absolute(folder.path_join("cite-%s" % seat))
-	for file in [Session.SAVE_FILE, "territoires.json"]:
+	for file in [Session.SAVE_FILE, Session.SAVE_FILE + ".next", Session.PREVIOUS_SAVE, "territoires.json"]:
 		DirAccess.remove_absolute(folder.path_join(file))
 	DirAccess.remove_absolute(folder)
 

@@ -8,6 +8,7 @@ const RelicCatalog = preload("res://scripts/relic_catalog.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 
 const BATTLE_LIMIT_SECONDS := 6 * 3600
+const INVALID_ARMY := "Choisissez des unités disponibles et indiquez un nombre entier positif pour chacune."
 const ENCOUNTERS := {
 	"foret": {"enemy": "Esprits des Lanternes", "terrain": "foret", "units": {"cerf_lanterne": 2}},
 	"tour": {"enemy": "Garnison du Voile", "terrain": "colline",
@@ -26,6 +27,21 @@ const HEROES := {
 		"level": 2, "seconds": 65, "cost": {"pierre": 10, "cristaux": 4}},
 	"ombre": {"name": "Sélène Pasdombre", "role": "Précision", "description": "Exploite les brèches dans les défenses adverses.",
 		"level": 3, "seconds": 80, "cost": {"bois": 24, "cristaux": 6}},
+	"agathe": {"name": Catalog.HEROES["agathe"]["name"], "role": Catalog.HEROES["agathe"]["role"],
+		"description": Catalog.HEROES["agathe"]["active"]["description"],
+		"level": 3, "seconds": 100, "cost": {"herbes": 90, "cristaux": 18}},
+	"silve": {"name": Catalog.HEROES["silve"]["name"], "role": Catalog.HEROES["silve"]["role"],
+		"description": Catalog.HEROES["silve"]["active"]["description"],
+		"level": 4, "seconds": 110, "cost": {"herbes": 140, "cristaux": 24}},
+	"izel": {"name": Catalog.HEROES["izel"]["name"], "role": Catalog.HEROES["izel"]["role"],
+		"description": Catalog.HEROES["izel"]["active"]["description"],
+		"level": 3, "seconds": 120, "cost": {"herbes": 180, "cristaux": 30}},
+	"aubin": {"name": Catalog.HEROES["aubin"]["name"], "role": Catalog.HEROES["aubin"]["role"],
+		"description": Catalog.HEROES["aubin"]["active"]["description"],
+		"level": 4, "seconds": 105, "cost": {"herbes": 120, "cristaux": 20}},
+	"ysee": {"name": Catalog.HEROES["ysee"]["name"], "role": Catalog.HEROES["ysee"]["role"],
+		"description": Catalog.HEROES["ysee"]["active"]["description"],
+		"level": 3, "seconds": 95, "cost": {"herbes": 105, "cristaux": 16}},
 }
 
 const UNITS := {
@@ -35,6 +51,15 @@ const UNITS := {
 		"level": 2, "seconds": 24, "cost": {"herbes": 5, "cristaux": 2}},
 	"eclaireur": {"name": "Éclaireur", "role": "Mobilité", "description": "Prend l’initiative et tire rapidement à l’arc court.",
 		"level": 1, "seconds": 13, "cost": {"bois": 5, "herbes": 3}},
+	"veille_vitrail": {"name": Catalog.UNITS["veille_vitrail"]["name"], "role": "Élite · Cercle de l’Aube",
+		"description": Catalog.UNITS["veille_vitrail"]["description"],
+		"level": 5, "seconds": 180, "cost": {"cristaux": 40, "ambre_de_lisiere": 8}},
+	"portier_du_four": {"name": Catalog.UNITS["portier_du_four"]["name"], "role": "Élite · Pacte des Cendres",
+		"description": Catalog.UNITS["portier_du_four"]["description"],
+		"level": 5, "seconds": 180, "cost": {"cristaux": 40, "givre_de_scories": 8}},
+	"guide_du_relais": {"name": Catalog.UNITS["guide_du_relais"]["name"], "role": "Élite · Royaumes humains",
+		"description": Catalog.UNITS["guide_du_relais"]["description"],
+		"level": 5, "seconds": 180, "cost": {"cristaux": 40, "foudre_de_veine": 8}},
 }
 
 const TRADE_GOODS := ["bois", "herbes", "cristaux", "pierre"]
@@ -146,7 +171,7 @@ static func battle_blocker(world, site: String) -> String:
 		return "Formez un héros à l’académie."
 	if hero_in_war(world, selected_hero(world)):
 		return "Ce héros est déjà engagé sur la carte."
-	if _available_units(world, army(world)).is_empty():
+	if garrison(world).is_empty():
 		return "Formez des unités à l’académie."
 	return ""
 
@@ -157,7 +182,7 @@ static func start_battle(world, site: String, requested: Dictionary) -> Dictiona
 		return _failure(blocker)
 	var troops := _available_units(world, requested)
 	if troops.is_empty():
-		return _failure("Choisissez des unités disponibles pour l’expédition.")
+		return _failure(INVALID_ARMY)
 	var data: Dictionary = world.strategy_data
 	var context := combat_context(world, selected_hero(world))
 	var encounter: Dictionary = ENCOUNTERS[site]
@@ -231,10 +256,9 @@ static func _available_units(world, requested: Dictionary) -> Dictionary:
 	for id in requested:
 		var count: Variant = requested[id]
 		if not UNITS.has(id) or not _number(count) or count != floorf(count) \
-			or count < 0 or count > mini(int(stock[id]), ArmyStats.MAX_UNIT_COUNT):
+			or count < 1 or count > mini(int(stock[id]), ArmyStats.MAX_UNIT_COUNT):
 			return {}
-		if count > 0:
-			troops[id] = int(count)
+		troops[id] = int(count)
 	return troops
 
 
@@ -276,8 +300,9 @@ static func artifact_blocker(world, hero: String, id: String) -> String:
 	var spec: Dictionary = RelicCatalog.ARTIFACTS.get(id, {})
 	if spec.is_empty() or id not in world.forged_items():
 		return "Cet artefact n’est pas dans la réserve."
-	var faction: String = Catalog.HEROES[hero]["faction"]
-	if spec.get("faction", faction) != faction:
+	if not RelicCatalog.fits_hero(spec, hero):
+		if spec.has("hero"):
+			return "Réservé à %s." % Catalog.HEROES[spec["hero"]]["name"]
 		return "Cet artefact est réservé à une autre faction."
 	for bearer: String in _equipment(world, "hero_artifacts"):
 		if bearer != hero and hero_artifact(world, bearer) == id:
@@ -342,10 +367,12 @@ static func war_troops(world, requested: Dictionary) -> Dictionary:
 
 
 static func garrison(world) -> Dictionary:
-	var troops := army(world)
-	for id in troops:
-		troops[id] = mini(int(troops[id]), ArmyStats.MAX_UNIT_COUNT)
-	return _available_units(world, troops)
+	var troops := {}
+	for id: String in UNITS:
+		var count := mini(int(world.strategy_data["units"][id]), ArmyStats.MAX_UNIT_COUNT)
+		if count > 0:
+			troops[id] = count
+	return troops
 
 
 static func reserve_for_war(world, troops: Dictionary, hero: String, war_id: String) -> void:
@@ -490,6 +517,8 @@ static func trade_quote(world, city: String, good: String, quantity: int = 1) ->
 		return _failure("Destination ou marchandise inconnue.")
 	var spec: Dictionary = CITIES[city]
 	var market := _update_market(world, city, world._deposit_map(), world.now)
+	if market.is_empty():
+		return _failure("Le comptoir de %s est fermé depuis la conquête du royaume." % spec["name"])
 	var stock := int(market["stock"][good])
 	var market_level := clampi(world.building_level("marche"), 0, 10)
 	var storage := int(spec["storage"])
@@ -498,9 +527,10 @@ static func trade_quote(world, city: String, good: String, quantity: int = 1) ->
 	var cycle := int(market["cycle"])
 	var season := float(SUPPLY_SWING[posmod(cycle + int(spec["offset"]) + MARKET_GOODS.find(good), SUPPLY_SWING.size())])
 	var scarcity := clampf(-balance / 100.0, -0.3, 0.3)
-	var reference := float(Bots.PRICES[good]) * (1.0 + scarcity + 0.6 * (0.5 - float(stock) / storage) - season * 0.025)
+	var priced_stock := mini(stock, storage)
+	var reference := float(Bots.PRICES[good]) * (1.0 + scarcity + 0.6 * (0.5 - float(priced_stock) / storage) - season * 0.025)
 	var tax := maxf(0.03, float(spec["tax"]) - 0.01 * market_level)
-	var buy := ceili(reference * (1.0 + TRADE_SPREAD + tax))
+	var buy := maxi(1, ceili(reference * (1.0 + TRADE_SPREAD + tax)))
 	var sell := maxi(1, floori(reference * (1.0 - TRADE_SPREAD - tax)))
 	var capacity := 6 + 4 * market_level
 	var route_limit := 1 + mini(market_level, 3)
@@ -533,14 +563,16 @@ static func dispatch_trade(world, city: String, good: String, side: String, quan
 	var stock_limit := int(quote["stock"] if is_buy else quote["demand"])
 	if quantity > stock_limit:
 		return _failure("Le partenaire n’a que %s unités en stock." % stock_limit if is_buy else "Le partenaire n’accepte que %s unités." % stock_limit)
+	var due_at: int = world.now + int(quote["seconds"])
+	var shipment := {"city": city, "good": good, "side": side, "quantity": quantity,
+		"total": total, "unit_price": int(quote[side]), "started_at": world.now, "due_at": due_at}
+	if not _valid_shipment(shipment):
+		return _failure("Ce contrat ne peut pas être enregistré. Demandez une nouvelle cotation.")
 	var payment := {"ecus": total} if is_buy else {good: quantity}
 	if not world.spend(payment):
 		return _failure("Écus insuffisants." if is_buy else "Marchandises insuffisantes.")
 	var market: Dictionary = world.strategy_data["markets"][city]
 	market["stock"][good] = int(quote["stock"]) + (-quantity if is_buy else quantity)
-	var due_at: int = world.now + int(quote["seconds"])
-	var shipment := {"city": city, "good": good, "side": side, "quantity": quantity,
-		"total": total, "unit_price": int(quote[side]), "started_at": world.now, "due_at": due_at}
 	world.strategy_data["shipments"].append(shipment)
 	return {"ok": true, "message": "Caravane en route vers %s." % CITIES[city]["name"], "due_at": due_at, "total": total}
 
@@ -632,16 +664,22 @@ static func _update_market(world, city: String, atlas: Dictionary, timestamp: in
 	var spec: Dictionary = CITIES[city]
 	var cycle := floori(float(timestamp) / MARKET_PERIOD)
 	var market: Variant = markets.get(city)
+	var balance: Variant
+	if not atlas.is_empty():
+		balance = Bots.market_balance(atlas, city, spec["tile"])
+		if balance.is_empty():
+			markets.erase(city)
+			return {}
 	if not market is Dictionary or not market.get("stock") is Dictionary or not _number(market.get("cycle")):
 		market = {"cycle": cycle, "stock": {}}
 		markets[city] = market
-	var balance: Variant = market.get("balance")
 	# Un client de vallée reçoit les soldes avec les stocks, sans lier sa carte
 	# au monde local. Les anciennes sauvegardes recalculent ces soldes.
-	if not atlas.is_empty() or not balance is Dictionary or MARKET_GOODS.any(func(good: String) -> bool:
-			return not _number(balance.get(good))):
-		balance = Bots.market_balance(atlas, city, spec["tile"])
-	market["balance"] = balance.duplicate()
+	if atlas.is_empty():
+		balance = market.get("balance")
+		if not balance is Dictionary or MARKET_GOODS.any(func(good: String) -> bool: return not _number(balance.get(good))):
+			balance = Bots.market_balance(atlas, city, spec["tile"])
+	market["balance"] = balance
 	var changes := mini(maxi(0, cycle - int(market["cycle"])), 30)
 	var storage := int(spec["storage"])
 	for good: String in MARKET_GOODS:

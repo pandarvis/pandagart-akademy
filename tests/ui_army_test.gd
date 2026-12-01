@@ -66,6 +66,9 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	if reserve != null:
 		reserve.pressed.emit()
 		reserve.pressed.emit()
+	var engage := _find_button(game, "Engager le combat")
+	_expect(engage != null and engage.get_meta("guide_order")[2] == {"eclaireur": 6},
+		"L’ordre affiché omet les gardes laissés en réserve et les unités absentes")
 	_press(game, "Engager le combat")
 	var battle := Strategy.battle(game.world)
 	_expect(not battle.is_empty(), "La bataille démarre depuis la carte des expéditions")

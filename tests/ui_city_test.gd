@@ -10,7 +10,20 @@ func _run() -> void:
 	await _verify_city(screenshot_dir)
 	await _verify_finished_city(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
-	_finish("ui_city", ["plan-complet"])
+	await _verify_refused_order(_test_folder.path_join("refus"))
+	_finish("ui_city", ["plan-complet", "refus"])
+
+
+func _verify_refused_order(folder: String) -> void:
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	game.navigate("marché")
+	game.submit_order(["trade", "aube", "bois", "sell", 0])
+	_expect(game._order_failed and not game._feedback.is_empty() and _find_label(game, game._feedback) != null,
+		"Le marché solo affiche pourquoi la vente à zéro unité est refusée")
+	game.free()
 
 
 func _verify_finished_city(folder: String, screenshot_dir: String) -> void:

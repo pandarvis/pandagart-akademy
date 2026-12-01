@@ -35,7 +35,7 @@ static func context_for(acquired_technologies: Array, hero_artifacts: Array, equ
 		var faction: String = hero["faction"]
 		for id in RelicCatalog.ARTIFACTS:
 			var artifact: Dictionary = RelicCatalog.ARTIFACTS[id]
-			if id in hero_artifacts and artifact.get("faction", faction) == faction:
+			if id in hero_artifacts and RelicCatalog.fits_hero(artifact, context["hero"]):
 				artifacts.append(_with_conditions(artifact["modifier"], {"faction": faction}))
 
 	for unit_id in equipped_weapons:
