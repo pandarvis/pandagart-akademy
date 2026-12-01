@@ -121,6 +121,7 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Envoyer 2")
 	_expect(Strategy.army(game.world)["garde"] == 0, "Les gardes sont envoyés depuis l’écran de bataille")
 	var money_saved: float = game.world.resources["ecus"]
+	var saved_at: int = game.world.now
 	game.free()
 
 	game = Game.instantiate()
@@ -128,7 +129,9 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	root.add_child(game)
 	await process_frame
 	var resumed := Strategy.battle(game.world)
-	_expect(resumed.get("state", {}).get("elapsed_ms", -1) == 164_000, "La progression de la bataille survit au redémarrage")
+	var resumed_ms: int = 164_000 + (game.world.now - saved_at) * 1000
+	_expect(game.world.now >= saved_at and resumed.get("state", {}).get("elapsed_ms", -1) == resumed_ms,
+		"La bataille reprend à partir de la progression sauvegardée")
 	_expect(game.world.resources["ecus"] == money_saved, "Rouvrir ne règle pas une seconde fois l’ancienne vente")
 	_press(game, "Expéditions")
 	Actions.advance(game.world, battle_start + 3600)

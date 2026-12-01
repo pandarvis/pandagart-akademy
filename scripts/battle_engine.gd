@@ -95,6 +95,101 @@ static func report(state: Dictionary) -> Dictionary:
 	}
 
 
+static func valid_saved_state(state: Variant) -> bool:
+	if not _valid_saved_battle(state) or not _whole(state.get("elapsed_ms")) or not state.get("terrain") is String:
+		return false
+	for role in ROLES:
+		var force: Dictionary = state["forces"][role]
+		if force.get("role") != role or not force.get("allies") is Array \
+				or not _valid_context(force.get("context")) or not force.get("interrupt_next_strike") is bool:
+			return false
+		for key in ["initiative", "hero_charge", "strikes", "hero_activations", "damage_carry", "mortality_carry", "barrier"]:
+			if not _whole(force.get(key)):
+				return false
+		if force["initiative"] >= INITIATIVE_LIMIT or force["mortality_carry"] >= MORTALITY_LIMIT:
+			return false
+		for key in ["mortality_bonus", "infirmary_reduction", "morale_boost", "pending_damage", "shield_bypass_percent"]:
+			if not _number(force.get(key)):
+				return false
+		if state["status"] == "active" and _living_count(force) == 0:
+			return false
+	return true
+
+
+static func valid_saved_report(report_data: Variant) -> bool:
+	if not _valid_saved_battle(report_data) or report_data["status"] != "finished" \
+			or not _number(report_data.get("duration_seconds")) or report_data["duration_seconds"] < 0:
+		return false
+	for role in ROLES:
+		var force: Dictionary = report_data["forces"][role]
+		for key in COUNTS:
+			var total := 0
+			for source: Dictionary in force["sources"].values():
+				total += _sum_counts(source[key])
+			if not _whole(force.get(key)) or force[key] != total:
+				return false
+	return true
+
+
+static func _valid_saved_battle(state: Variant) -> bool:
+	if not state is Dictionary or state.get("status") not in ["active", "finished"] \
+			or state.get("winner") not in ["", "attacker", "defender"] \
+			or not _whole(state.get("started_at")) or state["started_at"] == 0 \
+			or not state.get("forces") is Dictionary or state["forces"].size() != ROLES.size():
+		return false
+	for role in ROLES:
+		var force: Variant = state["forces"].get(role)
+		if not force is Dictionary or not force.get("owner") is String or force["owner"].is_empty() \
+				or not force.get("sources") is Dictionary or not force["sources"].has(force["owner"]):
+			return false
+		for owner in force["sources"]:
+			if not owner is String or owner.is_empty() or not _valid_saved_counts(force["sources"][owner]):
+				return false
+	return true
+
+
+static func _valid_saved_counts(source: Variant) -> bool:
+	if not source is Dictionary:
+		return false
+	for key in COUNTS:
+		if not source.get(key) is Dictionary:
+			return false
+		for unit in source[key]:
+			var count: Variant = source[key][unit]
+			if not Catalog.UNITS.has(unit) or not _whole(count) or count > ArmyStats.MAX_UNIT_COUNT:
+				return false
+	for unit in Catalog.UNITS:
+		var joined: int = int(source["initial"].get(unit, 0)) + int(source["reinforcements"].get(unit, 0))
+		var accounted: int = int(source["survivors"].get(unit, 0)) + int(source["dead"].get(unit, 0)) + int(source["wounded"].get(unit, 0))
+		if joined != accounted:
+			return false
+	return true
+
+
+static func _valid_context(context: Variant) -> bool:
+	if not context is Dictionary or not context.get("terrain", "") is String or not context.get("hero", "") is String:
+		return false
+	for key in ["technologies", "artifacts", "weapons"]:
+		var modifiers: Variant = context.get(key, [])
+		if not modifiers is Array:
+			return false
+		for modifier in modifiers:
+			if not modifier is Dictionary:
+				return false
+			for field in ["conditions", "flat", "percent"]:
+				if not modifier.get(field, {}) is Dictionary:
+					return false
+	return true
+
+
+static func _whole(value: Variant) -> bool:
+	return _number(value) and value >= 0 and value <= 9_007_199_254_740_991 and floorf(value) == value
+
+
+static func _number(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value))
+
+
 static func _new_force(role: String, spec: Dictionary, terrain: String) -> Dictionary:
 	var context: Dictionary = spec.get("context", {}).duplicate(true)
 	context["terrain"] = terrain

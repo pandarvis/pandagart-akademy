@@ -24,6 +24,9 @@ const BASE_STORAGE := {"bois": 3000, "herbes": 2400, "pierre": 1900,
 const ESSENCE_STORAGE := 16
 const STORAGE_GROWTH := 1.6
 const FOOD_RATE_SCALE := 1000
+# À cette borne, le stock en millièmes de vivres-secondes reste exact
+# en entier et dans la plage de précision du nombre JSON.
+const MAX_SAVED_STOCK := 1_000_000_000.0
 const STARTING_POPULATION := 12
 const MIN_POPULATION := 2
 const LEGACY_FREE_RESIDENTS := 6
@@ -313,7 +316,11 @@ func release_workers(site: String, count: int) -> bool:
 
 
 func food_balance_per_hour() -> float:
-	return float(production_rates(true)["vivres"]) - population * FOOD_PER_RESIDENT
+	return float(_food_balance_scaled(production_rates(true)["vivres"])) / FOOD_RATE_SCALE
+
+
+func _food_balance_scaled(produced: float) -> int:
+	return roundi(produced * FOOD_RATE_SCALE) - population * FOOD_PER_RESIDENT * FOOD_RATE_SCALE
 
 
 func food_reserve_hours() -> float:
@@ -679,6 +686,9 @@ func restore(data: Dictionary) -> bool:
 			return false
 	if not data.get("chronicle") is Array or not data.get("allegiance") is String:
 		return false
+	var saved_strategy: Variant = data.get("strategy", {})
+	if not saved_strategy is Dictionary:
+		return false
 	if not valid_number(data.get("now")) or not valid_number(data.get("mages")):
 		return false
 	if int(data["now"]) <= 0 or int(data["mages"]) < 1:
@@ -693,16 +703,18 @@ func restore(data: Dictionary) -> bool:
 		if not id is String or _forge_spec(id).is_empty() or id in restored_items:
 			return false
 		restored_items.append(id)
+	if not _valid_saved_equipment(saved_strategy, restored_items):
+		return false
 	var restored_resources := {}
 	for id in STARTING_RESOURCES:
 		var fallback: Variant = STARTING_RESOURCES[id] if id in ["pierre", "ecus", "vivres", "fer"] else null
 		var stock: Variant = data["resources"].get(id, fallback)
-		if not valid_number(stock) or float(stock) < 0.0:
+		if not valid_number(stock) or stock < 0.0 or stock > MAX_SAVED_STOCK:
 			return false
 		restored_resources[id] = float(stock)
 	for essence in TechCatalog.ESSENCES:
 		var stock: Variant = data["resources"].get(essence, 0.0)
-		if not valid_number(stock) or float(stock) < 0.0:
+		if not valid_number(stock) or stock < 0.0 or stock > MAX_SAVED_STOCK:
 			return false
 		restored_resources[essence] = float(stock)
 	var saved_technologies: Variant = data.get("acquired_technologies", [])
@@ -820,10 +832,31 @@ func restore(data: Dictionary) -> bool:
 	jobs = data["jobs"].duplicate(true)
 	rivals = data["rivals"].duplicate(true)
 	chronicle = data["chronicle"].duplicate(true)
-	var saved_strategy: Variant = data.get("strategy")
-	strategy_data = saved_strategy.duplicate(true) if saved_strategy is Dictionary else {}
+	strategy_data = saved_strategy.duplicate(true)
 	_valley_deposit_map = {}
 	_deposit_seat = "1"
+	return true
+
+
+static func _valid_saved_equipment(data: Dictionary, inventory: Array[String]) -> bool:
+	var artifacts: Variant = data.get("hero_artifacts", {})
+	var weapons: Variant = data.get("equipped_weapons", {})
+	if not artifacts is Dictionary or not weapons is Dictionary:
+		return false
+	var assigned := {}
+	for items in artifacts.values():
+		if not items is Array or items.size() != 1:
+			return false
+		var id: Variant = items[0]
+		if not RelicCatalog.ARTIFACTS.has(id) or id not in inventory or assigned.has(id):
+			return false
+		assigned[id] = true
+	for unit in weapons:
+		var id: Variant = weapons[unit]
+		if not RelicCatalog.WEAPONS.has(id) or id not in inventory or assigned.has(id) \
+				or unit not in RelicCatalog.WEAPONS[id]["units"]:
+			return false
+		assigned[id] = true
 	return true
 
 
@@ -863,11 +896,7 @@ func _produce_until(timestamp: int) -> void:
 	var housing := housing_capacity()
 	while now < timestamp:
 		var rates := production_rates(true)
-		var made := int(rates["vivres"]) * FOOD_RATE_SCALE
-		if not _deposit_map().get("war_effects", {}).is_empty():
-			var normal: float = production_rates(true, true)["vivres"]
-			made = maxi(0, int(normal) * FOOD_RATE_SCALE + roundi((rates["vivres"] - normal) * FOOD_RATE_SCALE))
-		var balance := made - population * FOOD_PER_RESIDENT * FOOD_RATE_SCALE
+		var balance := _food_balance_scaled(rates["vivres"])
 		var seconds := timestamp - now
 		var trend := 0
 		if balance > 0 and population < housing:
