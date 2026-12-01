@@ -418,6 +418,7 @@ func priced_action(parent: VBoxContainer, title: String, price: Dictionary, dura
 		quote.add_child(Ui.label(Format.duration(duration), 14, Ui.MUTED))
 
 	var button := Ui.button(title, true)
+	button.set_meta("guide_order", order)
 	button.custom_minimum_size.y = 51
 	parent.add_child(button)
 	button.pressed.connect(context.submit_order.bind(order, feedback))

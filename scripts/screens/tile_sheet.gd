@@ -116,6 +116,7 @@ func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
 	for settlement in choices:
 		var seconds := ceili(Territory.claim_effort(id) / Territory.pressure(world, settlement, id, 0, data))
 		var option := Ui.button("Rattacher à " + String(data["cities"][settlement]["name"]), true, "territoires")
+		option.set_meta("guide_order", ["territoire", "claim", id, settlement])
 		option.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		option.pressed.connect(context.submit_order.bind(["territoire", "claim", id, settlement]))
 		var busy: bool = data["claims"].has(settlement)

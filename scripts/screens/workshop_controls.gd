@@ -16,6 +16,7 @@ func tab(parent: Container, title: String, active: bool, action: Callable) -> vo
 
 func action(parent: VBoxContainer, caption: String, order: Array, blocker: Callable, price := {}) -> Button:
 	var button := Ui.button(caption, true)
+	button.set_meta("guide_order", order)
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button.custom_minimum_size.y = 48
 	button.pressed.connect(context.submit_order.bind(order))

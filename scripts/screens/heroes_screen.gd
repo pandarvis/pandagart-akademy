@@ -73,6 +73,7 @@ func _back_from_heroes() -> void:
 func close_hero_gallery() -> void:
 	if _hero_gallery == null:
 		return
+	context.tutorial.release_gallery(_hero_gallery)
 	context.remove_child(_hero_gallery)
 	_hero_gallery.queue_free()
 	_hero_gallery = null
