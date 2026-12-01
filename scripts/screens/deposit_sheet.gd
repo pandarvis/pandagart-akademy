@@ -17,6 +17,7 @@ func refresh(id: String, site: Dictionary, in_population := false, ally_slots :=
 	var content := Ui.stack(5)
 	panel.add_child(content)
 	var row := Ui.row(7)
+	context.tutorial.add_deposit_help(row)
 	content.add_child(row)
 	row.add_child(Ui.texture_icon(Ui.RESOURCE_EMBLEMS[resource], 26))
 	var info := Ui.stack(1)
@@ -44,6 +45,7 @@ func refresh(id: String, site: Dictionary, in_population := false, ally_slots :=
 	if controlled:
 		release = Ui.worker_button(id, cell_name, -1)
 		assign = Ui.worker_button(id, cell_name, 1)
+		assign.set_meta("guide_order", ["territoire", "workers", id, "1"])
 		for count in [-1, 1]:
 			var button := assign if count > 0 else release
 			button.pressed.connect(context.submit_order.bind(["territoire", "workers", id, str(count)]))

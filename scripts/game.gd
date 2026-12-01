@@ -64,6 +64,7 @@ var battle := preload("res://scripts/screens/battle_screen.gd").new()
 var forge := preload("res://scripts/screens/forge_screen.gd").new()
 var armory := preload("res://scripts/screens/armory_screen.gd").new()
 var workshop_controls := preload("res://scripts/screens/workshop_controls.gd").new()
+var tutorial := preload("res://scripts/tutorial/guide.gd").new()
 
 
 func _ready() -> void:
@@ -92,8 +93,10 @@ func _ready() -> void:
 		component.setup(self)
 	_catch_up()
 	campaigns.sync_solo()
+	tutorial.setup(self)
 	_save()
 	shell.mount()
+	tutorial.mount()
 	_built = true
 	get_viewport().size_changed.connect(_resize)
 	_resize()
@@ -212,6 +215,7 @@ func _start_valley_server() -> void:
 
 
 func _leave_valley() -> void:
+	tutorial.clear_pending()
 	_valley.leave()
 	_valley_reconnecting = false
 	_remote_order_pending = false
@@ -235,6 +239,7 @@ func _leave_valley() -> void:
 		campaigns.sync_solo()
 		_save()
 		navigate("cité")
+		tutorial.refresh()
 		map.camera_state = Vector3.ZERO
 	else:
 		render(false)
@@ -243,6 +248,7 @@ func _leave_valley() -> void:
 func _valley_status_changed() -> void:
 	if _built:
 		if _valley.state != "connected":
+			tutorial.clear_pending()
 			settlement.finish_rename(false)
 			_valley_reconnecting = _remote_play
 			caravan.connection_lost()
@@ -318,9 +324,11 @@ func _receive_valley(response: Dictionary) -> void:
 		_latest_completion = ""
 		_completion_until = 0
 		navigate("cité")
+		tutorial.refresh()
 		map.camera_state = Vector3.ZERO
 	else:
 		caravan.note_arrivals(previous_chronicle)
+		tutorial.receive_reply(result, caravan_result)
 		_note_completion(response["report"])
 		var followed_caravan := caravan_result and caravan.finish_order(result)
 		var followed_war := false
@@ -456,6 +464,7 @@ func render(keep_scroll: bool) -> void:
 	shell.sync_navigation()
 	heroes.refresh_hero_gallery()
 	shell.refresh_live()
+	tutorial.refresh()
 
 
 func territory_map() -> Dictionary:
@@ -480,6 +489,7 @@ func submit_order(order: Array, feedback := "") -> void:
 		return
 	if _remote_play or _valley.state in ["connecting", "retrying", "paused"]:
 		if _valley.send_order(order[0], order.slice(1)):
+			tutorial.pending = order.duplicate(true)
 			_remote_order_pending = true
 			campaigns.order_pending = war_order
 			if rename:
@@ -504,6 +514,7 @@ func submit_order(order: Array, feedback := "") -> void:
 		campaigns.sync_solo()
 		followed_war = campaigns.finish_order(result)
 	_order_failed = not result.get("ok", false)
+	tutorial.accept_result(order, result)
 	if rename:
 		if not _order_failed:
 			world.record("territoire", "Ville renommée", result["message"])

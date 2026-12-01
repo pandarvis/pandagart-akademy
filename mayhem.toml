@@ -31,8 +31,8 @@ commands = [
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/war_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/bot_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/war_map_test.gd",
-  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/balance_test.gd"
-  ,
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/balance_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/tutorial_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_army_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_city_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_heroes_test.gd",
