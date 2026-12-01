@@ -152,11 +152,10 @@ func show_hero_equipment(parent: VBoxContainer, hero: String) -> void:
 	else:
 		parent.add_child(Ui.label("Aucun artefact porté", 18))
 	var forged := world.forged_items()
-	var faction: String = Catalog.HEROES[hero]["faction"]
 	var alternatives := false
 	for id: String in Relics.ARTIFACTS:
 		var spec: Dictionary = Relics.ARTIFACTS[id]
-		if id == current or id not in forged or spec.get("faction", faction) != faction:
+		if id == current or id not in forged or not Relics.fits_hero(spec, hero):
 			continue
 		alternatives = true
 		var card = context.workshop_controls.card(parent, "Artefact_" + id, spec["name"])

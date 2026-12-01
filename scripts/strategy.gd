@@ -26,6 +26,21 @@ const HEROES := {
 		"level": 2, "seconds": 65, "cost": {"pierre": 10, "cristaux": 4}},
 	"ombre": {"name": "Sélène Pasdombre", "role": "Précision", "description": "Exploite les brèches dans les défenses adverses.",
 		"level": 3, "seconds": 80, "cost": {"bois": 24, "cristaux": 6}},
+	"agathe": {"name": Catalog.HEROES["agathe"]["name"], "role": Catalog.HEROES["agathe"]["role"],
+		"description": Catalog.HEROES["agathe"]["active"]["description"],
+		"level": 3, "seconds": 100, "cost": {"herbes": 90, "cristaux": 18}},
+	"silve": {"name": Catalog.HEROES["silve"]["name"], "role": Catalog.HEROES["silve"]["role"],
+		"description": Catalog.HEROES["silve"]["active"]["description"],
+		"level": 4, "seconds": 110, "cost": {"herbes": 140, "cristaux": 24}},
+	"izel": {"name": Catalog.HEROES["izel"]["name"], "role": Catalog.HEROES["izel"]["role"],
+		"description": Catalog.HEROES["izel"]["active"]["description"],
+		"level": 3, "seconds": 120, "cost": {"herbes": 180, "cristaux": 30}},
+	"aubin": {"name": Catalog.HEROES["aubin"]["name"], "role": Catalog.HEROES["aubin"]["role"],
+		"description": Catalog.HEROES["aubin"]["active"]["description"],
+		"level": 4, "seconds": 105, "cost": {"herbes": 120, "cristaux": 20}},
+	"ysee": {"name": Catalog.HEROES["ysee"]["name"], "role": Catalog.HEROES["ysee"]["role"],
+		"description": Catalog.HEROES["ysee"]["active"]["description"],
+		"level": 3, "seconds": 95, "cost": {"herbes": 105, "cristaux": 16}},
 }
 
 const UNITS := {
@@ -35,6 +50,15 @@ const UNITS := {
 		"level": 2, "seconds": 24, "cost": {"herbes": 5, "cristaux": 2}},
 	"eclaireur": {"name": "Éclaireur", "role": "Mobilité", "description": "Prend l’initiative et tire rapidement à l’arc court.",
 		"level": 1, "seconds": 13, "cost": {"bois": 5, "herbes": 3}},
+	"veille_vitrail": {"name": Catalog.UNITS["veille_vitrail"]["name"], "role": "Élite · Cercle de l’Aube",
+		"description": Catalog.UNITS["veille_vitrail"]["description"],
+		"level": 5, "seconds": 180, "cost": {"cristaux": 40, "ambre_de_lisiere": 8}},
+	"portier_du_four": {"name": Catalog.UNITS["portier_du_four"]["name"], "role": "Élite · Pacte des Cendres",
+		"description": Catalog.UNITS["portier_du_four"]["description"],
+		"level": 5, "seconds": 180, "cost": {"cristaux": 40, "givre_de_scories": 8}},
+	"guide_du_relais": {"name": Catalog.UNITS["guide_du_relais"]["name"], "role": "Élite · Royaumes humains",
+		"description": Catalog.UNITS["guide_du_relais"]["description"],
+		"level": 5, "seconds": 180, "cost": {"cristaux": 40, "foudre_de_veine": 8}},
 }
 
 const TRADE_GOODS := ["bois", "herbes", "cristaux", "pierre"]
@@ -250,8 +274,9 @@ static func artifact_blocker(world, hero: String, id: String) -> String:
 	var spec: Dictionary = RelicCatalog.ARTIFACTS.get(id, {})
 	if spec.is_empty() or id not in world.forged_items():
 		return "Cet artefact n’est pas dans la réserve."
-	var faction: String = Catalog.HEROES[hero]["faction"]
-	if spec.get("faction", faction) != faction:
+	if not RelicCatalog.fits_hero(spec, hero):
+		if spec.has("hero"):
+			return "Réservé à %s." % Catalog.HEROES[spec["hero"]]["name"]
 		return "Cet artefact est réservé à une autre faction."
 	for bearer: String in _equipment(world, "hero_artifacts"):
 		if bearer != hero and hero_artifact(world, bearer) == id:

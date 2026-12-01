@@ -11,6 +11,9 @@ func refresh() -> void:
 		context.shell.options.add_child(Ui.rule())
 		var details := "%s · %s dans la troupe. %s" % [spec["role"], state["count"], spec["description"]]
 		var entry: VBoxContainer = context.shell.entry(spec["name"], details, "cité")
+		for resource: String in spec["cost"]:
+			if not World.RESOURCE_NAMES.has(resource):
+				entry.add_child(Ui.label("%s · %s" % [world.resource_name(resource), spec["cost"][resource]], 15, Ui.GOLD))
 		if state["training"]:
 			context.shell.countdown(entry, "Recrutement", state["due_at"])
 		else:

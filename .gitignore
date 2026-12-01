@@ -1,3 +1,4 @@
 .godot/
-build/
+build/*
+!build/hero_sheet.png
 *.tmp

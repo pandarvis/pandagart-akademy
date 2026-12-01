@@ -146,6 +146,8 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable) -> void:
 	identity.add_child(Ui.label("%s · %s" % [Catalog.FACTIONS[faction]["name"], hero["role"]],
 		16, tint, false, true))
 
+	identity.add_child(Ui.label("Allégeance · %s · %s" % [hero["alignment"], hero["origin"]], 16, Ui.MUTED))
+
 	var quote := Ui.panel(Ui.box(Ui.SURFACE, Color(tint, 0.42), 10, 14, 9))
 	content.add_child(quote)
 	quote.add_child(Ui.label("« %s »" % design["quote"], 26, Ui.GOLD, true, true))
@@ -205,6 +207,7 @@ func _active_effect(effect: Dictionary) -> String:
 		"bonus_damage": return "+%s dégâts à la frappe." % effect["amount"]
 		"barrier": return "Absorbe jusqu’à %s dégâts pour la troupe." % effect["amount"]
 		"heal": return "Efface jusqu’à %s dégâts accumulés par la troupe." % effect["amount"]
+		"interrupt_retaliation": return "Annule la prochaine riposte adverse."
 		"piercing_strike": return "Ignore %s %% du bouclier adverse sur la frappe." % effect["shield_bypass_percent"]
 		"restore_morale": return "+%s points de moral pour la troupe." % effect["amount"]
 	return ""

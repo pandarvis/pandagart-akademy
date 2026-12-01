@@ -39,6 +39,8 @@ func _item_details(spec: Dictionary) -> String:
 	var details := PackedStringArray([Relics.RARITIES[spec["rarity"]]])
 	if spec.has("faction"):
 		details.append(Catalog.FACTIONS[spec["faction"]]["name"])
+	if spec.has("hero"):
+		details.append(Catalog.HEROES[spec["hero"]]["name"])
 	if spec.has("units"):
 		var recruits := PackedStringArray()
 		for unit: String in spec["units"]:
