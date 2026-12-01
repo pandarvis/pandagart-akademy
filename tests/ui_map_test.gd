@@ -277,8 +277,13 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 	atlas["tiles"][capital] = {"city": "0:0", "building": "", "level": 0}
 	game.render(false)
 	destinations = game.find_child("DestinationMarche", true, false) as OptionButton
-	_expect(destinations != null and destinations.item_count == 6 and "Cendrecime" in destinations.text
-		and _find_button(game.shell.options, "Vendre") != null, "Le marché reste utilisable après la conquête d’une capitale bot")
+	_expect(destinations != null and destinations.item_count == 5 and destinations.selected >= 0
+		and game.market.market_city != "cendres" and destinations.get_selected_metadata() == game.market.market_city
+		and _find_button(game.shell.options, "Vendre") != null,
+		"Le marché sélectionne un comptoir ouvert après la conquête de Cendrecime")
+	if destinations != null:
+		for i in destinations.item_count:
+			_expect(destinations.get_item_metadata(i) != "cendres", "Le comptoir conquis disparaît des destinations")
 	_press(game, "Chronique")
 	_expect(_find_label(game.shell.options, "Les cités s’étendent") != null, "Une expansion apparaît dans la chronique")
 	await _expect_war_layout(game, "La chronique des cités")

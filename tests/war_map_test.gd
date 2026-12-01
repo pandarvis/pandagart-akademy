@@ -7,6 +7,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
+const WarMap = preload("res://scripts/war_map.gd")
 const HOUR := 3600
 const START := 1_800_000_000
 const RAID_AT := START + 184 * Bots.DAY
@@ -28,6 +29,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_solo()
+	_test_invalid_march_rows()
+	_test_conquered_market()
 	_test_defeat_return()
 	_test_economic_deterrence()
 	await _test_joint_and_restart()
@@ -71,6 +74,45 @@ func _test_solo() -> void:
 			"Le rattrapage conserve le stock de " + resource)
 	DirAccess.remove_absolute(folder.path_join("a.json"))
 	DirAccess.remove_absolute(folder)
+
+
+func _test_invalid_march_rows() -> void:
+	var world := World.new(START)
+	_prepare_army(world, 1)
+	var result := Actions.perform(world, "guerre", ["envoyer", "2:0", {"garde": 1, "eclaireur": 0}])
+	_expect(not result["ok"] and not str(result.get("message", "")).is_empty(),
+		"Une ligne à zéro bloque l’ordre de marche et explique le refus")
+	_expect(Territory.state(world)["wars"].is_empty() and Strategy.army(world)["garde"] == 1,
+		"Une marche refusée laisse le garde en réserve")
+
+
+func _test_conquered_market() -> void:
+	var world := World.new(START)
+	var atlas := Territory.map_state(world)
+	Strategy.ensure(world)
+	var sale := Strategy.dispatch_trade(world, "aube", "bois", "sell")
+	_expect(sale["ok"], "Clairval reçoit des ordres tant que son royaume contrôle sa capitale")
+	if not sale["ok"]:
+		return
+	_expect(WarMap._transfer(atlas, {"1": world}, {"tile": "-3:0", "from_owner": "-3:0",
+		"to_owner": "1", "to_city": "0:0"}), "Le siège prend la capitale de Clairval")
+	_expect(not world.strategy_data["markets"].has("aube"), "La conquête ferme immédiatement le stock de Clairval")
+	var restored := World.new(START)
+	_expect(restored.restore(JSON.parse_string(JSON.stringify(world.snapshot()))), "La conquête et le contrat se rechargent")
+	Strategy.ensure(restored)
+	var coins: float = restored.resources["ecus"]
+	Actions.advance(restored, int(sale["due_at"]))
+	_expect(restored.resources["ecus"] == coins + sale["total"] and restored.strategy_data["shipments"].is_empty(),
+		"La caravane partie avant la conquête rapporte le prix convenu")
+	Actions.advance(restored, int(sale["due_at"]) + 90)
+	_expect(restored.resources["ecus"] == coins + sale["total"], "Le paiement du contrat n’est versé qu’une fois")
+	var quote := Strategy.trade_quote(restored, "aube", "bois")
+	var wood: float = restored.resources["bois"]
+	var order := Strategy.dispatch_trade(restored, "aube", "bois", "sell")
+	_expect(not quote["ok"] and not order["ok"] and not str(order.get("message", "")).is_empty()
+		and restored.resources["bois"] == wood and not restored.strategy_data["markets"].has("aube"),
+		"La cotation et l’ordre refusent le comptoir conquis sans recréer de stock")
+	_expect(Strategy.trade_quote(restored, "cendres", "bois")["ok"], "Cendrecime reste une destination commerciale")
 
 
 func _test_defeat_return() -> void:

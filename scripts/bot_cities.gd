@@ -78,14 +78,23 @@ static func advance(atlas: Dictionary, timestamp: int) -> void:
 		atlas["bots_at"] = at
 
 
-static func market_balance(atlas: Dictionary, city: String, capital: String) -> Dictionary:
+static func market_capital(atlas: Dictionary, city: String) -> String:
 	var kingdoms: Dictionary = atlas.get("kingdoms", {})
-	for id: String in kingdoms:
-		var bot: Dictionary = kingdoms[id]
-		if bot["id"] == city:
-			return bot["balance"] if bot.has("balance") else _economy(atlas, id, "")["balance"]
-	# Les appels de stratégie sans carte utilisent les gisements du site d’origine.
-	return _economy({}, capital, "")["balance"]
+	for capital: String in kingdoms:
+		if kingdoms[capital]["id"] == city:
+			return capital
+	return ""
+
+
+static func market_balance(atlas: Dictionary, city: String, capital: String) -> Dictionary:
+	# Seuls les appels sans carte peuvent utiliser les gisements du site d’origine.
+	if atlas.is_empty():
+		return _economy({}, capital, "")["balance"]
+	var current := market_capital(atlas, city)
+	if current.is_empty():
+		return {}
+	var bot: Dictionary = atlas["kingdoms"][current]
+	return _economy(atlas, current, bot.get("specialty", ""))["balance"]
 
 
 ## Menace normalisée pour le siège courant, dont les productions sont en unités par heure.
