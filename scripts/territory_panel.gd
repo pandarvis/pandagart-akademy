@@ -9,6 +9,7 @@ const ArmyStats = preload("res://scripts/army_stats.gd")
 const March = preload("res://scripts/war_march.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const Portraits = preload("res://scripts/hero_portraits.gd")
+const Bots = preload("res://scripts/bot_cities.gd")
 
 const WAR_PHASES := {"invited": "Invitation en attente", "marching": "En marche",
 	"waiting": "Attend l’autre armée", "arrived": "Arrivée", "besieging": "Siège en cours",
@@ -423,10 +424,7 @@ func show_cell(id: String) -> void:
 	var desc: String = Map.TERRAINS[terrain]
 	var kingdom: Dictionary = data["kingdoms"].get(id, {})
 	if not kingdom.is_empty():
-		_game._heading(kingdom["name"], "Cité indépendante")
-		add_war_actions(_game._options, id)
-		show_deposit(id, Territory.deposit(world, id, data))
-		_game._options.add_child(Ui.label("Un bourg humain du Val.", 15, Ui.MUTED, false, true))
+		_show_bot_city(id, kingdom, data)
 		return
 	var owned: Dictionary = data["tiles"].get(id, {})
 	var settlement: Dictionary = data["cities"].get(id, {})
@@ -447,6 +445,8 @@ func show_cell(id: String) -> void:
 		status = "Repaire"
 	_game._heading(settlement["name"] if not settlement.is_empty() else Map.title(id),
 		"%s · %s" % [desc, status])
+	if data["bot_tiles"].has(id):
+		_action(_game._options, "Voir la cité", _game._choose_atlas_location.bind(data["bot_tiles"][id]))
 	if terrain == "eau":
 		return
 	add_war_actions(_game._options, id)
@@ -474,6 +474,100 @@ func show_cell(id: String) -> void:
 		_game._priced_action(entry, "Construire · " + String(spec["name"]), Territory.building_price(world, "build", id, kind, data),
 			spec["seconds"], ["territoire", "build", id, kind], Territory.building_blocker.bind(world, "build", id, data), "")
 		_game._options.add_child(Ui.rule())
+
+
+func _show_bot_city(capital: String, bot: Dictionary, data: Dictionary) -> void:
+	var world: World = _game.world
+	var parent: VBoxContainer = _game._options
+	var faction: Dictionary = Ui.BOT_FACTIONS[bot["faction"]]
+	_game._heading(bot["name"], "")
+	var identity := Ui.row(8)
+	parent.add_child(identity)
+	var tint: Color = faction["tint"].lightened(0.35)
+	identity.add_child(Ui.texture_icon(faction["emblem"], 24, tint))
+	var faction_name := Ui.label(faction["name"], 17, tint, false, true)
+	faction_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity.add_child(faction_name)
+	parent.add_child(Ui.label(faction["lore"], 14, Ui.MUTED, false, true))
+	var lands: int = 1 + data["bot_tiles"].values().count(capital)
+	var specialty := world.resource_name(bot["specialty"])
+	parent.add_child(Ui.label("Spécialité · %s · %s case%s" % [specialty, lands, "s" if lands > 1 else ""],
+		16, Ui.TEXT, false, true))
+	parent.add_child(Ui.rule())
+	var outgoing := PackedStringArray()
+	var incoming := PackedStringArray()
+	var balance := Bots.market_balance(data, bot["id"], capital)
+	for good: String in Strategy.MARKET_GOODS:
+		var rate: float = balance[good]
+		if not is_zero_approx(rate):
+			var lot := "%s · %s/h" % [world.resource_name(good), String.num(absf(rate), 2).replace(".", ",")]
+			if rate > 0.0:
+				outgoing.append(lot)
+			else:
+				incoming.append(lot)
+	var trade := Ui.row(12)
+	parent.add_child(trade)
+	_bot_trade_column(trade, "Vend", outgoing, Ui.MOSS)
+	_bot_trade_column(trade, "Recherche", incoming, Ui.GOLD)
+	_game.strategy_panels.add_market_link(parent, bot["id"], "Commercer")
+	parent.add_child(Ui.rule())
+	var threat := _bot_threat(bot, world, data)
+	var status := "Pacifique"
+	var status_tint := Ui.MOSS
+	if threat >= Bots.RAID_MIN_THREAT:
+		status = "Hostile"
+		status_tint = Ui.ALERT
+	elif threat >= 0.15:
+		status = "Méfiante"
+		status_tint = Ui.GOLD
+	var danger := Ui.row(8)
+	parent.add_child(danger)
+	var seat_name: String = data["cities"][data["capital"]]["name"]
+	var title := Ui.label("Menace pour %s" % seat_name, 16, Ui.TEXT, false, true)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	danger.add_child(title)
+	danger.add_child(Ui.label(status, 16, status_tint))
+	parent.add_child(Ui.label("Une économie forte et des fortins découragent %s." % bot["name"],
+		14, Ui.MUTED, false, true))
+	parent.add_child(Ui.label("Griefs connus", 16))
+	var grievances: Dictionary = bot.get("grievances", {})
+	if grievances.is_empty():
+		parent.add_child(Ui.label("Aucun grief connu.", 14, Ui.MUTED))
+	for site: String in grievances:
+		var essence := world.resource_name(Map.deposit(site).get("resource", ""))
+		if essence.is_empty():
+			continue
+		var rival: Dictionary = data["kingdoms"].get(grievances[site]["against"], {})
+		var holder := " · terres de %s" % rival["name"] if not rival.is_empty() else ""
+		parent.add_child(Ui.label("Convoite « %s » à %s%s." % [essence, Map.title(site), holder],
+			14, Ui.MUTED, false, true))
+	add_war_actions(parent, capital)
+	show_deposit(capital, Territory.deposit(world, capital, data))
+	if World.FACTIONS.has(bot["id"]):
+		_game._show_allegiance(bot["id"])
+
+
+func _bot_trade_column(parent: Container, title: String, goods: PackedStringArray, tint: Color) -> void:
+	var column := Ui.stack(2)
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(column)
+	column.add_child(Ui.label(title, 16, tint))
+	column.add_child(Ui.label("Aucune marchandise" if goods.is_empty() else "\n".join(goods),
+		14, Ui.MUTED, false, true))
+
+
+func _bot_threat(bot: Dictionary, world: World, data: Dictionary) -> float:
+	# Même production et mêmes défenses du siège que Territory.zone_report.
+	var production := world.production_rates()
+	var deposits := Territory.yield_rates(world, data)
+	for resource: String in deposits:
+		production[resource] += deposits[resource]
+	var defenses := world.building_level("mur")
+	for plot: Dictionary in data["tiles"].values():
+		if plot["building"] in ["fortin", "guet"] and not plot.get("damaged", false) \
+				and data["cities"][plot["city"]]["seat"] == data["seat"]:
+			defenses += int(plot["level"])
+	return Bots.threat(bot, production, defenses)
 
 
 func add_war_actions(parent: Container, tile: String) -> void:

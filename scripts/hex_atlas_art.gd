@@ -33,6 +33,14 @@ func siege_marker(point: Vector2) -> void:
 	_canvas.draw_texture_rect(Ui.image("expéditions"), Rect2(point - Vector2(7, 7), Vector2(14, 14)), false, Ui.ALERT)
 
 
+func faction_badge(rect: Rect2, emblem: Texture2D, tint: Color) -> void:
+	var center := rect.get_center()
+	var radius := rect.size.x * 0.5
+	_canvas.draw_circle(center, radius, Ui.HUD, true, -1.0, true)
+	_canvas.draw_arc(center, radius - 0.5, 0.0, TAU, 22, tint, 1.0, true)
+	_canvas.draw_texture_rect(emblem, rect.grow(-1.5), false, tint.lightened(0.35))
+
+
 func deposit(point: Vector2, resource: String, owner: Color, zoom: float) -> float:
 	var controlled := owner.a > 0.0
 	var rare := ESSENCE_LIGHT.has(resource)

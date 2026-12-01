@@ -20,6 +20,17 @@ const DOCK_SELECTED := Color("#36504b")
 const SERIF = preload("res://assets/CormorantGaramond.ttf")
 const SANS = preload("res://assets/InstrumentSans.ttf")
 const BUTTON_TEXT_STATES := ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]
+const BOT_FACTIONS := {
+	"aube": {"name": "Cercle de l’Aube", "tint": Color("#9fa9d8"),
+		"emblem": preload("res://assets/factions/aube.svg"),
+		"lore": "Les mages de l’Aube veillent sur les chemins et partagent leurs récoltes."},
+	"cendres": {"name": "Pacte des Cendres", "tint": Color("#bd8998"),
+		"emblem": preload("res://assets/factions/cendres.svg"),
+		"lore": "Les sorciers des Cendres gardent leurs fourneaux et convoitent les essences du Val."},
+	"humains": {"name": "Royaumes humains", "tint": Color("#a79785"),
+		"emblem": preload("res://assets/factions/humains.svg"),
+		"lore": "Les Royaumes humains bâtissent leurs halles et leurs forges au rythme de la vapeur."},
+}
 const NAV_EMBLEMS := {
 	"cité": preload("res://assets/navigation/citadelle.svg"),
 	"territoires": preload("res://assets/navigation/carte.svg"),

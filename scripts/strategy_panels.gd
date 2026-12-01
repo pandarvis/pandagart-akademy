@@ -188,8 +188,8 @@ func select_market_city(city: String) -> void:
 	_host._render(false)
 
 
-func add_market_link(parent: Container, city: String) -> void:
-	var link := Ui.button("Ouvrir le marché", true)
+func add_market_link(parent: Container, city: String, caption := "Ouvrir le marché") -> void:
+	var link := Ui.button(caption, true, "marché")
 	parent.add_child(link)
 	link.pressed.connect(func() -> void:
 		market_city = city
@@ -199,19 +199,57 @@ func add_market_link(parent: Container, city: String) -> void:
 func show_market() -> void:
 	var world := _world()
 	var parent: VBoxContainer = _host._options
-	_host._heading("Marché", "Le prix et le délai dépendent de la cité choisie.")
-	_choose_row(parent, {"aube": "Clairval", "cendres": "Cendrecime"}, market_city, select_market_city)
+	_host._heading("Marché", "")
+	var kingdoms: Dictionary = _host._territory_map()["kingdoms"]
+	var destinations := OptionButton.new()
+	destinations.name = "DestinationMarche"
+	destinations.accessibility_name = "Destination du marché"
+	destinations.custom_minimum_size.y = 46
+	destinations.fit_to_longest_item = false
+	destinations.clip_text = true
+	destinations.add_theme_font_size_override("font_size", 14)
+	destinations.add_theme_constant_override("icon_max_width", 20)
+	var popup := destinations.get_popup()
+	popup.add_theme_font_size_override("font_size", 14)
+	popup.add_theme_constant_override("v_separation", 14)
+	popup.add_theme_constant_override("icon_max_width", 20)
+	popup.add_theme_stylebox_override("panel", Ui.box(Ui.SURFACE, Ui.EDGE, 10, 8, 8))
+	for city: String in Strategy.CITIES:
+		var destination: Dictionary = Strategy.CITIES[city]
+		var bot: Dictionary = kingdoms.get(destination["tile"], {})
+		if bot.is_empty():
+			destinations.add_icon_item(Ui.NAV_EMBLEMS["marché"], "%s · Comptoir" % destination["name"])
+		else:
+			var faction: Dictionary = Ui.BOT_FACTIONS[bot["faction"]]
+			var caption := "%s · %s · %s" % [bot["name"], faction["name"], world.resource_name(bot["specialty"])]
+			destinations.add_icon_item(faction["emblem"], caption)
+		var index := destinations.item_count - 1
+		destinations.set_item_metadata(index, city)
+		if city == market_city:
+			destinations.select(index)
+	destinations.item_selected.connect(func(index: int) -> void: select_market_city(destinations.get_item_metadata(index)))
+	parent.add_child(destinations)
+	var demand_hint := Ui.label("Marchandises recherchées · prix de vente par unité", 14, Ui.GOLD, false, true)
+	parent.add_child(demand_hint)
 	var goods := GridContainer.new()
 	goods.columns = 2
 	goods.add_theme_constant_override("h_separation", 6)
 	goods.add_theme_constant_override("v_separation", 5)
 	parent.add_child(goods)
-	for id in Strategy.TRADE_GOODS:
-		var choice := Ui.button(World.RESOURCE_NAMES[id], id == _good, id)
+	var choices := {}
+	for id: String in Strategy.MARKET_GOODS:
+		var choice := Ui.button(world.resource_name(id), id == _good)
+		choice.icon = Ui.RESOURCE_EMBLEMS[id]
+		choice.add_theme_constant_override("icon_max_width", 19)
+		choice.add_theme_font_size_override("font_size", 14)
+		if id != _good and Strategy.trade_quote(world, market_city, id)["balance"] < 0:
+			Ui.button_surfaces(choice, Ui.box(Color("#3d453f"), Color("#d5bb898f"), 12, 9, 8),
+				Ui.box(Color("#46504a"), Ui.GOLD, 12, 9, 8))
 		choice.name = "Marchandise_" + id
 		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		goods.add_child(choice)
 		choice.pressed.connect(_choose_good.bind(id))
+		choices[id] = choice
 	var count := Ui.row(6)
 	parent.add_child(count)
 	var caption := Ui.label("%s unité%s" % [_quantity, "s" if _quantity > 1 else ""], 16)
@@ -244,6 +282,16 @@ func show_market() -> void:
 	parent.add_child(warning)
 	_host._live_updates.append(func() -> void:
 		var quote := Strategy.trade_quote(world, market_city, _good, _quantity)
+		var has_deficit := false
+		for id: String in choices:
+			var offer := quote if id == _good else Strategy.trade_quote(world, market_city, id)
+			var sought: bool = offer["balance"] < 0
+			var choice: Button = choices[id]
+			var name := world.resource_name(id)
+			choice.text = "%s · %s écus" % [name, offer["sell"]] if sought else name
+			choice.accessibility_name = "%s, Recherché, %s écus à la vente" % [name, offer["sell"]] if sought else name
+			has_deficit = has_deficit or sought
+		demand_hint.visible = has_deficit
 		lower.disabled = _quantity <= 1
 		higher.disabled = _quantity >= int(quote["capacity"])
 		buy.disabled = quote["max_buy"] < _quantity
@@ -260,7 +308,7 @@ func show_market() -> void:
 		var city: String = Strategy.CITIES[trip["city"]]["name"]
 		var label := "Achat" if trip["side"] == "buy" else "Vente"
 		_countdown(parent, "%s à %s · %s %s" % [label, city, trip["quantity"],
-			World.RESOURCE_NAMES[trip["good"]].to_lower()], trip["due_at"])
+			world.resource_name(trip["good"]).to_lower()], trip["due_at"])
 
 
 func _choose_good(good: String) -> void:
