@@ -73,7 +73,7 @@ func _check_reconnect() -> void:
 	if not _expect(await _wait(_both_online), "Un nouveau lancement rejoint la vallée sans ressaisie"):
 		return
 	_expect(game._valley_seat == GAME_SEAT, "L’interface reprend le siège mémorisé")
-	_expect(game._status.text.begins_with("En ligne · "), "L’indicateur affiche la réception du dernier état")
+	_expect(game.shell._status.text.begins_with("En ligne · "), "L’indicateur affiche la réception du dernier état")
 
 	var first_job := await _order(client, "upgrade", ["academie"], "chantier")
 	var ally_job := await _order(ally, "upgrade", ["futaie"], "chantier")
@@ -85,9 +85,9 @@ func _check_reconnect() -> void:
 	_expect(route.get("ok", false), "Une caravane est en route")
 
 	var delays: Array[int] = []
-	var transitions: Array[String] = [game._status.text]
+	var transitions: Array[String] = [game.shell._status.text]
 	client.status_changed.connect(func() -> void:
-		transitions.append(game._status.text)
+		transitions.append(game.shell._status.text)
 		if client.state == "retrying":
 			delays.append(client._retry_at - Time.get_ticks_msec()))
 	host.free()
@@ -95,9 +95,9 @@ func _check_reconnect() -> void:
 	if not _expect(await _wait(func() -> bool: return delays.size() >= 2), "Le client augmente ses délais pendant l’arrêt"):
 		return
 	_expect(delays[0] > 0 and delays[1] > delays[0], "Les premiers nouveaux essais sont espacés par un délai croissant")
-	_expect(game._status.text.begins_with("Reconnexion… · "), "Le dernier état reste daté pendant la reconnexion")
+	_expect(game.shell._status.text.begins_with("Reconnexion… · "), "Le dernier état reste daté pendant la reconnexion")
 	_expect(not client.send_order("assign_worker", ["futaie"], "hors-ligne"), "Un nouvel ordre hors ligne est refusé")
-	game._apply(["assign_worker", "futaie"])
+	game.submit_order(["assign_worker", "futaie"])
 	_expect(game._order_failed and game._feedback == Session.OFFLINE_ORDER, "L’interface explique le refus hors ligne")
 	if not _start_host() or not _expect(await _wait(_both_online), "Les deux clients reviennent après le redémarrage du serveur"):
 		return
@@ -108,8 +108,8 @@ func _check_reconnect() -> void:
 	_expect(transitions.any(func(line: String) -> bool: return line.begins_with("Reconnexion…"))
 		and transitions.back().begins_with("En ligne · "), "L’indicateur revient en ligne après un nouvel état")
 	await process_frame
-	_expect(game.get_viewport_rect().size.x == 390.0 and game._status.is_visible_in_tree()
-		and game.get_viewport_rect().encloses(game._status.get_global_rect()), "L’indicateur est visible à 390 px")
+	_expect(game.get_viewport_rect().size.x == 390.0 and game.shell._status.is_visible_in_tree()
+		and game.get_viewport_rect().encloses(game.shell._status.get_global_rect()), "L’indicateur est visible à 390 px")
 	_expect(await _order(client, "release_worker", ["futaie"], "ouvrier") == receipt
 		and client.snapshot.get("worker_assignments", {}).get("futaie") == 1, "Le serveur retrouve le reçu sans libérer le deuxième bûcheron")
 
@@ -141,7 +141,7 @@ func _check_link_loss(client: Session) -> void:
 func _check_pause(client: Session) -> void:
 	game.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	game.propagate_notification(Node.NOTIFICATION_APPLICATION_PAUSED)
-	_expect(client.state == "paused" and client._peer == null and game._status.text.begins_with("Hors ligne · "),
+	_expect(client.state == "paused" and client._peer == null and game.shell._status.text.begins_with("Hors ligne · "),
 		"La mise en arrière-plan ferme la connexion et conserve l’heure du dernier état")
 	_expect(await _wait(func() -> bool: return GAME_SEAT not in host._seats.values()), "Le serveur libère le siège après la fermeture ENet")
 	host.clock += 10

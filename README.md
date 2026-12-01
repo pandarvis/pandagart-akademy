@@ -99,6 +99,13 @@ godot --headless --path . --script res://tests/territory_test.gd
 godot --headless --path . --script res://tests/strategy_test.gd
 godot --headless --path . --script res://tests/combat_test.gd
 godot --headless --path . --script res://tests/game_test.gd
+godot --headless --path . --script res://tests/ui_city_test.gd
+godot --headless --path . --script res://tests/ui_population_test.gd
+godot --headless --path . --script res://tests/ui_map_test.gd
+godot --headless --path . --script res://tests/ui_valley_test.gd
+godot --headless --path . --script res://tests/ui_heroes_test.gd
+godot --headless --path . --script res://tests/ui_research_test.gd
+godot --headless --path . --script res://tests/ui_army_test.gd
 godot --headless --path . --script res://tests/valley_session_test.gd
 godot --headless --path . --script res://tests/army_test.gd
 godot --headless --path . --script res://tests/battle_test.gd
@@ -117,7 +124,15 @@ godot --headless --path . --script res://tests/forge_test.gd
 godot --headless --path . --script res://tests/reconnect_test.gd
 ```
 
-Le test d’interface peut aussi s’exécuter en mode graphique avec un chemin de sortie après `--`. Il capture la vue portrait. Les licences des polices sont dans `assets/`. La licence de Godot et celle de ses composants accompagnent l’exécutable dans `build/`.
+Les suites `game` et `ui_*` acceptent un dossier de captures après `--` en mode graphique. Lancez chaque suite avec la même résolution et le même dossier de sortie pour réunir les vues portrait.
+
+```text
+godot --path . --resolution 390x844 --script res://tests/ui_city_test.gd -- build/captures
+```
+
+Le découpage des écrans et le chemin des ordres sont décrits dans la [structure de l’interface](docs/architecture-interface.md).
+
+Les licences des polices sont dans `assets/`. La licence de Godot et celle de ses composants accompagnent l’exécutable dans `build/`.
 
 ## Modèle de guerre
 

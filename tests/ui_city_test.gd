@@ -1,0 +1,288 @@
+extends "res://tests/support/ui_test.gd"
+
+const Game = preload("res://main.tscn")
+const World = preload("res://scripts/world.gd")
+const Store = preload("res://scripts/world_store.gd")
+
+
+func _run() -> void:
+	var screenshot_dir := _screenshot_dir()
+	await _verify_city(screenshot_dir)
+	await _verify_finished_city(_test_folder.path_join("plan-complet"), screenshot_dir)
+	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
+	_finish("ui_city", ["plan-complet"])
+
+
+func _verify_finished_city(folder: String, screenshot_dir: String) -> void:
+	if not screenshot_dir.is_empty():
+		root.size = Vector2i(390, 844)
+		await process_frame
+	var normal_city := World.new(int(Time.get_unix_time_from_system()))
+	_expect(Store.new(folder).save(normal_city), "Une sauvegarde de partie ordinaire existe avant la démonstration")
+	var first_slot := folder.path_join("a.json")
+	var original_save := FileAccess.get_file_as_bytes(first_slot)
+	var game = Game.instantiate()
+	game.save_folder = folder
+	game.set("demo_city", true)
+	root.add_child(game)
+	await process_frame
+	_expect(game.world.building_level("academie") == 5, "La ville de démonstration démarre à l’académie de niveau 5")
+	_expect(game.city.stage._visible_clearings.size() == World.LOTS.size(), "Toutes les parcelles de la ville finie sont révélées")
+	var buildings: Array = game.world.lots.values()
+	for id in World.LOT_BUILDINGS:
+		_expect(id in buildings, "Un bâtiment de chaque type est présent dans la démo · " + id)
+	_expect(_find_label(game, "Ville de démonstration") != null, "La ville de test est identifiée dans le jeu")
+	_expect(game.city.stage.camera.size < 35.0 and game.city.stage.camera.size > game.city.stage.DEFAULT_ZOOM
+		and not game.city.stage.is_camera_offset(), "La démonstration s’ouvre sur une vue d’ensemble rapprochée")
+	var final_mist: Variant = game.city.stage._fog_material.get_shader_parameter("density")
+	_expect(final_mist is float and final_mist < 0.065, "La brume devient légère quand toute la cité est découverte")
+	var valley_floor := game.city.stage.get("_ground_material") as ShaderMaterial
+	_expect(valley_floor != null and valley_floor.shader.resource_path.ends_with("valley_ground.gdshader"),
+		"La ville découverte repose sur un fond de vallée terrestre")
+	var academy: Node3D = game.city.stage._settlement["academie"]
+	var workshop: Node3D = game.city.stage._settlement["atelier"]
+	_expect(academy.position.distance_to(workshop.position) > 8.2, "La place respire entre l’académie et le quartier artisanal")
+	await _capture(screenshot_dir, "mobile-plan-complet")
+	_press_site(game, "academie")
+	_expect(game.shell.sheet.visible, "Les bâtiments de la ville finie restent interactifs")
+	game._save()
+	game.free()
+	_expect(FileAccess.get_file_as_bytes(first_slot) == original_save and not FileAccess.file_exists(folder.path_join("b.json")),
+		"La démonstration laisse les sauvegardes normales intactes")
+
+
+func _verify_city_palettes(folder: String, screenshot_dir: String) -> void:
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	game.city.stage.set_camera_view(game.CityDemo.CAMERA_CENTER, game.CityDemo.CAMERA_ZOOM)
+	var previous_mist := 1.0
+	var previous_ground := Color.TRANSPARENT
+	for level in range(1, 6):
+		game.world.levels["academie"] = level
+		for lot in game.CityDemo.BUILDING_PLAN:
+			if game.world.lot_unlocked(lot):
+				game.world.lots[lot] = game.CityDemo.BUILDING_PLAN[lot]
+				game.world.lot_levels[lot] = 1
+		game.render(true)
+		if not screenshot_dir.is_empty() and level > 1:
+			await create_timer(1.02).timeout
+		var current_mist: float = game.city.stage._fog_material.get_shader_parameter("density")
+		var current_ground: Color = game.city.stage._ground_material.get_shader_parameter("soil_color")
+		_expect(current_mist < previous_mist and current_ground != previous_ground,
+			"Le palier %s change l’ambiance et allège la brume" % level)
+		previous_mist = current_mist
+		previous_ground = current_ground
+		await _capture(screenshot_dir, "mobile-ambiance-%s" % level)
+	game.free()
+
+
+func _tap_model(game: Control, id: String, detail := Vector3.ZERO) -> void:
+	var site: Dictionary = game.city.stage.SITES[id]
+	var core: Vector3 = site["position"] + (Vector3.UP * site["size"] * 0.49 if detail == Vector3.ZERO else detail)
+	_tap_world_point(game, core)
+
+
+func _tap_world_point(game: Control, core: Vector3) -> void:
+	var stage = game.city.stage
+	var local_pos: Vector2 = stage.camera.unproject_position(core) * stage.size / Vector2(stage._viewport.size)
+	var press_at: Vector2 = stage.get_global_transform_with_canvas() * local_pos
+	_send_mouse_button(press_at, true)
+	_send_mouse_button(press_at, false)
+
+
+func _cancel_touch(game: Control) -> void:
+	var stage = game.city.stage
+	var site: Dictionary = stage.SITES["atelier"]
+	var core: Vector3 = site["position"] + Vector3.UP * site["size"] * 0.49
+	var local_pos: Vector2 = stage.camera.unproject_position(core) * stage.size / Vector2(stage._viewport.size)
+	var point: Vector2 = stage.get_global_transform_with_canvas() * local_pos
+	var touch := InputEventScreenTouch.new()
+	touch.position = point
+	touch.pressed = true
+	root.push_input(touch, true)
+	var cancel := InputEventScreenTouch.new()
+	cancel.position = point
+	cancel.canceled = true
+	root.push_input(cancel, true)
+	_expect(not game.shell.sheet.visible, "Un toucher annulé par le système n’ouvre pas de panneau")
+
+
+func _drag_board(game: Control) -> void:
+	var stage = game.city.stage
+	var start: Vector2 = stage.get_global_transform_with_canvas() * (stage.size * Vector2(0.46, 0.61))
+	var original: Vector3 = stage.camera.position
+	_send_mouse_button(start, true)
+	var motion := InputEventMouseMotion.new()
+	motion.position = start + Vector2(28, 46)
+	motion.relative = Vector2(28, 46)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(motion, true)
+	_send_mouse_button(motion.position, false)
+	_expect(not stage.camera.position.is_equal_approx(original), "Glisser la carte déplace la caméra réelle")
+	stage._offset = Vector3.ZERO
+	stage._place_camera()
+
+
+func _explore_city(game: Control, screenshot_dir: String) -> void:
+	var stage = game.city.stage
+	var hud := game.find_child("ResourceBar", true, false) as Control
+	var position_before := hud.global_position if hud != null else Vector2.ZERO
+	stage._start_pan(Vector2(210, 480))
+	stage._pan(Vector2(210, 842), Vector2(0, 362))
+	stage._end_pan(Vector2(210, 842))
+	_expect(absf(stage._offset.z) > 4.5, "La caméra parcourt les abords de la cité")
+	_expect(hud != null and hud.global_position.is_equal_approx(position_before), "Les ressources restent fixes pendant l’exploration")
+	await _capture(screenshot_dir, "mobile-exploration")
+	var position_saved: Vector3 = stage.camera.position
+	_press(game, "Territoires")
+	_press(game, "Cité")
+	_expect(game.city.stage.camera.position.is_equal_approx(position_saved), "Revenir d’un autre écran retrouve le cadrage de la cité")
+	_press(game, "Recentrer")
+
+
+func _zoom_board(game: Control) -> void:
+	var stage = game.city.stage
+	var initial: float = stage.camera.size
+	var wheel := InputEventMouseButton.new()
+	wheel.position = stage.get_global_transform_with_canvas() * (stage.size * Vector2(0.46, 0.61))
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	root.push_input(wheel, true)
+	_expect(stage.camera.size < initial, "La molette rapproche la caméra du village")
+	var first := InputEventScreenTouch.new()
+	first.index = 0
+	first.pressed = true
+	first.position = wheel.position - Vector2(42, 0)
+	root.push_input(first, true)
+	var second := InputEventScreenTouch.new()
+	second.index = 1
+	second.pressed = true
+	second.position = wheel.position + Vector2(48, 0)
+	root.push_input(second, true)
+	var after_wheel: float = stage.camera.size
+	var spread := InputEventScreenDrag.new()
+	spread.index = 1
+	spread.position = second.position + Vector2(38, 0)
+	spread.relative = Vector2(38, 0)
+	root.push_input(spread, true)
+	_expect(stage.camera.size < after_wheel, "Écarter deux doigts rapproche la carte")
+	for index in [0, 1]:
+		var release := InputEventScreenTouch.new()
+		release.index = index
+		release.position = first.position if index == 0 else spread.position
+		root.push_input(release, true)
+	_press(game, "Recentrer")
+	_expect(is_equal_approx(stage.camera.size, initial), "Le recentrage retrouve le cadrage de départ")
+
+
+func _verify_city(screenshot_dir: String) -> void:
+	var game = Game.instantiate()
+	game.save_folder = _test_folder
+	root.add_child(game)
+	await process_frame
+	_press(game, "Bois")
+	_expect(_find_label(game, "+78/h") != null, "La production de bois est consultable au toucher")
+	_expect(_find_label(game, "+58/h") == null, "Le détail concerne le compteur choisi")
+	_press(game, "Herbes")
+	_expect(_find_label(game, "+58/h") != null, "Changer de compteur actualise le détail")
+	var visit_serre := _find_button(game, "Voir la serre lunaire")
+	_expect(visit_serre != null, "La réserve d’herbes permet de rejoindre la serre")
+	if visit_serre != null:
+		_expect_touch_style(visit_serre)
+		visit_serre.pressed.emit()
+		_expect(game.city.selected_site == "serre" and game.city.stage.camera_offset().x > 4.0,
+			"Le raccourci centre la caméra sur la serre en lisière")
+		_press(game, "Fermer")
+		game.city.stage.reset_camera()
+	_press(game, "Bois")
+	await _capture(screenshot_dir, "mobile-production")
+	_press(game, "Fermer")
+	await _capture(screenshot_dir, "mobile-cite")
+	var locked_lot: Button = game.city.stage._markers["belvedere"]
+	var lock_face := locked_lot.get_theme_stylebox("normal") as StyleBoxFlat
+	_expect(locked_lot.icon is CompressedTexture2D and locked_lot.icon.resource_path.ends_with("/cadenas.svg")
+		and lock_face != null and is_zero_approx(lock_face.bg_color.a), "Le cadenas en relief s’affiche directement sur la carte")
+	var building_site: Button = game.city.stage._markers["clos"]
+	var building_face := building_site.get_theme_stylebox("normal") as StyleBoxFlat
+	_expect(building_site.icon is CompressedTexture2D and building_site.icon.resource_path.ends_with("/chantier.svg")
+		and building_face != null and is_zero_approx(building_face.bg_color.a), "Le chantier en relief s’affiche sur la parcelle libre")
+	if screenshot_dir != "":
+		var lock_center := locked_lot.get_global_rect().get_center()
+		_atlas_finger(0, true, lock_center)
+		_atlas_finger(0, false, lock_center)
+		_expect(game.city.selected_site == "belvedere" and _find_label(game, "Académie niveau 2") != null,
+			"Le toucher sur le cadenas ouvre la condition d’accès de la parcelle")
+		if game.shell.sheet.visible:
+			_press(game, "Fermer")
+		var site_center := building_site.get_global_rect().get_center()
+		_atlas_finger(0, true, site_center)
+		_atlas_finger(0, false, site_center)
+		_expect(game.city.selected_site == "clos" and game.shell.sheet.visible, "Le repère de chantier ouvre la parcelle au toucher")
+		if game.shell.sheet.visible:
+			_press(game, "Fermer")
+		var hud := game.find_child("ResourceBar", true, false) as Control
+		_expect(hud != null and hud.size.y <= 56.0, "Les cinq ressources tiennent sur un bandeau compact")
+		var crystals := _find_button(game, "Cristaux")
+		if crystals != null:
+			_touch_button(crystals)
+			_expect(_find_label(game, "+12/h") != null, "Un appui sur le compteur ouvre sa réserve et son rendement")
+			_expect_touch_style(crystals)
+			await create_timer(0.35).timeout
+			var close := _find_button(game, "Fermer")
+			if close != null:
+				_touch_button(close)
+			_expect(not game.shell.sheet.visible, "Un appui sur Fermer rend la carte interactive")
+		var nav := _find_button(game, "Cité")
+		_expect(nav.get_global_rect().end.y <= game.get_viewport_rect().size.y, "La navigation tient dans le format iPhone")
+		game.city.stage.focus_site("serre")
+		_tap_model(game, "serre")
+		_expect(game.city.selected_site == "serre" and game.shell.sheet.visible, "Un clic sur le modèle ouvre ses commandes")
+		_press(game, "Fermer")
+		await _capture(screenshot_dir, "mobile-serre")
+		game.city.stage.reset_camera()
+		_tap_model(game, "academie", Vector3(1.34, 3.80, -0.78))
+		_expect(game.city.selected_site == "academie" and game.shell.sheet.visible, "Les étages de la tour répondent au toucher")
+		if game.shell.sheet.visible:
+			_press(game, "Fermer")
+		_tap_model(game, "atelier", Vector3(0.61, 1.34, 0.56))
+		_expect(game.city.selected_site == "atelier" and game.shell.sheet.visible, "Les boutiques ouvrent l’atelier depuis leur façade")
+		if game.shell.sheet.visible:
+			_press(game, "Fermer")
+		_tap_world_point(game, game.city.stage.Architecture.TRADER_POSITION + Vector3.UP * 1.31)
+		_expect(game.view == "marché", "Le comptoir de la rue ouvre le commerce")
+		_press(game, "Cité")
+		game.city.stage.set_camera_view(Vector3(-0.35, 0, -3.47), 13.5)
+		await _capture(screenshot_dir, "mobile-chateau")
+		game.city.stage.set_camera_view(Vector3(-0.32, 0, 1.40), 13.0)
+		await _capture(screenshot_dir, "mobile-rue")
+		game.city.stage.reset_camera()
+		_cancel_touch(game)
+		_drag_board(game)
+		_zoom_board(game)
+		await _explore_city(game, screenshot_dir)
+	_press(game, "Bois")
+	_press(game, "Voir la futaie")
+	await _capture(screenshot_dir, "mobile-futaie")
+	if screenshot_dir != "":
+		_expect(game.shell.sheet.size.y < 245.0, "Le panneau d’un bâtiment simple laisse la carte dégagée")
+	_press(game, "Améliorer")
+	_expect(game.world.jobs.has("construction"), "Le bouton de chantier débite et lance le chantier")
+	_press(game, "Fermer")
+	_press(game, "Recentrer")
+	_press(game, "Suivre")
+	_expect(game.city.selected_site == "futaie" and game.shell.sheet.visible and game.city.stage.camera_offset().x < -4.0,
+		"Suivre le chantier ramène la caméra sur la futaie")
+	_press(game, "Fermer")
+	_press(game, "Herbes")
+	_press(game, "Voir la serre lunaire")
+	_expect(_find_label(game, "Un chantier est déjà en cours.") != null, "Une action bloquée explique le chantier concurrent")
+	await _capture(screenshot_dir, "mobile-action-bloquee")
+	_press(game, "Fermer")
+	_press(game, "Recentrer")
+	_press_site(game, "academie")
+	_expect(game.city.selected_site == "academie", "Choisir l’académie sur la carte ouvre ses actions")
+	_press(game, "Former un mage")
+	_expect(game.world.jobs.has("formation"), "La formation est accessible depuis la cité")
+	game.free()
