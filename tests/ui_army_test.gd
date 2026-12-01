@@ -1,0 +1,353 @@
+extends "res://tests/support/ui_test.gd"
+
+const Game = preload("res://main.tscn")
+const World = preload("res://scripts/world.gd")
+const Store = preload("res://scripts/world_store.gd")
+const Actions = preload("res://scripts/city_actions.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const Territory = preload("res://scripts/territory.gd")
+
+
+func _run() -> void:
+	var screenshot_dir := _screenshot_dir()
+	await _verify_expedition_requirements(screenshot_dir)
+	await _verify_expansion_session(_test_folder.path_join("expansion"), screenshot_dir)
+	await _verify_campaigns(_test_folder.path_join("guerres"), screenshot_dir)
+	_finish("ui_army", ["expansion", "guerres"])
+
+
+func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
+	var city := World.new(int(Time.get_unix_time_from_system()) - 3600)
+	Strategy.ensure(city)
+	_expect(not city.lot_unlocked("belvedere"), "Un terrain futur reste dans la brume au niveau 1")
+	_expect(city.start_upgrade("academie"), "L’académie peut démarrer son premier chantier")
+	var training := Strategy.train_hero(city, "flamme")
+	_expect(training.get("ok", false), "La magie peut être étudiée en parallèle du premier chantier")
+	city.strategy_data["units"]["eclaireur"] = 6
+	city.strategy_data["units"]["garde"] = 2
+	var sale := Strategy.dispatch_trade(city, "aube", "bois", "sell", 4)
+	_expect(sale.get("ok", false), "La première caravane est expédiée")
+	_expect(Store.new(folder).save(city), "Le chantier, la formation et la caravane sont sauvegardés ensemble")
+
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	_expect(game.world.building_level("academie") == 2 and game.world.lot_unlocked("belvedere"),
+		"L’académie améliorée hors ligne ouvre le Belvédère")
+	_expect(game.city.stage._visible_clearings.get("belvedere", 0.0) == 1.0,
+		"La brume du Belvédère est levée au chargement")
+	var new_mist: Variant = game.city.stage._fog_material.get_shader_parameter("density")
+	_expect(new_mist is float and new_mist > 0.5 and new_mist < 0.9,
+		"La nouvelle ambiance et le recul de la brume s’appliquent dès le chargement du niveau 2")
+	var open_lot: Button = game.city.stage._markers["belvedere"]
+	_expect(open_lot.icon != null and open_lot.icon.resource_path.ends_with("/chantier.svg"),
+		"Le chantier remplace le cadenas quand la parcelle devient constructible")
+	_expect(game.world.resources["ecus"] == sale.get("total", -1) and game.world.strategy_data["shipments"].is_empty(),
+		"La livraison hors ligne crédite le prix verrouillé")
+	_expect(Strategy.selected_hero(game.world) == "flamme", "Le premier héros terminé dirige la troupe")
+	for marker in game.city.stage._markers.values():
+		_expect(marker.text.is_empty(), "La cité ne rend aucun nom au pied des bâtiments")
+	await _capture(screenshot_dir, "mobile-brume-niveau-2")
+	_press_site(game, "academie")
+	_press(game, "Héros")
+	_expect(_find_label(game, "À la tête de la troupe") != null, "L’académie affiche le chef de troupe établi")
+	await _capture(screenshot_dir, "mobile-academie-heros")
+	_press(game, "Marché")
+	var herbs := game.find_child("Marchandise_herbes", true, false) as Button
+	_expect(herbs != null and herbs.is_visible_in_tree(), "Les herbes se choisissent au marché")
+	if herbs != null:
+		herbs.pressed.emit()
+	_press(game, "Acheter")
+	_expect(game.world.strategy_data["shipments"].size() == 1, "L’achat part aussi de l’interface")
+	_press(game, "Expéditions")
+	var reserve := game.find_child("Retirer_garde", true, false) as Button
+	_expect(reserve != null, "Le départ permet de garder des unités en réserve")
+	if reserve != null:
+		reserve.pressed.emit()
+		reserve.pressed.emit()
+	_press(game, "Engager le combat")
+	var battle := Strategy.battle(game.world)
+	_expect(not battle.is_empty(), "La bataille démarre depuis la carte des expéditions")
+	if battle.is_empty():
+		game.free()
+		return
+	var battle_start := int(battle["state"]["started_at"])
+	var initiative := game.find_child("Initiative_attacker", true, false) as ProgressBar
+	var charge := game.find_child("Capacite_attacker", true, false) as ProgressBar
+	var portrait := game.find_child("Portrait_attacker", true, false) as TextureRect
+	_expect(initiative != null and charge != null and portrait != null
+		and portrait.texture.resource_path.ends_with("/flamme.svg"), "Le portrait et les deux jauges du héros sont présents")
+	await process_frame
+	await process_frame
+	Actions.advance(game.world, battle_start + 164)
+	game.shell.refresh_live()
+	await process_frame
+	await process_frame
+	await process_frame
+	_expect(initiative != null and initiative.value > 0 and charge != null and charge.value < charge.max_value,
+		"Les jauges se mettent à jour pendant l’affrontement")
+	_expect(game.shell.options.get_combined_minimum_size().y <= game.shell.scroll.custom_minimum_size.y,
+		"Le journal qui s’allonge laisse les renforts visibles sans redimensionner la fenêtre")
+	_expect(_find_button(game, "Feinte") == null and _find_button(game, "Brasier") == null, "Les ordres tactiques ont disparu")
+	var old_size := root.size
+	var old_canvas := root.content_scale_size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
+	await process_frame
+	await process_frame
+	_expect(game.shell.options.get_combined_minimum_size().x <= game.shell.scroll.size.x
+		and game.shell.options.get_combined_minimum_size().y <= game.shell.scroll.size.y + 1,
+		"Les armées, les jauges, le journal et l’action tiennent dans l’écran 390×844")
+	var canvas: Vector2 = game.get_viewport_rect().size
+	var top := ceili(canvas.y * 59.0 / 844.0)
+	var bottom := ceili(canvas.y * 34.0 / 844.0)
+	game.offset_top = top
+	game.offset_bottom = -bottom
+	game._resize()
+	await process_frame
+	await process_frame
+	var battle_sheet: Rect2 = game.shell.sheet.get_global_rect()
+	_expect(battle_sheet.position.y >= top and battle_sheet.end.y <= canvas.y - bottom,
+		"La fiche de bataille reste entre les zones sûres de l’iPhone")
+	game.offset_top = 0
+	game.offset_bottom = 0
+	game._resize()
+	await _capture(screenshot_dir, "mobile-combat")
+	_press(game, "Envoyer des renforts")
+	_press(game, "Envoyer 2")
+	_expect(Strategy.army(game.world)["garde"] == 0, "Les gardes sont envoyés depuis l’écran de bataille")
+	var money_saved: float = game.world.resources["ecus"]
+	game.free()
+
+	game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	var resumed := Strategy.battle(game.world)
+	_expect(resumed.get("state", {}).get("elapsed_ms", -1) == 164_000, "La progression de la bataille survit au redémarrage")
+	_expect(game.world.resources["ecus"] == money_saved, "Rouvrir ne règle pas une seconde fois l’ancienne vente")
+	_press(game, "Expéditions")
+	Actions.advance(game.world, battle_start + 3600)
+	game.render(true)
+	_expect(resumed.get("report", {}).get("winner") == "attacker", "La troupe remporte la bataille en temps réel")
+	_expect(_find_label(game, "Butin livré · 7 cristaux · 24 herbes") != null
+		or _find_label(game, "Butin livré · 24 herbes · 7 cristaux") != null, "Le bilan indique le butin livré")
+	await _capture(screenshot_dir, "mobile-bilan-bataille")
+	root.content_scale_size = old_canvas
+	root.size = old_size
+	var after: float = game.world.resources["cristaux"]
+	_press(game, "Revenir aux expéditions")
+	_expect(not game.battle.has_battle() and game.world.resources["cristaux"] < after + 1.0, "Fermer la victoire ne recrédite pas le butin")
+	game.free()
+
+
+func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
+	var canvas := root.content_scale_size
+	var window := root.size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	game.world.strategy_data["units"]["garde"] = 20
+	game.world.strategy_data["heroes"]["runes"] = true
+	Strategy.select_hero(game.world, "runes")
+	_press(game, "Territoires")
+	game.map.select_cell("2:0")
+	var send := _find_button(game, "Envoyer une armée")
+	_expect(send != null, "La fiche du repaire ouvre la composition d’armée")
+	if send != null:
+		send.pressed.emit()
+		_expect(_find_button(game, "Proposer une expédition commune") == null,
+			"Le solo masque l’expédition commune")
+		_expect(game.find_child("PortraitChef", true, false) != null, "La composition montre le portrait du chef")
+		var guards: Node = game.find_child("Armee_garde", true, false)
+		_expect(guards != null, "La composition propose les gardes disponibles")
+		if guards != null:
+			_press(guards, "+")
+			_press(guards, "+")
+			_press(game, "Envoyer")
+			_expect(Strategy.army(game.world)["garde"] == 18 and Strategy.hero_in_war(game.world, "runes"),
+				"L’envoi solo réserve exactement les deux gardes choisis et le héros")
+			_expect(_find_label(game, "En marche") != null and _find_label(game, "Arrivée prévue") != null,
+				"La campagne ouverte affiche sa phase et son arrivée")
+	_press(game, "Territoires")
+	_press(game, "Expéditions")
+	_expect(_find_button(game, "Campagnes") != null, "Les expéditions donnent accès aux campagnes")
+	if _find_button(game, "Campagnes") != null:
+		_press(game, "Campagnes")
+		_expect(_find_label(game, "En marche") != null, "La liste reprend la marche solo")
+		await _expect_war_layout(game, "Liste des campagnes")
+		var arrival := _find_label(game, "Arrivée prévue")
+		_expect(arrival != null and arrival.size.y <= 30, "L’échéance reste lisible sur une ligne")
+		await _capture(screenshot_dir, "mobile-campagnes")
+	_press(game, "Territoires")
+	if _find_button(game, "Fermer") != null:
+		_press(game, "Fermer")
+	game.map.atlas.focus_cell("1:0")
+	if game.map.atlas.has_method("army_markers"):
+		var markers: Array = game.map.atlas.army_markers()
+		_expect(markers.size() == 1 and markers[0]["cell"] == "0:0", "Le pion part de la capitale")
+	else:
+		_expect(false, "La carte dessine un pion pour la marche")
+	await _capture(screenshot_dir, "mobile-carte-marche")
+
+	game._valley.free()
+	var valley := RecordingValley.new()
+	game.add_child(valley)
+	game._valley = valley
+	valley.updated.connect(game._receive_valley)
+	var city := World.new(game.world.now)
+	Strategy.ensure(city)
+	city.strategy_data["units"]["garde"] = 20
+	city.strategy_data["heroes"]["runes"] = true
+	Strategy.select_hero(city, "runes")
+	var atlas := Territory.new_map(city.now, true)
+	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "fortin", "level": 1, "population": 3}
+	var neighbor := {"seat": 2, "online": true, "level": 1}
+	var report := {"finished": [], "rivals": []}
+	var snapshot := city.snapshot()
+	var due := city.now + 3600
+	var invite := {"target": "2:0", "status": "invited", "lead": "2", "invited": "1", "expires_at": due}
+	var raid := {"target": "1:0", "status": "marching", "lead": "2:-2", "defender": "1", "marches": [
+		{"seat": "2:-2", "status": "marching", "origin": "2:-1", "destination": "1:0",
+			"position": "2:-1", "path": ["2:-1", "1:0"], "arrival_at": due}
+	]}
+	snapshot["wars"] = {"invite": invite, "raid": raid}
+	valley.state = "connecting"
+	valley._deliver(snapshot, neighbor, atlas, report, {})
+	var raid_notice: Label = game.campaigns._war_raid_text
+	var invitation_notice: Label = game.campaigns._war_invitation_text
+	_expect(raid_notice.is_visible_in_tree() and raid_notice.text.contains("Une armée bot marche")
+		and raid_notice.text.contains("Arrivée") and raid_notice.text.contains("renforts"),
+		"Une marche de bot déclenche une alerte avec l’heure d’arrivée et un conseil")
+	_expect(invitation_notice.is_visible_in_tree() and invitation_notice.text.begins_with("Invitation de l’alliée"),
+		"L’invitation déclenche une notification visible")
+	_press(game, "Territoires")
+	game.map.select_cell("-3:1")
+	var bot_markers: Array = game.map.atlas.army_markers()
+	_expect(bot_markers.size() == 1 and bot_markers[0]["cell"] == "2:-1"
+		and bot_markers[0]["path"] == ["2:-1", "1:0"], "Le pion et le trajet restant partent de la case actuelle du bot")
+	if _find_button(game, "Envoyer une armée") != null:
+		_press(game, "Envoyer une armée")
+		_expect(_find_button(game, "Proposer une expédition commune") != null,
+			"La vallée propose une expédition commune depuis la composition")
+		var guards: Node = game.find_child("Armee_garde", true, false)
+		if guards != null:
+			_press(guards, "+")
+			var submit := _find_button(game, "Envoyer")
+			_expect(submit != null and not submit.disabled, "L’ordre composé est prêt à partir")
+			if submit != null:
+				submit.pressed.emit()
+				submit.pressed.emit()
+			_expect(valley.orders == [["guerre", ["envoyer", "-3:1", {"garde": 1}]]],
+				"L’envoi en vallée transmet une fois la cible et les unités sélectionnées")
+			valley._deliver(snapshot, neighbor, atlas, report, {"ok": false, "message": "Trajet refusé par la vallée."})
+			var refusal := _find_label(game, "Trajet refusé par la vallée.")
+			_expect(refusal != null and refusal.autowrap_mode == TextServer.AUTOWRAP_OFF,
+				"Le refus est visible sur une ligne")
+			await _expect_war_layout(game, "Composition de l’armée")
+			_press(game, "Envoyer")
+			city.strategy_data["units"]["garde"] = 19
+			snapshot["strategy"] = city.snapshot()["strategy"]
+			snapshot["wars"]["depart"] = {"status": "marching", "lead": "1", "target": "-3:1",
+				"marches": [{"seat": "1", "status": "marching", "origin": "0:0", "destination": "-3:1",
+					"position": "0:0", "arrival_at": due, "path": ["0:0", "-1:0", "-2:0", "-3:1"]}]}
+			valley._deliver(snapshot, neighbor, atlas, report,
+				{"ok": true, "war_id": "depart", "arrival_at": due, "message": "Armée en marche."})
+			_expect(Strategy.army(game.world)["garde"] == 19 and _find_label(game, "Armée en marche.") != null,
+				"La réponse valide ouvre la campagne et affiche la réserve corrigée par le serveur")
+	_press(game, "Expéditions")
+	if _find_button(game, "Retour") != null:
+		_press(game, "Retour")
+	if _find_button(game, "Campagnes") != null:
+		_press(game, "Campagnes")
+	var join := _find_button(game, "Rejoindre l’expédition")
+	_expect(join != null and _find_label(game, "Expire dans") != null,
+		"La carte d’invitation de l’alliée permet de rejoindre avant l’échéance")
+	if join != null:
+		join.pressed.emit()
+		var guards: Node = game.find_child("Armee_garde", true, false)
+		if guards != null:
+			_press(guards, "+")
+			var submit := _find_button(game, "Rejoindre l’expédition")
+			_expect(submit != null and not submit.disabled, "L’invitée peut engager un contingent")
+			if submit != null and not submit.disabled:
+				submit.pressed.emit()
+				_expect(valley.orders.back() == ["guerre", ["rejoindre", "invite", {"garde": 1}]],
+					"Rejoindre envoie le contingent à la bonne invitation")
+				valley._deliver(snapshot, neighbor, atlas, report, {"ok": false, "message": "Invitation expirée."})
+	var source := {"initial": {"garde": 6}, "reinforcements": {}, "survivors": {"garde": 5},
+		"dead": {"garde": 1}, "wounded": {}}
+	raid.merge({"status": "besieging", "attacked_tiles": ["1:0"], "battle": {
+		"started_at": city.now, "duration_seconds": 0.0, "winner": "", "status": "active",
+		"forces": {"attacker": {"owner": "2:-2", "initial": 6, "survivors": 5, "sources": {"2:-2": source}},
+			"defender": {"owner": "1", "initial": 6, "survivors": 5, "sources": {"1": source}}}
+	}}, true)
+	raid["marches"][0].merge({"status": "arrived", "position": "1:0"}, true)
+	valley._deliver(snapshot, neighbor, atlas, report, {})
+	_press(game, "Territoires")
+	game.map.select_cell("1:0")
+	_expect(_find_button(game, "Évacuer") != null, "Une parcelle très exposée offre l’évacuation pendant le siège")
+	if _find_button(game, "Voir le siège") != null:
+		_press(game, "Voir le siège")
+		await _expect_war_layout(game, "Fiche du siège")
+		await _capture(screenshot_dir, "mobile-fiche-siege")
+		_press(game, "Ouvrir la bataille du siège")
+		_expect(_find_label(game, "Bataille du siège") != null and _find_label(game, "Bilan par provenance") != null,
+			"L’écran de bataille présente les pertes de chaque contingent du siège")
+		await _expect_war_layout(game, "Bataille du siège")
+	if _find_button(game, "Évacuer") != null:
+		var before := valley.orders.size()
+		_press(game, "Évacuer")
+		var confirmation := _find_confirmation(game)
+		_expect(valley.orders.size() == before and confirmation != null
+			and confirmation.dialog_text.contains("Fortin") and confirmation.dialog_text.contains("3 habitants"),
+			"Évacuer annonce le bâtiment perdu et les habitants sauvés avant l’ordre")
+		if confirmation != null:
+			confirmation.confirmed.emit()
+			_expect(valley.orders.back() == ["guerre", ["evacuer", "raid"]],
+				"La confirmation transmet l’ordre d’évacuation")
+			var evacuation := {"tile": "1:0", "buildings_lost": ["fortin"], "residents_saved": {"0:0": 3}}
+			raid["evacuation"] = evacuation
+			valley._deliver(snapshot, neighbor, atlas, report,
+				{"ok": true, "war_id": "raid", "evacuation": evacuation, "message": "Les habitants ont regagné leur cité."})
+			_expect(_find_label(game, "Case évacuée") != null and _find_button(game, "Évacuer") == null,
+				"Le bilan d’évacuation remplace l’action après la réponse")
+	var ally_raid := raid.merged({"target": "2:3", "defender": "2", "attacked_tiles": ["2:3"], "evacuation": {}}, true)
+	snapshot["wars"]["alliee"] = ally_raid
+	valley._deliver(snapshot, neighbor, atlas, report, {})
+	_press(game, "Territoires")
+	game.map.select_cell("2:3")
+	var reinforce := _find_button(game, "Envoyer des renforts")
+	_expect(reinforce != null and _find_button(game, "Évacuer") == null,
+		"Une case de l’alliée assiégée accepte le renfort de vos unités")
+	if reinforce != null:
+		reinforce.pressed.emit()
+		var guards: Node = game.find_child("Armee_garde", true, false)
+		if guards != null:
+			_press(guards, "+")
+			_press(game, "Envoyer des renforts")
+			_expect(valley.orders.back() == ["guerre", ["renfort", "alliee", {"garde": 1}]],
+				"Les renforts rejoignent le siège allié sans engager le héros")
+	game.free()
+	root.content_scale_size = canvas
+	root.size = window
+
+
+func _verify_expedition_requirements(screenshot_dir: String) -> void:
+	var game = Game.instantiate()
+	game.save_folder = _test_folder
+	root.add_child(game)
+	await process_frame
+	_press(game, "Expéditions")
+	_press(game, "Tour du Voile")
+	var launch := _find_button(game, "Engager le combat")
+	_expect(launch != null and launch.disabled, "La tour attend le niveau d’académie requis")
+	_expect(_find_label(game, "Académie niveau 2 requis.") != null, "Le repaire indique son prérequis")
+	_press(game, "Les Lanternes")
+	await _capture(screenshot_dir, "mobile-expeditions")
+	_expect(_find_button(game, "Envoyer les mages") == null, "L’écran d’expédition propose la bataille")
+	game.free()
