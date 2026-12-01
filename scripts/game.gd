@@ -9,6 +9,7 @@ const CityStage = preload("res://scripts/city_stage.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const StrategyPanels = preload("res://scripts/strategy_panels.gd")
+const AcademyWorkshop = preload("res://scripts/academy_workshop.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Valley = preload("res://scripts/valley_session.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
@@ -27,6 +28,7 @@ var demo_city := false
 var world: World
 var store: Store
 var strategy_panels: StrategyPanels
+var _academy_workshop: AcademyWorkshop
 var view := "cité"
 var selected_site := "futaie"
 var selected_faction := "aube"
@@ -159,6 +161,7 @@ func _ready() -> void:
 	Strategy.ensure(world)
 	Territory.prepare(world, _timestamp())
 	strategy_panels = StrategyPanels.new(self)
+	_academy_workshop = AcademyWorkshop.new(self)
 	_territory_panel = TerritoryPanel.new(self)
 	_catch_up()
 	_sync_solo_wars()
@@ -429,6 +432,9 @@ func _receive_valley(response: Dictionary) -> void:
 	redraw = redraw or (viewing_territory and _territory_changed(_valley.territory_map))
 	for key in ["levels", "lots", "lot_levels", "jobs", "rivals", "chronicle"]:
 		redraw = redraw or world.get(key) != data.get(key)
+	if _workshop_open():
+		redraw = redraw or world.acquired_technologies() != data.get("acquired_technologies", []) \
+			or world.research_in_progress() != data.get("research", {}) or world.forged_items() != data.get("forged_items", [])
 	if _territory_panel.settlement_open():
 		redraw = redraw or world.worker_assignments() != data.get("worker_assignments")
 	var previous_strategy := world.strategy_data.duplicate()
@@ -1167,6 +1173,8 @@ func _dismiss_details() -> void:
 		_render(false)
 	elif view != "cité":
 		_select_view("cité")
+	elif _workshop_open():
+		_choose_site("academie", "bâtiment")
 	elif _inspect_visible:
 		_inspect_visible = false
 		_render(false)
@@ -1188,8 +1196,9 @@ func _render(keep_scroll: bool) -> void:
 
 	var composing := view == "territoires" and _caravan_open and _resource_open.is_empty()
 	var composing_war := not _war_action.is_empty() and _resource_open.is_empty()
+	var workshop := _workshop_open()
 	_sheet_title.add_theme_font_size_override("font_size", 30 if composing or composing_war else 34)
-	_sheet_close.text = "Retour" if _resource_open.is_empty() and (composing_war or _campaigns_open) else "Fermer"
+	_sheet_close.text = "Retour" if _resource_open.is_empty() and (composing_war or _campaigns_open or workshop) else "Fermer"
 	var settlement := ""
 	if view == "territoires" and not composing and not composing_war and not _atlas_cell_only and not _valley_panel and _resource_open.is_empty():
 		if _territory_map()["cities"].has(_atlas_selected):
@@ -1223,7 +1232,7 @@ func _render(keep_scroll: bool) -> void:
 				"chronique": _show_journal()
 		var room := 280.0 if view == "cité" else (540.0 if view == "chronique" else 460.0)
 		var battle_sheet := view == "expéditions" and _resource_open.is_empty() and not _campaigns_open and strategy_panels.has_battle()
-		if battle_sheet or composing_war or _campaigns_open:
+		if battle_sheet or composing_war or _campaigns_open or workshop:
 			room = 520.0
 		if _resource_open == "population":
 			room = 510.0
@@ -1408,6 +1417,11 @@ func _choose_site(id: String, mode := "") -> void:
 	_render(true)
 
 
+func _workshop_open() -> bool:
+	return view == "cité" and _inspect_visible and _resource_open.is_empty() and selected_site == "academie" \
+		and AcademyWorkshop.SCREENS.has(academy_mode)
+
+
 func _visit_site(id: String, mode := "") -> void:
 	if view != "cité":
 		_select_view("cité")
@@ -1554,6 +1568,9 @@ func _show_city() -> void:
 		return
 	var id := selected_site
 	var spec: Dictionary = World.BUILDINGS[id]
+	if _workshop_open():
+		_academy_workshop.show_screen(academy_mode)
+		return
 	_heading(spec["name"], spec["description"])
 	if id == "academie":
 		strategy_panels.academy_tabs()
@@ -1567,6 +1584,7 @@ func _show_city() -> void:
 			"recherche":
 				_territory_panel.show_research()
 				return
+		_academy_workshop.navigation()
 	_add_site_construction(id)
 	var effect := "+2 places pour la formation"
 	var state := "Niveau %s" % int(world.levels[id])
@@ -1575,10 +1593,8 @@ func _show_city() -> void:
 		var next_rate := float(spec["rate"]) * pow(float(world.levels[id]) + 1.0, 0.9)
 		state += " · %s %s/h" % [_number(rate, true), World.RESOURCE_NAMES[spec["resource"]].to_lower()]
 		effect = "%s par heure au prochain niveau" % _number(next_rate, true)
-	var entry := _entry(state, effect, BUILDING_ICONS[id])
-	var price := world.upgrade_cost(id)
-	_priced_action(entry, "Améliorer", price, world.upgrade_duration(id), ["upgrade", id],
-		_construction_blocker.bind(id), "Le chantier est lancé.")
+	var entry := _entry(state, effect if world.building_level(id) < World.MAX_BUILDING_LEVEL else "", BUILDING_ICONS[id])
+	_city_upgrade_action(entry, id)
 
 	if id == "academie":
 		_options.add_child(Ui.rule())
@@ -1614,8 +1630,7 @@ func _show_lot() -> void:
 			summary = "+%s %s/h · %s" % [_number(float(built["rate"]) * pow(float(level), 0.9), true),
 				World.RESOURCE_NAMES[built["resource"]].to_lower(), built["description"]]
 		var entry := _entry("Niveau %s" % level, summary, icon)
-		_priced_action(entry, "Améliorer", world.upgrade_cost(lot), world.upgrade_duration(lot),
-			["upgrade", lot], _construction_blocker.bind(lot), "Le chantier est lancé.")
+		_city_upgrade_action(entry, lot)
 		if world.lots[lot] == "marche":
 			strategy_panels.add_market_link(_options, strategy_panels.market_city)
 		return
@@ -2028,6 +2043,14 @@ func _priced_action(parent: VBoxContainer, title: String, price: Dictionary, dur
 func _add_site_construction(id: String) -> void:
 	if world.jobs.has("construction") and String(world.jobs["construction"]["id"]).get_slice("/", 0) == id:
 		_add_job("construction", "Chantier en cours")
+
+
+func _city_upgrade_action(parent: VBoxContainer, id: String) -> void:
+	if world.building_level(id) >= World.MAX_BUILDING_LEVEL:
+		parent.add_child(Ui.label("Niveau maximum", 15, Ui.MOSS))
+		return
+	_priced_action(parent, "Améliorer", world.upgrade_cost(id), world.upgrade_duration(id), ["upgrade", id],
+		_construction_blocker.bind(id), "Le chantier est lancé.")
 
 
 func _construction_blocker(id: String) -> String:

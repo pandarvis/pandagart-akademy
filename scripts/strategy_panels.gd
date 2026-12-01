@@ -118,7 +118,7 @@ func refresh_hero_gallery() -> void:
 		_requested_hero = ""
 	_host._frame.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	_host._sheet.surface.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	var footer := _hero_gallery.display(_hero_page, selected, _choosing_hero)
+	var footer := _hero_gallery.display(_hero_page, selected, _choosing_hero, _host._academy_workshop.show_hero_equipment)
 	if not _hero_page.is_empty():
 		_hero_actions(footer, _hero_page)
 
