@@ -1,65 +1,81 @@
 extends RefCounted
-## Livret de la première partie. Chaque page contient un titre et deux bulles.
+## Livret de la première partie et textes du Grimoire.
+
+const World = preload("res://scripts/world.gd")
+const Valley = preload("res://scripts/valley_session.gd")
+const WarMap = preload("res://scripts/war_map.gd")
+const Format = preload("res://scripts/ui_format.gd")
 
 const GUIDE := "Professeure Iris Brindelune"
-const INTRO := "À l’ombre de l’Académie, deux jeunes mages plantent la première borne de leur cité. Iris y accroche une lanterne. « Pour que vous retrouviez toujours le chemin de chez vous. Quel nom dois-je graver ? »"
+const INTRO := "Je suis Iris Brindelune. Cette lanterne veillera sur votre cité. Donnez-lui un nom et je vous montrerai comment la faire grandir."
 const WELCOME := "La première lanterne"
 const NAME_LABEL := "Nom de votre cité"
 const FOUND := "Fonder ma cité"
-const SKIP := "Passer"
+const SKIP := "Jouer sans le guide"
 const HELP := "Aide"
+const READ_HELP := "Lire l’aide"
 const BOOK := "Grimoire"
 const BACK := "Retour"
 const CLOSE := "Revenir au jeu"
 const SETTINGS := "Réglages du guide"
 const RESTART := "Relancer le tutoriel"
 const VISIT := "Première visite"
-const NEXT := "Suite"
 const GOT_IT := "Compris"
-const DONE := "Votre troupe est partie. La lanterne brûle pour son retour. Vous retrouverez mes notes dans le Grimoire."
-const DELIVERED := "La caravane a pris la route. Votre alliée retrouvera votre envoi dans sa chronique."
-const HERO_TIP := "Il faut un chef pour partir. Ouvrez la fiche de Maëlys et formez-la. Le premier héros formé prend la tête de la troupe."
-const WAIT_HERO := "Votre héros se prépare. À la fin de sa formation, retrouvez votre troupe aux Lanternes."
-const WAIT_WORK := "Tous les postes sont occupés. Le chantier de la futaie en ouvre deux. Vous pouvez aussi retirer un habitant avec −, puis l’affecter avec +."
-const RULES := "Règles de la vallée"
-const ORDERS := "Les trois ordres"
+const UPGRADE_STARTED := "Futaie en chantier. Iris vous attend dans Population."
+const RESEARCH_STARTED := "Étude lancée. Vous pouvez recruter pendant qu’elle avance."
+const DONE := "Un dernier exercice vous attend si vous rejoignez la vallée à deux. Vous y enverrez une caravane à votre alliée."
+const DELIVERED := "La caravane est en route vers %s. Livraison dans %s. Suivez-la dans Votre vallée."
+const REVIEW := "Voir le bilan du combat"
+const BATTLE_STARTED := "Le combat est lancé. Retrouvez son résultat ici avec le bouton Voir le bilan du combat."
+const HERO_TIP := "Maëlys mènera votre troupe. Touchez Former Maëlys."
+const WAIT_HERO := "Maëlys se prépare. Encore %s. Vous pouvez fermer le jeu et revenir."
+const WAIT_GUARD := "Votre garde se prépare. Encore %s. Vous pouvez fermer le jeu et revenir."
+const RETURN_WORKER := "Touchez + à la futaie pour remettre l’habitant au travail."
+const WAIT_WORK := "À la futaie, touchez − pour libérer un poste, puis + pour y remettre l’habitant. Vous pourrez répartir le travail de la même façon dans les autres bâtiments."
+const CLAIM_PENDING := "%s rejoint votre cité. Encore %s."
+const CLAIM_FOLLOW := "Suivre le rattachement"
+const CLAIM_HINT := "Ce terrain rejoindra votre cité dans environ %s."
+const FIND_BORDER := "Choisissez d’abord une case libre qui touche vos terres. Repérez-la grâce à son point doré."
+const MISSING_DEPOSIT := "Ce terrain n’est plus disponible. Retrouvez un gisement dans vos terres pour y faire travailler un habitant."
+const RULES := "Comprendre le jeu"
+const ORDERS := "Factions et ordres"
 const HEROES := "Héros"
 const UNITS := "Unités"
 const RESOURCES := "Ressources"
 
 # Identifiant, appel à l’action, conseil du professeur.
 const STEPS := [
-	["upgrade", "Voir la futaie", "La place sent le bois frais. Touchez Améliorer à la futaie pour ouvrir deux postes de coupe."],
-	["assign", "Voir la population", "Une paire de mains de plus fera la différence. Touchez + près du nom d’un bâtiment pour y affecter un habitant."],
-	["claim", "Voir la frontière", "Au-delà des bornes dorées, un nouveau terrain vous attend. Touchez Rattacher sur sa fiche."],
-	["deposit", "Voir le gisement", "Un filon se cache sous vos terres. Dans sa fiche, touchez + pour envoyer quelqu’un y travailler."],
-	["research", "Voir les recherches", "Les forestiers ont une idée. Dans Économie, lancez la Sylviculture des futaies pour améliorer le rendement du bois."],
-	["recruit", "Voir les unités", "La lisière s’assombrit. Recrutez un garde à l’Académie. Il rejoindra bientôt votre troupe."],
-	["battle", "Préparer le départ", "Aux Lanternes, vérifiez le chef et les unités engagées. Touchez Engager le combat quand la troupe est prête."],
-	["caravan", "Voir la caravane", "Votre alliée verra bientôt votre lanterne. Ajoutez une ressource avec +, puis touchez Envoyer."],
+	["upgrade", "Voir la futaie", "La futaie fournit votre bois. Touchez Améliorer pour en récolter davantage et ouvrir %s postes. Les travaux durent %s."],
+	["assign", "Voir la population", "Touchez + à la futaie pour affecter un habitant au poste libre."],
+	["claim", "Voir la frontière", "Les points dorés signalent les terrains que votre cité peut gagner. Touchez Rattacher à %s pour ajouter celui-ci à vos terres."],
+	["deposit", "Voir le gisement", "Ce terrain fournit %s. C’est son gisement. Touchez + pour y faire travailler un habitant et récolter %s."],
+	["research", "Voir les recherches", "Sous %s, touchez Rechercher. Dans %s, vos lieux de production de bois rapporteront %s %% de plus."],
+	["recruit", "Voir les unités", "Touchez Recruter un garde. Il protège la troupe en première ligne et sera prêt dans %s. Pendant sa formation, vous pouvez préparer son chef."],
+	["battle", "Aller aux Lanternes", "Maëlys et votre garde sont prêts. Aux Lanternes, touchez Engager le combat. Les deux camps frappent automatiquement."],
+	["caravan", "Voir la caravane", "Votre alliée recevra ce bois. Touchez + à côté de Bois, puis Envoyer. Le bois quitte votre réserve au départ."],
 ]
 
 const PAGES := {
-	"city": ["La cité", "Touchez un bâtiment pour découvrir son travail. Améliorer ouvre le chantier indiqué sur sa fiche.", "L’Académie dégage des parcelles à chaque palier. Touchez un terrain libre pour choisir ce que vous y bâtirez."],
-	"population": ["Population et logement", "Comptez 1 vivre par habitant et par heure. Dans la serre, un poste occupé apporte 9 vivres par heure.", "Le signe + affecte une personne libre. Le signe − la libère. Gardez des vivres et des logements vacants pour accueillir de nouveaux habitants."],
-	"resource": ["Les réserves", "Le compteur indique le stock actuel. La fiche donne le rendement horaire et les lieux de production.", "Le raccourci de la réserve mène au bâtiment. Vérifiez ses postes dans Population si la production baisse."],
-	"map": ["L’atlas", "Faites glisser la carte pour suivre la frontière. Les points dorés indiquent les terres à portée de votre influence.", "Touchez une case pour la visiter. Vue d’ensemble permet de retrouver les bourgs et les cités lointaines."],
-	"tile": ["Une case de la vallée", "Rattachez une terre voisine depuis la ville de votre choix. Une ville ne rattache qu’une case à la fois.", "Une fois la borne posée, consultez le gisement et les bâtiments possibles. Un fortin protège aussi les exploitations voisines."],
-	"deposit": ["Les gisements", "La richesse indique ce que rapporte un travailleur en une heure. Une case rattachée ouvre des postes sur son gisement.", "Envoyez un habitant libre avec +. Les essences rares servent aux recherches et à la forge."],
-	"settlement": ["Capitales et bourgs", "La maison du prévôt fonde un bourg. Sa fiche rassemble ses habitants, ses réserves et le rapport de sa zone.", "Lisez le conseil avant de choisir une spécialité. Un bourg savant accélère la cartographie. Une caravane de vivres soutient un bourg en pénurie."],
-	"bot": ["Les cités des ordres", "Chaque cité rivale appartient à un ordre. Sa spécialité et ses excédents alimentent son marché.", "Consultez ses terres avant une marche. Une frontière disputée ou une essence convoitée peut nourrir un grief."],
-	"valley": ["Votre vallée à deux", "Choisissez votre siège et entrez le code de votre cité. Le serveur conserve la vallée commune.", "Ouvrez la fiche de votre alliée pour préparer une caravane. Les campagnes permettent une expédition commune ou des renforts."],
-	"caravan": ["Les caravanes alliées", "Choisissez une destination et chargez jusqu’à 100 unités de ressources. Un bourg reçoit uniquement des vivres.", "Le chargement quitte vos réserves au départ. Suivez son arrivée dans Votre vallée, même si votre alliée est hors ligne."],
-	"research": ["La recherche", "Une étude mobilise l’Académie à la fois dans l’arbre des technologies. Lisez son coût et sa durée avant de la lancer.", "Touchez un prérequis pour retrouver son étude. La cartographie runique est une étude territoriale distincte."],
-	"forge": ["La forge", "Consultez les matériaux requis avant de lancer une fabrication. Certaines pièces demandent une essence rare.", "Les objets terminés rejoignent votre réserve. Consultez l’armurerie ou la fiche d’un héros pour les équiper."],
-	"armory": ["L’armurerie", "Choisissez une unité pour examiner ses armes et les pièces disponibles.", "Comparez les bonus avant d’équiper une arme. Les artefacts personnels se choisissent sur la fiche du héros."],
-	"heroes": ["Les héros", "Ouvrez un portrait pour lire le pouvoir et les talents du héros. La formation se lance sur sa fiche.", "Le premier héros formé prend le commandement. Vous pouvez ensuite choisir un autre chef avant le départ."],
-	"units": ["Les unités", "Un garde tient la ligne. Un éclaireur agit vite. Le recrutement prend du temps et consomme les ressources indiquées.", "Une fois la formation achevée, retrouvez les recrues dans Votre armée au moment de préparer une expédition."],
-	"expedition": ["Les expéditions", "Choisissez un repaire, un chef et au moins une unité formée. Lisez les forces adverses et le butin annoncé.", "Ajustez les effectifs avant le départ. Les unités gardées en réserve pourront rejoindre le combat."],
-	"battle": ["La bataille", "Chaque combattant frappe lorsque sa jauge d’initiative est pleine. Surveillez aussi le pouvoir de votre héros.", "Envoyez vos réserves au bon moment. Au retour, les survivants rejoignent l’armée et les blessés la population."],
-	"campaigns": ["Marches et sièges", "Sur l’atlas, une armée marche jusqu’à sa cible. Une invitation permet de partir à deux. Elle reste ouverte 24 heures.", "Pendant un siège, envoyez des renforts ou évacuez la case menacée. L’évacuation sauve les résidents et sacrifie les bâtiments."],
-	"market": ["Le marché", "Choisissez une cité et comparez le prix proposé. Une première vente rapporte les écus nécessaires aux achats.", "La caravane livre au prix convenu au départ. Consultez son trajet avant d’engager vos dernières réserves."],
-	"chronicle": ["La chronique", "Le bilan résume ce qui a changé pendant votre absence. La chronique conserve les événements de la cité.", "Revenez ici pour retrouver un chantier achevé, un résultat de bataille ou une livraison."],
+	"city": ["La cité", "Touchez un bâtiment pour voir son rôle et le coût de son amélioration. Chaque nouveau niveau de l’Académie révèle des terrains où construire."],
+	"population": ["Population et logement", "Chaque habitant consomme %s unité de vivres par heure. Chaque habitant qui travaille à la serre en produit %s par heure. Touchez + pour affecter quelqu’un, ou − pour libérer son poste."],
+	"resource": ["Les réserves", "Le compteur montre ce que vous avez en réserve. Le chiffre par heure indique ce que vos bâtiments et vos terrains produisent. Touchez un compteur pour en savoir plus."],
+	"map": ["L’atlas", "Les points dorés signalent les cases libres que l’une de vos villes peut rattacher. Touchez une case pour voir ce qu’elle contient."],
+	"tile": ["Une case de la vallée", "Rattacher ajoute cette case aux terres de votre ville. Une ville rattache un terrain à la fois. Un fortin protège son terrain et les cases voisines de la même ville."],
+	"deposit": ["Les gisements", "Un gisement est ce qu’un terrain peut fournir, comme du bois ou de la pierre. Touchez + après avoir rattaché le terrain. Une essence est un matériau magique rare utilisé en recherche et à la forge."],
+	"settlement": ["Capitales et bourgs", "Un bourg est une petite ville que vous fondez avec une Maison du prévôt. Il a sa propre réserve de nourriture. La spécialité Recherche aide votre capitale à terminer la Cartographie runique."],
+	"bot": ["Les cités des ordres", "Un ordre est une alliance de cités. Les cités rivales mettent leurs surplus en vente. Un conflit peut naître si deux cités convoitent le même terrain."],
+	"valley": ["Votre vallée à deux", "Choisissez Cité 1 ou Cité 2 selon le code qu’on vous a donné. Entrez l’adresse du Mac mini et le code de votre cité. Une fois dans la vallée, ouvrez la fiche de votre alliée pour lui envoyer une caravane."],
+	"caravan": ["Les caravanes alliées", "Choisissez la destination, puis ajoutez des ressources avec +. Une caravane emporte jusqu’à %s unités. Vers un bourg, chargez uniquement des vivres."],
+	"research": ["La recherche", "L’arbre des recherches débloque des bonus et des recettes. Vous pouvez y lancer une étude à la fois. Touchez le nom d’une étude requise pour la retrouver. La Cartographie runique se lance à part et accélère les caravanes de vivres."],
+	"forge": ["La forge", "La forge fabrique des armes pour vos troupes et des artefacts pour vos héros. Après fabrication, équipez une arme dans l’Armurerie ou un artefact sur la fiche d’un héros."],
+	"armory": ["L’armurerie", "Choisissez un type de troupe pour voir ses armes compatibles. Équiper une arme donne le bonus aux combattants de ce type."],
+	"heroes": ["Les héros", "Un héros mène votre troupe et utilise son pouvoir pendant le combat. Touchez son portrait pour voir son pouvoir et lancer sa formation. Votre premier héros formé devient chef."],
+	"units": ["Les unités", "Les unités sont vos combattants. Le garde protège la troupe. L’éclaireur frappe vite. Retrouvez vos recrues sous Votre armée à la fin de leur formation."],
+	"expedition": ["Les expéditions", "Le butin est la récompense d’une victoire. Choisissez un repaire, un chef et vos combattants. Les troupes laissées en réserve peuvent entrer plus tard en renfort."],
+	"battle": ["La bataille", "Chaque camp frappe quand sa jauge de prochaine frappe se remplit. Quand sa jauge est pleine, le pouvoir du héros se déclenche à la prochaine frappe. Vous pouvez envoyer vos troupes en réserve en renfort."],
+	"campaigns": ["Marches et sièges", "Une marche est le trajet d’une armée. En vallée, votre alliée a %s pour accepter une invitation. Un siège arrête la production de la case attaquée. Évacuer protège les habitants et fait perdre les bâtiments de la case."],
+	"market": ["Le marché", "Achetez avec des écus ou gagnez des écus en vendant vos surplus. Le total indiqué pour le lot est fixé au départ. Les ressources achetées ou les écus d’une vente arrivent avec la caravane."],
+	"chronicle": ["La chronique", "Le bilan résume ce qui a changé pendant votre absence. La chronique garde les événements récents."],
 }
 
 const GOODS := {
@@ -68,7 +84,23 @@ const GOODS := {
 	"cristaux": "L’atelier affine les cristaux utilisés par l’Académie.",
 	"pierre": "Les carrières et les gisements alimentent vos chantiers.",
 	"ecus": "Vendez un surplus au marché pour financer vos achats.",
-	"vivres": "Chaque habitant en consomme un par heure.",
+	"vivres": "Chaque habitant en consomme %s par heure.",
 	"fer": "Affectez des travailleurs à un filon de fer pour approvisionner la forge.",
 }
-const ESSENCE := "Essence rare de la vallée. Rattachez son gisement et affectez-y des habitants."
+const ESSENCES := {
+	"ambre_de_lisiere": "Cette essence magique se récolte dans certains gisements forestiers. Elle sert à forger le Prisme d’ambre, à mener des recherches et à améliorer les tours de guet avancées.",
+	"givre_de_scories": "Cette essence magique se récolte dans certains gisements de montagne. Elle sert à forger la Lame de braise, à mener des recherches et à améliorer les fortins avancés.",
+	"foudre_de_veine": "Cette essence magique se récolte dans certains gisements de colline. Elle sert à forger l’Estoc du relais, à mener des recherches et à améliorer les tours de guet avancées.",
+}
+
+static func page(id: String) -> String:
+	var words: String = PAGES[id][1]
+	match id:
+		"population":
+			return words % [World.FOOD_PER_RESIDENT, World.BUILDINGS["serre"]["food_per_worker"]]
+		"caravan":
+			return words % Valley.CARAVAN_CAPACITY
+		"campaigns":
+			var hours := Format.decimal(float(WarMap.INVITATION_SECONDS) / World.SECONDS_PER_HOUR)
+			return words % (hours + " h")
+	return words
