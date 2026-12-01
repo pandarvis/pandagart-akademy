@@ -85,8 +85,10 @@ func _add_worker_row(site: String, slots: int) -> void:
 	var production := Ui.label("", 13, Ui.MOSS, false, true)
 	description.add_child(production)
 	var release := Ui.worker_button(site, spec["name"], -1)
+	release.set_meta("guide_order", ["release_worker", site])
 	release.pressed.connect(context.submit_order.bind(["release_worker", site]))
 	var assign := Ui.worker_button(site, spec["name"], 1)
+	assign.set_meta("guide_order", ["assign_worker", site])
 	assign.pressed.connect(context.submit_order.bind(["assign_worker", site]))
 	for button in [release, assign]:
 		line.add_child(button)

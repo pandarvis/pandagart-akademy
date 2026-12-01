@@ -66,7 +66,7 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 		await process_frame
 		var scroll := gallery.find_child("DefilementHeros", true, false) as ScrollContainer
 		var cards := scroll.get_child(0) as Control
-		_expect(cards.get_child_count() == 7, "La galerie montre les sept héros")
+		_expect(cards.get_child_count() == 12, "La galerie montre les douze héros")
 		for id in Catalog.HEROES:
 			var card := cards.get_node_or_null("Heros_" + id) as Button
 			var portrait := cards.find_child("Portrait_" + id, true, false) as TextureRect
@@ -97,7 +97,7 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 			await process_frame
 			await process_frame
 			var orren: Dictionary = Catalog.HEROES["runes"]
-			for caption in ["« %s »" % orren["chara_design"]["quote"], "Rempart runique", "Ligne gravée",
+			for caption in ["Allégeance · héroïque · mage", "« %s »" % orren["chara_design"]["quote"], "Rempart runique", "Ligne gravée",
 				"Recharge complète · 20 min", "Équipement", "Aucun artefact compatible dans la réserve.",
 				"Bouclier 6 → 8 (+2)"]:
 				_expect(_find_label(gallery, caption) != null, "La fiche présente « %s »" % caption)

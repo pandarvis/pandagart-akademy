@@ -8,6 +8,7 @@ const SAVE_VERSION := 1
 const LOCK_EXPIRY := 60
 
 var recovered := false
+var new_city := false
 var read_only := false
 var _folder: String
 var _revision := 0
@@ -23,6 +24,7 @@ func load_world(timestamp: int, solo := true) -> RefCounted:
 	_revision = checked["revision"]
 	recovered = checked["recovered"]
 	read_only = checked["read_only"]
+	new_city = not checked.has("world") and not read_only
 	if checked.has("world"):
 		world = checked["world"]
 		if solo:

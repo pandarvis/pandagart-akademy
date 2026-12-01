@@ -51,22 +51,16 @@ class Plate extends Node2D:
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#b4bfa7"))
 		draw_line(Vector2(MARGIN, 89), Vector2(size.x - MARGIN, 89), Color("#66796e"))
 
-		# La rangée courte en haut permet de comparer les trois héros de l’Aube d’un regard.
-		var first_row := (Catalog.HEROES.size() - 1) % COLUMNS + 1
-		var index := 0
-		for hero_id in Catalog.HEROES:
-			var row := 0
-			var column := index
-			var row_length := first_row
-			if index >= first_row:
-				row = 1 + floori(float(index - first_row) / COLUMNS)
-				column = (index - first_row) % COLUMNS
-				row_length = COLUMNS
-			var row_width := row_length * (PORTRAIT + GAP) - GAP
-			var at := Vector2((size.x - row_width) * 0.5 + column * (PORTRAIT + GAP),
-				HEADER + row * (CARD_HEIGHT + GAP))
-			_draw_card(at, textures[hero_id], Catalog.HEROES[hero_id])
-			index += 1
+		var row := 0
+		for faction in Catalog.FACTIONS:
+			var column := 0
+			for hero_id in Catalog.HEROES:
+				var hero: Dictionary = Catalog.HEROES[hero_id]
+				if hero["faction"] == faction:
+					var at := Vector2(MARGIN + column * (PORTRAIT + GAP), HEADER + row * (CARD_HEIGHT + GAP))
+					_draw_card(at, textures[hero_id], hero)
+					column += 1
+			row += 1
 
 
 	func _draw_card(at: Vector2, portrait: Texture2D, hero: Dictionary) -> void:

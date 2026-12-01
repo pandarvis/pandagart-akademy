@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 240 240">
+  <title>Aubin Taillepart</title>
+  <defs>
+    <linearGradient id="fond" x2="0" y2="1"><stop stop-color="#8d7e6a"/><stop offset="1" stop-color="#3d494e"/></linearGradient>
+    <linearGradient id="drap" x2="1" y2="1"><stop stop-color="#957153"/><stop offset=".55" stop-color="#685244"/><stop offset="1" stop-color="#433e3c"/></linearGradient>
+    <linearGradient id="visage" x2="1" y2="1"><stop stop-color="#e5be99"/><stop offset=".55" stop-color="#c39477"/><stop offset="1" stop-color="#8d685a"/></linearGradient>
+    <linearGradient id="cuir" x2="1" y2="1"><stop stop-color="#a15e4a"/><stop offset=".55" stop-color="#804839"/><stop offset="1" stop-color="#553b36"/></linearGradient>
+  </defs>
+  <path fill="url(#fond)" d="M0 0h240v240H0z"/>
+  <!-- Carte d’état-major gravée, filet de laiton -->
+  <path fill="#9b8a72" stroke="#ceb48b" stroke-width="1.5" d="M42 20h156l18 18v164l-18 18H42l-18-18V38z"/>
+  <path fill="#867963" d="M47 29h146l14 14v154l-14 14H47l-14-14V43z"/>
+  <g fill="none" stroke="#c1ab84" stroke-width="1.2" opacity=".58">
+    <path d="M35 94q25-30 52-28 25 4 46-17 17-17 52-18m-151 72q25-30 52-28 28 4 52-19 18-17 55-17m-160 80q33-34 60-33 28 4 48-18 26-21 65-19m-173 82q34-30 62-34 33-1 48-19 29-20 62-21m-171 86q37-23 71-32 28-2 48-22 26-15 51-16"/>
+    <path stroke-dasharray="3 4" d="M51 34q21 34 9 65-16 32 9 95m115-154q-12 44 14 72"/>
+    <circle cx="191" cy="111" r="13"/><path d="M191 94v34m-17-17h34"/>
+  </g>
+<!-- Deux longues verticales, le revers du drap et la tranche du grand livre. -->
+  <path fill="url(#drap)" stroke="#423939" stroke-width="2.8" d="M37 241q5-42 17-70l32-21 25-15 33-2 31 16q17 7 28 31l19 61z"/>
+  <path fill="#c6a37b" d="m85 152 39-12 25 4-28 97H92l-17-62z"/>
+  <path fill="none" stroke="#846f5c" stroke-width="2.4" d="m82 167 20 73m-13-78 20 78m-13-83 20 83m-13-86 18 74"/>
+  <path fill="#4a413c" d="m84 150 8 7 1 36 12 43-34-43 5-15-13 3 6-21zm68-13 29 16-10 18-16-3 5 10-46 55 18-61z"/>
+  <path fill="#92775b" d="m155 140 21 12-10 15-14-2-2 11-27 36z"/>
+  <path fill="none" stroke="#b09b7b" stroke-width="1.3" stroke-dasharray="3 2" d="m67 174 5-13 13-7m35 70 33-48-2-9"/>
+  <!-- Profil en lame, favoris roux et col de papier très blanc. -->
+  <path fill="#ab8167" d="m103 107 36-8 9 30-7 14-29 12-10-12 6-16z"/>
+  <path fill="url(#visage)" stroke="#715546" stroke-width="1.8" d="M93 60q24-17 49-7l10 23-5 24-10 12-9 13-20 11-12-2-4-10-6-4 3-10-12-3q-3-1 0-5l11-18-1-12z"/>
+  <path fill="#ab7f66" d="m95 75 13-4 16 4 7 14-12 14-16 8-7 14 2 6 11-1 14-11 13-15-3-32-14-10z"/>
+  <path fill="#e1b28c" d="m90 88 8-3 5 2-10 10-4 7-9-1zm5 18 10-8 10-2-5 8-12 5z"/>
+  <path fill="#684b3e" d="m89 78 7-5 16 2-4 3-13 1-7 3z"/>
+  <path fill="#f3d9ae" d="m89 85 8-5 10 1-11 6-7 1z"/>
+  <path fill="#463c37" d="m92 83 5-2 3 1-2 4-5 1z"/>
+  <path fill="#684d3e" d="M108 62q17-13 34-7l10 14-1 20-8 15-16 7-4 6-11 4 3-13 6-12-3-12 4-9z"/>
+  <path fill="#987153" d="M119 74q8-11 24-10l5 8-12 3-6 10v12l-12 15 6-17-3-11z"/>
+  <path fill="url(#visage)" stroke="#876750" stroke-width="1.4" d="M131 84q6-13 15-7 5 6-3 17l-10 6-3-3z"/>
+  <path fill="none" stroke="#906b53" stroke-linecap="round" stroke-width="1.5" d="m135 87 5-6 3 1-1 5-5 3 1 3m-24 13-12 8-4 7m-12-16 4-1 3 2m-5 10 9-2 5-3m-9 11 5-2m-5-30 6-3"/>
+  <path fill="#f6e7c7" stroke="#9e9179" stroke-width="1.7" d="m104 139 5-14 8 9 28-23 9 21-16 16-15-1-11 11z"/>
+  <path fill="#393c3a" d="m104 140 13 3 12-9 9 5-9 10-8 2 6 18-12-3-6-16-10 1z"/>
+  <!-- Feutre tuyau à ruban de gros-grain et bord plat en perspective. -->
+  <path fill="#393938" stroke="#33312f" stroke-width="2.4" d="m85 20 52-9q6 0 7 5l7 42 17 2q6 2 1 6-17 8-51 12-32 4-46 1-4-1-3-5l21-10z"/>
+  <path fill="#57554b" d="m90 23 14-3 8 41-15 2zm20-4 24-4 3 2-23 5z"/>
+  <path fill="#776758" d="m89 58 59-10 2 11-60 12z"/>
+  <path fill="#282d2c" d="m67 74 34-6 47-8 19 2q0 5-49 12-32 5-51 4z"/>
+  <path fill="none" stroke="#ac9c7d" stroke-width="1.3" d="m87 21 50-8m-67 62 47-5 36-7"/>
+  <!-- Registre à plats de cuir, papier vergé, marque-page et cire. -->
+  <path fill="url(#cuir)" stroke="#493832" stroke-width="2.5" d="m120 163 66-21 16 78-73 21z"/>
+  <path fill="#d9c6a0" d="m119 161 63-20 4 3-64 22 11 70 63-17 1 4-66 18z"/>
+  <path fill="url(#cuir)" stroke="#694636" stroke-width="1.5" d="m116 159 62-21 15 79-64 21z"/>
+  <path fill="none" stroke="#c69e75" stroke-width="1.3" d="m122 162 51-18 13 69-53 18z"/>
+  <path fill="#c19c6d" d="m137 165 27-9 2 7-28 9z"/>
+  <path fill="#8f332d" d="m144 215 5-2 4 21-4-2-3 3z"/>
+  <path fill="#b44935" stroke="#7d382f" stroke-width="1.5" d="m137 204 4-4 7-1 6 5-1 6-4 4-8-1-4-4z"/>
+  <path d="m142 209 6-6m-4 4-2-3m5 1 3 1" stroke="#df8b60" stroke-width="1.4" fill="none"/>
+  <!-- Gant fin et cachet suspendu au-dessus de la cire. -->
+  <path fill="none" stroke="#c7a773" stroke-width="1.5" d="M105 186q-5 35 13 31 11-2 13-31"/>
+  <path fill="#77533d" stroke="#543e32" stroke-width="1.5" d="M126 162q3-4 6-1l4 14-1 6 6 5-10 5-4-4 2-9z"/>
+  <path fill="#d1ac69" stroke="#796246" stroke-width="1.6" d="m128 185 11-4 4 8-12 5z"/>
+  <path fill="#d4c6a1" stroke="#796b58" stroke-width="1.7" d="m75 203 13-20 18-10 7-14 9-6 10 1 6 7q1 4-3 4l-6-5-5 2-4 8 13-5q5-1 6 3l-2 3-11 5 8-1q6 0 5 4l-10 5-13 4-11 9-13 17z"/>
+  <path fill="#f4e3ba" d="m89 186 17-11 10-16 7-4 7 1 4 5-7-3-6 4-5 13-10 9-11 3z"/>
+  <path fill="none" stroke="#a79779" stroke-width="1.3" d="m94 192 12-6m-9 10 12-7m6-11 12-3m-7 10 8-4"/>
+  <path fill="url(#drap)" stroke="#504338" stroke-width="2" d="M44 241q4-23 38-52l21 22-23 30z"/>
+  <path fill="none" stroke="#c5a17e" stroke-width="2" d="m81 194 17 19"/>
+  <path fill="none" stroke="#dacba9" opacity=".58" d="M4 20V4h16m200 0h16v16M4 220v16h16m200 0h16v-16"/>
+</svg>

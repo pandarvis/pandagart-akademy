@@ -1,5 +1,11 @@
 extends SceneTree
 
+const World = preload("res://scripts/world.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const Actions = preload("res://scripts/city_actions.gd")
+const Battle = preload("res://scripts/battle_engine.gd")
+const Tech = preload("res://scripts/tech_catalog.gd")
+
 var catalog: Script
 var stats: Script
 var failures := 0
@@ -15,6 +21,7 @@ func _initialize() -> void:
 	_test_unit_catalog()
 	_test_hero_catalog()
 	_test_hero_portraits()
+	_test_recruits()
 	_test_morale()
 	_test_modifier_order()
 	_test_modifier_conditions()
@@ -45,30 +52,61 @@ func _test_unit_catalog() -> void:
 			_expect((value is int or value is float) and value >= ranges[key][0] and value <= ranges[key][1],
 				"%s possède une statistique %s dans ses bornes" % [unit_id, key])
 	for faction in faction_ids:
-		_expect(catalog.FACTIONS.has(faction) and unit_counts[faction] >= 3 and unit_counts[faction] <= 4,
-			"%s possède trois à quatre types d’unités" % faction)
+		_expect(catalog.FACTIONS.has(faction) and unit_counts[faction] == 5,
+			"%s possède cinq types d’unités" % faction)
 
 
 func _test_hero_catalog() -> void:
 	var hero_counts := {"aube": 0, "cendres": 0, "humains": 0}
+	var villains := {}
+	var humans := {}
 	for hero_id in catalog.HEROES:
 		var hero: Dictionary = catalog.HEROES[hero_id]
 		var faction: String = hero.get("faction", "")
 		_expect(hero_counts.has(faction), "%s appartient à une faction connue" % hero_id)
 		if hero_counts.has(faction):
 			hero_counts[faction] += 1
+		_expect(hero.get("alignment") in ["héroïque", "ambigu", "méchant"] and hero.get("origin") in ["mage", "humain"],
+			"Allégeance et origine connues · " + hero_id)
+		if hero.get("alignment") == "méchant":
+			villains[faction] = true
+		if hero.get("origin") == "humain":
+			humans[faction] = true
 		var active: Dictionary = hero.get("active", {})
+		_expect(not str(active.get("name", "")).is_empty() and not str(active.get("description", "")).is_empty(),
+			"Capacité nommée et décrite · " + hero_id)
 		var recharge: Dictionary = active.get("recharge", {})
 		_expect(not active.get("effect", {}).is_empty() and recharge.get("max", 0) > 0
 			and recharge.get("per_turn", 0) > 0 and recharge.get("initial", -1) >= 0
 			and recharge.get("initial", -1) <= recharge.get("max", 0),
 			"%s possède une capacité active avec une jauge de recharge valide" % hero_id)
 		_expect(not hero.get("passives", []).is_empty(), "%s possède une passive" % hero_id)
+		var effect: Dictionary = active["effect"]
+		match effect.get("kind"):
+			"heal", "barrier", "restore_morale":
+				_expect(effect.get("amount", 0) > 0 and effect.get("target") == "allies", "Soutien valide · " + hero_id)
+			"bonus_damage":
+				_expect(effect.get("amount", 0) > 0 and effect.get("target") == "enemy", "Assaut valide · " + hero_id)
+			"piercing_strike":
+				var bypass := int(effect.get("shield_bypass_percent", 0))
+				_expect(bypass > 0 and bypass <= 100 and effect.get("target") == "enemy", "Percée valide · " + hero_id)
+			"interrupt_retaliation":
+				_expect(effect.get("target") == "enemy", "Interruption valide · " + hero_id)
+			_:
+				_expect(false, "Effet actif inconnu · " + hero_id)
+		var affected := false
+		for unit_id in catalog.UNITS:
+			if catalog.UNITS[unit_id]["faction"] == faction \
+					and stats.effective_unit(unit_id) != stats.effective_unit(unit_id, {"hero": hero_id}):
+				affected = true
+				break
+		_expect(affected, "La passive modifie ses troupes · " + hero_id)
 		var design: Dictionary = hero.get("chara_design", {})
 		for key in ["silhouette", "outfit", "palette", "posture", "features", "personality", "quote"]:
 			_expect(not str(design.get(key, "")).is_empty(), "%s possède une fiche détaillant %s" % [hero_id, key])
 	for faction in hero_counts:
-		_expect(hero_counts[faction] >= 2, "%s possède au moins deux héros" % faction)
+		_expect(hero_counts[faction] == 4 and villains.has(faction) and humans.has(faction),
+			"%s compte quatre héros dont un méchant et un humain" % faction)
 
 
 func _test_hero_portraits() -> void:
@@ -85,6 +123,44 @@ func _test_hero_portraits() -> void:
 		_expect(portrait != null and portrait != fallback and portrait.get_size() == Vector2(320, 320)
 			and portrait.resource_path == "res://assets/heroes/%s.svg" % hero_id,
 			"%s charge son propre portrait de 320 × 320" % hero_id)
+
+
+func _test_recruits() -> void:
+	var elites := {"aube": "veille_vitrail", "cendres": "portier_du_four", "humains": "guide_du_relais"}
+	var city := World.new(1_800_000_000)
+	Strategy.ensure(city)
+	for faction: String in elites:
+		var id: String = elites[faction]
+		var spec: Dictionary = Strategy.UNITS[id]
+		_expect(catalog.UNITS[id]["faction"] == faction, "Élite du bon ordre · " + id)
+		city.levels["academie"] = spec["level"]
+		for resource: String in spec["cost"]:
+			city.resources[resource] = 0 if Tech.ESSENCES.has(resource) else spec["cost"][resource]
+		_expect(not Actions.perform(city, "train_unit", [id])["ok"], "Formation impossible sans essence · " + id)
+		for resource: String in spec["cost"]:
+			city.resources[resource] = spec["cost"][resource]
+		var job := Actions.perform(city, "train_unit", [id])
+		_expect(job["ok"], "Recrutement de l’élite · " + id)
+		if job["ok"]:
+			Actions.advance(city, job["due_at"])
+			_expect(Strategy.army(city)[id] == 1, "Élite livrée dans la réserve · " + id)
+	for id: String in ["agathe", "silve", "izel", "aubin", "ysee"]:
+		var spec: Dictionary = Strategy.HEROES[id]
+		city.levels["academie"] = spec["level"]
+		for resource: String in spec["cost"]:
+			city.resources[resource] = spec["cost"][resource]
+		var job := Actions.perform(city, "train_hero", [id])
+		_expect(job["ok"], "Formation du héros · " + id)
+		if not job["ok"]:
+			continue
+		Actions.advance(city, job["due_at"])
+		_expect(Actions.perform(city, "select_hero", [id])["ok"], "Héros disponible après formation · " + id)
+		var elite: String = elites[catalog.HEROES[id]["faction"]]
+		var state := Battle.begin({"units": {elite: 4}, "context": Strategy.combat_context(city, id)},
+			{"units": {"garde": 2}})
+		Battle.advance(state, 3600)
+		_expect(state["status"] == "finished" and Battle.report(state)["winner"] == "attacker"
+			and state["forces"]["attacker"]["hero_activations"] > 0, "Bataille avec capacité active · " + id)
 
 
 func _test_morale() -> void:

@@ -171,6 +171,7 @@ func _add_caravan_resource(resource: String) -> void:
 
 func _caravan_step(parent: Container, caption: String, resource: String, step: int) -> Button:
 	var button := Ui.button(caption)
+	button.set_meta("guide_cargo", step == 1)
 	button.custom_minimum_size.x = 44
 	button.add_theme_font_size_override("font_size", 14)
 	button.accessibility_name = "%s %s · %s" % [
@@ -207,6 +208,7 @@ func _adjust_caravan_cargo(resource: String, step: int) -> void:
 	for update in context.live_updates:
 		update.call()
 	update_footer()
+	context.tutorial.refresh()
 
 
 func _edit_caravan() -> void:
@@ -373,6 +375,7 @@ func mount_footer(sheet_content: VBoxContainer) -> void:
 	_caravan_total.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	caravan_actions.add_child(_caravan_total)
 	_caravan_submit = Ui.button("Envoyer", true)
+	_caravan_submit.set_meta("guide_order", ["caravane"])
 	_caravan_submit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_caravan_submit.pressed.connect(_send_caravan)
 	caravan_actions.add_child(_caravan_submit)

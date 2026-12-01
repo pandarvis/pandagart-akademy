@@ -122,6 +122,7 @@ godot --headless --path . --script res://tests/war_map_test.gd
 godot --headless --path . --script res://tests/balance_test.gd
 godot --headless --path . --script res://tests/forge_test.gd
 godot --headless --path . --script res://tests/reconnect_test.gd
+godot --headless --path . --script res://tests/tutorial_test.gd
 godot --headless --path . --script res://tests/audio_test.gd
 ```
 
