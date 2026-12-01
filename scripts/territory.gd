@@ -6,6 +6,7 @@ const Map = preload("res://scripts/territory_map.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Battle = preload("res://scripts/battle_engine.gd")
 const KEY := Map.SOLO_KEY
 const POPULATION_STEP := 3600
 const RAID_DELAY := 12 * 3600
@@ -59,6 +60,24 @@ static func new_map(at: int, with_ally := false) -> Dictionary:
 	return atlas
 
 
+static func valid_solo_migration_input(atlas: Variant) -> bool:
+	if not atlas is Dictionary:
+		return false
+	if atlas.has("seats"):
+		return valid_map(atlas, ["1"])
+	# Les anciennes cartes portent les ordres à la racine et n'ont pas de siège sur les villes.
+	if not atlas.get("cities") is Dictionary:
+		return false
+	var cities: Dictionary = atlas["cities"].duplicate(true)
+	for city in cities.values():
+		if not city is Dictionary:
+			return false
+		city["seat"] = "1"
+	var seat: Dictionary = atlas.duplicate()
+	seat["capital"] = Map.ORIGIN
+	return valid_map({"seats": {"1": seat}, "cities": cities, "tiles": atlas.get("tiles"), "kingdoms": {}}, ["1"])
+
+
 static func valid_map(atlas: Variant, seats: Array) -> bool:
 	if not atlas is Dictionary:
 		return false
@@ -69,17 +88,25 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 		return false
 	for city_id in atlas["cities"]:
 		var settlement: Variant = atlas["cities"][city_id]
-		if not Map.valid(city_id) or not settlement is Dictionary or settlement.get("seat") not in seats:
+		if not city_id is String or not Map.valid(city_id) or not settlement is Dictionary or settlement.get("seat") not in seats:
 			return false
 		if not settlement.get("name") is String or not SPECIALTIES.has(settlement.get("specialty")):
 			return false
-		if not World.valid_number(settlement.get("population")) or not World.valid_number(settlement.get("food")):
+		if not World.valid_number(settlement.get("population")) or settlement["population"] < 0 \
+				or floorf(settlement["population"]) != settlement["population"] \
+				or not World.valid_number(settlement.get("food")) or settlement["food"] < 0.0 \
+				or settlement["food"] > World.MAX_SAVED_STOCK or not settlement.get("hungry", false) is bool:
 			return false
 	for id in atlas["tiles"]:
 		var plot: Variant = atlas["tiles"][id]
-		if not Map.valid(id) or not plot is Dictionary or not atlas["cities"].has(plot.get("city")):
+		if not id is String or not Map.valid(id) or not plot is Dictionary or not atlas["cities"].has(plot.get("city")):
 			return false
-		if not plot.get("building") is String or not World.valid_number(plot.get("level")):
+		var kind: Variant = plot.get("building")
+		if kind not in ["", "academie"] and not BUILDINGS.has(kind):
+			return false
+		var level: Variant = plot.get("level")
+		if not World.valid_number(level) or floorf(level) != level or level < 0 or level > World.MAX_BUILDING_LEVEL \
+				or (level == 0) != (kind == "") or not plot.get("damaged", false) is bool:
 			return false
 		if plot.has("population") and (not World.valid_number(plot["population"]) or plot["population"] < 0
 				or floorf(plot["population"]) != plot["population"]):
@@ -91,10 +118,30 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 			return false
 	for id in atlas["kingdoms"]:
 		var kingdom: Variant = atlas["kingdoms"][id]
-		if not Map.valid(id) or atlas["tiles"].has(id) or not kingdom is Dictionary:
+		if not id is String or not Map.valid(id) or atlas["tiles"].has(id) or not kingdom is Dictionary:
 			return false
 		if not kingdom.get("id") is String or not kingdom.get("name") is String:
 			return false
+		if not kingdom.get("faction", "") is String or not kingdom.get("specialty", "") is String \
+				or not World.valid_number(kingdom.get("aggressiveness", 0)) \
+				or not World.valid_number(kingdom.get("raid_again_at", 0)):
+			return false
+		for key in ["balance", "production"]:
+			var values: Variant = kingdom.get(key, {})
+			if not values is Dictionary or (key == "balance" and kingdom.has(key) and not kingdom.has("specialty")):
+				return false
+			for value in values.values():
+				if not World.valid_number(value):
+					return false
+		var grievances: Variant = kingdom.get("grievances", {})
+		if not grievances is Dictionary:
+			return false
+		for tile in grievances:
+			var grievance: Variant = grievances[tile]
+			if not tile is String or not Map.valid(tile) or not grievance is Dictionary \
+					or not grievance.get("against") is String or not Map.valid(grievance["against"]) \
+					or not World.valid_number(grievance.get("at")):
+				return false
 	var bot_tiles: Variant = atlas.get("bot_tiles", {})
 	var bots_at: Variant = atlas.get("bots_at", 0)
 	if not bot_tiles is Dictionary or not World.valid_number(bots_at) or bots_at < 0:
@@ -110,7 +157,8 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 			return false
 		if not World.valid_number(data.get("at")) or not World.valid_number(data.get("population_at")):
 			return false
-		if int(data["population_at"]) <= int(data["at"]) or not data.get("surveyed") is bool:
+		if data["at"] <= 0 or floorf(data["at"]) != data["at"] or floorf(data["population_at"]) != data["population_at"] \
+				or data["population_at"] <= data["at"] or not data.get("surveyed") is bool:
 			return false
 		if not data.get("deposit_staffing", false) is bool:
 			return false
@@ -137,14 +185,34 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 			var job: Variant = data["supplies"][id]
 			if atlas["cities"].get(id, {}).get("seat") != seat or not _valid_order(job, "end") or job["tile"] != id:
 				return false
-		if not data["research"].is_empty() and not _valid_order(data["research"], "remaining"):
+		if not data["research"].is_empty():
+			if not _valid_order(data["research"], "remaining") or data["research"]["tile"] != data["capital"] \
+					or data["surveyed"]:
+				return false
+	var wars: Variant = atlas.get("wars", {})
+	if not wars is Dictionary:
+		return false
+	for campaign in wars.values():
+		if not campaign is Dictionary or not campaign.get("state") is Dictionary \
+				or not campaign["state"].get("status", "invited") is String:
 			return false
+	if seats == ["1"]:
+		for campaign: Dictionary in wars.values():
+			var state: Dictionary = campaign["state"]
+			if state.get("target", campaign.get("target")) != campaign.get("target"):
+				return false
+			var battle: Variant = state.get("battle", {})
+			if not battle is Dictionary or (not battle.is_empty() and not Battle.valid_saved_state(battle)):
+				return false
 	return WarMap.valid_save(atlas)
 
 
 static func _valid_order(order: Variant, progress: String) -> bool:
 	return order is Dictionary and order.get("tile") is String and Map.valid(order["tile"]) \
-		and World.valid_number(order.get("start")) and World.valid_number(order.get(progress))
+		and World.valid_number(order.get("start")) and order["start"] > 0 \
+		and floorf(order["start"]) == order["start"] and World.valid_number(order.get(progress)) \
+		and (order[progress] > 0 if progress == "remaining" else
+			order[progress] > order["start"] and floorf(order[progress]) == order[progress])
 
 
 static func map_state(world: World, at := -1) -> Dictionary:

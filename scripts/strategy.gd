@@ -92,6 +92,32 @@ static func army(world) -> Dictionary:
 	return available
 
 
+static func valid_saved_battle(data: Dictionary) -> bool:
+	if not data.has("battle"):
+		return true
+	var encounter: Variant = data["battle"]
+	if not encounter is Dictionary or not ENCOUNTERS.has(encounter.get("site")) or not encounter.get("reward") is Dictionary:
+		return false
+	for good in encounter["reward"]:
+		var amount: Variant = encounter["reward"][good]
+		if good not in ["bois", "herbes", "cristaux"] or not _number(amount) or amount < 0:
+			return false
+	if encounter.has("report"):
+		return Battle.valid_saved_report(encounter["report"])
+	var log_entries: Variant = encounter.get("log")
+	if not log_entries is Array or not Battle.valid_saved_state(encounter.get("state")):
+		return false
+	var state: Dictionary = encounter["state"]
+	if state["elapsed_ms"] > BATTLE_LIMIT_SECONDS * 1000:
+		return false
+	for entry in log_entries:
+		if not entry is Dictionary or entry.get("role") not in Battle.ROLES \
+				or not entry.get("struck") is bool or not entry.get("activated") is bool \
+				or not _number(entry.get("losses")) or entry["losses"] < 0:
+			return false
+	return true
+
+
 static func battle(world) -> Dictionary:
 	var encounter: Variant = world.strategy_data.get("battle")
 	if not encounter is Dictionary or not ENCOUNTERS.has(encounter.get("site")) or not encounter.get("reward") is Dictionary:
