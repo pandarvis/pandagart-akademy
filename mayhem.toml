@@ -31,7 +31,8 @@ commands = [
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/war_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/bot_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/war_map_test.gd",
-  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/balance_test.gd"
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/balance_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/audio_test.gd"
 ]
 
 # Modèle Codex du projet ; Astra pour les chantiers créatifs, repasser à gpt-6.2-sol pour le reste.

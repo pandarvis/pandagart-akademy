@@ -44,6 +44,7 @@ func receive_wars(snapshot: Dictionary) -> bool:
 			campaign["battle"].erase("duration_seconds")
 	if wars == current:
 		return false
+	context.audio.siege_changes(wars, current)
 	wars = current
 	return true
 
@@ -160,6 +161,7 @@ func update_notices() -> void:
 		if arrival > 0 and (raid_id.is_empty() or arrival < raid_at):
 			raid_id = id
 			raid_at = arrival
+	context.audio.raid_notice(raid_id)
 	_war_raid.get_parent().visible = not raid_id.is_empty() and selected_campaign != raid_id
 	if _war_raid.get_parent().visible:
 		var target := war_place(wars[raid_id]["target"])

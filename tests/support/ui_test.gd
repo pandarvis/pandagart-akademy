@@ -190,6 +190,8 @@ func _screenshot_dir() -> String:
 
 
 func _finish(description: String, folders: Array) -> void:
+	# Le pilote Dummy libère les dernières lectures sur son propre cycle de mixage.
+	await create_timer(0.25).timeout
 	for name: String in folders:
 		_remove_saves(_test_folder.path_join(name))
 	_remove_saves(_test_folder)

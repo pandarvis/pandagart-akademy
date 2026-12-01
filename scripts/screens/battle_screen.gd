@@ -99,6 +99,7 @@ func unit_list(units: Dictionary, separator := " · ") -> String:
 
 
 func _battle_log(battle: Dictionary, site: String) -> String:
+	context.audio.battle_tick(battle["state"])
 	var entries := PackedStringArray()
 	for event in battle["log"]:
 		var player: bool = event["role"] == "attacker"

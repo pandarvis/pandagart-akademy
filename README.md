@@ -122,6 +122,7 @@ godot --headless --path . --script res://tests/war_map_test.gd
 godot --headless --path . --script res://tests/balance_test.gd
 godot --headless --path . --script res://tests/forge_test.gd
 godot --headless --path . --script res://tests/reconnect_test.gd
+godot --headless --path . --script res://tests/audio_test.gd
 ```
 
 Les suites `game` et `ui_*` acceptent un dossier de captures après `--` en mode graphique. Lancez chaque suite avec la même résolution et le même dossier de sortie pour réunir les vues portrait.
