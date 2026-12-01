@@ -7,6 +7,8 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Stats = preload("res://scripts/army_stats.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
+const Relics = preload("res://scripts/relic_catalog.gd")
+const Tech = preload("res://scripts/tech_catalog.gd")
 
 const START := 1_800_000_000
 const AMBER := "ambre_de_lisiere"
@@ -20,6 +22,7 @@ func _initialize() -> void:
 	_test_equip_and_battle()
 	_test_deployment()
 	_test_old_save()
+	_test_advanced_recipe()
 	if failures == 0:
 		print("OK — forge, inventaire et équipement en bataille")
 	quit(failures)
@@ -29,11 +32,15 @@ func _test_forge_and_save() -> void:
 	var city := World.new(START)
 	_expect(not Actions.perform(city, "forge", [SEAL]).get("ok", false)
 		and city.resources[AMBER] == 0.0, "La forge refuse un stock insuffisant")
-	city.resources[AMBER] = 5.5
+	_stock(city, SEAL)
+	_stock(city, WEAPON)
+	city.resources[AMBER] += 1.5
+	var after_seal: float = Relics.WEAPONS[WEAPON]["cost"][AMBER] + 1.5
 	_expect(Actions.perform(city, "forge", [SEAL]).get("ok", false)
-		and city.resources[AMBER] == 3.5, "Forger débite deux ambres")
+		and city.resources[AMBER] == after_seal and city.resources["givre_de_scories"] == 0.0,
+		"Forger le sceau débite l’ambre et le givre")
 	_expect(not Actions.perform(city, "forge", [SEAL]).get("ok", false)
-		and city.resources[AMBER] == 3.5, "La forge refuse un second exemplaire sans débiter")
+		and city.resources[AMBER] == after_seal, "La forge refuse un second exemplaire sans débiter")
 	_expect(not Actions.perform(city, "equip_weapon", ["garde", WEAPON]).get("ok", false),
 		"Une arme doit être forgée avant l’affectation")
 	_expect(Actions.perform(city, "forge", [WEAPON]).get("ok", false), "Une arme peut être forgée")
@@ -60,7 +67,7 @@ func _test_equip_and_battle() -> void:
 	var city := World.new(START)
 	Strategy.ensure(city)
 	city.strategy_data["heroes"] = {"flamme": true, "runes": true}
-	city.resources[AMBER] = 2.0
+	_stock(city, SEAL)
 	Actions.perform(city, "forge", [SEAL])
 	var base := Strategy.combat_context(city, "flamme")
 	_expect(Actions.perform(city, "equip_artifact", ["flamme", SEAL]).get("ok", false),
@@ -98,7 +105,8 @@ func _test_deployment() -> void:
 	Strategy.ensure(city)
 	city.strategy_data["heroes"]["flamme"] = true
 	city.strategy_data["units"]["arcaniste"] = 2
-	city.resources[AMBER] = 4.0
+	_stock(city, SEAL)
+	_stock(city, WEAPON)
 	Actions.perform(city, "select_hero", ["flamme"])
 	Actions.perform(city, "forge", [SEAL])
 	Actions.perform(city, "forge", [WEAPON])
@@ -125,6 +133,39 @@ func _test_deployment() -> void:
 		and context.get("weapons", []).size() == 1, "Le contingent de guerre conserve les deux équipements")
 	_expect(not Actions.perform(city, "equip_artifact", ["flamme", ""]).get("ok", false),
 		"Un héros en marche conserve son artefact")
+
+
+func _test_advanced_recipe() -> void:
+	var city := World.new(START)
+	var item := "cuirasse_des_trois_veines"
+	var research := "trempe_des_trois_veines"
+	_stock(city, item)
+	var before := city.snapshot()
+	var refusal := Actions.perform(city, "forge", [item])
+	_expect(not refusal["ok"] and "Trempe des trois veines" in refusal["message"]
+		and city.snapshot() == before, "La cuirasse reste verrouillée sans débiter de ressources avant la Trempe")
+	# Le jeu recharge une cité qui a terminé le tronc des deux branches.
+	before["acquired_technologies"] = [
+		"manoeuvres_de_place", "sylviculture", "greffes_lunaires", "taille_de_carriere", "prismes_de_veille",
+		"pavois_de_scories", "signaux_de_lisiere", "cadence_des_batteries", "remparts_de_vitrail",
+		"distillation_des_prismes", "registres_de_foire", "chartes_des_bourgs", "rondes_des_cols", "gardes_des_convois"]
+	_expect(city.restore(before), "Le tronc historique et les deux études avancées survivent au chargement")
+	for resource: String in Tech.TECHNOLOGIES[research]["cost"]:
+		city.resources[resource] += Tech.TECHNOLOGIES[research]["cost"][resource]
+	var started := city.start_research(research)
+	_expect(started["ok"] and not city.forge_blocker(item).is_empty(), "La Trempe en cours ne déverrouille pas la recette")
+	if not started["ok"]:
+		return
+	city.advance_to(started["due_at"])
+	_expect(Actions.perform(city, "forge", [item])["ok"] and item in city.forged_items(),
+		"La recette se déverrouille à la fin de la recherche")
+	_expect(not Actions.perform(city, "forge", [item])["ok"], "La recette avancée reste limitée à un exemplaire")
+
+
+func _stock(city: World, id: String) -> void:
+	var spec: Dictionary = Relics.ARTIFACTS.get(id, Relics.WEAPONS.get(id, {}))
+	for resource: String in spec["cost"]:
+		city.resources[resource] += spec["cost"][resource]
 
 
 func _expect(condition: bool, message: String) -> void:
