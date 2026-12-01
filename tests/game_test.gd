@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Game = preload("res://main.tscn")
+const GameScript = preload("res://scripts/game.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
@@ -11,6 +12,7 @@ const Catalog = preload("res://scripts/army_catalog.gd")
 const Territory = preload("res://scripts/territory.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
 const HexMap = preload("res://scripts/territory_map.gd")
+const Bots = preload("res://scripts/bot_cities.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
 
 class RecordingValley extends "res://scripts/valley_session.gd":
@@ -22,6 +24,12 @@ class RecordingValley extends "res://scripts/valley_session.gd":
 			return false
 		orders.append([command, parameters])
 		return true
+
+class BotValleyHost extends GameScript.GameValley:
+	var clock := 1_800_000_000
+
+	func _timestamp() -> int:
+		return clock
 
 var _failures := 0
 var _test_folder := "user://game-test-%s" % Time.get_ticks_usec()
@@ -223,7 +231,7 @@ func _run() -> void:
 	var before_wood: float = game.world.resources["bois"]
 	var before_sale: int = game.world.now
 	var wood_per_hour: float = game.world.production_rates()["bois"]
-	_press(game, "Ouvrir le marché")
+	_press(game, "Commercer")
 	_press(game, "Vendre")
 	var expected_wood := before_wood + wood_per_hour * float(game.world.now - before_sale) / 3600.0 - 1.0
 	_expect(is_equal_approx(game.world.resources["bois"], expected_wood), "La vente réserve la marchandise au départ")
@@ -302,12 +310,14 @@ func _run() -> void:
 	await _verify_valley_caravans(valley_folder, screenshot_dir)
 	var wars_folder := _test_folder.path_join("guerres")
 	await _verify_campaigns(wars_folder, screenshot_dir)
+	var bots_folder := _test_folder.path_join("bots")
+	await _verify_bot_cities(bots_folder, screenshot_dir)
 	var plan_folder := _test_folder.path_join("plan-complet")
 	await _verify_finished_city(plan_folder, screenshot_dir)
 	await _verify_city_palettes(plan_folder, screenshot_dir)
 
 	for folder in [population_folder, deposits_folder, heroes_folder, forge_folder, expansion_folder, sample_folder,
-			plan_folder, territory_folder, bourg_folder, valley_folder, wars_folder, _test_folder]:
+			plan_folder, territory_folder, bourg_folder, valley_folder, wars_folder, bots_folder, _test_folder]:
 		for file in ["a.json", "b.json"]:
 			DirAccess.remove_absolute(folder.path_join(file))
 		DirAccess.remove_absolute(folder)
@@ -1714,6 +1724,158 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 	game.free()
 	root.content_scale_size = canvas
 	root.size = window
+
+
+func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
+	var canvas := root.content_scale_size
+	var window := root.size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	var capital: String = Strategy.CITIES["cendres"]["tile"]
+	var atlas: Dictionary = game._territory_map()
+	game._advance_world(Bots.next_tick(atlas))
+	var land: String = atlas["bot_tiles"].find_key(capital)
+	_expect(not land.is_empty(), "Cendrecime rattache une terre au premier jour")
+	_press(game, "Territoires")
+	await process_frame
+	_expect(game._hex_map.has_method("_bot_tint") and game._hex_map._bot_tint(land) == game._hex_map._bot_tint(capital)
+		and game._hex_map._bot_tint(capital) != game._hex_map._bot_tint("-3:0")
+		and game._hex_map._bot_tint(capital) != game._hex_map._bot_tint("-12:10"),
+		"Capitale et terres de Cendrecime partagent une teinte distincte de l’Aube et des humains")
+	game._hex_map.restore_camera(Vector3(-62, -60, 0.50))
+	await _capture(screenshot_dir, "mobile-cites-bots-carte")
+	await _select_hex(game, capital, screenshot_dir)
+	_expect(game._sheet_title.text == "Cendrecime", "Le toucher ouvre la fiche de Cendrecime")
+	_expect(_find_label(game._options, "Pacte des Cendres") != null
+		and _find_label(game._options, "Spécialité · Pierre · 2 cases") != null,
+		"La fiche affiche la faction, la spécialité et la taille actuelle")
+	_expect(_find_label(game._options, "Vend") != null and _find_label(game._options, "Recherche") != null
+		and _find_label(game._options, "Menace pour Pandagart") != null,
+		"La fiche distingue excédents, déficits et menace pour le joueur")
+	await _expect_war_layout(game, "La fiche de Cendrecime")
+	await _capture(screenshot_dir, "mobile-cites-bots-cendrecime")
+	_press(game, "Commercer")
+	_expect(game.view == "marché" and game.strategy_panels.market_city == "cendres",
+		"Commercer ouvre le marché sur Cendrecime")
+	if game.view != "marché":
+		game._select_view("marché")
+	var destinations := game.find_child("DestinationMarche", true, false) as OptionButton
+	_expect(destinations != null and destinations.item_count == 6, "Le marché propose les six cités")
+	if destinations != null:
+		for i in destinations.item_count:
+			var city: String = destinations.get_item_metadata(i)
+			var bot: Dictionary = atlas["kingdoms"][Strategy.CITIES[city]["tile"]]
+			_expect(bot["name"] in destinations.get_item_text(i)
+				and Ui.BOT_FACTIONS[bot["faction"]]["name"] in destinations.get_item_text(i)
+				and game.world.resource_name(bot["specialty"]) in destinations.get_item_text(i),
+				"Le choix du marché affiche la faction et la spécialité de " + bot["name"])
+	for good: String in Strategy.MARKET_GOODS:
+		var choice := game.find_child("Marchandise_" + good, true, false) as Button
+		var quote := Strategy.trade_quote(game.world, "cendres", good)
+		_expect(choice != null and ("Recherché" in choice.accessibility_name) == (quote["balance"] < 0),
+			"Le marché signale le déficit de " + game.world.resource_name(good))
+		if choice != null and quote["balance"] < 0:
+			_expect("%s écus" % quote["sell"] in choice.text, "La demande affiche le prix réel de vente")
+	await _expect_war_layout(game, "Le marché des six cités")
+	await _capture(screenshot_dir, "mobile-cites-bots-marche")
+	atlas["kingdoms"].erase(capital)
+	atlas["bot_tiles"].erase(land)
+	atlas["tiles"][capital] = {"city": "0:0", "building": "", "level": 0}
+	game._render(false)
+	destinations = game.find_child("DestinationMarche", true, false) as OptionButton
+	_expect(destinations != null and destinations.item_count == 6 and "Cendrecime" in destinations.text
+		and _find_button(game._options, "Vendre") != null, "Le marché reste utilisable après la conquête d’une capitale bot")
+	_press(game, "Chronique")
+	_expect(_find_label(game._options, "Les cités s’étendent") != null, "Une expansion apparaît dans la chronique")
+	await _expect_war_layout(game, "La chronique des cités")
+	await _verify_bot_valley(game, folder)
+	game.free()
+	root.content_scale_size = canvas
+	root.size = window
+
+
+func _verify_bot_valley(game: Control, folder: String) -> void:
+	var host := BotValleyHost.new()
+	root.add_child(host)
+	var port := 32_000 + randi_range(0, 9000)
+	var path := folder.path_join("vallee")
+	var started := host.serve("127.0.0.1", port, path, ["forme-une", "forme-deux"]) == OK
+	_expect(started, "Le serveur du jeu peut enregistrer la chronique des bots")
+	if started:
+		var atlas := host.territory_map
+		var capital := "2:-2"
+		atlas["kingdoms"][capital]["aggressiveness"] = 1.0
+		atlas["kingdoms"][capital]["specialty"] = "fer"
+		atlas["tiles"]["1:0"] = {"city": "0:0", "building": "fortin", "level": 5}
+		atlas["tiles"]["2:1"] = {"city": "2:2", "building": "fortin", "level": 5, "damaged": true}
+		var first_day := Bots.next_tick(atlas)
+		host.clock += 21 * Bots.DAY
+		var reports := host._advance_valley(host.clock)
+		var events: Array = reports.get(2, {}).get("finished", [])
+		_expect(host._worlds[1].chronicle == host._worlds[2].chronicle,
+			"Les deux sièges reçoivent les mêmes événements des bots")
+		_expect(events.any(func(event: Dictionary) -> bool:
+				return event["title"] == "Cendrecime se spécialise" and event["at"] == first_day),
+			"La chronique date la nouvelle spécialité du jour où elle change")
+		_expect(events.any(func(event: Dictionary) -> bool: return "prend une essence" in event["title"])
+			and events.any(func(event: Dictionary) -> bool: return "conteste un gisement" in event["title"]),
+			"La chronique annonce les essences prises et les griefs")
+		_expect(events.any(func(event: Dictionary) -> bool:
+				return event["title"] == "Les cités s’étendent" and event["at"] == first_day),
+			"Le rattrapage de plusieurs jours conserve les dates d’expansion")
+		var restored := BotValleyHost.new()
+		restored._save_path = host._save_path
+		var loaded := restored._load_state(path, host.clock)
+		_expect(loaded and restored.territory_map["bot_tiles"] == atlas["bot_tiles"],
+			"Le rattrapage est enregistré dans la carte de la vallée")
+		if loaded:
+			for seat in [1, 2]:
+				var history: Array = restored._worlds[seat].chronicle
+				for entry: Dictionary in history:
+					entry["at"] = int(entry["at"])
+				_expect(history == host._worlds[seat].chronicle, "La chronique du siège survit au rechargement")
+		restored.free()
+		game._valley_seat = 2
+		game._valley.join("127.0.0.1", port, 2, "forme-deux")
+		var deadline := Time.get_ticks_msec() + 3000
+		while not game._remote_play and Time.get_ticks_msec() < deadline:
+			await process_frame
+		_expect(game._remote_play, "Lunargent rejoint le serveur du jeu")
+		if game._remote_play:
+			_press(game, "Territoires")
+			game._choose_atlas_location(capital)
+			_expect(_find_label(game._options, "Menace pour Lunargent") != null
+				and _find_label(game._options, "Hostile") != null,
+				"La menace ignore le fortin allié et le fortin endommagé")
+			atlas["tiles"]["2:1"].erase("damaged")
+			game._valley.refresh()
+			deadline = Time.get_ticks_msec() + 3000
+			while _find_label(game._options, "Méfiante") == null and Time.get_ticks_msec() < deadline:
+				await process_frame
+			_expect(_find_label(game._options, "Méfiante") != null, "Un fortin intact diminue la menace du siège")
+			var found := false
+			for cell: String in atlas["kingdoms"]:
+				var bot: Dictionary = atlas["kingdoms"][cell]
+				var grievances: Dictionary = bot["grievances"]
+				if grievances.is_empty():
+					continue
+				var site: String = grievances.keys()[0]
+				var essence: String = game.world.resource_name(HexMap.deposit(site)["resource"])
+				var rival: String = atlas["kingdoms"][grievances[site]["against"]]["name"]
+				game._choose_atlas_location(cell)
+				found = _find_label(game._options, "Convoite « %s » à %s · terres de %s." % [essence, HexMap.title(site), rival]) != null
+				break
+			_expect(found, "La fiche indique le gisement convoité et la cité qui le détient")
+			_press(game, "Chronique")
+			_expect(game.world.chronicle == host._worlds[2].chronicle, "La chronique du siège provient de la vallée")
+		game._valley.leave()
+	host.free()
+	DirAccess.remove_absolute(path.path_join("carte-vallee.json"))
+	DirAccess.remove_absolute(path)
 
 
 func _expect_war_layout(game: Control, screen: String) -> void:

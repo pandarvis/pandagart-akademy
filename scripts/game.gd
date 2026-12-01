@@ -17,11 +17,110 @@ const Territory = preload("res://scripts/territory.gd")
 const TerritoryPanel = preload("res://scripts/territory_panel.gd")
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const HexMap = preload("res://scripts/territory_map.gd")
+const Bots = preload("res://scripts/bot_cities.gd")
 
 const TABS := {"cité": "Cité", "territoires": "Territoires", "marché": "Marché", "expéditions": "Expéditions", "chronique": "Chronique"}
 const BUILDING_ICONS := {"futaie": "bois", "serre": "herbes", "atelier": "atelier", "academie": "academie"}
 const CARAVAN_ARRIVAL_TITLE := "Caravane arrivée · "
 const CARAVAN_DELIVERY_PREFIX := "Livraison depuis "
+const BOT_EVENT := "royaumes"
+
+
+class BotChronicle:
+	static func advance(atlas: Dictionary, worlds: Dictionary, timestamp: int) -> Dictionary:
+		var boundary := Bots.next_tick(atlas)
+		if boundary > timestamp:
+			return Actions.advance_map(worlds, timestamp, atlas)
+		var initial := {}
+		var reports := {}
+		for seat: String in worlds:
+			initial[seat] = worlds[seat].resources.duplicate()
+			reports[seat] = {"seconds": 0, "gains": {}, "finished": [], "rivals": []}
+		var reference: World = worlds.values()[0]
+		# Observe each bot turn while the shared clock advances the seats, wars and markets.
+		while true:
+			var before := {"kingdoms": atlas["kingdoms"].duplicate(true), "bot_tiles": atlas["bot_tiles"].duplicate(),
+			"tiles": atlas["tiles"].duplicate(), "bots_at": atlas["bots_at"]}
+			var steps := Actions.advance_map(worlds, boundary, atlas)
+			var events := _changes(before, atlas, reference)
+			for seat: String in worlds:
+				var report: Dictionary = reports[seat]
+				var step: Dictionary = steps[seat]
+				report["seconds"] += step["seconds"]
+				report["finished"].append_array(step["finished"])
+				report["rivals"].append_array(step["rivals"])
+				for event: Dictionary in events:
+					report["finished"].append(worlds[seat].record(BOT_EVENT, event["title"], event["detail"], event["at"]))
+			if boundary == timestamp:
+				break
+			var next := Bots.next_tick(atlas)
+			boundary = mini(next, timestamp) if next > boundary else timestamp
+		for seat: String in worlds:
+			var report: Dictionary = reports[seat]
+			var world: World = worlds[seat]
+			for resource: String in world.resources:
+				report["gains"][resource] = maxi(0, floori(world.resources[resource] + 0.000001)
+					- floori(initial[seat][resource] + 0.000001))
+			report["finished"].sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] < b["at"])
+		return reports
+
+	static func _changes(before: Dictionary, atlas: Dictionary, world: World) -> Array[Dictionary]:
+		var events: Array[Dictionary] = []
+		var at := int(atlas["bots_at"])
+		if at <= int(before["bots_at"]):
+			return events
+		var expansion := {}
+		var essences := HexMap.essence_deposits()
+		for tile: String in atlas["bot_tiles"]:
+			var capital: String = atlas["bot_tiles"][tile]
+			if before["bot_tiles"].get(tile) == capital or before["tiles"].has(tile):
+				continue
+			var name: String = atlas["kingdoms"][capital]["name"]
+			if essences.has(tile):
+				var essence := world.resource_name(essences[tile]["resource"])
+				events.append(_event(name + " prend une essence", "%s à %s." % [essence, HexMap.title(tile)], at))
+			else:
+				if not expansion.has(capital):
+					expansion[capital] = []
+				expansion[capital].append(tile)
+		if expansion.size() > 1:
+			var names := PackedStringArray()
+			for capital: String in expansion:
+				names.append(atlas["kingdoms"][capital]["name"])
+			events.append(_event("Les cités s’étendent", ", ".join(names) + ".", at))
+		elif expansion.size() == 1:
+			var capital: String = expansion.keys()[0]
+			var lands: Array = expansion[capital]
+			var name: String = atlas["kingdoms"][capital]["name"]
+			var detail := "Rattache %s." % HexMap.title(lands[0]) if lands.size() == 1 else "Rattache %s terres." % lands.size()
+			events.append(_event(name + " s’étend", detail, at))
+		for capital: String in atlas["kingdoms"]:
+			var bot: Dictionary = atlas["kingdoms"][capital]
+			var former: Dictionary = before["kingdoms"][capital]
+			var name: String = bot["name"]
+			if bot["specialty"] != former["specialty"]:
+				var specialty := world.resource_name(bot["specialty"])
+				events.append(_event(name + " se spécialise", "Nouvelle spécialité · %s." % specialty, at))
+			var grievances: Dictionary = bot["grievances"]
+			for tile: String in grievances:
+				var rival: String = grievances[tile]["against"]
+				if not essences.has(tile) or former["grievances"].get(tile, {}).get("against") == rival:
+					continue
+				var essence := world.resource_name(essences[tile]["resource"])
+				var holder: String = atlas["kingdoms"].get(rival, {}).get("name", HexMap.title(rival))
+				var detail := "Convoite « %s » à %s, sur les terres de %s." % [essence, HexMap.title(tile), holder]
+				events.append(_event(name + " conteste un gisement", detail, int(grievances[tile]["at"])))
+		return events
+
+	static func _event(title: String, detail: String, at: int) -> Dictionary:
+		return {"title": title, "detail": detail, "at": at}
+
+
+class GameValley extends "res://scripts/valley_session.gd":
+	func _advance_cities(at: int) -> Dictionary:
+		var reports := BotChronicle.advance(territory_map, _war_worlds(), at)
+		return {1: reports["1"], 2: reports["2"]}
+
 
 var save_folder := "user://"
 var demo_city := false
@@ -141,7 +240,7 @@ var _live_updates: Array[Callable] = []
 
 
 func _ready() -> void:
-	_valley = Valley.new()
+	_valley = GameValley.new()
 	_valley.name = "Vallee"
 	add_child(_valley)
 	if "--serve" in OS.get_cmdline_user_args():
@@ -206,6 +305,8 @@ func _note_completion(report: Dictionary) -> void:
 	var finished: Array = report["finished"]
 	for index in range(finished.size() - 1, -1, -1):
 		var event: Dictionary = finished[index]
+		if event.get("category") == BOT_EVENT:
+			continue
 		if _remote_play and _is_caravan_arrival(event):
 			continue
 		_latest_completion = event["title"]
@@ -241,13 +342,14 @@ func _notification(what: int) -> void:
 
 func _catch_up() -> void:
 	var report := _advance_world(_timestamp())
+	report["finished"] = report["finished"].filter(func(event: Dictionary) -> bool: return event["category"] != BOT_EVENT)
 	if report["seconds"] >= 30 or not report["finished"].is_empty() or not report["rivals"].is_empty():
 		absence = report
 		_recap_read = false
 
 
 func _advance_world(timestamp: int) -> Dictionary:
-	return Actions.advance(world, timestamp)
+	return BotChronicle.advance(Territory.map_state(world), {"1": world}, timestamp)["1"]
 
 
 func _save() -> void:
@@ -425,7 +527,7 @@ func _receive_valley(response: Dictionary) -> void:
 	var first := not _remote_play
 	var routes: Array = data.get("caravans", [])
 	var wars: Dictionary = data.get("wars", {})
-	var viewing_territory := view in ["territoires", "chronique"] or (view == "cité" and _inspect_visible
+	var viewing_territory := view in ["territoires", "marché", "chronique"] or (view == "cité" and _inspect_visible
 		and selected_site == "academie" and academy_mode == "recherche")
 	var redraw := first or _valley_reconnecting or not result.is_empty() or (_valley_panel and _ally_summary != _valley.neighbor)
 	redraw = redraw or (_valley_panel and _caravans != routes)
@@ -1350,11 +1452,7 @@ func _update_stage() -> void:
 		return
 
 	_add_marker(map, "pandagart", _capital_name(), false, Callable())
-	if view == "marché":
-		for id in World.FACTIONS:
-			var rank := "%s · %s" % [World.FACTIONS[id]["city"], int(world.rivals[id]["level"])]
-			_add_marker(map, id, rank, id == strategy_panels.market_city, strategy_panels.select_market_city.bind(id))
-	else:
+	if view == "expéditions":
 		_add_marker(map, "foret", "Les Lanternes", selected_expedition == "foret", _choose_expedition.bind("foret"))
 		_add_marker(map, "tour", "Tour du Voile", selected_expedition == "tour", _choose_expedition.bind("tour"))
 	map.update_layout()
@@ -1837,31 +1935,22 @@ func _show_atlas_selection() -> void:
 		_show_valley()
 		return
 	var id := _atlas_selected
-	var kingdom: String = _territory_map()["kingdoms"].get(id, {}).get("id", "")
-	if World.FACTIONS.has(kingdom):
-		selected_faction = kingdom
-		_show_factions()
-	else:
-		_territory_panel.show_cell(id)
+	_territory_panel.show_cell(id)
 
 
-func _show_factions() -> void:
-	_heading(World.FACTIONS[selected_faction]["city"], "Cité voisine")
-	_territory_panel.add_war_actions(_options, _atlas_selected)
-	var data := Territory.seat_view(_territory_map(), _territory_seat())
-	_territory_panel.show_deposit(_atlas_selected, Territory.deposit(world, _atlas_selected, data))
+func _show_allegiance(id: String) -> void:
+	selected_faction = id
+	_options.add_child(Ui.rule())
 	var selector := Ui.row(7)
 	_options.add_child(selector)
-	for id in World.FACTIONS:
-		var button := Ui.button(World.FACTIONS[id]["city"], id == selected_faction, id)
+	for other: String in World.FACTIONS:
+		var button := Ui.button(World.FACTIONS[other]["city"], other == id, other)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		selector.add_child(button)
-		button.pressed.connect(_choose_faction.bind(id))
+		button.pressed.connect(_choose_faction.bind(other))
 
-	var id := selected_faction
 	var faction: Dictionary = World.FACTIONS[id]
 	var rival: Dictionary = world.rivals[id]
-	_entry(faction["name"], faction["description"], id)
 	var evolution := Ui.label("", 14, Ui.MOSS, false, true)
 	_options.add_child(evolution)
 	_live_updates.append(func() -> void:
@@ -1877,9 +1966,6 @@ func _show_factions() -> void:
 		_options.add_child(Ui.label("L’émissaire a rejoint %s." % _capital_name(), 14, Ui.MOSS, false, true))
 	else:
 		_options.add_child(Ui.label("Vous avez prêté allégeance au " + World.FACTIONS[world.allegiance]["name"] + ".", 14, Ui.MUTED, false, true))
-
-	_options.add_child(Ui.rule())
-	strategy_panels.add_market_link(_options, id)
 
 
 func _confirm_pledge(id: String) -> void:

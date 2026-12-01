@@ -80,7 +80,7 @@ func sync(atlas: Dictionary, seat: String, selected: String) -> void:
 	var queues := []
 	for player: Dictionary in atlas["seats"].values():
 		queues.append([player["capital"], player["claims"], player["work"]])
-	var stamp := hash([atlas["tiles"], atlas["cities"], atlas["kingdoms"], queues])
+	var stamp := hash([atlas["tiles"], atlas["cities"], atlas["kingdoms"], atlas["bot_tiles"], queues])
 	if selected != _selected or stamp != _stamp or seat != _seat:
 		_selected = selected
 		_stamp = stamp
@@ -328,6 +328,12 @@ func _draw() -> void:
 				draw_circle(point, 2.25 * line, tint)
 			continue
 		_owned_border(id, point, cell["city"], tint, line)
+	var kingdoms: Dictionary = _data.get("kingdoms", {})
+	var bot_tiles: Dictionary = _data.get("bot_tiles", {})
+	for id: String in kingdoms.keys() + bot_tiles.keys():
+		var point := _war_surface(id)
+		if visible.has_point(point):
+			_draw_bot_land(id, point, kingdoms, bot_tiles, line)
 	if Map.valid(_selected) and _zoom >= 0.23:
 		var origin := _surface(Map.coordinates(_selected))
 		draw_colored_polygon(_hex(origin, 0.97), Color("#eee1bb18"))
@@ -337,10 +343,11 @@ func _draw() -> void:
 		var point := _surface(coords) if _zoom >= 0.23 else _position(coords)
 		if not visible.has_point(point):
 			continue
-		var tint := _owner_color(ownership[id]["city"]) if ownership.has(id) else KINGDOM_TINT
+		var tint := _owner_color(ownership[id]["city"]) if ownership.has(id) else _bot_tint(id)
 		if _zoom < 0.23:
-			draw_circle(point, 3.65 * line, tint)
-		elif cities.has(id) or _data.get("kingdoms", {}).has(id):
+			if cities.has(id):
+				draw_circle(point, 3.65 * line, tint)
+		elif cities.has(id) or kingdoms.has(id):
 			_art.settlement(point, tint, features[id])
 		else:
 			var cell: Dictionary = ownership[id]
@@ -355,6 +362,11 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	_draw_war_paths()
 	_draw_deposits(cells, ownership, cities)
+	for id: String in kingdoms:
+		var badge := _bot_badge(id)
+		if Rect2(Vector2.ZERO, size).intersects(badge):
+			var faction: Dictionary = Ui.BOT_FACTIONS[kingdoms[id]["faction"]]
+			_art.faction_badge(badge, faction["emblem"], faction["tint"])
 	_draw_titles()
 	for id: String in _caravan_destinations:
 		if not cities.has(id):
@@ -424,9 +436,7 @@ func _draw_deposits(cells: Array[Vector2i], ownership: Dictionary, cities: Dicti
 
 
 func _draw_deposit_marker(point: Vector2, id: String, resource: String, ownership: Dictionary) -> void:
-	var tint := _owner_color(ownership[id]["city"]) if ownership.has(id) else Color.TRANSPARENT
-	if _data.get("kingdoms", {}).has(id):
-		tint = KINGDOM_TINT
+	var tint := _owner_color(ownership[id]["city"]) if ownership.has(id) else _bot_tint(id)
 	var radius := _art.deposit(point, resource, tint, _zoom)
 	_deposit_markers[id] = Rect2(point - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
 
@@ -594,6 +604,31 @@ func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line:
 			draw_line(a, b, tint, (2.1 if _data["seats"].has("2") else 1.5) * line, true)
 
 
+func _bot_tint(id: String) -> Color:
+	var capital: String = _data.get("bot_tiles", {}).get(id, id)
+	var bot: Dictionary = _data.get("kingdoms", {}).get(capital, {})
+	return Color.TRANSPARENT if bot.is_empty() else Ui.BOT_FACTIONS[bot["faction"]]["tint"]
+
+
+func _draw_bot_land(id: String, point: Vector2, kingdoms: Dictionary, bot_tiles: Dictionary, line: float) -> void:
+	var tint := _bot_tint(id)
+	draw_colored_polygon(_hex(point, 0.985), Color(tint, 0.31))
+	var capital: String = bot_tiles.get(id, id)
+	var coords := Map.coordinates(id)
+	for side in 6:
+		var neighbor := Map.key(coords + Map.NEIGHBORS[(7 - side) % 6])
+		if bot_tiles.get(neighbor, neighbor if kingdoms.has(neighbor) else "") == capital:
+			continue
+		draw_line(point + _corners[side] * 0.985, point + _corners[(side + 1) % 6] * 0.985,
+			Color(tint, 0.75), minf(line, 6.0), true)
+
+
+func _bot_badge(id: String) -> Rect2:
+	var radius := 7.0 if _zoom < 0.23 else 10.0
+	var point := screen_for_cell(id)
+	if _zoom >= 0.23:
+		point += Vector2(-33, -18) * _view_scale()
+	return Rect2(point - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
 
 
 func _draw_titles() -> void:
@@ -615,8 +650,8 @@ func _draw_titles() -> void:
 				color = Color("#ffedc8") if _is_capital(id) else Color("#f9e9d1")
 				if _data["seats"].has("2"):
 					color = _owner_color(id)
-			elif _data["seats"].has("2"):
-				color = KINGDOM_TINT
+			else:
+				color = _bot_tint(id).lightened(0.35)
 			_draw_name(marker.text, marker.get_rect().get_center(), color)
 
 
@@ -789,6 +824,10 @@ func _pointer(point: Vector2, down: bool) -> void:
 	_pointer_down = false
 	if _dragged:
 		return
+	for id: String in _data.get("kingdoms", {}):
+		if _bot_badge(id).has_point(point):
+			location_selected.emit(id)
+			return
 	for id in _deposit_markers:
 		if _deposit_markers[id].has_point(point):
 			location_selected.emit(id)
