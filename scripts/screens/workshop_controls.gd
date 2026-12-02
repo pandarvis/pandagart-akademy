@@ -3,7 +3,6 @@ extends "res://scripts/screens/screen.gd"
 const Catalog = preload("res://scripts/army_catalog.gd")
 const BONUSES := {"attack": "Attaque", "defense": "Défense", "shield": "Bouclier", "initiative": "Initiative"}
 const TARGETS := {"ligne": "Unités de ligne", "tireur": "Tireurs", "magique": "Unités magiques"}
-const Format = preload("res://scripts/ui_format.gd")
 
 
 func tab(parent: Container, title: String, active: bool, action: Callable) -> void:
@@ -21,23 +20,7 @@ func action(parent: VBoxContainer, caption: String, order: Array, blocker: Calla
 	button.custom_minimum_size.y = 48
 	button.pressed.connect(context.submit_order.bind(order))
 	parent.add_child(button)
-	var warning := Ui.label("", 14, Ui.ALERT)
-	parent.add_child(warning)
-	var update := func() -> void:
-		warning.text = blocker.call()
-		if warning.text == "Ressources insuffisantes." and not price.is_empty():
-			var world: World = game_world
-			var missing := {}
-			for id: String in price:
-				var amount := float(price[id]) - float(world.resources[id])
-				if amount > 0.000001:
-					missing[id] = Format.decimal(ceilf(amount * 100.0 - 0.000001) / 100.0)
-			warning.text = "À réunir · " + cost(world, missing)
-		Ui.single_line(warning)
-		button.disabled = not warning.text.is_empty()
-		warning.visible = button.disabled
-	update.call()
-	context.live_updates.append(update)
+	context.shell.gate_priced_button(parent, button, price, blocker)
 	return button
 
 
@@ -49,13 +32,6 @@ func card(parent: VBoxContainer, id: String, title: String) -> VBoxContainer:
 	panel.add_child(card)
 	card.add_child(Ui.label(title, 24, Ui.TEXT, true, true))
 	return card
-
-
-func cost(world: World, price: Dictionary) -> String:
-	var parts := PackedStringArray()
-	for id: String in price:
-		parts.append("%s ×%s" % [world.resource_name(id), price[id]])
-	return " · ".join(parts)
 
 
 func bonuses(modifier: Dictionary) -> String:

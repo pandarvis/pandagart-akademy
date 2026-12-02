@@ -3,15 +3,83 @@ extends "res://tests/support/ui_test.gd"
 const Game = preload("res://main.tscn")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
+const Ui = preload("res://scripts/ui.gd")
 
 
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
 	await _verify_city(screenshot_dir)
+	await _verify_next_step_and_reserves(_test_folder.path_join("conseil"), screenshot_dir)
 	await _verify_finished_city(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_refused_order(_test_folder.path_join("refus"))
-	_finish("ui_city", ["plan-complet", "refus"])
+	_finish("ui_city", ["plan-complet", "refus", "conseil"])
+
+
+func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	_expect(_find_label(game, "Prochaine étape") == null, "Iris a la priorité sur la carte de conseil")
+	_press(game, "Jouer sans le guide")
+	game.world.release_workers("serre", 1)
+	game.world.population = 15
+	game.world.resources["vivres"] = 18.0
+	game.render(true)
+	await process_frame
+	await process_frame
+	_expect(_find_label(game, "Prochaine étape") != null and _find_button(game, "Ouvrir Population") != null,
+		"Après Iris, le conseil de la Cité donne accès à Population quand les vivres baissent")
+	var card := game.find_child("ProchaineEtape", true, false) as Control
+	_expect(card != null and game.get_viewport_rect().encloses(card.get_global_rect()) and card.size.y <= 138.0,
+		"Le conseil tient en haut de la carte en portrait 390 × 844")
+	_expect(_find_label(game, "15 habitants · 16 places") != null, "Le compteur nomme les habitants et les places")
+	_expect(_find_label(game, "18 / 750") != null and _find_label(game, "−6/h") != null,
+		"Le bandeau affiche le stock sur la capacité et le solde de vivres")
+	await _capture(screenshot_dir, "mobile-cite-prochaine-etape")
+	_press(game, "Ouvrir Population")
+	_expect(game._resource_open == "population", "L’action ouvre la fiche Population")
+	_press(game, "Fermer")
+	_press(game, "Vivres")
+	var balance := _find_label(game.shell.options, "−6/h")
+	_expect(balance != null and balance.get_theme_color("font_color") == Ui.ALERT,
+		"Le solde négatif des réserves est en couleur d’alerte")
+	_expect(_find_label(game.shell.options, "Vide dans 3 h") != null
+		and _find_label(game.shell.options, "Base · +9/h") != null
+		and _find_label(game.shell.options, "Consommation · −15/h") != null,
+		"La fiche détaille la production, la consommation et l’autonomie réelle")
+	await _capture(screenshot_dir, "mobile-reserves-vivres")
+	game.world.resources["fer"] = 5.0
+	game.world.resources["ambre_de_lisiere"] = 0.125
+	game.shell.priced_action(game.shell.options, "Payer le devis", {"fer": 45, "ambre_de_lisiere": 1}, 0, [],
+		func() -> String: return "", "")
+	game.shell.refresh_live()
+	var iron := _find_label(game.shell.options, "45 fer")
+	var essence := _find_label(game.shell.options, "1 ambre de lisière")
+	_expect(iron != null and essence != null and iron.get_theme_color("font_color") == Ui.ALERT
+		and essence.get_theme_color("font_color") == Ui.ALERT,
+		"Le devis affiche les ressources rares et signale les quantités hors budget")
+	_expect(_find_label(game.shell.options, "Il manque 40 fer · 0,875 ambre de lisière") != null,
+		"Le devis calcule le manque, même pour une fraction d’essence")
+	var atlas: Dictionary = game.territory_map()
+	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "scierie", "level": 1}
+	_expect(game.world.assign_workers("1:0", 1), "Un habitant exploite le gisement de bois")
+	game.world._acquired_technologies.append("sylviculture")
+	_press(game, "Bois")
+	_expect(_find_label(game.shell.options, "Base · +78/h") != null
+		and _find_label(game.shell.options, "Bonus des recherches et bâtiments · +7,8/h") != null
+		and _find_label(game.shell.options, "Bonus des terrains · +14,3/h") != null
+		and _find_label(game.shell.options, "+100,1/h") != null,
+		"Les réserves distinguent le rendement de base, la recherche et le gisement")
+	game.free()
+	root.content_scale_size = previous_canvas
+	root.size = previous_size
 
 
 func _verify_refused_order(folder: String) -> void:
@@ -195,11 +263,12 @@ func _verify_city(screenshot_dir: String) -> void:
 	game.save_folder = _test_folder
 	root.add_child(game)
 	await process_frame
+	_press(game, "Jouer sans le guide")
 	_press(game, "Bois")
-	_expect(_find_label(game, "+78/h") != null, "La production de bois est consultable au toucher")
-	_expect(_find_label(game, "+58/h") == null, "Le détail concerne le compteur choisi")
+	_expect(_find_label(game.shell.options, "+78/h") != null, "La production de bois est consultable au toucher")
+	_expect(_find_label(game.shell.options, "+58/h") == null, "Le détail concerne le compteur choisi")
 	_press(game, "Herbes")
-	_expect(_find_label(game, "+58/h") != null, "Changer de compteur actualise le détail")
+	_expect(_find_label(game.shell.options, "+58/h") != null, "Changer de compteur actualise le détail")
 	var visit_serre := _find_button(game, "Voir la serre lunaire")
 	_expect(visit_serre != null, "La réserve d’herbes permet de rejoindre la serre")
 	if visit_serre != null:
@@ -236,11 +305,11 @@ func _verify_city(screenshot_dir: String) -> void:
 		if game.shell.sheet.visible:
 			_press(game, "Fermer")
 		var hud := game.find_child("ResourceBar", true, false) as Control
-		_expect(hud != null and hud.size.y <= 56.0, "Les cinq ressources tiennent sur un bandeau compact")
+		_expect(hud != null and hud.size.y <= 150.0, "Les réserves et les soldes tiennent sur un bandeau compact")
 		var crystals := _find_button(game, "Cristaux")
 		if crystals != null:
 			_touch_button(crystals)
-			_expect(_find_label(game, "+12/h") != null, "Un appui sur le compteur ouvre sa réserve et son rendement")
+			_expect(_find_label(game.shell.options, "+12/h") != null, "Un appui sur le compteur ouvre sa réserve et son rendement")
 			_expect_touch_style(crystals)
 			await create_timer(0.35).timeout
 			var close := _find_button(game, "Fermer")
@@ -254,11 +323,12 @@ func _verify_city(screenshot_dir: String) -> void:
 		_expect(game.city.selected_site == "serre" and game.shell.sheet.visible, "Un clic sur le modèle ouvre ses commandes")
 		_press(game, "Fermer")
 		await _capture(screenshot_dir, "mobile-serre")
-		game.city.stage.reset_camera()
+		game.city.stage.focus_site("academie")
 		_tap_model(game, "academie", Vector3(1.34, 3.80, -0.78))
 		_expect(game.city.selected_site == "academie" and game.shell.sheet.visible, "Les étages de la tour répondent au toucher")
 		if game.shell.sheet.visible:
 			_press(game, "Fermer")
+		game.city.stage.reset_camera()
 		_tap_model(game, "atelier", Vector3(0.61, 1.34, 0.56))
 		_expect(game.city.selected_site == "atelier" and game.shell.sheet.visible, "Les boutiques ouvrent l’atelier depuis leur façade")
 		if game.shell.sheet.visible:

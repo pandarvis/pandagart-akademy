@@ -143,8 +143,12 @@ func _verify_bourg_sheet(folder: String, screenshot_dir: String) -> void:
 	var scroll := sheet.find_child("ContenuBourg", true, false) as ScrollContainer
 	_expect(scroll != null and scroll.get_child(0).get_combined_minimum_size().x <= scroll.size.x,
 		"Le contenu tient en largeur sans défilement horizontal")
+	var granary := sheet.find_child("VivresBourg", true, false) as Label
+	_expect(granary != null and granary.text.begins_with("Vivres : ")
+		and granary.text.contains("−7,84/h · vide dans") and _find_label(sheet, "12 habitants · 24 places · 0 postes occupés") != null,
+		"La fiche indique la population, le solde des vivres et leur autonomie")
 	_expect(_find_label(sheet, "Rapport de zone") != null and _find_label(sheet, "Gisements") != null
-		and _find_label(sheet, "Bois des Lanternes") != null and _find_label(sheet, "Vivres") != null
+		and _find_label(sheet, "Bois des Lanternes") != null
 		and _find_label(sheet, "Menaces connues") != null and _find_label(sheet, "Essences proches") != null
 		and _find_label(sheet, "Site de raid · Lisière des Maraudeurs") != null
 		and _find_label(sheet, "Cité bot · Cendrecime") != null, "Le rapport présente les gisements, les vivres, les essences et les menaces")

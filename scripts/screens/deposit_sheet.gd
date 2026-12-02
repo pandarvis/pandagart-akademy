@@ -27,16 +27,18 @@ func refresh(id: String, site: Dictionary, in_population := false, ally_slots :=
 		info.add_child(Ui.label(cell_name, 16, Ui.TEXT, false, true))
 	info.add_child(Ui.label(resource_name, 13 if in_population else 17, Ui.TEXT, false, true))
 	if not in_population:
-		info.add_child(Ui.label("Richesse · %s par homme et par heure" % Format.decimal(site["richness"]),
+		info.add_child(Ui.label("Richesse · %s par habitant et par heure" % Format.decimal(site["richness"]),
 			13, Ui.MUTED, false, true))
 	if ally_slots >= 0:
 		info.add_child(Ui.label("%s postes · Effectif et production privés" % ally_slots, 13, Ui.MUTED, false, true))
 		return
 
-	var staffing := Ui.label("", 13, Ui.MUTED)
-	var output := Ui.label("", 14, Ui.MOSS, false, true)
+	var staffing := Ui.label("", 13, Ui.MUTED, false, true)
+	var output: Label
 	info.add_child(staffing)
-	info.add_child(output)
+	if in_population:
+		output = Ui.label("", 14, Ui.MOSS, false, true)
+		info.add_child(output)
 	var controlled: bool = site["slots"] > 0
 	var release: Button
 	var assign: Button
@@ -53,7 +55,7 @@ func refresh(id: String, site: Dictionary, in_population := false, ally_slots :=
 		if not in_population:
 			available = Ui.label("", 13, Ui.MOSS)
 			content.add_child(available)
-			empty = Ui.label("Sans homme, ce gisement ne produit rien.", 13, Ui.MUTED, false, true)
+			empty = Ui.label("Sans habitant affecté, ce gisement ne produit rien.", 13, Ui.MUTED, false, true)
 			content.add_child(empty)
 	if in_population:
 		var visit := Ui.button("Voir sur la carte", false, "territoires")
@@ -64,8 +66,14 @@ func refresh(id: String, site: Dictionary, in_population := false, ally_slots :=
 		var current := Territory.deposit(world, id, territory_data())
 		var workers: int = current["workers"]
 		var slots: int = current["slots"]
-		staffing.text = "%s / %s postes" % [workers, slots]
-		output.text = "%s %s/h" % [Format.decimal(current["production"]), resource_name.to_lower()]
+		var production := Format.decimal(current["production"])
+		if in_population:
+			staffing.text = "%s / %s postes" % [workers, slots]
+			output.text = "%s %s/h" % [production, resource_name.to_lower()]
+		else:
+			var free_slots := maxi(0, slots - workers)
+			staffing.text = "%s · %s/h · %s %s" % [Format.residents(workers), production, free_slots,
+				"poste libre" if free_slots == 1 else "postes libres"]
 		if controlled:
 			var free := world.free_workers()
 			release.disabled = workers <= 0
