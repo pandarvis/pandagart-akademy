@@ -19,7 +19,8 @@ func _run() -> void:
 	_verify_defeat_and_archived_result()
 	await _verify_expansion_session(_test_folder.path_join("expansion"), screenshot_dir)
 	await _verify_campaigns(_test_folder.path_join("guerres"), screenshot_dir)
-	_finish("ui_army", ["recrutement", "expansion", "guerres"])
+	await _verify_hero_arrival(_test_folder.path_join("arrivee"), screenshot_dir)
+	_finish("ui_army", ["recrutement", "expansion", "guerres", "arrivee"])
 
 
 func _verify_unit_selection(folder: String) -> void:
@@ -80,6 +81,8 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_expect(game.world.resources["ecus"] == sale.get("total", -1) and game.world.strategy_data["shipments"].is_empty(),
 		"La livraison hors ligne crédite le prix verrouillé")
 	_expect(Strategy.selected_hero(game.world) == "flamme", "Le premier héros terminé dirige la troupe")
+	_expect(game.heroes.arrival == null and game.find_child("ArriveeHeros", true, false) == null,
+		"Un héros formé hors ligne n’ouvre pas de scène d’arrivée au chargement")
 	for marker in game.city.stage._markers.values():
 		_expect(marker.text.is_empty(), "La cité ne rend aucun nom au pied des bâtiments")
 	await _capture(screenshot_dir, "mobile-brume-niveau-2")
@@ -135,7 +138,7 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	var charge := game.find_child("Capacite_attacker", true, false) as ProgressBar
 	var portrait := game.find_child("Portrait_attacker", true, false) as TextureRect
 	_expect(initiative != null and defense != null and charge != null and portrait != null
-		and portrait.texture.resource_path.ends_with("/flamme.svg"), "Le portrait et les deux jauges du héros sont présents")
+		and portrait.texture.resource_path.ends_with("/portraits/flamme.webp"), "Le portrait et les deux jauges du héros sont présents")
 	_expect(initiative != null and initiative.accessibility_name.begins_with("Prochaine frappe")
 		and defense != null and defense.accessibility_name.begins_with("Prochaine frappe")
 		and charge != null and charge.accessibility_name.begins_with("Pouvoir de "),
@@ -541,3 +544,83 @@ func _verify_defeat_and_archived_result() -> void:
 	_expect(_find_button(game.shell.footer, "Engager le combat") != null,
 		"Quitter le résultat archivé rouvre la préparation")
 	game.free()
+
+
+func _verify_hero_arrival(folder: String, screenshot_dir: String) -> void:
+	var Portraits: Script = load("res://scripts/hero_portraits.gd")
+	var Catalog: Script = load("res://scripts/army_catalog.gd")
+	for id: String in Catalog.HEROES:
+		var portrait: Texture2D = Portraits.texture_for(id)
+		var illustration: Texture2D = Portraits.illustration_for(id)
+		_expect(portrait != null and portrait.get_size() == Vector2(320, 320)
+			and portrait.resource_path.ends_with("/portraits/%s.webp" % id)
+			and illustration != null and illustration.get_size() == Vector2(768, 1152)
+			and illustration.resource_path.ends_with("/illustrations/%s.webp" % id),
+			"Portrait et illustration se chargent · " + id)
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()))
+	city.levels["academie"] = 2
+	Strategy.ensure(city)
+	var training := Strategy.train_hero(city, "flamme")
+	_expect(training.get("ok", false), "La formation de Maëlys démarre")
+	_expect(Store.new(folder).save(city), "La formation en cours est sauvegardée")
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(430, 932)
+	root.content_scale_size = Vector2i(430, 932)
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	_expect(game.heroes.arrival == null, "Aucune arrivée tant que la formation se poursuit")
+	game._advance_world(int(training.get("due_at", game.world.now)))
+	game.render(true)
+	var scene = game.heroes.arrival
+	_expect(scene != null and scene.is_open() and scene.hero_id == "flamme",
+		"La fin de la formation ouvre la scène d’arrivée de Maëlys")
+	if scene == null:
+		game.free()
+		root.content_scale_size = previous_canvas
+		root.size = previous_size
+		return
+	var hero: Dictionary = Catalog.HEROES["flamme"]
+	var picture := scene.find_child("Illustration_flamme", true, false) as Control
+	_expect(picture != null and picture.get("texture").resource_path.ends_with("/illustrations/flamme.webp")
+		and picture.get_global_rect().encloses(Rect2(Vector2.ZERO, Vector2(430, 932))),
+		"L’illustration entière couvre l’écran")
+	_expect(_find_label(scene, hero["name"]) != null and _find_label(scene, "Assaut · Cercle de l’Aube") != null
+		and _find_label(scene, "« %s »" % hero["chara_design"]["quote"]) != null,
+		"La scène présente le nom, le titre et une phrase du héros")
+	await process_frame
+	await process_frame
+	var text := scene.find_child("Texte", true, false) as Control
+	_expect(text != null and Rect2(Vector2.ZERO, Vector2(430, 932)).encloses(text.get_global_rect()),
+		"Le texte de l’arrivée tient dans l’écran 430 × 932")
+	game.render(true)
+	_expect(game.heroes.arrival == scene and game.find_children("ArriveeHeros", "", true, false).size() == 1,
+		"Un nouveau rendu ne rouvre pas la scène")
+	await _capture(screenshot_dir, "mobile-arrivee-heros")
+	var center: Vector2 = root.get_visible_rect().get_center()
+	_send_mouse_button(center, true)
+	_send_mouse_button(center, false)
+	await create_timer(0.3).timeout
+	await process_frame
+	_expect(game.heroes.arrival == null and game.find_child("ArriveeHeros", true, false) == null,
+		"Un toucher ferme la scène d’arrivée")
+	game.render(true)
+	_expect(game.heroes.arrival == null, "La scène d’arrivée ne joue qu’une fois")
+	game.world.strategy_data["heroes"]["runes"] = true
+	game.render(true)
+	_expect(game.heroes.arrival == null, "Un héros ajouté sans formation n’ouvre pas de scène d’arrivée")
+	game._save()
+	game.free()
+	var reloaded = Game.instantiate()
+	reloaded.save_folder = folder
+	root.add_child(reloaded)
+	await process_frame
+	reloaded.render(true)
+	_expect(Strategy.hero_status(reloaded.world, "flamme")["trained"] and reloaded.heroes.arrival == null
+		and reloaded.find_child("ArriveeHeros", true, false) == null,
+		"Le rechargement de la sauvegarde ne rejoue pas l’arrivée")
+	reloaded.free()
+	root.content_scale_size = previous_canvas
+	root.size = previous_size

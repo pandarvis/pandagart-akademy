@@ -10,6 +10,7 @@ const Stats = preload("res://scripts/army_stats.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
 const BONUSES = preload("res://scripts/screens/workshop_controls.gd").BONUSES
 const Format = preload("res://scripts/ui_format.gd")
+const Arrival = preload("res://scripts/screens/hero_arrival.gd")
 
 
 var _hero_gallery: HeroGallery
@@ -18,6 +19,60 @@ var _choosing_hero := false
 var _requested_hero := ""
 var _editing_artifact := false
 var _artifact_choice := ""
+## Scène d’arrivée ouverte, s’il y en a une.
+var arrival: Arrival
+## Héros déjà présents dans la partie observée : seuls les nouveaux venus ont leur scène d’arrivée.
+var _known_heroes := {}
+var _known_world := 0
+## Héros en formation lors de la dernière observation.
+var _training_heroes := {}
+var _arrivals: Array[String] = []
+
+
+## Appelé après chaque rendu. La première observation d’une partie (chargement, reprise d’une
+## sauvegarde, passage en vallée) mémorise ses héros sans rien montrer : la scène ne joue qu’à la
+## fin d’une formation vue en cours pendant la session, une seule fois par héros.
+func watch_arrivals() -> void:
+	var trained := {}
+	var data: Dictionary = game_world.strategy_data
+	var roster: Variant = data.get("heroes")
+	if roster is Dictionary:
+		for id: String in roster:
+			if roster[id] == true and Catalog.HEROES.has(id):
+				trained[id] = true
+	var training := {}
+	var queue: Variant = data.get("training")
+	if queue is Array:
+		for job: Variant in queue:
+			if job is Dictionary and job.get("kind") == "hero":
+				training[str(job.get("id", ""))] = true
+	var world_id := game_world.get_instance_id()
+	if world_id != _known_world:
+		_known_world = world_id
+		_known_heroes = trained
+		_training_heroes = training
+		_arrivals.clear()
+		return
+	for id: String in trained:
+		if not _known_heroes.has(id) and _training_heroes.has(id) and id not in _arrivals:
+			_arrivals.append(id)
+	_known_heroes = trained
+	_training_heroes = training
+	_present_next_arrival()
+
+
+func _present_next_arrival() -> void:
+	if is_instance_valid(arrival) or _arrivals.is_empty():
+		return
+	arrival = Arrival.new(_arrivals.pop_front())
+	arrival.fit_safe_area(context.safe_insets)
+	arrival.closed.connect(_arrival_closed)
+	context.add_child(arrival)
+
+
+func _arrival_closed(_id: String) -> void:
+	arrival = null
+	_present_next_arrival()
 
 
 func refresh() -> void:
@@ -30,7 +85,7 @@ func add_hero_choice(parent: Container, caption: String, choosing: bool) -> void
 	var row := Ui.row(10)
 	parent.add_child(row)
 	if not id.is_empty():
-		var portrait := Ui.texture_icon(Portraits.texture_for(id), 62)
+		var portrait := Portraits.icon(id, 62)
 		portrait.name = "PortraitChef"
 		portrait.accessibility_name = hero["name"]
 		row.add_child(portrait)
@@ -64,6 +119,8 @@ func _open_hero_gallery(choosing: bool) -> void:
 
 
 func fit_safe_area() -> void:
+	if is_instance_valid(arrival):
+		arrival.fit_safe_area(context.safe_insets)
 	if is_instance_valid(_hero_gallery):
 		_hero_gallery.add_theme_stylebox_override("panel", Ui.parchment(24, 21, context.safe_insets))
 

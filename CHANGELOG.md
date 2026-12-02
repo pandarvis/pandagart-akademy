@@ -3,6 +3,7 @@
 ## 0.9.0 — 2026-12-02
 
 - **Direction artistique.** L’Académie vous accueille sur un nouvel écran de titre. Retrouvez les blasons des ordres, les parchemins, les sceaux et les familiers des héros dans le jeu.
+- **Nouveaux héros.** Les douze héros ont de nouvelles illustrations. Leur fiche s’ouvre sur l’illustration entière, et chaque héros qui termine sa formation fait son entrée à l’Académie en plein écran.
 - **Tutoriel d’Iris.** Iris vous accompagne des premiers travaux à votre première expédition. Le butin est expliqué avant le départ et les boutons « ? » ouvrent les pages utiles du Grimoire.
 - **Objectifs et Grand Maître.** Retrouvez dans la Chronique les objectifs du jour et les petites quêtes qui jalonnent votre progression vers le titre de Grand Maître de l’Académie.
 - **Bilan d’absence.** À votre retour, voyez ce qui s’est terminé, ce qui attend votre décision et où reprendre avec Iris. Le bilan vous mène directement au chantier, au bourg ou au résultat de combat concerné.

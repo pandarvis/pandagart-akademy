@@ -157,6 +157,16 @@ func _run() -> void:
 	var guard := Strategy.unit_status(game.world, "garde")
 	game._advance_world(maxi(hero["due_at"], guard["due_at"]))
 	game.render(true)
+	var arrival = game.heroes.arrival
+	_expect(arrival != null and arrival.hero_id == "flamme" and guide.step_id() == "battle",
+		"Maëlys rejoint l’Académie avec sa scène d’arrivée, sans changer la leçon")
+	await _capture(captures, "tutoriel-etape-7-arrivee-maelys")
+	var center: Vector2 = root.get_visible_rect().get_center()
+	_send_mouse_button(center, true)
+	_send_mouse_button(center, false)
+	await create_timer(0.3).timeout
+	_expect(game.heroes.arrival == null and guide.step_id() == "battle" and _find_button(guide.card, "Voir les unités") != null,
+		"Un toucher ferme l’arrivée et Iris reprend la leçon")
 	for count in [1, 2]:
 		_expect(Strategy.army(game.world)["garde"] == count and _find_button(guide.card, "Aller aux Lanternes") == null,
 			"Le départ guidé attend trois gardes formés")
