@@ -160,11 +160,9 @@ static func _failure(message: String) -> Dictionary:
 
 
 static func _assign_worker(world: World, site: String) -> Dictionary:
+	var blocker := Territory.worker_assignment_blocker(world, site, 1)
+	if not blocker.is_empty():
+		return _failure(blocker)
 	if world.assign_workers(site, 1):
 		return {"ok": true}
-	var slots := world.worker_slots(site)
-	if slots == 0:
-		return {"ok": false, "message": "Ce bâtiment n’a aucun poste."}
-	if world.worker_assignments().get(site, 0) >= slots:
-		return {"ok": false, "message": "Tous les postes sont occupés."}
-	return {"ok": false, "message": "Aucun habitant libre."}
+	return _failure("Impossible d’affecter un habitant ici.")

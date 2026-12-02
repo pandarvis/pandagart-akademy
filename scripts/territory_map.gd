@@ -47,6 +47,7 @@ const ESSENCE_SITES := {
 }
 # Une unité par jour et par poste sur un filon de qualité 1.
 const ESSENCE_RATE := 0.04
+const SPECIALTY_BONUS := 1.5
 const DEPOSIT_RICHNESS := {
 	"bois": [9.0, 11.0, 13.0], "pierre": [6.0, 8.0, 10.0],
 	"vivres": [8.0, 10.0, 12.0], "herbes": [5.0, 7.0, 9.0],
@@ -150,8 +151,14 @@ static func deposit_output(id: String, plot: Dictionary, specialty: String, work
 	if site.is_empty() or plot.is_empty() or plot.get("damaged", false):
 		return {}
 	var resource: String = site["resource"]
-	var bonus := 1.5 if resource == specialty else 1.0
+	var bonus := SPECIALTY_BONUS if resource == specialty else 1.0
 	return {resource: mini(workers, deposit_slots(id, plot)) * float(site["richness"]) * bonus}
+
+
+static func deposit_assignment_blocker(plot: Dictionary) -> String:
+	if plot.get("damaged", false):
+		return "Cette exploitation est endommagée. Réparez-la avant d'y affecter un habitant."
+	return ""
 
 
 static func production_multiplier(atlas: Dictionary, id: String) -> float:

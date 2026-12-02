@@ -69,7 +69,8 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	_expect(surplus != null and surplus.get_theme_color("font_color") == Ui.MOSS and _find_label(game, "Réserves : 2,0 h") == null,
 		"Un excédent apparaît en vert et masque l’autonomie")
 	_press_worker(game, "Ajouter_serre")
-	_expect(game.world.worker_assignments().get("serre", 0) == 2 and _find_label(game, "Tous les postes sont occupés.") != null,
+	_expect(game.world.worker_assignments().get("serre", 0) == 2
+		and _find_label(game, "Tous les postes sont occupés ici. Choisissez un autre lieu de travail.") != null,
 		"Un poste plein refuse le troisième habitant et indique pourquoi")
 	_press_worker(game, "Retirer_serre")
 	_press_worker(game, "Retirer_serre")
@@ -80,7 +81,8 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 		and _find_label(game, "18 herbes/h · 6 vivres/h") != null, "Le transfert vers la parcelle augmente la production du jardin")
 	game.world.population = 5
 	_press_worker(game, "Ajouter_serre")
-	_expect(game.world.worker_assignments().get("serre", 0) == 0 and _find_label(game, "Aucun habitant libre.") != null,
+	_expect(game.world.worker_assignments().get("serre", 0) == 0
+		and _find_label(game, "Personne n'est disponible. Dans Population, touchez − sur un autre lieu pour libérer un habitant.") != null,
 		"Sans habitant libre, l’affectation est refusée et expliquée")
 	await process_frame
 	await process_frame

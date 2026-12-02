@@ -78,7 +78,8 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_press_worker(game, "Ajouter_serre")
 	var refusal_result := Actions.perform(seat_world, "assign_worker", ["serre"])
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, refusal_result)
-	_expect(not refusal_result.get("ok", true) and _find_label(game, "Tous les postes sont occupés.") != null,
+	_expect(not refusal_result.get("ok", true)
+		and _find_label(game, "Tous les postes sont occupés ici. Choisissez un autre lieu de travail.") != null,
 		"Le refus d’un ordre d’affectation en vallée apparaît dans la fiche")
 	game.navigate("marché")
 	var sale := ["aube", "bois", "sell", 0]
