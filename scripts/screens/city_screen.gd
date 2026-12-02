@@ -6,6 +6,9 @@ const CityDemo = preload("res://scripts/city_demo.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const NextStep = preload("res://scripts/next_step.gd")
 const GuideText = preload("res://scripts/tutorial/texts.gd")
+const GuideRoute = preload("res://scripts/tutorial/route.gd")
+## Étapes d’Iris qui désignent un site à bâtir : le cartouche de la fondation suit alors son choix.
+const GUIDED_BUILDS := ["build_futaie", "build_serre"]
 const PLOT_ICON = preload("res://assets/chantier.svg")
 const SCREENS := {"technologies": "Recherches", "forge": "Forge", "armurerie": "Armurerie"}
 const WORKSHOPS := "ateliers"
@@ -112,9 +115,59 @@ func sync_stage() -> void:
 		access[site] = game_world.lot_unlocked(site)
 	stage.lot_access = access
 	stage.mages = game_world.mages
+	# Le chantier n’existe qu’une fois l’ordre accepté par le modèle (en vallée : l’instantané du serveur).
 	stage.active_site = _construction_site
+	stage.guide_site = foundation_guide_site()
+	stage.guide_caption = _guide_caption(stage.guide_site)
 	if stage.is_node_ready():
 		stage.synchronize()
+
+
+## Site du cartouche guidé de la fondation (vide : aucun). Avec Iris, il suit le site de son étape de
+## construction ; sans guide, il montre le premier bâtiment de fondation encore à bâtir. Jamais pendant
+## un chantier, l’accueil d’Iris ou une autre étape du guide.
+func foundation_guide_site() -> String:
+	if context.demo_city or int(game_world.levels.get("academie", 1)) > 1 or not _construction_site.is_empty():
+		return ""
+	var open := false
+	for site: String in World.FIRST_BUILDINGS:
+		open = open or game_world.building_level(site) == 0
+	if not open:
+		return ""
+	var guide = context.tutorial
+	if guide.state.get("phase", "") == "welcome":
+		return ""
+	var step: String = guide.step_id()
+	var site := ""
+	if not step.is_empty():
+		if step not in GUIDED_BUILDS:
+			return ""
+		site = GuideRoute.city_site(game_world, step, guide.state)
+	else:
+		for first: String in World.FIRST_BUILDINGS:
+			if game_world.building_level(first) == 0:
+				site = first
+				break
+	return site if not site.is_empty() and GuideRoute.free_site(game_world, site) else ""
+
+
+## Le guide d’Iris a changé (passer le guide, nouvelle étape) : le cartouche suit sans redessiner la cité.
+func refresh_guide() -> void:
+	if not is_instance_valid(stage):
+		return
+	var site := foundation_guide_site()
+	if site != stage.guide_site:
+		stage.guide_site = site
+		stage.guide_caption = _guide_caption(site)
+		stage.refresh_guide()
+
+
+func _guide_caption(site: String) -> String:
+	if site.is_empty():
+		return ""
+	if World.LOTS.has(site):
+		return "+  Construire ici"
+	return "+  " + String(World.BUILDINGS[site]["name"]).get_slice(" ", 0)
 
 
 func select_site(id: String, mode := "") -> void:

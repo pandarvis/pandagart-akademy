@@ -11,6 +11,12 @@ const Format = preload("res://scripts/ui_format.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Report = preload("res://scripts/absence_report.gd")
 const Layout = preload("res://scripts/city_layout.gd")
+const Actions = preload("res://scripts/city_actions.gd")
+const Route = preload("res://scripts/tutorial/route.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const GuideText = preload("res://scripts/tutorial/texts.gd")
+const LOT3_FOLDERS := ["lot3-etats", "lot3-cartouche", "lot3-guide", "lot3-ancienne", "lot3-absence-livree",
+	"lot3-absence-chantier", "lot3-vallee-a", "lot3-vallee-b"]
 
 
 ## La caméra a quitté le cadre d’accueil pour se poser sur le site demandé.
@@ -43,8 +49,9 @@ func _run() -> void:
 	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_refused_order(_test_folder.path_join("refus"))
 	await _verify_edge_to_edge(screenshot_dir)
+	await _verify_lot3("")
 	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "niveaux", "niveaux-ancienne", "passage-age", "bandeau", "plan-complet", "refus", "conseil", "touchers",
-		"absence-courte", "absence-longue", "absence-trois-heures"])
+		"absence-courte", "absence-longue", "absence-trois-heures"] + LOT3_FOLDERS)
 
 
 func _verify_opening(screenshot_dir: String) -> void:
@@ -120,6 +127,8 @@ func _verify_city_levels(folder: String, screenshot_dir: String) -> void:
 				game.world.lots[lot] = game.CityDemo.BUILDING_PLAN[lot]
 				game.world.lot_levels[lot] = 1
 		game.render(true)
+		# Lot 3 : le réseau d’un anneau qui s’ouvre se prépare sur les images suivantes ; on le termine ici.
+		stage.complete_age_transition()
 		var doors: Array[String] = stage.accessible_sites()
 		var reached: Array[String] = Layout.reachable_streets(stage.open_streets)
 		_expect(stage.open_streets == Layout.open_streets(level, doors) and reached.size() == stage.open_streets.size(),
@@ -1166,3 +1175,436 @@ func _verify_city(screenshot_dir: String) -> void:
 	_press(game.shell.footer, "Former un mage")
 	_expect(game.world.jobs.has("formation"), "La formation est accessible depuis la cité")
 	game.free()
+
+
+# --- Ville v2 · lot 3 : les états des parcelles branchés sur la partie en cours ---------------------------
+
+## Recette du lot 3 : quatre états sur une même adresse, cartouche de la fondation, ancienne partie avec
+## construction active, carrière des Rives et anciens choix, reprise après absence, ordres refusés et
+## livraison reçue par deux clients en vallée. Avec un dossier, les vues sont capturées (430 × 932).
+func _verify_lot3(folder: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(430, 932)
+	root.content_scale_size = Vector2i(430, 932)
+	await _verify_four_states(folder)
+	await _verify_foundation_guide(folder)
+	await _verify_legacy_parcels(folder)
+	await _verify_parcels_after_absence(folder)
+	await _verify_valley_delivery(folder)
+	root.size = previous_size
+	root.content_scale_size = previous_canvas
+
+
+func _parcel(stage: Control, id: String, part: String) -> Node3D:
+	return (stage._settlement[id] as Node3D).get_node_or_null(part) as Node3D
+
+
+## Ouvre la fiche d’un site depuis la cité (ferme d’abord la fiche ouverte : livraison, devis…).
+func _open_site(game: Control, site: String) -> void:
+	if game.shell.sheet.visible:
+		game.dismiss_details()
+	game.city.visit_site(site)
+
+
+func _shows(stage: Control, id: String, part: String) -> bool:
+	var node := _parcel(stage, id, part)
+	return node != null and node.is_visible_in_tree()
+
+
+func _parcel_ids(stage: Control) -> Dictionary:
+	var ids := {}
+	for id: String in Layout.SITES:
+		var parcel := _parcel(stage, id, "Parcelle")
+		ids[id] = parcel.get_instance_id() if parcel != null else 0
+	return ids
+
+
+func _changed_parcels(stage: Control, before: Dictionary) -> Array[String]:
+	var changed: Array[String] = []
+	var current := _parcel_ids(stage)
+	for id: String in before:
+		if current[id] != before[id]:
+			changed.append(id)
+	return changed
+
+
+func _only_changed(stage: Control, before: Dictionary, site: String) -> bool:
+	var changed := _changed_parcels(stage, before)
+	return changed.size() == 1 and changed[0] == site
+
+
+func _bornes(stage: Control) -> Array[String]:
+	var shown: Array[String] = []
+	for id: String in Layout.SITES:
+		if _shows(stage, id, "Borne"):
+			shown.append(id)
+	return shown
+
+
+func _same_items(a: Array, b: Array) -> bool:
+	if a.size() != b.size():
+		return false
+	for item in a:
+		if not b.has(item):
+			return false
+	return true
+
+
+func _offered_buildings(game: Control) -> Array:
+	var listed := []
+	for button: Node in game.shell.options.find_children("Batiment_*", "Button", true, false):
+		listed.append(String(button.name).trim_prefix("Batiment_"))
+	return listed
+
+
+func _load_city(folder: String, city: World) -> Control:
+	_expect(Store.new(folder).save(city), "Lot 3 · la partie s’enregistre · " + folder.get_file())
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	return game
+
+
+func _lot3_shot(game: Control, folder: String, name: String, site: String, zoom := 12.5) -> void:
+	if folder.is_empty():
+		return
+	if game.shell.sheet.visible:
+		game.dismiss_details()
+	var stage = game.city.stage
+	var at: Vector3 = Layout.SITES[site]["position"]
+	stage.set_camera_view(at + Vector3(0, 0, 0.9), zoom)
+	await _capture(folder, name)
+
+
+func _verify_four_states(folder: String) -> void:
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()))
+	var save_folder := _test_folder.path_join("lot3-etats")
+	var game = await _load_city(save_folder, city)
+	var stage = game.city.stage
+	var site := "belvedere"
+	var spot: Vector3 = Layout.SITES[site]["position"]
+	game.world.resources.merge({"bois": 9000.0, "herbes": 9000.0, "cristaux": 900.0, "pierre": 900.0, "ecus": 900.0}, true)
+
+	# 1 · Sous le voile : une borne à cadenas, rien d’autre ; la brume s’éclaircit sans s’ouvrir.
+	_expect(stage.site_state(site) == "verrouillee" and _shows(stage, site, "Borne") and not _shows(stage, site, "Parcelle")
+		and not _shows(stage, site, "Panneau"), "Sous le voile · la borne à cadenas signale l’anneau suivant, rien d’autre")
+	var halo := false
+	for ring: Vector4 in stage.fog_halos():
+		halo = halo or Vector2(ring.x, ring.y).distance_to(Vector2(spot.x, spot.z)) < 0.01
+	var covered := true
+	for clearing: Vector4 in stage.fog_clearings():
+		var offset := (Vector2(spot.x, spot.z) - Vector2(clearing.x, clearing.y)) / Vector2(clearing.z, clearing.w)
+		covered = covered and offset.length_squared() >= 1.0
+	_expect(halo and covered, "Sous le voile · la brume s’éclaircit autour de la borne sans s’ouvrir")
+	var ring_two: Array[String] = []
+	for id: String in World.LOTS:
+		if World.LOT_REQUIREMENTS[id] == 2:
+			ring_two.append(id)
+	_expect(_same_items(_bornes(stage), ring_two), "Une borne par site du prochain anneau, et seulement eux")
+	_open_site(game, site)
+	_expect(game.shell.sheet_title.text == World.LOTS[site] and _find_label(game, "Académie niveau 2") != null,
+		"Sous le voile · la fiche donne le rang requis")
+	await _lot3_shot(game, folder, "etat-1-sous-le-voile", site)
+
+	# Déblocage en jeu : l’état suit le modèle à l’image même ; l’Académie et le réseau du nouvel anneau
+	# se préparent sur les images suivantes, puis remplacent les anciens. Aucune autre emprise ne bouge.
+	if game.shell.sheet.visible:
+		game.dismiss_details()
+	var before := _parcel_ids(stage)
+	var network_before: Node3D = stage._network
+	game.world.levels["academie"] = 2
+	game.render(true)
+	_expect(int(stage._settlement["academie"].get_meta("rank")) == 2 and stage.pending_builds() > 0
+		and _changed_parcels(stage, before).is_empty() and stage._network == network_before,
+		"Déblocage · les nouveaux modules se préparent hors de l’image de transition")
+	var frames := 0
+	while stage.pending_builds() > 0 and frames < 900:
+		await process_frame
+		frames += 1
+	_expect(stage.pending_builds() == 0 and frames > 1 and _only_changed(stage, before, "academie")
+		and stage._network != network_before, "Déblocage · l’Académie et le réseau prêts remplacent les anciens ; rien d’autre n’est reconstruit")
+	stage.complete_age_transition()
+
+	# 2 · À construire : sol préparé, cordeau et panneau ; la voie du nouvel îlot est ouverte.
+	_expect(stage.site_state(site) == "libre" and _shows(stage, site, "Parcelle") and _shows(stage, site, "Panneau")
+		and not _shows(stage, site, "Borne") and not _shows(stage, site, "Echafaudage"), "À construire · sol préparé, cordeau et panneau")
+	_expect(Layout.threshold_served(site, Layout.reachable_streets(stage.open_streets)), "À construire · la voie se révèle avec l’îlot")
+	var ring_three: Array[String] = []
+	for id: String in World.LOTS:
+		if World.LOT_REQUIREMENTS[id] == 3:
+			ring_three.append(id)
+	_expect(_same_items(_bornes(stage), ring_three), "Les bornes passent à l’anneau suivant")
+	_open_site(game, site)
+	_expect(game.shell.sheet_title.text == "Parcelle à construire"
+		and _same_items(_offered_buildings(game), game.world.available_buildings(site)),
+		"À construire · la liste de choix vient de World.available_buildings()")
+	await _lot3_shot(game, folder, "etat-2-a-construire", site)
+
+	# 3 · Chantier : sur confirmation du modèle seulement ; seul l’échafaudage s’ajoute.
+	before = _parcel_ids(stage)
+	network_before = stage._network
+	var district_before: Node3D = stage._district
+	_open_site(game, site)
+	_press_worker(game.shell.options, "Batiment_marche")
+	_press(game.shell.footer, "Construire le Marché des Halles")
+	_expect(game.world.jobs.get("construction", {}).get("id", "") == site + "/marche", "Chantier · le modèle confirme l’ordre")
+	_expect(stage.site_state(site) == "chantier" and _shows(stage, site, "Echafaudage") and not _shows(stage, site, "Panneau")
+		and stage._settlement[site].get_meta("scaffold") == "chantier", "Chantier · l’échafaudage et l’échelle occupent l’emprise")
+	_expect(_changed_parcels(stage, before).is_empty() and stage._network == network_before and stage._district == district_before,
+		"Chantier · aucune emprise reconstruite, ni réseau ni décor")
+	_press(game, "Fermer")
+	game.submit_order(["build", "porte", "mur"])
+	_expect(game._order_failed and stage.site_state("porte") == "libre" and not _shows(stage, "porte", "Echafaudage")
+		and game.world.jobs["construction"]["id"] == site + "/marche", "Ordre refusé · aucun échafaudage sans confirmation du modèle")
+	await _lot3_shot(game, folder, "etat-3-en-chantier", site)
+
+	# 4 · Bâtie au bon niveau : la livraison ne reconstruit que l’emprise du lot.
+	before = _parcel_ids(stage)
+	game._advance_world(game.world.jobs["construction"]["end"])
+	game.render(true)
+	var parcel := _parcel(stage, site, "Parcelle")
+	_expect(stage.site_state(site) == "batie" and int(stage._settlement[site].get_meta("rank")) == 1
+		and not _shows(stage, site, "Echafaudage") and parcel.get_meta("family", "") == "marche",
+		"Bâtie · le marché ouvre au niveau I sur sa parcelle")
+	_expect(_only_changed(stage, before, site) and stage._network == network_before, "Livraison · seule l’emprise du lot est reconstruite")
+	_open_site(game, site)
+	_expect(game.shell.sheet_title.text == "Marché des Halles" and game.world.building_level(site) == 1,
+		"Bâtie · la fiche montre le bâtiment livré")
+	await _lot3_shot(game, folder, "etat-4-marche-ouvert", site)
+
+	# Amélioration : l’échafaudage se dresse contre le marché, qui garde son rang jusqu’à la livraison.
+	_open_site(game, site)
+	before = _parcel_ids(stage)
+	_press(game.shell.footer, "Améliorer le Marché des Halles")
+	_expect(stage.site_state(site) == "chantier" and stage._settlement[site].get_meta("scaffold") == "amelioration"
+		and _shows(stage, site, "Parcelle") and _changed_parcels(stage, before).is_empty(),
+		"Amélioration · échafaudage contre le bâtiment, sans le reconstruire")
+	await _lot3_shot(game, folder, "amelioration-en-cours", site)
+	game._advance_world(game.world.jobs["construction"]["end"])
+	game.render(true)
+	_expect(int(stage._settlement[site].get_meta("rank")) == 2 and not _shows(stage, site, "Echafaudage")
+		and _only_changed(stage, before, site), "Amélioration livrée · le marché passe au niveau II, seul")
+	await _lot3_shot(game, folder, "marche-niveau-2", site)
+
+	# Rechargement pendant une amélioration : échafaudage, niveau et accès reconstitués.
+	_open_site(game, site)
+	_press(game.shell.footer, "Améliorer le Marché des Halles")
+	game._save()
+	game.free()
+	game = Game.instantiate()
+	game.save_folder = save_folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	stage = game.city.stage
+	_expect(game.world.jobs.get("construction", {}).get("id", "") == site + "/marche" and stage.site_state(site) == "chantier"
+		and stage._settlement[site].get_meta("scaffold") == "amelioration" and int(stage._settlement[site].get_meta("rank")) == 2
+		and stage.accessible_sites().has(site) and int(stage._settlement["academie"].get_meta("rank")) == 2
+		and not stage.age_transition_active() and stage.pending_builds() == 0,
+		"Rechargement · échafaudage, niveau et accès reconstitués sans passage d’âge")
+
+	# Dernier niveau : le voile se retire, plus aucune borne.
+	game.world.levels["academie"] = 5
+	game.render(true)
+	stage.complete_age_transition()
+	var fade: Tween = stage._palette_transition
+	if fade != null and fade.is_running():
+		await fade.finished
+	await process_frame
+	_expect(stage.veil_retired() and float(stage._fog_material.get_shader_parameter("density")) == 0.0
+		and _bornes(stage).is_empty() and stage.fog_halos().is_empty(), "Niveau V · le voile se retire, plus aucune borne")
+	game.free()
+
+
+func _verify_foundation_guide(folder: String) -> void:
+	var game = Game.instantiate()
+	game.save_folder = _test_folder.path_join("lot3-cartouche")
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	_press(game, "Jouer sans le guide")
+	var stage = game.city.stage
+	var cartouches: Array = game.find_children("CartoucheGuide", "Button", true, false)
+	_expect(cartouches.size() == 1 and game.city.foundation_guide_site() == "futaie" and stage.guide_visible()
+		and (cartouches[0] as Button).text == "+  Futaie", "Fondation · un seul cartouche guidé, sur la futaie")
+	await _capture(folder, "cartouche-fondation")
+	if cartouches.size() == 1:
+		var tap := (cartouches[0] as Button).get_global_rect().get_center()
+		_atlas_finger(0, true, tap)
+		_atlas_finger(0, false, tap)
+	_expect(game.city.selected_site == "futaie" and game.shell.sheet.visible and not stage.guide_visible(),
+		"Le cartouche ouvre la parcelle de la futaie et s’efface sous la fiche")
+	_press_worker(game.shell.options, "Batiment_futaie")
+	_press(game.shell.footer, "Construire la Futaie")
+	_press(game, "Fermer")
+	_expect(stage.site_state("futaie") == "chantier" and not stage.guide_visible(), "Pendant un chantier, aucun cartouche")
+	game._advance_world(game.world.jobs["construction"]["end"])
+	game.render(true)
+	stage.reset_camera()
+	_expect(game.city.foundation_guide_site() == "serre" and stage.guide_visible(), "Le cartouche passe à la serre")
+	_open_site(game, "serre")
+	_press_worker(game.shell.options, "Batiment_serre")
+	_press(game.shell.footer, "Construire la Serre lunaire")
+	_press(game, "Fermer")
+	game._advance_world(game.world.jobs["construction"]["end"])
+	game.render(true)
+	_expect(game.city.foundation_guide_site().is_empty() and not stage.guide_visible()
+		and game.find_children("CartoucheGuide", "Button", true, false).size() == 1, "Fondation achevée · plus de cartouche")
+	game.free()
+
+	# Avec Iris : le cartouche désigne le site de son étape de construction, et lui seul.
+	game = Game.instantiate()
+	game.save_folder = _test_folder.path_join("lot3-guide")
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	var guide = game.tutorial
+	_expect(game.city.foundation_guide_site().is_empty(), "Pendant l’accueil d’Iris, aucun cartouche")
+	_press(guide.card, GuideText.NAME_CITY)
+	guide.input.text = "Brumeclaire"
+	_press(guide.card, GuideText.FOUND)
+	stage = game.city.stage
+	var target: String = Route.city_site(game.world, guide.step_id(), guide.state)
+	_expect(guide.step_id() == "build_futaie" and not target.is_empty() and game.city.foundation_guide_site() == target
+		and stage.guide_site == target and game.find_children("CartoucheGuide", "Button", true, false).size() == 1,
+		"Avec Iris · un seul cartouche, sur le site de son étape")
+	await _capture(folder, "cartouche-avec-iris")
+	game.free()
+
+
+func _verify_legacy_parcels(folder: String) -> void:
+	var now := int(Time.get_unix_time_from_system())
+	var legacy := CityFixture.established(now)
+	# Académie I : la carrière des Rives au niveau II (lot du rang II déjà occupé), un marché posé au Clos
+	# (ancien choix hors quartier) et un chantier actif sur la Porte (rang II, ancien choix lui aussi).
+	legacy.lots["rives"] = "carriere"
+	legacy.lot_levels["rives"] = 2
+	legacy.lots["clos"] = "marche"
+	legacy.lot_levels["clos"] = 1
+	legacy.jobs["construction"] = {"id": "porte/jardin", "start": now - 30, "end": now + 3600}
+	var game = await _load_city(_test_folder.path_join("lot3-ancienne"), legacy)
+	var stage = game.city.stage
+	var served := Layout.reachable_streets(stage.open_streets)
+	for id: String in ["rives", "clos", "porte"]:
+		_expect(stage.accessible_sites().has(id) and Layout.threshold_served(id, served), "Ancienne partie · %s reste desservi" % id)
+	_expect(stage.site_state("rives") == "batie" and int(stage._settlement["rives"].get_meta("rank")) == 2
+		and _parcel(stage, "rives", "Parcelle").get_meta("family", "") == "carriere", "La carrière des Rives garde son niveau II")
+	_expect(stage.site_state("clos") == "batie" and _parcel(stage, "clos", "Parcelle").get_meta("family", "") == "marche",
+		"L’ancien marché du Clos reste à sa place")
+	_expect(stage.site_state("porte") == "chantier" and stage._settlement["porte"].get_meta("scaffold") == "chantier"
+		and not _bornes(stage).has("porte"), "Le chantier actif de l’ancienne partie garde son échafaudage")
+	_expect(_same_items(_bornes(stage), ["belvedere"]), "Seul le site encore voilé de l’anneau suivant porte une borne")
+	var site: Vector3 = Layout.SITES["porte"]["position"]
+	var cleared := false
+	for clearing: Vector4 in stage.fog_clearings():
+		var offset := (Vector2(site.x, site.z) - Vector2(clearing.x, clearing.y)) / Vector2(clearing.z, clearing.w)
+		cleared = cleared or offset.length_squared() < 0.65
+	_expect(cleared, "Le voile s’ouvre sur le chantier de l’ancienne partie")
+	await _lot3_shot(game, folder, "ancienne-partie-rives", "rives", 16.0)
+	# Les anciens choix restent proposés : la liste suit World.available_buildings() (hors quartier compris).
+	game.world.levels["academie"] = 2
+	game.render(true)
+	stage.complete_age_transition()
+	_open_site(game, "belvedere")
+	var offered := _offered_buildings(game)
+	_expect(_same_items(offered, game.world.available_buildings("belvedere")) and offered.has("observatoire"),
+		"Ancienne partie · la fiche propose les choix de World.available_buildings(), anciens choix compris")
+	game.free()
+
+
+func _verify_parcels_after_absence(folder: String) -> void:
+	var now := int(Time.get_unix_time_from_system())
+	# L’Académie a été livrée pendant l’absence : l’anneau s’ouvre au chargement, sans passage d’âge.
+	var away := CityFixture.established(now - 7200)
+	away.jobs["construction"] = {"id": "academie", "start": now - 7200, "end": now - 3600}
+	var game = await _load_city(_test_folder.path_join("lot3-absence-livree"), away)
+	var stage = game.city.stage
+	_expect(game.world.building_level("academie") == 2 and int(stage._settlement["academie"].get_meta("rank")) == 2
+		and stage.site_state("academie") == "batie" and not stage.age_transition_active() and stage.pending_builds() == 0,
+		"Reprise · l’Académie livrée pendant l’absence se pose à son niveau")
+	_expect(stage.site_state("belvedere") == "libre" and _shows(stage, "belvedere", "Panneau") and _bornes(stage).has("halles")
+		and not _bornes(stage).has("belvedere"), "Reprise · le nouvel anneau est ouvert et les bornes sont passées au suivant")
+	await _capture(folder, "reprise-apres-absence-rapport")
+	game.chronicle.report_view.close()
+	await _lot3_shot(game, folder, "reprise-apres-absence", "belvedere", 16.0)
+	game.free()
+	# Un chantier encore en cours au retour garde son échafaudage.
+	var busy := CityFixture.established(now - 600)
+	busy.jobs["construction"] = {"id": "clos/jardin", "start": now - 600, "end": now + 3000}
+	game = await _load_city(_test_folder.path_join("lot3-absence-chantier"), busy)
+	stage = game.city.stage
+	_expect(game.world.jobs.has("construction") and stage.site_state("clos") == "chantier" and _shows(stage, "clos", "Echafaudage"),
+		"Reprise · le chantier en cours garde son échafaudage")
+	game.free()
+
+
+func _valley_client(folder: String) -> Array:
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	game._valley.free()
+	var valley := RecordingValley.new()
+	game.add_child(valley)
+	game._valley = valley
+	valley.updated.connect(game._receive_valley)
+	game._valley_seat = 2
+	valley.state = "connecting"
+	return [game, valley]
+
+
+## Deux clients du même siège : le chantier n’apparaît qu’avec l’instantané accepté du serveur, un ordre
+## refusé ne pose rien, et la livraison arrive aux deux.
+func _verify_valley_delivery(folder: String) -> void:
+	var seat_world := CityFixture.established(int(Time.get_unix_time_from_system()))
+	Strategy.ensure(seat_world)
+	seat_world.levels["academie"] = 2
+	seat_world.resources.merge({"bois": 900.0, "herbes": 900.0}, true)
+	var atlas := Territory.new_map(seat_world.now, true)
+	var neighbor := {"seat": 1, "online": true, "level": 1}
+	var report := {"finished": [], "rivals": []}
+	var first := _valley_client(_test_folder.path_join("lot3-vallee-a"))
+	var second := _valley_client(_test_folder.path_join("lot3-vallee-b"))
+	var clients := [first, second]
+	for client: Array in clients:
+		client[1]._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
+	var game_a = first[0]
+	var valley_a: RecordingValley = first[1]
+	var site := "belvedere"
+	for client: Array in clients:
+		_expect(client[0]._remote_play and client[0].city.stage.site_state(site) == "libre", "Vallée · le lot est libre chez chaque client")
+	game_a.city.visit_site(site)
+	_press_worker(game_a.shell.options, "Batiment_marche")
+	_press(game_a.shell.footer, "Construire le Marché des Halles")
+	var stage_a = game_a.city.stage
+	_expect(valley_a.orders == [["build", [site, "marche"]]] and stage_a.site_state(site) == "libre"
+		and not _shows(stage_a, site, "Echafaudage"), "Vallée · l’ordre part au serveur ; pas d’échafaudage avant l’instantané accepté")
+	var accepted := Actions.perform(seat_world, "build", [site, "marche"])
+	first[1]._deliver(seat_world.snapshot(), neighbor, atlas, report, accepted)
+	second[1]._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
+	for client: Array in clients:
+		_expect(accepted.get("ok", false) and client[0].city.stage.site_state(site) == "chantier"
+			and _shows(client[0].city.stage, site, "Echafaudage"), "Vallée · l’instantané accepté dresse l’échafaudage chez chaque client")
+	game_a.submit_order(["build", "porte", "mur"])
+	var refusal := Actions.perform(seat_world, "build", ["porte", "mur"])
+	first[1]._deliver(seat_world.snapshot(), neighbor, atlas, report, refusal)
+	_expect(not refusal.get("ok", true) and game_a._order_failed and stage_a.site_state("porte") == "libre"
+		and not _shows(stage_a, "porte", "Echafaudage"), "Vallée · un ordre refusé ne pose aucun échafaudage")
+	seat_world.advance_to(int(seat_world.jobs["construction"]["end"]))
+	for client: Array in clients:
+		client[1]._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
+	for client: Array in clients:
+		var stage = client[0].city.stage
+		_expect(stage.site_state(site) == "batie" and int(stage._settlement[site].get_meta("rank")) == 1
+			and not _shows(stage, site, "Echafaudage") and _parcel(stage, site, "Parcelle").get_meta("family", "") == "marche",
+			"Vallée · la livraison est reçue par les deux clients")
+	if not folder.is_empty():
+		for shown: Array in clients:
+			for client: Array in clients:
+				client[0].visible = client == shown
+			await _lot3_shot(shown[0], folder, "vallee-livraison-client-" + ("a" if shown == first else "b"), site)
+	for client: Array in clients:
+		client[0].free()

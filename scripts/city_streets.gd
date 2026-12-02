@@ -245,25 +245,35 @@ func woods(root: Node3D, leaves: Array[Material], trunk: Material, stone: Materi
 ## dalle à son contour. Les bordures suivent les bords sans cassure, s’ouvrent aux carrefours, aux
 ## seuils et se referment au bout des impasses. level est l’âge de la ville (niveau de l’Académie).
 func road_network(paving: Node3D, masonry: Node3D, names: Array, level: int, doors: Array[Vector3]) -> void:
-	curb_runs.clear()
-	age = Ages.age_of(level)
+	for step: Callable in road_network_steps(paving, masonry, names, level, doors):
+		step.call()
+
+
+## Le même réseau en étapes courtes (une chaussée, une bordure…), pour le préparer sur plusieurs
+## images hors de l’arbre quand un anneau s’ouvre (lot 3 de la ville v2).
+func road_network_steps(paving: Node3D, masonry: Node3D, names: Array, level: int, doors: Array[Vector3]) -> Array[Callable]:
 	var thresholds: Array[Vector2] = []
 	for door in doors:
 		thresholds.append(Vector2(door.x, door.z))
 	var layers := _layers(names)
+	var steps: Array[Callable] = [func() -> void:
+		curb_runs.clear()
+		age = Ages.age_of(level)]
 	for name: String in names:
 		if Layout.is_square(name):
-			_square_deck(paving, name, layers[name])
+			steps.append(_square_deck.bind(paving, name, layers[name]))
 		else:
-			_ribbon(paving, name, layers[name])
+			steps.append(_ribbon.bind(paving, name, layers[name]))
 	for name: String in names:
-		_curbs(masonry, name, names, thresholds)
-	parvis(masonry)
-	if Ages.spec(age)["lamps"]:
-		_lamps(masonry, names)
-	_furniture(masonry, names)
-	if names.has("pont"):
-		bridge(masonry)
+		steps.append(_curbs.bind(masonry, name, names, thresholds))
+	steps.append(parvis.bind(masonry))
+	steps.append(func() -> void:
+		if Ages.spec(age)["lamps"]:
+			_lamps(masonry, names)
+		_furniture(masonry, names)
+		if names.has("pont"):
+			bridge(masonry))
+	return steps
 
 
 ## Hauteur de chaque chaussée : les places, puis les rues larges et longues passent au-dessus des
