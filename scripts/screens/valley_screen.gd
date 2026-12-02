@@ -6,6 +6,7 @@ const Report = preload("res://scripts/absence_report.gd")
 const Project = preload("res://scripts/valley_project.gd")
 const Activity = preload("res://scripts/valley_activity.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const SafeArea = preload("res://scripts/safe_area.gd")
 const TutorialText = preload("res://scripts/tutorial/texts.gd")
 const ACTIVITY_LIMIT := 4
 const CONNECTION_HELP := "Sur le Wi-Fi de la maison, demandez à la personne qui héberge la vallée l'adresse du Mac mini et le code de votre cité."
@@ -25,6 +26,8 @@ var _activity_profile := ""
 var _activity_page := -1
 var _connection_timed_out := false
 var _cold_overlay: ColorRect
+var _cold_margin: MarginContainer
+var _cold_keyboard_inset := 0
 var _cold_status: Label
 var _cold_scroll: ScrollContainer
 var _cold_timeout: Label
@@ -123,16 +126,23 @@ func _valley_field(parent: Container, caption: String, value: String, secret: bo
 
 
 func fit_keyboard(height: int) -> void:
-	var scale_y: float = context.get_viewport().get_screen_transform().get_scale().y
-	var inset := maxf(0.0, height / scale_y + context.offset_bottom)
+	var inset := SafeArea.keyboard_inset(context.get_viewport(), height)
 	var joining: bool = opened and not context._remote_play and session.state in ["idle", "failed"]
-	context.shell.fit_keyboard(inset if joining and not cold_reconnect_visible() else 0.0)
-	if not cold_reconnect_visible() or is_equal_approx(_cold_overlay.offset_bottom, -inset):
+	context.shell.fit_keyboard(inset if joining and not cold_reconnect_visible() else 0)
+	if not cold_reconnect_visible() or _cold_keyboard_inset == inset:
 		return
-	_cold_overlay.offset_bottom = -inset
+	_cold_keyboard_inset = inset
+	fit_safe_area()
 	var focused: Control = context.get_viewport().gui_get_focus_owner()
 	if inset > 0.0 and focused is LineEdit and _cold_scroll.is_ancestor_of(focused):
 		_cold_scroll.ensure_control_visible.call_deferred(focused)
+
+
+func fit_safe_area() -> void:
+	if cold_reconnect_visible():
+		var insets: Vector4i = context.safe_insets
+		insets.w = maxi(insets.w, _cold_keyboard_inset)
+		SafeArea.apply(_cold_margin, insets)
 
 
 func cold_reconnect_visible() -> bool:
@@ -157,6 +167,8 @@ func close_cold_reconnect() -> void:
 		_cold_status = null
 		_cold_scroll = null
 		_cold_timeout = null
+		_cold_margin = null
+		_cold_keyboard_inset = 0
 	_correcting = false
 
 
@@ -164,13 +176,14 @@ func _build_cold_reconnect() -> void:
 	for child in _cold_overlay.get_children():
 		_cold_overlay.remove_child(child)
 		child.queue_free()
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_cold_margin = MarginContainer.new()
+	_cold_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for edge: String in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + edge, 18)
-	_cold_overlay.add_child(margin)
+		_cold_margin.add_theme_constant_override("margin_" + edge, 18)
+	_cold_overlay.add_child(_cold_margin)
+	fit_safe_area()
 	var paper := Ui.panel(Ui.parchment(24, 21))
-	margin.add_child(paper)
+	_cold_margin.add_child(paper)
 	var layout := Ui.stack(8)
 	paper.add_child(layout)
 	var heading := Fiche.header("Vallée à deux", "Reconnexion", Ui.NAV_EMBLEMS["territoires"], Callable())

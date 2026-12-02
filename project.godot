@@ -6,7 +6,7 @@ config/version="0.9.0"
 run/main_scene="res://titre.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 boot_splash/show_image=false
-boot_splash/bg_color=Color(0.063, 0.106, 0.133, 1)
+boot_splash/bg_color=Color(0.071, 0.125, 0.145, 1)
 config/icon="res://assets/pandagart.svg"
 
 [audio]
@@ -23,12 +23,13 @@ window/size/window_height_override=844
 window/size/min_width=340
 window/size/min_height=660
 window/stretch/mode="canvas_items"
-window/stretch/aspect="keep"
+window/stretch/aspect="expand"
 window/handheld/orientation=1
+window/ios/hide_status_bar=true
 
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/default_filters/use_nearest_mipmap_filter=false
 textures/vram_compression/import_etc2_astc=true
-environment/defaults/default_clear_color=Color(0.063, 0.106, 0.133, 1)
+environment/defaults/default_clear_color=Color(0.071, 0.125, 0.145, 1)

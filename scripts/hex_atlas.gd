@@ -6,6 +6,7 @@ signal location_selected(id: String)
 const Map = preload("res://scripts/territory_map.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Ui = preload("res://scripts/ui.gd")
+const SafeArea = preload("res://scripts/safe_area.gd")
 const Art = preload("res://scripts/hex_atlas_art.gd")
 const CELL := 64.0
 const SQRT_THREE := 1.7320508075688772
@@ -91,6 +92,10 @@ var _pointer_down := false
 var _double_tap := false
 var _dragged := false
 var _touches := {}
+var safe_insets := Vector4i.ZERO:
+	set(value):
+		safe_insets = value
+		_refresh()
 
 
 func _ready() -> void:
@@ -578,6 +583,7 @@ func _paint_structures(item: RID, features: Array, occupied: Dictionary) -> void
 func _refresh() -> void:
 	if not is_inside_tree():
 		return
+	var safe := SafeArea.bounds(size, safe_insets)
 	for id in _labels:
 		var marker: Button = _labels[id]
 		var point := screen_for_cell(id)
@@ -587,11 +593,13 @@ func _refresh() -> void:
 			and point.y >= 147 and point.y <= size.y - 130)
 		if marker.visible:
 			marker.size = marker.get_combined_minimum_size()
-			var position_x := clampf(point.x - marker.size.x * 0.5, 4, maxf(4, size.x - marker.size.x - 4))
+			var left := safe.position.x + 4.0
+			var position_x := clampf(point.x - marker.size.x * 0.5, left, maxf(left, safe.end.x - marker.size.x - 4.0))
 			var lane := 9.0 if _is_capital(id) else -54.0 - 37.0 * _zoom
 			if bourg:
 				lane = 8.0
 			marker.position = Vector2(position_x, point.y + lane).round()
+			marker.visible = safe.encloses(marker.get_rect())
 	if not _layout_pending:
 		_layout_pending = true
 		_layout_camera.call_deferred()
@@ -1007,9 +1015,11 @@ func _bot_badge(id: String) -> Rect2:
 
 func _draw_titles() -> void:
 	if _zoom < 0.23:
+		var safe := SafeArea.bounds(size, safe_insets)
 		for region in REGIONS:
 			var point := _screen(_position(region[0]))
-			if point.y > 155 and point.y < size.y - 103:
+			if point.y > 155 and point.y < size.y - 103 \
+					and (safe_insets == Vector4i.ZERO or safe.encloses(Rect2(point - Vector2(62, 13), Vector2(124, 26)))):
 				var inset := Vector2(62, -8)
 				_captions.draw_string_outline(Ui.SERIF, point - inset, region[1], HORIZONTAL_ALIGNMENT_CENTER, 124, 13,
 					3, Color("#203746"))
@@ -1030,8 +1040,10 @@ func _draw_titles() -> void:
 
 
 func _draw_name(caption: String, target: Vector2, color: Color) -> void:
-	var width := minf(size.x - 8.0, Ui.SANS.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14)
-	var origin := Vector2(clampf(target.x - width * 0.5, 3.0, maxf(3.0, size.x - width - 3.0)), target.y - 11)
+	var safe := SafeArea.bounds(size, safe_insets)
+	var width := minf(safe.size.x - 8.0, Ui.SANS.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14)
+	var left := safe.position.x + 3.0
+	var origin := Vector2(clampf(target.x - width * 0.5, left, maxf(left, safe.end.x - width - 3.0)), target.y - 11)
 	_captions.draw_style_box(_nameplate, Rect2(origin, Vector2(width, 22)))
 	_captions.draw_string(Ui.SANS, origin + Vector2(0, 15), caption, HORIZONTAL_ALIGNMENT_CENTER, width, 13, color)
 
@@ -1198,6 +1210,8 @@ func _pointer(point: Vector2, down: bool, double_tap := false) -> void:
 		return
 	_pointer_down = false
 	if _dragged:
+		return
+	if safe_insets != Vector4i.ZERO and not SafeArea.bounds(size, safe_insets).has_point(point):
 		return
 	if _double_tap:
 		if is_camera_offset():

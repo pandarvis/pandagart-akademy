@@ -36,6 +36,7 @@ func _ready() -> void:
 	var illustration := Ui.texture_icon(ILLUSTRATION, 0)
 	illustration.name = "IllustrationTitre"
 	illustration.accessibility_name = "Pandagart Akademy"
+	illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	add_child(illustration)
 	illustration.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_enter = Ui.button("Entrer à l’Académie", true)
@@ -55,24 +56,25 @@ func _ready() -> void:
 
 
 func _place_button() -> void:
+	var insets := SafeArea.viewport_margins(get_viewport())
+	var safe := SafeArea.bounds(size, insets)
 	var original := ILLUSTRATION.get_size()
-	var factor := minf(size.x / original.x, size.y / original.y)
+	var factor := maxf(size.x / original.x, size.y / original.y)
 	var origin := (size - original * factor) / 2.0
 	var available := Rect2(origin + COMMAND_AREA.position * factor, COMMAND_AREA.size * factor)
-	var bottom := 10.0
-	if OS.has_feature("mobile"):
-		var insets := SafeArea.margins(Rect2(DisplayServer.get_display_safe_area()), size,
-			get_viewport().get_screen_transform())
-		var safe := Rect2(insets.x, insets.y, size.x - insets.x - insets.z, size.y - insets.y - insets.w)
-		available = available.intersection(safe)
-		bottom = maxf(bottom, insets.w + 4)
-	_version.offset_left = 0
-	_version.offset_right = 0
+	var bottom := maxf(10, insets.w + 4)
+	_version.offset_left = insets.x
+	_version.offset_right = -insets.z
 	_version.offset_bottom = -bottom
 	_version.offset_top = -bottom - _version.get_combined_minimum_size().y
-	var button_size := Vector2(minf(available.size.x, 270), _enter.get_combined_minimum_size().y)
+	var button_size := Vector2(minf(minf(available.size.x, safe.size.x), 270), _enter.get_combined_minimum_size().y)
 	_enter.size = button_size
-	_enter.position = available.get_center() - button_size / 2.0
+	_enter.position = (available.get_center() - button_size / 2.0).clamp(safe.position, safe.end - button_size)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED and is_instance_valid(_enter):
+		_place_button()
 
 
 func _show_news(news: WhatsNew, notes: Array, returning_to_valley: bool) -> void:

@@ -5,6 +5,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const TABS := {"cité": "Cité", "territoires": "Territoires", "marché": "Marché", "expéditions": "Expéditions", "chronique": "Chronique"}
 const Format = preload("res://scripts/ui_format.gd")
+const SafeArea = preload("res://scripts/safe_area.gd")
 
 
 var frame: MarginContainer
@@ -35,6 +36,10 @@ var _help_row: HBoxContainer
 var sheet_ceiling := 0.0
 var _sheet_scroll_restore := -1
 var _nav_cursor: Panel
+var _nav_rail: PanelContainer
+var _nav_background: Panel
+var _nav_style: StyleBoxFlat
+var _keyboard_inset := 0
 var _nav_cursor_target := Rect2()
 var _nav_slide: Tween
 var _activity: PanelContainer
@@ -65,6 +70,7 @@ var _chronicle_world_id := 0
 func mount() -> void:
 	var background := ColorRect.new()
 	background.color = Ui.BG
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	context.add_child(background)
 
@@ -73,6 +79,16 @@ func mount() -> void:
 	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	context.add_child(_stage)
 	_add_scrim()
+	_nav_background = Panel.new()
+	_nav_background.name = "NavigationBackground"
+	_nav_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bleed_style := Ui.dock_surface(16, 0, 0)
+	bleed_style.corner_radius_bottom_left = 0
+	bleed_style.corner_radius_bottom_right = 0
+	_nav_background.add_theme_stylebox_override("panel", bleed_style)
+	context.add_child(_nav_background)
+	_nav_background.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_nav_background.hide()
 
 	frame = MarginContainer.new()
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -156,13 +172,17 @@ func mount() -> void:
 	register_content.add_child(_sheet_feedback)
 	frame.minimum_size_changed.connect(queue_sheet_fit)
 
-	var nav_rail := Ui.panel(Ui.dock_surface(20, 5, 4))
-	nav_rail.name = "NavigationRail"
-	shell.add_child(nav_rail)
+	_nav_style = Ui.dock_surface(20, 5, 4)
+	_nav_rail = Ui.panel(_nav_style)
+	_nav_rail.name = "NavigationRail"
+	shell.add_child(_nav_rail)
+	_nav_rail.item_rect_changed.connect(_place_nav_background)
+	frame.item_rect_changed.connect(_place_nav_background)
+	frame.visibility_changed.connect(_place_nav_background)
 	var nav_layers := Control.new()
 	nav_layers.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	nav_layers.custom_minimum_size.y = 68
-	nav_rail.add_child(nav_layers)
+	_nav_rail.add_child(nav_layers)
 
 	_nav_cursor = Panel.new()
 	_nav_cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -333,7 +353,7 @@ func dismiss_reserve_outside(event: InputEvent) -> void:
 func _place_reserve_panel() -> void:
 	var bar := _resource_bar.get_global_rect()
 	_reserve_layer.global_position = Vector2(bar.position.x, bar.end.y)
-	_reserve_layer.size = Vector2(bar.size.x, maxf(0.0, context.size.y - _reserve_layer.position.y))
+	_reserve_layer.size = Vector2(bar.size.x, maxf(0.0, context.size.y + frame.offset_bottom - _reserve_layer.position.y))
 	_reserve_panel.size.x = minf(340.0, bar.size.x)
 
 
@@ -400,11 +420,27 @@ func detail_key() -> String:
 	return context.view
 
 
-func fit_keyboard(inset: float) -> void:
-	if is_equal_approx(frame.offset_bottom, -inset):
-		return
-	frame.offset_bottom = -inset
+func _place_nav_background() -> void:
+	_nav_background.visible = frame.visible and context.safe_insets.w > 0 and _keyboard_inset <= context.safe_insets.w
+	_nav_style.draw_center = not _nav_background.visible
+	_nav_style.shadow_size = 0 if _nav_background.visible else 8
+	_nav_background.offset_top = _nav_rail.get_global_rect().position.y - context.get_global_rect().end.y
+
+
+func fit_safe_area() -> void:
+	var insets: Vector4i = context.safe_insets
+	insets.w = maxi(insets.w, _keyboard_inset)
+	SafeArea.apply(frame, insets)
+	_place_nav_background()
+	_place_reserve_panel()
 	queue_sheet_fit()
+
+
+func fit_keyboard(inset: int) -> void:
+	if _keyboard_inset == inset:
+		return
+	_keyboard_inset = inset
+	fit_safe_area()
 	var focused := context.get_viewport().gui_get_focus_owner()
 	if inset > 0.0 and focused is LineEdit and scroll.is_ancestor_of(focused):
 		scroll.ensure_control_visible.call_deferred(focused)
@@ -430,7 +466,7 @@ func _fit_sheet() -> void:
 	var sheet_height := sheet.surface.get_combined_minimum_size().y
 	var fixed_sheet := sheet_height - scroll_height
 	var outside := frame.get_combined_minimum_size().y - sheet_height
-	var usable := context.size.y + frame.offset_bottom
+	var usable := context.size.y + frame.offset_bottom - frame.offset_top
 	var limit := sheet_ceiling if on_paper else minf(sheet_ceiling, usable * 0.63) + fixed_sheet
 	var available := maxf(0.0, floorf(minf(usable - outside, limit) - fixed_sheet))
 	scroll.custom_minimum_size.y = minf(available, options.get_combined_minimum_size().y + (0.0 if on_paper else 6.0))
