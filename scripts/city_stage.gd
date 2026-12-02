@@ -344,7 +344,7 @@ func fog_clearings() -> PackedVector4Array:
 		for id in beyond:
 			if Layout.SITES[id]["route"].has(name):
 				reveal = maxf(reveal, beyond[id])
-		clearings.append(_clearing((Layout.STREETS[name][0] as Rect2).grow(0.9), 1.0 if reveal < 0.0 else reveal))
+		clearings.append(_clearing(Layout.street_bounds(name).grow(0.9), 1.0 if reveal < 0.0 else reveal))
 	return clearings
 
 
@@ -410,7 +410,8 @@ func _sync_network() -> void:
 		thresholds.append(Layout.TRADER_THRESHOLD)
 	_streets.road_network(paving, masonry, open_streets, level, thresholds)
 	Streets.bake_sectors(paving)
-	Streets.bake_sectors(masonry)
+	# Bordures, seuils, réverbères et mobilier : cuits au kit partagé (une surface par matériau et par secteur).
+	_kit.bake_sectors(masonry)
 	if level == _district_level:
 		return
 	_district_level = level
@@ -420,11 +421,7 @@ func _sync_network() -> void:
 	_district = Node3D.new()
 	_district.name = "Quartiers"
 	_field.add_child(_district)
-	var frontages := []
-	for name: String in Layout.STREETS:
-		if int(Layout.STREETS[name][1]) <= level:
-			frontages.append([Layout.STREETS[name][0], Layout.STREETS[name][2]])
-	_quarters.populate(_district, level, frontages)
+	_quarters.populate(_district, level)
 	_kit.bake_sectors(_district)
 
 

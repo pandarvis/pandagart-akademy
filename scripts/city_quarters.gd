@@ -6,6 +6,10 @@ extends RefCounted
 ## Lot 2 : chaque maison tire son gabarit (un ou deux niveaux, pignon sur rue ou long pan), ses teintes,
 ## son jardinet, sa clôture, son appentis, ses cheminées et un léger décalage dans son emprise d’un
 ## générateur semé par son adresse : la même ville revient à chaque chargement.
+## Lot 1 bis : les maisons suivent la rue. Chaque adresse est un point du front de rue (rue, côté,
+## abscisse) ; la maison s’y tourne sur la tangente, avec un recul tiré : rangées mitoyennes, maisons
+## isolées avec jardin, quelques-unes en léger biais. Les arrières d’îlots reçoivent vergers, potagers,
+## appentis et haies. Rien ne chevauche une chaussée, une parcelle jouable, un repère ou la rivière.
 const Layout = preload("res://scripts/city_layout.gd")
 const Palette = preload("res://scripts/city_palette.gd")
 const Kit = preload("res://scripts/city_kit.gd")
@@ -17,6 +21,8 @@ const LIT_GLASS := "#f0b874"
 const DARK_GLASS := "#7f8e99"
 ## Recul de cour admis derrière l’emprise d’une maison (appentis, couches, étendoir).
 const YARD := 0.55
+## Marge de contact : deux maisons mitoyennes se touchent sans se chevaucher.
+const CONTACT := 0.03
 enum Crop { WHEAT, CABBAGE, SUNFLOWER, LAVENDER }
 ## Huit champs de la rive nord-ouest : centre X/Z, largeur/profondeur, espèce, rangs transversaux.
 const PLOTS := [
@@ -29,25 +35,53 @@ const PLOTS := [
 	[Vector2(-2.36,-22.47),Vector2(5.14,4.78),Crop.WHEAT,true],
 	[Vector2(-9.38,-33.95),Vector2(4.19,1.92),Crop.SUNFLOWER,false],
 ]
-const KILNS := [Vector2(-13.54,9.56), Vector2(-11.41,9.82)]
-const CRANE := Vector2(-18.95,14.96)
+const KILNS := [Vector2(-13.4,9.6), Vector2(-11.3,9.85)]
+const CRANE := Vector2(-18.95,15.2)
+## Aires battues des Forges : centre, taille.
+const PADS := [[Vector2(-12.8,9.9),Vector2(4.66,2.77)], [Vector2(-18.91,15.3),Vector2(4.39,2.42)],
+	[Vector2(-13.9,17.04),Vector2(2.07,4.43)]]
+## Râteliers de grumes : centre, orientation.
+const RACKS := [[Vector2(-13.9,15.95),90.0], [Vector2(-13.9,18.55),90.0], [Vector2(-20.0,10.3),8.0]]
+const WHARF := Vector2(-22.0,22.1)
+const HAY := [Vector2(-17.31,-23.62), Vector2(-7.63,-29.6)]
+const HEDGE := Vector2(-16.2,-33.25)
+## Vergers : coin, colonnes, rangs (pas de 1,52 × 1,57).
+const ORCHARDS := [[Vector2(-19.05,-33.93),2,1], [Vector2(-4.25,-33.9),4,2], [Vector2(-11.84,-14.5),3,2],
+	[Vector2(13.72,30.77),3,1]]
+## Clôtures de champs : centre, longueur, orientation.
+const FENCES := [[Vector2(-17.43,-26.05),4.51,0.0], [Vector2(-11.1,-26.05),3.98,0.0], [Vector2(-7.42,-20.3),5.45,90.0],
+	[Vector2(-19.64,-18.6),4.75,90.0], [Vector2(17.41,31.65),4.1,0.0]]
+## Arbres du parc de l’Académie (posés par la scène) : les maisons les laissent libres.
+const ACADEMY_TREES := [Vector2(-3.3,-4.8), Vector2(-3.65,-3.3), Vector2(3.55,-4.1), Vector2(-3.37,0), Vector2(3.45,-1.6)]
+## Part d’échoppes sur chaque front de rue (les autres fronts : 6 %).
+const TRADE_SHARE := {"place_marche": 1.0, "traverse_marche": 0.6, "grande_rue": 0.5, "grande_rue_sud": 0.45,
+	"placette_halles": 0.6, "placette_forges": 0.5, "placette_nord": 0.4, "placette_hauts": 0.5,
+	"rue_des_halles": 0.22, "remontee_marche": 0.3, "passage_marche": 0.3, "traverse": 0.4}
+## Part de maisons en rangée mitoyenne : forte au cœur du bourg, faible sur les chemins.
+const ROW_SHARE := {"place_marche": 0.85, "traverse_marche": 0.7, "grande_rue_sud": 0.7, "rue_des_halles": 0.6,
+	"traverse_rives": 0.55, "hauts_ouest": 0.45, "hauts_est": 0.45, "ceinture_quais": 0.4}
 ## Dessinateur : le kit des modèles (city_kit.gd) ou, à défaut, la scène de la cité.
 var m
 var gable := PrismMesh.new()
-var frontages: Array = []
 var district_rank := 1
 var lot_number := 0
 ## Maisons posées : {"position": Vector2, "yaw": degrés, "size": Vector2, "trade": échoppe, "band": palier,
-## "look": gabarit tiré pour l’adresse}.
+## "look": gabarit tiré pour l’adresse, "street": rue de la façade, "district": rang du quartier}.
 var houses: Array[Dictionary] = []
+## Arrières d’îlots : {"position": Vector2, "kind": verger, potager, appentis ou haie, "outline", "district"}.
+var yards: Array[Dictionary] = []
 ## Repères de quartier posés : moulin, champs, fours, grue, porte des Hauts, jardinets.
 var landmarks := {}
-## Emprises déjà prises (chaussées, adresses jouables, maisons posées) : un gabarit qui déborderait
-## retombe sur une variante plus sobre.
-var _blocked: Array[Rect2] = []
-## Maisons posées : [emprise avec cour, corps de logis]. Deux cours peuvent se toucher en angle de rue,
-## jamais un corps de logis et l’emprise d’une voisine.
+## Emprises fixes que le décor laisse libres : parcelles jouables, repères, réverbères.
+var _blocked: Array[PackedVector2Array] = []
+var _blocked_boxes: Array[Rect2] = []
+var _blocked_cells := {}
+var _streets: Array = Layout.STREETS.keys()
+## Maisons posées : [emprise avec cour, corps de logis, boîte] ; grille de voisinage par case de 4 unités.
 var _placed: Array = []
+var _cells := {}
+## Bandes de tri des arrières d’îlots, par rang : [près des rues ouvertes, près des rues futures].
+var _yard_reach := {}
 
 static func row_count(across: float) -> int:
 	return maxi(2,floori(across / .57))
@@ -84,17 +118,70 @@ func _hint(finish: StringName) -> StringName:
 	m.finish_hint = finish
 	return previous
 
-## Graine stable d’une adresse de décor (centre de la maison au vingtième d’unité).
-static func address_seed(x: float, z: float) -> int:
-	return hash(Vector2i(roundi(x * 20.0), roundi(z * 20.0)))
+## Graine stable d’une adresse de décor : rue, côté et abscisse du front au dixième d’unité.
+static func address_seed(street: String, side: float, along: float) -> int:
+	return hash("%s|%d|%d" % [street, signi(roundi(side)), roundi(along * 10.0)])
 
-## Rectangle au sol d’une emprise tournée : demi-largeur, avant (côté rue) et arrière (côté cour).
-static func envelope(position: Vector2, yaw: float, half_width: float, front: float, rear: float) -> Rect2:
-	var turn := Transform2D(-deg_to_rad(yaw), position)
-	var area := Rect2(turn * Vector2(-half_width, -rear), Vector2.ZERO)
-	for corner: Vector2 in [Vector2(half_width, -rear), Vector2(-half_width, front), Vector2(half_width, front)]:
-		area = area.expand(turn * corner)
-	return area
+## Rectangle au sol d’une emprise tournée (degrés) : demi-largeur, avant (côté rue) et arrière (côté cour).
+static func outline(position: Vector2, yaw: float, half_width: float, front: float, rear: float) -> PackedVector2Array:
+	return Layout.rectangle(position, deg_to_rad(yaw), half_width, front, rear)
+
+## Emprise avec cour et corps de logis d’une maison posée, resserrés de la marge de contact.
+static func house_outlines(house: Dictionary) -> Array[PackedVector2Array]:
+	var half: Vector2 = house["size"] * 0.5 - Vector2.ONE * CONTACT
+	return [outline(house["position"], house["yaw"], half.x, half.y, half.y + YARD),
+		outline(house["position"], house["yaw"], half.x, half.y, half.y)]
+
+static func overlaps(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+	if not Layout.polygon_bounds(a).intersects(Layout.polygon_bounds(b)):
+		return false
+	return not Geometry2D.intersect_polygons(a, b).is_empty()
+
+static func _disc(center: Vector2, radius: float) -> PackedVector2Array:
+	var ring := PackedVector2Array()
+	for i in 8:
+		ring.append(center + Vector2.from_angle(TAU * i / 8.0) * radius)
+	return ring
+
+static func _box2(center: Vector2, size: Vector2, yaw := 0.0) -> PackedVector2Array:
+	return Layout.rectangle(center, deg_to_rad(yaw), size.x * 0.5, size.y * 0.5, size.y * 0.5)
+
+## Emprises fixes que maisons et arrières d’îlots laissent libres : parcelles jouables (et leur seuil),
+## parvis, comptoir, champs, moulin, Forges, quai, porte des Hauts, vergers, clôtures et réverbères.
+static func reserved_areas() -> Array[PackedVector2Array]:
+	var areas: Array[PackedVector2Array] = []
+	for id: String in Layout.SITES:
+		areas.append(Layout.site_outline(id, 0.12))
+		var door := Layout.threshold(id)
+		areas.append(_disc(Vector2(door.x, door.z), 0.5))
+	areas.append(_box2(Vector2(Layout.TRADER.x + 0.2, Layout.TRADER.z), Vector2(2.2, 2.9)))
+	for stall: Vector3 in Layout.PARVIS_STALLS:
+		areas.append(_box2(Vector2(stall.x, stall.z), Vector2(1.6, 1.6)))
+	for tree: Vector2 in ACADEMY_TREES:
+		areas.append(_disc(tree, 0.9))
+	for plot: Array in PLOTS:
+		areas.append(_box2(plot[0], plot[1] + Vector2(0.2, 0.2)))
+	areas.append(_disc(Layout.MILL, 1.15))
+	for hay: Vector2 in HAY:
+		areas.append(_disc(hay, 0.85))
+	areas.append(_box2(HEDGE + Vector2(0.63, 0), Vector2(2.0, 0.8)))
+	for orchard: Array in ORCHARDS:
+		var size := Vector2((orchard[1] - 1) * 1.52 + 1.3, (orchard[2] - 1) * 1.57 + 1.3)
+		areas.append(_box2(orchard[0] + Vector2((orchard[1] - 1) * 0.76, (orchard[2] - 1) * 0.785), size))
+	for fence: Array in FENCES:
+		areas.append(_box2(fence[0], Vector2(fence[1] + 0.2, 0.3), fence[2]))
+	for kiln: Vector2 in KILNS:
+		areas.append(_disc(kiln, 0.85))
+	for pad: Array in PADS:
+		areas.append(_box2(pad[0], pad[1]))
+	for rack: Array in RACKS:
+		areas.append(_box2(rack[0], Vector2(2.1, 1.2), rack[1]))
+	areas.append(_box2(WHARF + Vector2(0, -0.3), Vector2(1.5, 3.8)))
+	for side: float in [-1, 1]:
+		areas.append(_disc(Layout.GATEWAY + Vector2(side * 1.13, 0), 0.65))
+	for lamp: Array in Layout.lamp_spots():
+		areas.append(_disc(lamp[0], 0.16))
+	return areas
 
 ## Toit à deux pans (prisme), faîtage, rives et deux rangs de tuiles par pan. Le faîtage suit Z.
 func _roof(root: Node3D,p: Vector3,w: float,d: float,h: float,color: String) -> void:
@@ -186,6 +273,21 @@ func _draw_look(rng: RandomNumberGenerator, trade: bool) -> Dictionary:
 	look["shrub"] = rng.randi_range(0, 2)
 	return look
 
+## Implantation sur le front de rue, tirée à la suite du gabarit : rangée mitoyenne (petit recul, sans
+## jour) ou maison isolée (recul et jour plus larges, parfois en léger biais).
+func _draw_siting(rng: RandomNumberGenerator, look: Dictionary, street: String) -> void:
+	look["row"] = rng.randf() < float(ROW_SHARE.get(street, 0.3))
+	if look["row"]:
+		look["recul"] = rng.randf_range(0.18, 0.32)
+		look["gap"] = 0.0 if rng.randf() < 0.7 else rng.randf_range(0.05, 0.3)
+		look["skew"] = 0.0
+		if look["garden"] == "side":
+			look["garden"] = "rear"
+	else:
+		look["recul"] = rng.randf_range(0.30, 0.95)
+		look["gap"] = rng.randf_range(0.25, 1.1)
+		look["skew"] = rng.randf_range(-8.0, 8.0) if rng.randf() < 0.35 else 0.0
+
 ## Demi-largeur et avant de l’emprise d’un gabarit (l’arrière vaut l’avant plus la cour).
 func _extent(look: Dictionary) -> Vector2:
 	var half: float = look["w"] * .5 + .05
@@ -200,51 +302,143 @@ func _extent(look: Dictionary) -> Vector2:
 	var rear: float = look["d"] * .5 + .09 + look["setback"] + (.50 if look["garden"] == "rear" else 0.0)
 	return Vector2(maxf(left, right) + .04, maxf(front, rear - YARD))
 
-func _fits(x: float, z: float, yaw: float, extent: Vector2) -> bool:
-	var area := envelope(Vector2(x, z), yaw, extent.x, extent.y, extent.y + YARD).grow(-.05)
-	for blocked in _blocked:
-		if area.intersects(blocked):
-			return false
-	var body := envelope(Vector2(x, z), yaw, extent.x, extent.y, extent.y).grow(-.05)
-	for other: Array in _placed:
-		if area.intersects((other[1] as Rect2).grow(.02)) or body.intersects((other[0] as Rect2).grow(.02)):
-			return false
-	return true
-
-## Le gabarit tiré s’il tient dans l’emprise ; sinon sans annexes, puis une variante compacte.
-func _settle(x: float, z: float, yaw: float, look: Dictionary) -> Dictionary:
-	if _fits(x, z, yaw, _extent(look)):
-		return look
+## Variantes essayées dans l’ordre : le gabarit tiré, sans annexes, puis une variante compacte.
+func _variants(look: Dictionary) -> Array[Dictionary]:
 	var plain := look.duplicate()
 	plain["lean"] = 0.0
 	plain["garden"] = "none"
-	if _fits(x, z, yaw, _extent(plain)):
-		return plain
-	plain["shift"] = 0.0
-	plain["setback"] = 0.0
-	plain["tilt"] = 0.0
-	plain["long"] = false
-	plain["dormer"] = false
-	plain["w"] = 1.30
-	plain["d"] = 1.28
-	plain["rise"] = .65
-	return plain
+	var compact := plain.duplicate()
+	compact["shift"] = 0.0
+	compact["setback"] = 0.0
+	compact["tilt"] = 0.0
+	compact["skew"] = 0.0
+	compact["long"] = false
+	compact["dormer"] = false
+	compact["w"] = 1.30
+	compact["d"] = 1.28
+	compact["rise"] = .65
+	return [look, plain, compact]
 
-func _house(root: Node3D,x: float,z: float,yaw: float,variant: int,trade:=false) -> void:
+func _cells_of(box: Rect2) -> Array[Vector2i]:
+	var found: Array[Vector2i] = []
+	for cx in range(floori(box.position.x / 4.0), floori(box.end.x / 4.0) + 1):
+		for cz in range(floori(box.position.y / 4.0), floori(box.end.y / 4.0) + 1):
+			found.append(Vector2i(cx, cz))
+	return found
+
+## L’emprise (cour comprise) tient-elle sur le replat, hors chaussée, hors rivière, hors emprises fixes,
+## sans entrer chez une voisine ? Deux cours peuvent se toucher ; un logis jamais dans la cour d’autrui.
+func _fits(plot: PackedVector2Array, body: PackedVector2Array) -> bool:
+	var box := Layout.polygon_bounds(plot)
+	if not Layout.FLAT_LAND.encloses(box):
+		return false
+	var neighbours := {}
+	for cell in _cells_of(box):
+		for index: int in _cells.get(cell, []):
+			neighbours[index] = true
+	for index: int in neighbours:
+		var other: Array = _placed[index]
+		if (other[2] as Rect2).intersects(box) and (not Geometry2D.intersect_polygons(plot, other[1]).is_empty() \
+				or not Geometry2D.intersect_polygons(body, other[0]).is_empty()):
+			return false
+	var tested := {}
+	for cell in _cells_of(box):
+		for i: int in _blocked_cells.get(cell, []):
+			if tested.has(i):
+				continue
+			tested[i] = true
+			if _blocked_boxes[i].intersects(box) and not Geometry2D.intersect_polygons(plot, _blocked[i]).is_empty():
+				return false
+	if Layout.river_distance(box.get_center()) < Layout.RIVER_CLEARANCE + box.size.length() \
+			and Layout.polygon_river_distance(plot) < Layout.RIVER_CLEARANCE:
+		return false
+	return not Layout.polygon_hits_streets(plot, _streets, 0.04)
+
+static func _inside_any(point: Vector2, areas: Array) -> bool:
+	for area: Array in areas:
+		if (area[1] as Rect2).has_point(point) and Geometry2D.is_point_in_polygon(point, area[0]):
+			return true
+	return false
+
+## Le point tombe-t-il déjà dans une cour posée ou une emprise fixe ? (tri rapide des arrières d’îlots)
+func _occupied(point: Vector2) -> bool:
+	for index: int in _cells.get(Vector2i(floori(point.x / 4.0), floori(point.y / 4.0)), []):
+		var other: Array = _placed[index]
+		if (other[2] as Rect2).has_point(point) and Geometry2D.is_point_in_polygon(point, other[0]):
+			return true
+	for i: int in _blocked_cells.get(Vector2i(floori(point.x / 4.0), floori(point.y / 4.0)), []):
+		if _blocked_boxes[i].has_point(point) and Geometry2D.is_point_in_polygon(point, _blocked[i]):
+			return true
+	return false
+
+func _occupy(plot: PackedVector2Array, body: PackedVector2Array) -> void:
+	var box := Layout.polygon_bounds(plot)
+	_placed.append([plot, body, box])
+	for cell in _cells_of(box):
+		if not _cells.has(cell):
+			_cells[cell] = []
+		_cells[cell].append(_placed.size() - 1)
+
+## Côté extérieur d’une place : signe à appliquer à la normale de Layout.normals.
+func _outward(name: String) -> float:
+	var ring := Layout.centerline(name)
+	var normal: Vector2 = Layout.normals(name)[0]
+	var probe := ring[0] + normal * 0.1
+	return -1.0 if Geometry2D.is_point_in_polygon(probe, ring) else 1.0
+
+## Front de rue : les adresses se suivent le long de l’axe, de chaque côté (autour d’une place, côté
+## extérieur). Chaque maison se tourne vers la tangente au droit de sa façade.
+func _frontage(root: Node3D, name: String) -> void:
+	var square := Layout.is_square(name)
+	var length := Layout.path_length(name)
+	var half := Layout.street_width(name) * 0.5
+	var sides: Array = [_outward(name)] if square else [1.0, -1.0]
+	for side: float in sides:
+		var s := 0.2 if square else 0.4
+		var slot := 0
+		var end := length - (0.6 if square else 0.4)
+		while s < end:
+			var rng := RandomNumberGenerator.new()
+			rng.seed = address_seed(name, side, s)
+			var trade := rng.randf() < float(TRADE_SHARE.get(name, 0.06))
+			var drawn := _draw_look(rng, trade)
+			_draw_siting(rng, drawn, name)
+			if district_rank == 5 and not trade and drawn["garden"] == "rear" \
+					and Layout.point_at(name, s).y > Layout.BRIDGE.z:
+				# La cour des Hauts garde son étendoir ou ses couches : le potager passe sur le côté.
+				drawn["garden"] = "side"
+			var placed := false
+			for look in _variants(drawn):
+				var extent := _extent(look)
+				var mid := s + extent.x
+				if mid + extent.x > (length + 0.3 if square else length):
+					break
+				var along := Layout.tangent_at(name, fposmod(mid, length) if square else mid)
+				var normal := Vector2(along.y, -along.x) * side
+				var center := Layout.point_at(name, fposmod(mid, length) if square else mid) \
+					+ normal * (half + float(look["recul"]) + extent.y)
+				var facade := -normal
+				var yaw := rad_to_deg(atan2(facade.x, facade.y)) + float(look["skew"])
+				var plot := outline(center, yaw, extent.x - CONTACT, extent.y - CONTACT, extent.y + YARD - CONTACT)
+				var body := outline(center, yaw, extent.x - CONTACT, extent.y - CONTACT, extent.y - CONTACT)
+				if _fits(plot, body):
+					_occupy(plot, body)
+					_house(root, center, yaw, look, trade, slot, name)
+					slot += 1
+					s = mid + extent.x + float(look["gap"])
+					placed = true
+					break
+			if not placed:
+				s += 0.4
+
+func _house(root: Node3D, at: Vector2, yaw: float, look: Dictionary, trade: bool, variant: int, street: String) -> void:
 	var threshold := 0 if trade else _next_lot_band()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = address_seed(x, z)
-	var drawn := _draw_look(rng, trade)
-	if district_rank == 5 and z > Layout.BRIDGE.z and not trade and drawn["garden"] == "rear":
-		# La cour des Hauts garde son étendoir ou ses couches : le potager passe sur le côté.
-		drawn["garden"] = "side"
-	var look := _settle(x, z, yaw, drawn)
+	var x := at.x
+	var z := at.y
 	var extent := _extent(look)
-	_placed.append([envelope(Vector2(x, z), yaw, extent.x, extent.y, extent.y + YARD),
-		envelope(Vector2(x, z), yaw, extent.x, extent.y, extent.y)])
 	var local := _at(root,x,z,yaw)
-	houses.append({"position": Vector2(x,z), "yaw": yaw, "size": Vector2(extent.x*2.0, extent.y*2.0), "trade": trade,
-		"band": threshold, "district": district_rank, "look": look})
+	houses.append({"position": at, "yaw": yaw, "size": Vector2(extent.x*2.0, extent.y*2.0), "trade": trade,
+		"band": threshold, "district": district_rank, "look": look, "street": street})
 	var body := _at(local, look["shift"], -look["setback"], look["tilt"])
 	var w: float = look["w"]
 	var d: float = look["d"]
@@ -359,8 +553,8 @@ func _house(root: Node3D,x: float,z: float,yaw: float,variant: int,trade:=false)
 		m._box(arm,Vector3(0,0,.12),Vector3(.04,.04,.26),"#505461")
 		m._box(arm,Vector3(0,-.12,.22),Vector3(.03,.20,.18),shutters)
 	elif district_rank==5 and z>Layout.BRIDGE.z:
-		_garden(body,rear,front,w,variant,shutters,Vector2(x,z))
-	_door_path(body,local.transform*body.transform,door_x,front)
+		_garden(body,rear,front,w,variant,shutters,at)
+	_door_path(body,local.transform*body.transform,door_x,front,street)
 
 ## Appentis de planches contre un pignon, toit à un pan dans la teinte de la toiture.
 func _lean_to(body: Node3D, side: float, w: float, d: float, roof: String) -> void:
@@ -444,30 +638,12 @@ func _garden(house: Node3D,rear: Node3D,front: float,w: float,variant: int,shutt
 			for side: float in [-1,1]:
 				m._box(house,Vector3(.22+side*.26,.78,front+.13),Vector3(.045,.23,.055),BEAM).rotation.x=.64
 
-# Les dalles partent de la marche réelle et rejoignent la première chaussée devant la porte.
-func _door_path(house: Node3D, pose: Transform3D, door_x: float, front: float) -> void:
+# Les dalles partent de la marche réelle et rejoignent le bord de la rue de façade, droit devant la porte.
+func _door_path(house: Node3D, pose: Transform3D, door_x: float, front: float, street: String) -> void:
 	var start := pose*Vector3(door_x,0,front+.27)
-	var axis := pose.basis*Vector3.BACK
-	var along_x := absf(axis.x)>.5
-	var cross := start.z if along_x else start.x
-	var origin := start.x if along_x else start.z
-	var direction := signf(axis.x if along_x else axis.z)
-	var distance := INF
-	for road: Array in frontages:
-		var r: Rect2=road[0]
-		var lo := r.position.y if along_x else r.position.x
-		var hi := r.end.y if along_x else r.end.x
-		if cross<lo or cross>hi: continue
-		var a := ((r.position.x if along_x else r.position.y)-origin)*direction
-		var b := ((r.end.x if along_x else r.end.y)-origin)*direction
-		if maxf(a,b)<0: continue
-		distance=minf(distance,maxf(0,minf(a,b)))
+	var distance := Layout.distance_to_street(Vector2(start.x, start.z), street)
 	if distance>.015 and distance<4.2:
 		m._box(house,Vector3(door_x,.054,front+.27+distance*.5),Vector3(.51,.084,distance+.04),"#b9ad97")
-
-func _row(root: Node3D, x: float,z: float,dx: float,dz: float,n: int,yaw: float,seed_value: int,trade:=false) -> void:
-	for i in n:
-		_house(root,x+i*dx,z+i*dz,yaw,seed_value+i,trade)
 
 func _stall(root: Node3D,x: float,z: float,yaw: float,color: String,wares: String) -> void:
 	var t := _at(root,x,z,yaw)
@@ -500,15 +676,6 @@ func _market(root: Node3D) -> void:
 	m._cylinder(bell,Vector3.UP*1.78,.11,.80,.62,"#62847d",4).rotation.y=PI/4
 	m._cylinder(bell,Vector3.UP*2.15,.011,.13,.24,"#ceab69",8)
 	m._cylinder(bell,Vector3.UP*1.09,.11,.21,.30,"#be9765",8)
-	for p: Vector2 in [Vector2(10.98,.37),Vector2(17.39,.37)]:
-		_house(root,p.x,p.y,0,int(p.x),true)
-	_house(root,19.43,2.25,-90,4,true)
-	_house(root,19.55,8.94,180,7,true)
-	_house(root,16.77,9.87,180,4,true)
-	_row(root,5.09,3.57,2.64,0,2,0,1,true)
-	_row(root,5.09,7.19,2.64,0,2,180,4)
-	_house(root,-7.77,3.48,0,2)
-	_house(root,-9.42,7.15,180,5)
 
 func _rack(root: Node3D,x: float,z: float,rotation: float) -> void:
 	var t := _at(root,x,z,rotation)
@@ -547,31 +714,19 @@ func _crane(root: Node3D,x: float,z: float) -> void:
 	m._cylinder(g,Vector3(0,1.05,.18),.35,.35,.14,WOOD,12).rotation.x=PI*.5
 
 func _workshops(root: Node3D) -> void:
-	_row(root,-19.7,3.47,2.70,0,3,0,3)
-	_house(root,-12.1,7.32,180,0,true)
-	_house(root,-19.55,7.32,180,1,true)
-	m._box(root,Vector3(-12.97,.003,9.90),Vector3(4.66,.102,2.77),"#a38c75")
-	m._box(root,Vector3(-18.91,.003,15.10),Vector3(4.39,.102,2.42),"#ad9577")
-	m._box(root,Vector3(-14.11,.003,17.04),Vector3(2.07,.102,4.43),"#9c8b73")
+	var tones := ["#a38c75", "#ad9577", "#9c8b73"]
+	for i in PADS.size():
+		var pad: Array = PADS[i]
+		m._box(root,Vector3(pad[0].x,.003,pad[0].y),Vector3(pad[1].x,.102,pad[1].y),tones[i])
 	for i in 3:
-		m._box(root,Vector3(-12.6+i*.32,.15,10.96),Vector3(.27,.20,.29),"#bb8d71")
-		m._cylinder(root,Vector3(-11.78+i*.23,.17,8.91),.11,.14,.27,"#bc9576",7)
+		m._box(root,Vector3(-12.45+i*.32,.15,10.96),Vector3(.27,.20,.29),"#bb8d71")
+		m._cylinder(root,Vector3(-11.6+i*.23,.17,8.91),.11,.14,.27,"#bc9576",7)
 	_kiln(root,KILNS[0].x,KILNS[0].y)
 	_kiln(root,KILNS[1].x,KILNS[1].y)
 	_crane(root,CRANE.x,CRANE.y)
-	_rack(root,-14.05,15.95,90)
-	_rack(root,-14.02,18.55,90)
-	_rack(root,-20.4,10.32,8)
-	_house(root,-23.99,9.31,90,3)
-	_house(root,-17.91,16.45,90,6)
-	_house(root,-14.08,7.18,-90,8)
-	_row(root,-10.51,14.93,2.8,0,3,180,6)
-	_row(root,-8.25,11.10,2.74,0,3,0,0)
-	_row(root,2.92,11.18,2.68,0,3,0,4)
-	_row(root,2.65,14.94,2.72,0,4,180,2)
-	_house(root,12.12,11.37,90,5,true)
-	_house(root,16.57,12.12,-90,7,true)
-	var wharf := _at(root,-22.0,21.92,0)
+	for rack: Array in RACKS:
+		_rack(root,rack[0].x,rack[0].y,rack[1])
+	var wharf := _at(root,WHARF.x,WHARF.y,0)
 	for i in 12:
 		m._box(wharf,Vector3(0,.10,(i-5.5)*.26),Vector3(1.34,.18,.247),WOOD)
 	for x: float in [-.63,.63]:
@@ -607,12 +762,16 @@ func _fence(root: Node3D,x: float,z: float,length: float,yaw:=0.) -> void:
 func _orchard(root: Node3D,x: float,z: float,nx: int,nz: int) -> void:
 	for i in nx:
 		for j in nz:
-			var tree := _at(root,x+i*1.52,z+j*1.57,0)
-			m._cylinder(tree,Vector3.UP*.49,.067,.095,.99,BEAM,7)
-			m._solid(tree,Vector3(-.14,1.10,0),Vector3(.92,.90,.91),"#78926d",7)
-			m._solid(tree,Vector3(.23,1.27,-.11),Vector3(.80,.77,.81),"#90a37a",7)
-			for k in 3:
-				m._solid(tree,Vector3(-.28+k*.18,.99+k*.11,.36),Vector3.ONE*.15,"#c58868",6)
+			_fruit_tree(root, Vector2(x+i*1.52, z+j*1.57), 1.0)
+
+func _fruit_tree(root: Node3D, at: Vector2, size: float) -> void:
+	var tree := _at(root,at.x,at.y,0)
+	tree.scale = Vector3.ONE * size
+	m._cylinder(tree,Vector3.UP*.49,.067,.095,.99,BEAM,7)
+	m._solid(tree,Vector3(-.14,1.10,0),Vector3(.92,.90,.91),"#78926d",7)
+	m._solid(tree,Vector3(.23,1.27,-.11),Vector3(.80,.77,.81),"#90a37a",7)
+	for k in 3:
+		m._solid(tree,Vector3(-.28+k*.18,.99+k*.11,.36),Vector3.ONE*.15,"#c58868",6)
 
 func _windmill(root: Node3D,x: float,z: float) -> void:
 	var mill := _at(root,x,z,29)
@@ -661,32 +820,19 @@ func _berry_hedge(root: Node3D,x: float,z: float) -> void:
 			m._solid(bush,p,Vector3(.13,.14,.12),"#ae5860",6)
 
 func _farms(root: Node3D) -> void:
-
 	_windmill(root,Layout.MILL.x,Layout.MILL.y)
 	for plot: Array in PLOTS:
 		_field(root,plot[0].x,plot[0].y,plot[1].x,plot[1].y,plot[2],plot[3])
 	_scarecrow(root,-16.80,-27.03)
-	_berry_hedge(root,-17.99,-32.40)
-	_orchard(root,-19.05,-33.93,2,1)
-	_orchard(root,-4.25,-33.9,4,2)
-	_orchard(root,-11.84,-14.5,3,2)
-	_fence(root,-17.43,-25.90,4.51)
-	_fence(root,-11.1,-25.9,3.98)
-	_fence(root,-7.42,-20.3,5.45,90)
-	_fence(root,-19.64,-18.6,4.75,90)
-	_house(root,-8.13,-23.25,180,4)
-	_house(root,-8.09,-11.84,90,7)
-	_house(root,-13.21,-33.95,0,6)
-	_house(root,-15.24,-33.97,0,8)
-	_hay(root,-17.31,-23.62)
-	_hay(root,-10.80,-31.85)
-	_house(root,-4.14,-11.53,-90,3)
-	_row(root,-2.49,-14.06,2.74,0,6,180,4)
-	_row(root,-2.72,-17.92,2.65,0,4,0,1)
-	_row(root,-2.75,-9.79,2.74,0,6,0,5)
-	_row(root,4.60,-6.14,2.96,0,3,180,2)
-	_row(root,17.42,-14.42,0,2.80,5,-90,5)
-	_row(root,13.50,-5.07,0,2.78,2,90,3,true)
+	_berry_hedge(root,HEDGE.x,HEDGE.y)
+	for orchard: Array in ORCHARDS:
+		if orchard[0].y < 0.0:
+			_orchard(root,orchard[0].x,orchard[0].y,orchard[1],orchard[2])
+	for fence: Array in FENCES:
+		if fence[0].y < 0.0:
+			_fence(root,fence[0].x,fence[0].y,fence[1],fence[2])
+	for hay: Vector2 in HAY:
+		_hay(root,hay.x,hay.y)
 
 func _gateway(root: Node3D,x: float,z: float) -> void:
 	_mark("gateway",Vector2(x,z))
@@ -702,30 +848,131 @@ func _gateway(root: Node3D,x: float,z: float) -> void:
 
 func _heights(root: Node3D) -> void:
 	_gateway(root,Layout.GATEWAY.x,Layout.GATEWAY.y)
-	for i in range(4,-1,-1):
-		_house(root,-12.68+i*2.63,33.12,0,4+i)
-	_row(root,-5.90,36.98,2.68,0,5,180,2)
-	_row(root,2.63,33.16,2.64,0,3,0,0)
-	_row(root,8.05,36.94,2.72,0,4,180,6)
-	_house(root,14.01,33.13,0,2)
-	_house(root,16.91,33.14,0,6)
-	_house(root,-12.06,36.94,180,7)
-	_row(root,4.0,18.16,2.90,0,6,0,3)
-	_row(root,3.62,21.94,3.1,0,5,180,2,true)
-	_row(root,-11.30,21.97,2.80,0,4,180,6)
-	_row(root,21.68,9.85,0,2.70,4,90,8)
-	_row(root,25.77,10.03,0,2.61,4,-90,5)
-	_fence(root,17.41,31.65,4.1)
-	_orchard(root,13.72,30.77,3,1)
+	for fence: Array in FENCES:
+		if fence[0].y > 0.0:
+			_fence(root,fence[0].x,fence[0].y,fence[1],fence[2])
+	for orchard: Array in ORCHARDS:
+		if orchard[0].y > 0.0:
+			_orchard(root,orchard[0].x,orchard[0].y,orchard[1],orchard[2])
 
-## Pose le décor des quartiers ouverts jusqu’au rang donné, le long des tronçons fournis.
-func populate(root: Node3D, rank: int, roads: Array) -> void:
-	frontages = roads
+## Fronts de rue d’un rang : le rang II reprend aussi les rues de fondation (hors parvis).
+func _ring_streets(ring: int) -> Array[String]:
+	var names: Array[String] = []
+	for name: String in Layout.STREETS:
+		var rank := Layout.street_rank(name)
+		if name != "parvis" and (rank == ring or (ring == 2 and rank < 2)):
+			names.append(name)
+	return names
+
+## Arrières d’îlots du rang : sur une trame jitterée des clairières du rang, à l’écart des chaussées
+## ouvertes mais près d’elles (derrière les maisons), jamais sur le front d’une rue future.
+func _back_yards(root: Node3D, ring: int) -> void:
+	# Bandes autour des axes : à 5,2 du bord d’une rue ouverte du rang, à 4,6 du bord d’une rue future.
+	var open: Array = []
+	var future: Array = []
+	for name: String in Layout.STREETS:
+		var outline := Layout.centerline(name)
+		var reach := (5.2 if Layout.street_rank(name) <= ring else 4.6) + Layout.street_width(name) * 0.5
+		var grown: Array = Geometry2D.offset_polygon(outline, reach) if Layout.is_square(name) \
+			else Geometry2D.offset_polyline(outline, reach)
+		for polygon: PackedVector2Array in grown:
+			if Geometry2D.is_polygon_clockwise(polygon):
+				continue
+			(open if Layout.street_rank(name) <= ring else future).append([polygon, Layout.polygon_bounds(polygon)])
+	_yard_reach[ring] = [open, future]
+	for zone: Array in Layout.UNLOCK_ZONES:
+		if int(zone[0]) != ring:
+			continue
+		var area: Rect2 = zone[1]
+		var x := area.position.x + 0.8
+		while x < area.end.x - 0.4:
+			var z := area.position.y + 0.8
+			while z < area.end.y - 0.4:
+				_back_yard(root, ring, Vector2(x, z))
+				z += 1.35
+			x += 1.35
+
+func _back_yard(root: Node3D, ring: int, cell: Vector2) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(roundi(cell.x * 10.0), roundi(cell.y * 10.0)))
+	var at := cell + Vector2(rng.randf_range(-0.55, 0.55), rng.randf_range(-0.55, 0.55))
+	var roll := rng.randf()
+	var kind := "verger" if roll < 0.34 else ("potager" if roll < 0.56 else ("appentis" if roll < 0.7 else ("haie" if roll < 0.84 else "")))
+	if kind.is_empty() or _occupied(at):
+		return
+	# Tri rapide (polygones natifs) : près d’une rue ouverte, loin d’une rue future.
+	var reach: Array = _yard_reach[ring]
+	if not _inside_any(at, reach[0]) or _inside_any(at, reach[1]):
+		return
+	var open_gap := INF
+	var future_gap := INF
+	var nearest := ""
+	var near := Layout.streets_near(at, 5.5)
+	for name: String in near:
+		var d: float = near[name]
+		if Layout.street_rank(name) <= ring:
+			if d < open_gap:
+				open_gap = d
+				nearest = name
+		else:
+			future_gap = minf(future_gap, d)
+	if nearest.is_empty() or open_gap < 0.9 or open_gap > 5.2 or future_gap < 4.6:
+		return
+	# Le décor de cour s’aligne sur la rue la plus proche, à quelques degrés près.
+	var line := Layout.centerline(nearest)
+	var axis := Layout.closest_on_line(at, line)
+	var away := (at - axis).normalized()
+	var yaw := rad_to_deg(atan2(away.x, away.y)) + rng.randf_range(-12.0, 12.0)
+	var size := {"verger": Vector2(1.0, 1.0), "potager": Vector2(1.3, 0.95), "appentis": Vector2(0.95, 0.75),
+		"haie": Vector2(1.5, 0.55)}[kind] as Vector2
+	var area := Layout.rectangle(at, deg_to_rad(yaw), size.x * 0.5, size.y * 0.5, size.y * 0.5)
+	if not _fits(area, area):
+		return
+	_occupy(area, area)
+	yards.append({"position": at, "kind": kind, "outline": area, "district": ring})
+	var local := _at(root, at.x, at.y, yaw)
+	match kind:
+		"verger":
+			_fruit_tree(local, Vector2.ZERO, rng.randf_range(0.7, 0.95))
+		"potager":
+			_picket(local, Vector3(0, 0, -size.y * 0.5 + 0.03), size.x - 0.06, 0)
+			_picket(local, Vector3(0, 0, size.y * 0.5 - 0.03), size.x - 0.06, 0)
+			for side: float in [-1, 1]:
+				_picket(local, Vector3(side * (size.x * 0.5 - 0.03), 0, 0), size.y - 0.06, 90)
+			for i in 3:
+				var u := (i - 1) * 0.36
+				m._box(local, Vector3(u, .05, 0), Vector3(.26, .07, size.y - .25), "#866d5b")
+				m._solid(local, Vector3(u, .13, 0), Vector3(.2, .13, size.y - .35), ["#7f9a63","#93a35e","#6b8a62"][i], 6)
+		"appentis":
+			m._box(local, Vector3.UP * .33, Vector3(.82, .62, .6), PLANKS)
+			m._box(local, Vector3(.2, .28, .305), Vector3(.24, .46, .02), "#5a4a40")
+			var previous := _hint(Kit.ARDOISE)
+			var top: MeshInstance3D = m._box(local, Vector3(0, .70, 0), Vector3(.92, .05, .74), Palette.HOUSE_ROOFS[rng.randi_range(0, Palette.HOUSE_ROOFS.size() - 1)])
+			top.rotation.x = -.32
+			_hint(previous)
+			for i in 3:
+				m._cylinder(local, Vector3(-.2 + i * .2, .12, -.42), .09, .09, .24, "#9f805b", 7).rotation.z = PI * .5
+		"haie":
+			for i in 3:
+				m._solid(local, Vector3(-.45 + i * .45, .3, 0), Vector3(.55, .55, .45), ["#677e5c", "#6f8a5e", "#5f7a58"][i], 7)
+
+## Pose le décor des quartiers ouverts jusqu’au rang donné. Le rang n’agit que sur l’étendue :
+## une maison ou une cour garde sa place et son gabarit quand la cité s’agrandit.
+func populate(root: Node3D, rank: int, _roads: Array = []) -> void:
 	houses.clear()
+	yards.clear()
 	_placed.clear()
-	_blocked.assign(Layout.street_rects(Layout.STREETS.keys()))
-	for id: String in Layout.SITES:
-		_blocked.append(Layout.footprint(id))
+	_cells.clear()
+	_blocked = reserved_areas()
+	_blocked_boxes.clear()
+	for area in _blocked:
+		_blocked_boxes.append(Layout.polygon_bounds(area))
+	_blocked_cells.clear()
+	for i in _blocked.size():
+		for cell in _cells_of(_blocked_boxes[i]):
+			if not _blocked_cells.has(cell):
+				_blocked_cells[cell] = []
+			_blocked_cells[cell].append(i)
 	landmarks.clear()
 	for ring in range(2,mini(rank,5)+1):
 		district_rank = ring
@@ -735,3 +982,6 @@ func populate(root: Node3D, rank: int, roads: Array) -> void:
 			3: _workshops(root)
 			4: _farms(root)
 			5: _heights(root)
+		for name in _ring_streets(ring):
+			_frontage(root, name)
+		_back_yards(root, ring)
