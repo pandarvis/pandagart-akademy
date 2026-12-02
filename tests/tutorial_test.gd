@@ -10,6 +10,18 @@ const Tech = preload("res://scripts/tech_catalog.gd")
 const Text = preload("res://scripts/tutorial/texts.gd")
 const Format = preload("res://scripts/ui_format.gd")
 
+const EXPECTED_RULES := {
+	"expedition": ["1 crédit de butin réservé au départ", "8 crédits par capitale", "1 crédit toutes les 3 h",
+		"Sans crédit, la victoire compte quand même, sans butin."],
+	"battle": ["Les victoires contre un repaire et les victoires communes sur l’Atlas comptent pour le Conseil.",
+		"objectifs du jour et les quêtes"],
+	"campaigns": ["un renfort préventif pendant la marche ennemie", "même si le site est sans garnison",
+		"Le jeu vous avertit si le renfort arrivera après l’assaut.",
+		"Reprendre une case à un bot ne coûte aucun crédit de butin."],
+	"population": ["Les blessés de retour entrent en capitale ou au bourg selon les places libres.",
+		"Les autres attendent en convalescence.", "Chaque heure", "1 unité de vivres par blessé admis"],
+}
+
 
 func _run() -> void:
 	root.content_scale_size = Vector2i(390, 844)
@@ -205,8 +217,12 @@ func _check_page(game: Control, topic: String) -> void:
 		"Une aide tactile est visible · " + topic)
 	button.pressed.emit()
 	var book = game.tutorial.book
-	_expect(book.title.text == Text.PAGES[topic][0] and book.body.get_child(0) is Label,
+	var body := book.body.get_child(0) as Label
+	_expect(book.title.text == Text.PAGES[topic][0] and body != null,
 		"Le bouton ouvre les règles de la bonne fiche · " + topic)
+	if body != null:
+		for rule: String in EXPECTED_RULES.get(topic, []):
+			_expect(rule in body.text, "Règle affichée · %s · %s" % [topic, rule])
 	_press(book, Text.CLOSE)
 
 
