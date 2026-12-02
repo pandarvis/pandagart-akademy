@@ -17,9 +17,11 @@ const ENCOUNTER := "foret"
 
 static func matches(step: String, order: Array, target: String) -> bool:
 	match step:
-		"upgrade", "build_futaie": return order == ["upgrade", "futaie"]
+		"upgrade": return order == ["upgrade", "futaie"]
+		"build_futaie":
+			return (order.size() == 3 and order[0] == "build") or (order.size() == 2 and order[0] == "upgrade")
 		"build_serre": return order == ["upgrade", "serre"]
-		"assign": return order == ["assign_worker", "futaie"]
+		"assign": return order == ["assign_worker", target]
 		"claim": return order.size() >= 4 and order.slice(0, 2) == ["territoire", "claim"]
 		"deposit": return not target.is_empty() and order.size() >= 4 and order.slice(0, 3) == ["territoire", "workers", target] and int(order[3]) > 0
 		"research": return order == ["research", RESEARCH]
@@ -28,6 +30,111 @@ static func matches(step: String, order: Array, target: String) -> bool:
 		"caravan": return order == ["caravane"]
 	return false
 
+
+static func active_construction(world: World) -> String:
+	return world.jobs.get("construction", {}).get("id", "")
+
+
+static func chosen_construction(world: World, order: Array) -> String:
+	var site: String = order[1]
+	if order[0] == "build":
+		return site + "/" + String(order[2])
+	return site if World.BUILDINGS.has(site) else site + "/" + String(world.lots.get(site, ""))
+
+
+static func occupied_construction(world: World) -> String:
+	for site: String in World.BUILDINGS:
+		if site != "academie" and world.building_level(site) > 0:
+			return site
+	for site: String in World.LOTS:
+		if world.building_level(site) > 0:
+			return site + "/" + String(world.lots[site])
+	return ""
+
+
+static func free_site(world: World, site: String) -> bool:
+	if World.LOTS.has(site):
+		return not world.available_buildings(site).is_empty()
+	return (site in ["futaie", "serre", "atelier"] and world.building_level(site) == 0
+		and world.upgrade_duration(site) > 0)
+
+
+static func site_name(world: World, site: String) -> String:
+	var id := site if World.BUILDINGS.has(site) else site + "/" + String(world.lots.get(site, ""))
+	return world.construction_name(id)
+
+
+static func first_plot(world: World) -> String:
+	for site: String in World.LOTS:
+		for building: String in world.available_buildings(site):
+			if world.can_afford(World.LOT_BUILDINGS[building]["cost"], site + "/" + building):
+				return site
+	# Les réserves de la fondation couvrent d’abord les sites de départ.
+	for site: String in World.FIRST_BUILDINGS:
+		if free_site(world, site) and world.can_afford(world.upgrade_cost(site), site):
+			return site
+	for site: String in World.FIRST_BUILDINGS + World.LOTS.keys():
+		if free_site(world, site):
+			return site
+	return ""
+
+
+static func assignment_site(world: World, state: Dictionary) -> String:
+	if not state.get("opening", false):
+		return "futaie"
+	var job: String = state.get("opening_job", "")
+	if job.is_empty():
+		if world.building_level("futaie") > 0:
+			return "futaie"
+		job = active_construction(world)
+	var site := world.construction_site(job)
+	if not site.is_empty() and (job == active_construction(world) or (world.worker_slots(site) > 0
+			and (not World.LOTS.has(site) or world.lots[site] == job.get_slice("/", 1)))):
+		return site
+	for available: String in World.BUILDINGS.keys() + World.LOTS.keys():
+		if world.worker_slots(available) > 0:
+			return available
+	return "futaie"
+
+
+static func assignment_work(world: World, site: String, state: Dictionary) -> String:
+	var job := active_construction(world)
+	if world.construction_site(job) != site:
+		return ""
+	return job if world.building_level(site) == 0 or job == state.get("opening_job", "") else ""
+
+
+static func city_site(world: World, step: String, state: Dictionary) -> String:
+	match step:
+		"build_futaie": return first_plot(world)
+		"upgrade": return "futaie"
+		"build_serre": return "serre"
+		"assign": return assignment_site(world, state)
+	return ""
+
+
+static func city_instruction(world: World, step: String, site: String, state: Dictionary) -> String:
+	if site.is_empty():
+		return ""
+	if step == "build_futaie":
+		var active_site := world.construction_site(active_construction(world))
+		if site == active_site:
+			return Text.WATCH_WORK_HINT
+		if active_site.is_empty() and free_site(world, site):
+			return Text.CHOOSE_BUILDING if World.LOTS.has(site) else Text.CONFIRM_BUILD
+		return ""
+	if site != city_site(world, step, state):
+		return ""
+	match step:
+		"upgrade": return Text.UPGRADE_GROVE_HINT % World.WORKER_SLOTS_PER_LEVEL
+		"build_serre": return Text.BUILD_GREENHOUSE_HINT
+		"assign":
+			if not assignment_work(world, site, state).is_empty():
+				return Text.WATCH_WORK_HINT
+			if world.building_level(site) == 0:
+				return Text.CONFIRM_BUILD
+			return Text.RELEASE_POST_HINT if assignment_order(world, site)[0] == "release_worker" else Text.ASSIGN_POST_HINT
+	return ""
 
 
 static func topic(game: Control) -> String:
@@ -67,13 +174,17 @@ static func lesson(game: Control, spec: Array, state: Dictionary) -> Array:
 			var posts := World.WORKER_SLOTS_PER_LEVEL
 			words %= ["deux" if posts == 2 else str(posts), Format.duration(world.upgrade_duration("futaie"))]
 		"assign":
-			if world.building_level("futaie") == 0:
-				var work: Dictionary = world.jobs.get("construction", {})
-				if work.get("id") == "futaie":
-					return [Text.WAIT_FUTAIE % Format.duration(int(work["end"]) - world.now), ""]
-				return ["Construisez la futaie pour y ouvrir des postes.", "Voir la parcelle"]
-			if assignment_order(world)[0] == "release_worker":
-				words = Text.WAIT_WORK
+			var site := assignment_site(world, state)
+			var job := assignment_work(world, site, state)
+			if not job.is_empty():
+				var work: Dictionary = world.jobs["construction"]
+				return [Text.WAIT_WORK_AT % [world.construction_name(job), Format.duration(int(work["end"]) - world.now)], Text.SEE_WORK]
+			if world.building_level(site) == 0:
+				return [Text.BUILD_GROVE_HINT, Text.SEE_FREE_PLOT]
+			if assignment_order(world, site)[0] == "release_worker":
+				words = Text.WAIT_WORK if site == "futaie" else Text.RELEASE_POST_HINT
+			elif site != "futaie":
+				words = Text.ASSIGN_POST_HINT
 			elif state.get("futaie_released", false):
 				words = Text.RETURN_WORKER
 		"claim":
@@ -130,20 +241,22 @@ static func lesson(game: Control, spec: Array, state: Dictionary) -> Array:
 	return [words, action]
 
 
-static func assignment_order(world: World) -> Array:
-	var workers: int = world.worker_assignments().get("futaie", 0)
-	return ["assign_worker" if workers < world.worker_slots("futaie") and world.free_workers() > 0
-		else "release_worker", "futaie"]
+static func assignment_order(world: World, site := "futaie") -> Array:
+	var workers: int = world.worker_assignments().get(site, 0)
+	return ["release_worker" if workers > 0 and (workers >= world.worker_slots(site) or world.free_workers() == 0)
+		else "assign_worker", site]
 
 
-static func visit(game: Control, step: String, target: String, action: String) -> void:
+static func visit(game: Control, step: String, target: String, action: String, state: Dictionary) -> void:
 	game.heroes.close_hero_gallery()
 	match step:
-		"upgrade", "build_futaie": game.city.visit_site("futaie")
-		"build_serre": game.city.visit_site("serre")
+		"upgrade", "build_futaie", "build_serre":
+			var site := city_site(game.world, step, state)
+			if not site.is_empty():
+				game.city.visit_site(site, "bâtiment")
 		"assign":
-			if action == "Voir la parcelle":
-				game.city.visit_site("futaie")
+			if action in [Text.SEE_FREE_PLOT, Text.SEE_WORK]:
+				game.city.visit_site(assignment_site(game.world, state), "bâtiment")
 			elif game._resource_open != "population":
 				game._select_resource("population")
 			else:
