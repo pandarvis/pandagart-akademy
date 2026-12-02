@@ -1,4 +1,4 @@
-extends "res://tests/support/muted_scene_tree.gd"
+extends "res://tests/support/ui_test.gd"
 
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 
@@ -6,11 +6,13 @@ const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Daily = preload("res://scripts/daily_goals.gd")
+const Game = preload("res://main.tscn")
+const Motion = preload("res://scripts/ui_motion.gd")
+const Store = preload("res://scripts/world_store.gd")
+const Format = preload("res://scripts/ui_format.gd")
 
-var _failures := 0
 
-
-func _initialize() -> void:
+func _run() -> void:
 	var next_step := load("res://scripts/next_step.gd") as Script if ResourceLoader.exists("res://scripts/next_step.gd") else null
 	if next_step == null:
 		_expect(false, "Le conseiller de cité est disponible sans interface")
@@ -55,9 +57,10 @@ func _initialize() -> void:
 		"L’Atlas prend le relais quand chantier et recherche sont lancés")
 
 	_check_empty_loot(next_step)
-	if _failures == 0:
-		print("OK — conseils de la Cité")
-	quit(_failures)
+	var captures := _screenshot_dir()
+	for phone in [Vector2i(430, 932), Vector2i(390, 844)]:
+		await _check_shell(phone, captures)
+	await _finish("conseils et interface compacte de la Cité", ["390", "430"])
 
 
 func _check_empty_loot(next_step: Script) -> void:
@@ -95,7 +98,217 @@ func _check_empty_loot(next_step: Script) -> void:
 	_expect(advice.get("action") == "upgrade", "P2-05 · Une quête prête ne requiert plus de victoire")
 
 
-func _expect(condition: bool, message: String) -> void:
-	if not condition:
-		_failures += 1
-		printerr("ÉCHEC — ", message)
+func _check_shell(phone: Vector2i, captures: String) -> void:
+	root.content_scale_size = Vector2i(430, 932)
+	root.size = phone
+	await process_frame
+	var game := Game.instantiate()
+	game.save_folder = _test_folder.path_join(str(phone.x))
+	var fixture := CityFixture.established(int(Time.get_unix_time_from_system()))
+	_expect(Store.new(game.save_folder).save(fixture), "Cité de recette enregistrée à %d pt" % phone.x)
+	root.add_child(game)
+	game.set_process(false)
+	game.tutorial.skip()
+	var top := 59 if phone.x == 430 else 47
+	game.safe_insets = Vector4i(0, ceili(top / root.get_final_transform().get_scale().y),
+		0, ceili(34 / root.get_final_transform().get_scale().y))
+	game.shell.fit_safe_area()
+	game.render(true)
+	await process_frame
+	await process_frame
+
+	var bar := game.find_child("ResourceBar", true, false) as Control
+	var dock := game.find_child("NavigationRail", true, false) as Control
+	var scale := root.get_final_transform()
+	_expect(bar.find_children("*", "ScrollContainer", true, false).is_empty(),
+		"Les réserves restent sur deux barres fixes à %d pt" % phone.x)
+	var counters := bar.find_children("*", "Button", true, false)
+	_expect(counters.size() == 11, "Les onze cases sont accessibles à %d pt" % phone.x)
+	_expect(bar.find_child("BarreUnites", true, false).get_child_count() == 4
+		and bar.find_child("BarreProduction", true, false).get_child_count() == 7, "Quatre cases d’unités et sept de production")
+	for counter: Button in counters:
+		var rect := scale * counter.get_global_rect()
+		_expect(counter.is_visible_in_tree() and rect.position.y >= top - 1 and rect.end.x <= phone.x - 7,
+			"Case visible et sûre · " + counter.text)
+		_expect(absf(rect.size.y - 44.0) <= 1.0, "Cible de 44 pt · " + counter.text)
+	var wood: Button = game.shell._stock_buttons["bois"]
+	var width := (scale * wood.get_global_rect()).size.x
+	_expect(absf(width - (phone.x - 16.0) / 7.0) <= 1.1, "Largeur d’une case de production")
+	_expect(game.shell._counter_values["bois"].text == "105", "Un stock de 105 bois tient dans sa case à %d pt" % phone.x)
+	_expect(absf((scale * dock.get_global_rect()).size.y - 48.0) <= 1.0, "Onglets de 48 pt")
+	_expect(absf((scale * dock.get_global_rect()).end.y - (phone.y - 34)) <= 2.0, "Dock dans la zone sûre")
+	var advice := game.find_child("ProchaineEtape", true, false) as Control
+	var advice_rect := scale * advice.get_global_rect()
+	_expect(advice.is_visible_in_tree() and absf(advice_rect.size.y - 52.0) <= 1.0
+		and advice_rect.position.y > phone.y * 0.5 and advice_rect.end.y < (scale * dock.get_global_rect()).position.y,
+		"La prochaine étape tient dans une barre de 52 pt au-dessus du dock")
+	await _capture(captures, "lot-b-cite-%d" % phone.x)
+	_touch_button(wood)
+	await _settle()
+	var detail := game.find_child("DetailRessource", true, false) as Control
+	_expect(detail.is_visible_in_tree() and detail.get_global_rect().position.y >= bar.get_global_rect().end.y,
+		"Le toucher déplie le stock sous les deux barres")
+	game.shell.close_reserve()
+	_expect(wood.has_focus(), "La fermeture rend le focus au compteur")
+	await _check_counters(game, phone.x, captures)
+
+	var inhabitants: Button = game.shell._counter_buttons["population"]
+	_touch_button(inhabitants)
+	await _settle()
+	var surface: Control = game.shell.sheet.surface
+	var compact := surface.size.y
+	_expect(compact * scale.get_scale().y <= phone.y * 0.5 + 1.0, "Le tiroir s’ouvre à mi-hauteur au plus (%s, hauteur %s, cran %s, max %s, corps %s)" % [
+		phone, compact, game.shell.sheet.compact_height, game.shell.sheet.expanded_height, game.shell.scroll.size.y])
+	# La Population compacte tient au cran bas tant que les gisements sont repliés.
+	_press(game.shell.options, "Afficher les gisements")
+	await _settle()
+	compact = surface.size.y
+	_expect(game.shell.sheet.expanded_height > compact + 1.0, "Les gisements dépliés donnent accès au cran haut")
+	var grip := surface.find_child("PoigneeFeuillet", true, false) as Button
+	_expect(grip != null, "Le feuillet possède une zone de glissement")
+	if grip != null:
+		await _capture(captures, "lot-b-population-%d" % phone.x)
+		_swipe(grip, 12)
+		await _settle()
+		_expect(game.shell.sheet.visible and is_equal_approx(surface.size.y, compact), "Un petit glissement garde le cran bas")
+		_touch_button(grip)
+		await _settle()
+		_expect(game.shell.sheet.expanded, "Un toucher de la poignée déploie une seule fois")
+		_touch_button(grip)
+		await _settle()
+		_expect(not game.shell.sheet.expanded, "Un second toucher replie une seule fois")
+		var contact := grip.get_global_rect().get_center()
+		_atlas_finger(0, true, contact)
+		game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		_atlas_finger(0, false, contact)
+		await _settle()
+		_expect(not game.shell.sheet.expanded, "Une perte de focus annule le geste commencé")
+		_swipe(grip, -110)
+		await _settle()
+		_expect(surface.size.y > compact, "Le glissement vers le haut déploie le feuillet")
+		await _capture(captures, "lot-b-population-deployee-%d" % phone.x)
+		game.render(true)
+		await _settle()
+		_expect(game.shell.sheet.expanded, "Une actualisation conserve le cran haut")
+		_swipe(grip, 110)
+		await _settle()
+		_expect(game.shell.sheet.visible and is_equal_approx(surface.size.y, compact),
+			"Le premier retour replie le feuillet (%s, %s → %s)" % [phone, compact, surface.size.y])
+		_swipe(grip, 110)
+		await _settle()
+		_expect(not game.shell.sheet.visible and not surface.visible, "Le second retour ferme le feuillet")
+		_expect(inhabitants.has_focus(), "La fermeture rend le focus à Habitants")
+	await _check_navigation_interruption(game)
+	if "--reduce-motion" in OS.get_cmdline_user_args():
+		_expect(not Motion.has_movement(), "Mouvement réduit")
+	game.free()
+
+
+func _check_counters(game: Control, width: int, captures: String) -> void:
+	var shell = game.shell
+	var wood: Button = shell._stock_buttons["bois"]
+	var panel: Control = shell._reserve_panel
+	game.world.resources["bois"] = 12345.0
+	game.world.resources["ambre_de_lisiere"] = 0.125
+	game.world.strategy_data["units"]["garde"] = 3
+	game.world.strategy_data["heroes"]["runes"] = true
+	game.render(true)
+	await _settle()
+	var counter: Motion.RollingCounter = shell._counter_values["bois"]
+	_expect(wood.accessibility_name.contains("12345") and "k" in counter.text,
+		"Le bandeau abrège le stock et conserve le total exact en lecture vocale")
+	_touch_button(wood)
+	await _settle()
+	_expect(_find_label(panel, "12345 / " + Format.number(game.world.storage_capacity("bois"))) != null, "Le détail affiche le stock exact")
+	var essences: Button = shell._counter_buttons["essences"]
+	_touch_button(essences)
+	await _settle()
+	var amber := _find_button(panel, "Ambre de lisière")
+	_expect(amber != null and _find_button(panel, "Givre de scories") != null
+		and _find_button(panel, "Foudre de veine") != null and _find_label(panel, "0,125 ›") != null,
+		"Le détail Essences présente les trois réserves, y compris les zéros")
+	await _capture(captures, "lot-b-essences-%d" % width)
+	if amber != null:
+		_touch_button(amber)
+		await _settle()
+		_expect(shell._reserve_id == "ambre_de_lisiere", "Une ligne ouvre le solde de son essence")
+		shell.close_reserve()
+		_expect(essences.has_focus(), "Le détail d’essence rend le focus au groupe")
+	_touch_button(shell._counter_buttons["troupes"])
+	await _settle()
+	_expect(_find_label(panel, "Garde") != null and _find_label(panel, "3") != null,
+		"Le détail des troupes donne le nombre de gardes disponibles")
+	shell.close_reserve()
+	_touch_button(shell._counter_buttons["héros"])
+	await _settle()
+	_expect(is_instance_valid(game.heroes._hero_gallery) and shell._counter_buttons["héros"].accessibility_name.ends_with(", 1"),
+		"Héros compte les formations terminées et ouvre la galerie")
+	if is_instance_valid(game.heroes._hero_gallery):
+		game.heroes._hero_gallery._back.grab_focus()
+		_press(game.heroes._hero_gallery, "Retour")
+		await process_frame
+		_expect(shell._counter_buttons["héros"].has_focus(), "La galerie rend le focus au compteur Héros")
+
+	game.world.resources["bois"] = 105.0
+	game.render(true)
+	await _settle()
+	game.world.resources["bois"] = 117.0
+	shell.queue_confirmed_gains({"bois": 12.0})
+	game.render(true)
+	_expect(shell._gain_layer.get_child_count() == int(Motion.has_movement())
+		and (counter._roll < 1.0) == Motion.has_movement(),
+		"Seul le mode standard anime le gain confirmé")
+	await _settle()
+	_expect(counter.text == "117" and counter.total == 117 and is_equal_approx(counter._roll, 1.0)
+		and shell._gain_layer.get_child_count() == 0,
+		"Le gain confirmé aboutit au même total dans les deux modes")
+	game._start_clock(game.world.now, game._wall_timestamp())
+	game.submit_order(["academy_quest", "visitor"])
+	_expect(shell._gain_layer.get_child_count() == int(Motion.has_movement()),
+		"Une récompense acceptée rejoint la réserve en mode standard")
+	await _settle()
+	var credited: float = game.world.resources["bois"]
+	_expect(floori(credited) == 135, "La récompense ajoute 18 bois une seule fois")
+	game.submit_order(["academy_quest", "visitor"])
+	_expect(floori(game.world.resources["bois"]) == floori(credited) and shell._gain_layer.get_child_count() == 0,
+		"Le même ordre refusé ne crée aucun vol")
+
+
+func _check_navigation_interruption(game: Control) -> void:
+	game.city.visit_site("academie")
+	await _settle()
+	var grip: Control = game.shell.sheet.surface.find_child("PoigneeFeuillet", true, false)
+	if grip != null:
+		_swipe(grip, -110)
+		await _settle()
+		for caption in ["Recherches", "Forge", "Armurerie"]:
+			var link := _find_button(game.shell.options, caption)
+			_expect(link != null and game.shell.scroll.get_global_rect().encloses(link.get_global_rect()),
+				"Le cran haut présente la destination %s" % caption)
+	game.dismiss_details()
+	game.navigate("marché")
+	game.navigate("expéditions")
+	game.navigate("chronique")
+	await _settle()
+	_expect(game.view == "chronique" and game.shell.sheet.visible
+		and game.shell._tab_buttons["chronique"].button_pressed and not is_instance_valid(game.shell._outgoing_stage),
+		"Les changements rapides laissent uniquement le dernier onglet actif")
+	_touch_button(game.shell._tab_buttons["chronique"])
+	_expect(game.shell._tab_buttons["chronique"].button_pressed, "Toucher l’onglet actif conserve son état sélectionné")
+
+
+func _settle() -> void:
+	await process_frame
+	await process_frame
+	if DisplayServer.get_name() != "headless":
+		await create_timer(0.28).timeout
+
+
+func _swipe(grip: Control, distance: float) -> void:
+	var at := grip.get_global_rect().get_center()
+	_atlas_finger(0, true, at)
+	var drag := InputEventScreenDrag.new()
+	drag.position = at + Vector2(0, distance)
+	drag.relative = Vector2(0, distance)
+	root.push_input(drag, true)
+	_atlas_finger(0, false, drag.position)

@@ -6,12 +6,90 @@ const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const TABS := {"cité": "Cité", "territoires": "Territoires", "marché": "Marché", "expéditions": "Expéditions", "chronique": "Chronique"}
 const Format = preload("res://scripts/ui_format.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
+const NextStep = preload("res://scripts/next_step.gd")
+const UNIT_COUNTERS := {"population": "Habitants", "troupes": "Troupes", "héros": "Héros", "ecus": "Écus"}
+const PRODUCTION_COUNTERS := ["vivres", "bois", "herbes", "cristaux", "pierre", "fer"]
+
+
+# La coque choisit les crans. Le composant commun dessine l'ouverture et la sortie.
+class Drawer extends Ui.Motion.DetailSheet:
+	var expanded := false
+	var compact_height := 0.0
+	var expanded_height := 0.0
+	var _shown_height := 0.0
+	var _awaiting_fit := false
+	var _opening_from_closed := false
+	var _dragging := false
+
+	func _get_minimum_size() -> Vector2:
+		return Vector2.ZERO
+
+	func _show_sheet(opening_from_closed: bool) -> void:
+		_dragging = false
+		_awaiting_fit = true
+		_opening_from_closed = opening_from_closed
+		if opening_from_closed:
+			progress = 0.0
+			surface.modulate.a = 0.0
+		surface.show()
+
+	func fit(compact: float, full: float) -> void:
+		compact_height = compact
+		expanded_height = full
+		var target := full if expanded else compact
+		var changed := not is_equal_approx(custom_minimum_size.y, target)
+		custom_minimum_size.y = target
+		if _awaiting_fit:
+			_awaiting_fit = false
+			var visible_height := height_under_finger()
+			_shown_height = target
+			_offset = 1.0 if _opening_from_closed else 1.0 - visible_height / maxf(1.0, target)
+			_track_slot()
+			_animate_presentation(true, _opening_from_closed)
+		elif changed and not _dragging:
+			snap()
+		else:
+			_track_slot()
+
+	func begin_drag() -> void:
+		super.begin_drag()
+		_dragging = true
+		surface.modulate.a = 1.0
+
+	func drag(top_height: float) -> void:
+		if Ui.Motion.has_movement() or DisplayServer.get_name() == "headless":
+			_shown_height = clampf(top_height, compact_height, expanded_height)
+			var travel := clampf(compact_height - top_height, 0.0, compact_height)
+			_draw_at(travel / maxf(1.0, _shown_height), 1.0)
+
+	func snap() -> void:
+		_dragging = false
+		var target := expanded_height if expanded else compact_height
+		custom_minimum_size.y = target
+		var from_height := _shown_height
+		var from_offset := _offset
+		if not Ui.Motion.has_movement():
+			_shown_height = target
+			_draw_at(0.0, minf(surface.modulate.a, 0.72))
+			settle()
+			return
+		Ui.Motion.Transition.run(self, &"_ui_sheet", Ui.Motion.GAUGE, func(t: float) -> void:
+			_shown_height = lerpf(from_height, target, t)
+			_draw_at(lerpf(from_offset, 0.0, t), 1.0))
+
+	func height_under_finger() -> float:
+		return _shown_height * (1.0 - _offset)
+
+	func _sheet_rect() -> Rect2:
+		return Rect2(Vector2(_frame.position.x, _frame.end.y - _shown_height),
+			Vector2(_frame.size.x, _shown_height))
+
 
 
 var frame: MarginContainer
 var _stage: Control
 var _stage_view := ""
-var sheet: Ui.Motion.DetailSheet
+var sheet: Drawer
 var sheet_title: Label
 var sheet_close: Button
 var _sheet_feedback: Label
@@ -34,6 +112,17 @@ var _register_style: StyleBoxFlat
 var _paper_register: StyleBoxEmpty
 var _help_row: HBoxContainer
 var sheet_ceiling := 0.0
+var _sheet_caller: WeakRef
+var _grip: Button
+var _grip_mark: Panel
+var _drag_finger := -2
+var _drag_start := 0.0
+var _drag_height := 0.0
+var _drag_time := 0
+var _drag_sample_time := 0
+var _drag_velocity := 0.0
+var _point_scale := 1.0
+var _movement_enabled := false
 var _sheet_scroll_restore := -1
 var _nav_cursor: Panel
 var _nav_rail: PanelContainer
@@ -41,7 +130,8 @@ var _nav_background: Panel
 var _nav_style: StyleBoxFlat
 var _keyboard_inset := 0
 var _nav_cursor_target := Rect2()
-var _nav_slide: Tween
+var _nav_marker: ColorRect
+var _outgoing_stage: Control
 var _activity: PanelContainer
 var _activity_icon: TextureRect
 var _activity_title: Label
@@ -54,20 +144,36 @@ var scroll: ScrollContainer
 var options: VBoxContainer
 var _tab_buttons: Dictionary = {}
 var _stock_buttons: Dictionary = {}
-var _stock_labels: Dictionary = {}
 var _stock_alerts: Dictionary = {}
+var _counter_buttons: Dictionary = {}
+var _counter_values: Dictionary = {}
+var _counter_rows: Array[HBoxContainer] = []
+var _counter_icons: Array[TextureRect] = []
+var _counter_captions: Array[Label] = []
+var _gain_layer: Control
+var _confirmed_gains: Dictionary = {}
+var _gain_origin := Vector2.ZERO
+var _stock_world := 0
+var _next_passive_refresh := 0
 var _resource_bar: PanelContainer
 var _reserve_layer: Control
 var _reserve_panel: PanelContainer
-var _reserve_slide: Tween
 var _reserve_id := ""
+var _reserve_caller: Button
 var _update_reserve: Callable
+var _advice_card: PanelContainer
+var _advice_button: Button
+var _advice_icon: TextureRect
+var _advice_context: Label
+var _advice_action: Label
+var _advice: Dictionary
 var _chronicle_badge: TextureRect
 var _chronicle_seen: Array
 var _chronicle_world_id := 0
 
 
 func mount() -> void:
+	_movement_enabled = Ui.Motion.has_movement()
 	var background := ColorRect.new()
 	background.color = Ui.BG
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -93,10 +199,8 @@ func mount() -> void:
 	frame = MarginContainer.new()
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for side in ["left", "top", "right", "bottom"]:
-		frame.add_theme_constant_override("margin_" + side, 10)
 	context.add_child(frame)
-	var shell := Ui.stack(7)
+	var shell := Ui.stack(4)
 	shell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(shell)
 
@@ -112,7 +216,6 @@ func mount() -> void:
 
 	context.caravan.mount_notice(shell)
 	context.campaigns.mount_notices(shell)
-	context.city.mount_next_step(shell)
 
 	var clear_space := Control.new()
 	clear_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -120,11 +223,13 @@ func mount() -> void:
 	shell.add_child(clear_space)
 
 	_build_activity(shell)
+	_build_advice(shell)
 
-	sheet = Ui.Motion.DetailSheet.new()
+	sheet = Drawer.new()
 	_legacy_frame = Ui.parchment(14, 12)
-	_paper_frame = Ui.parchment(24, 21)
+	_paper_frame = Ui.parchment(16, 8)
 	sheet.mount(context, _legacy_frame)
+	sheet.closed.connect(_release_closed_contents)
 	shell.add_child(sheet)
 	var sheet_content := Ui.stack(2)
 	sheet.surface.add_child(sheet_content)
@@ -149,18 +254,36 @@ func mount() -> void:
 	_paper_emblem = _paper_header.get_node("Embleme")
 	_paper_header.hide()
 	sheet_content.add_child(_paper_header)
+	_grip = Button.new()
+	_grip.name = "PoigneeFeuillet"
+	_grip.flat = true
+	_grip.mouse_filter = Control.MOUSE_FILTER_STOP
+	_grip.accessibility_name = "Déployer le feuillet"
+	_grip.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, Fiche.GREEN, 4, 0, 0, 2))
+	_grip.pressed.connect(toggle_drawer)
+	_grip.gui_input.connect(_start_drawer_gesture)
+	_paper_title.add_child(_grip)
+	_grip_mark = Panel.new()
+	_grip_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_grip_mark.add_theme_stylebox_override("panel", Ui.box(Fiche.SECONDARY, Color.TRANSPARENT, 2))
+	_grip.add_child(_grip_mark)
+	_paper_header.item_rect_changed.connect(_place_grip)
+	_legacy_header.item_rect_changed.connect(_place_grip)
+	sheet.surface.item_rect_changed.connect(_place_grip)
 	_paper_rule = Fiche.rule()
 	_paper_rule.hide()
 	sheet_content.add_child(_paper_rule)
 	_register_style = Ui.box(Ui.SHEET, Color.TRANSPARENT, 8, 10, 6)
 	_paper_register = StyleBoxEmpty.new()
 	_register = Ui.panel(_register_style)
+	_register.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sheet_content.add_child(_register)
 	var register_content := Ui.stack(4)
 	_register.add_child(register_content)
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	register_content.add_child(scroll)
 	footer = Ui.stack(4)
 	footer.name = "PiedFiche"
@@ -171,8 +294,9 @@ func mount() -> void:
 	_sheet_feedback.hide()
 	register_content.add_child(_sheet_feedback)
 	frame.minimum_size_changed.connect(queue_sheet_fit)
+	sheet.surface.minimum_size_changed.connect(queue_sheet_fit)
 
-	_nav_style = Ui.dock_surface(20, 5, 4)
+	_nav_style = Ui.dock_surface(8, 0, 0)
 	_nav_rail = Ui.panel(_nav_style)
 	_nav_rail.name = "NavigationRail"
 	shell.add_child(_nav_rail)
@@ -181,70 +305,72 @@ func mount() -> void:
 	frame.visibility_changed.connect(_place_nav_background)
 	var nav_layers := Control.new()
 	nav_layers.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	nav_layers.custom_minimum_size.y = 68
+	nav_layers.name = "NavigationTabs"
 	_nav_rail.add_child(nav_layers)
 
 	_nav_cursor = Panel.new()
 	_nav_cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_nav_cursor.add_theme_stylebox_override("panel", Ui.box(Ui.DOCK_SELECTED, Color.TRANSPARENT, 15))
+	_nav_cursor.add_theme_stylebox_override("panel", Ui.box(Ui.DOCK_SELECTED, Color.TRANSPARENT, 6))
 	_nav_cursor.hide()
 	nav_layers.add_child(_nav_cursor)
+	_nav_marker = ColorRect.new()
+	_nav_marker.color = Ui.GOLD
+	_nav_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_nav_cursor.add_child(_nav_marker)
+	_nav_marker.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 
-	var nav := Ui.row(2)
+	var nav := Ui.row(0)
 	nav.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dock_group := ButtonGroup.new()
 	nav_layers.add_child(nav)
 	nav.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	nav.resized.connect(func() -> void: _sync_nav_cursor.call_deferred())
 	for id in TABS:
 		var button := Ui.navigation_button(TABS[id], id)
 		button.name = id
+		button.toggle_mode = true
+		button.button_group = dock_group
+		button.clip_text = true
+		Ui.button_surfaces(button, Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 6),
+			Ui.box(Color("#b3dfcb16"), Color.TRANSPARENT, 6))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nav.add_child(button)
 		button.pressed.connect(context.navigate.bind(id))
 		_tab_buttons[id] = button
 		if id == "chronique":
-			_chronicle_badge = Ui.texture_icon(Ui.NOTIFICATION, 23)
+			_chronicle_badge = Ui.texture_icon(Ui.NOTIFICATION, 14)
 			_chronicle_badge.name = "NouvelleChronique"
 			button.add_child(_chronicle_badge)
 			_chronicle_badge.offset_left = 4
-			_chronicle_badge.offset_right = 27
+			_chronicle_badge.offset_right = 18
 			_chronicle_badge.offset_top = 3
-			_chronicle_badge.offset_bottom = 26
+			_chronicle_badge.offset_bottom = 17
 			_chronicle_badge.hide()
+	context.move_child(_reserve_layer, -1)
 	context.settlement.mount()
+	_gain_layer = Control.new()
+	_gain_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	context.add_child(_gain_layer)
+	_gain_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fit_safe_area()
 
 
 func _build_resource_bar(parent: Container) -> void:
-	_resource_bar = Ui.panel(Ui.dock_surface(15, 5, 2))
+	var transparent := Ui.dock_surface(8, 0, 0)
+	transparent.draw_center = false
+	transparent.shadow_size = 0
+	_resource_bar = Ui.panel(transparent)
 	_resource_bar.name = "ResourceBar"
 	parent.add_child(_resource_bar)
-	var line := Ui.row(5)
-	_resource_bar.add_child(line)
-	_add_resource_counter(line, "population")
-	var strip := ScrollContainer.new()
-	strip.name = "DefilementRessources"
-	strip.accessibility_name = "Réserves"
-	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	strip.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	strip.scroll_deadzone = 8
-	strip.follow_focus = true
-	strip.add_theme_constant_override("scrollbar_v_separation", 0)
-	line.add_child(strip)
-	var indicator := strip.get_h_scroll_bar()
-	var track := Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 0, 1)
-	var thumb := Ui.box(Ui.EDGE, Color.TRANSPARENT, 1, 0, 1)
-	indicator.add_theme_stylebox_override("scroll", track)
-	indicator.add_theme_stylebox_override("scroll_focus", track)
-	for style in ["grabber", "grabber_highlight", "grabber_pressed"]:
-		indicator.add_theme_stylebox_override(style, thumb)
-	var counters := Ui.row(2)
-	counters.mouse_filter = Control.MOUSE_FILTER_PASS
-	strip.add_child(counters)
-	for id in ["vivres", "bois", "herbes", "cristaux", "pierre", "ecus", "fer"]:
-		_add_resource_counter(counters, id)
-	for id in TechCatalog.ESSENCES:
-		_add_resource_counter(counters, id)
+	var rows := Ui.stack(0)
+	_resource_bar.add_child(rows)
+	var units := _counter_row(rows, "BarreUnites")
+	for id in UNIT_COUNTERS:
+		_add_resource_counter(units, id, UNIT_COUNTERS[id], true)
+	var reserves := _counter_row(rows, "BarreProduction")
+	for id in PRODUCTION_COUNTERS:
+		_add_resource_counter(reserves, id, game_world.resource_name(id), false)
+	_add_resource_counter(reserves, "essences", "Essences", false)
 
 	_reserve_layer = Control.new()
 	_reserve_layer.clip_contents = true
@@ -261,46 +387,109 @@ func _build_resource_bar(parent: Container) -> void:
 			close_reserve())
 
 
-func _add_resource_counter(parent: HBoxContainer, id: String) -> void:
-	var resource := Ui.button("Population" if id == "population" else game_world.resource_name(id))
-	resource.clip_text = true
-	resource.clip_contents = true
-	resource.custom_minimum_size = Vector2(48, 44)
-	if id != "population":
-		resource.mouse_filter = Control.MOUSE_FILTER_PASS
+func _counter_row(parent: VBoxContainer, title: String) -> HBoxContainer:
+	var slot := Control.new()
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(slot)
+	var slate := Panel.new()
+	slate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slate.add_theme_stylebox_override("panel", Ui.box(Ui.DOCK, Color.TRANSPARENT, 8))
+	slot.add_child(slate)
+	slate.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var row := Ui.row(0)
+	row.name = title
+	slot.add_child(row)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_counter_rows.append(row)
+	return row
+
+
+func _add_resource_counter(parent: HBoxContainer, id: String, title: String, unit_row: bool) -> void:
+	var names := {"population": "Population", "troupes": "Troupes disponibles", "héros": "Héros formés"}
+	var counter := Ui.button(names.get(id, title))
+	counter.name = id
+	counter.clip_text = true
+	counter.clip_contents = true
+	counter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for state in Ui.BUTTON_TEXT_STATES:
-		resource.add_theme_color_override(state, Color.TRANSPARENT)
-	parent.add_child(resource)
-	resource.pressed.connect(context._select_resource.bind(id))
-	var face := Ui.row(4)
+		counter.add_theme_color_override(state, Color.TRANSPARENT)
+	parent.add_child(counter)
+	counter.pressed.connect(_open_counter.bind(id, counter))
+	_counter_buttons[id] = counter
+	var face: BoxContainer = Ui.stack(0) if unit_row or id == "essences" else Ui.row(3)
 	face.alignment = BoxContainer.ALIGNMENT_CENTER
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	resource.add_child(face)
-	face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var emblem := Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 22)
-	emblem.name = "ResourceEmblem"
-	face.add_child(emblem)
-	var stock := Ui.label("", 14)
-	stock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	face.add_child(stock)
-	_stock_labels[id] = stock
-	_stock_buttons[id] = resource
-	face.minimum_size_changed.connect(func() -> void:
-		resource.custom_minimum_size.x = maxf(48.0, face.get_combined_minimum_size().x + 12.0))
-	if id != "population":
+	counter.add_child(face)
+	face.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	face.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	face.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var emblem: TextureRect
+	if unit_row:
+		if id != "population":
+			var rule := ColorRect.new()
+			rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			rule.color = Color(Ui.MUTED, 0.35)
+			counter.add_child(rule)
+			rule.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+			rule.offset_top = -12
+			rule.offset_bottom = 12
+			rule.offset_right = 1
+		_add_counter_caption(face, title)
+	elif id == "essences":
+		var gems := Ui.row(-4)
+		gems.alignment = BoxContainer.ALIGNMENT_CENTER
+		gems.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		face.add_child(gems)
+		for essence in ["ambre_de_lisiere", "givre_de_scories"]:
+			var gem := Ui.texture_icon(Ui.RESOURCE_EMBLEMS[essence], 16)
+			gems.add_child(gem)
+			_counter_icons.append(gem)
+		_add_counter_caption(face, "Ess.")
+		return
+	var values: BoxContainer = Ui.row(3) if unit_row else face
+	if unit_row:
+		values.alignment = BoxContainer.ALIGNMENT_CENTER
+		values.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		face.add_child(values)
+	if Ui.RESOURCE_EMBLEMS.has(id):
+		emblem = Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 16)
+		emblem.name = "ResourceEmblem"
+		values.add_child(emblem)
+		_counter_icons.append(emblem)
+		_stock_buttons[id] = counter
+	var stock := Fiche.counter(title)
+	values.add_child(stock)
+	_counter_values[id] = stock
+	if emblem != null and id != "population":
 		var alert := Panel.new()
 		alert.name = "AlerteReserve"
 		alert.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		alert.add_theme_stylebox_override("panel", Ui.box(Ui.ALERT, Ui.DOCK, 5, 0, 0, 1))
 		emblem.add_child(alert)
-		alert.position = Vector2(15, 0)
-		alert.size = Vector2(8, 8)
+		alert.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+		alert.offset_left = -4
+		alert.offset_right = 2
+		alert.offset_bottom = 6
 		alert.hide()
 		_stock_alerts[id] = alert
 
 
+func _add_counter_caption(parent: Container, title: String) -> void:
+	var caption := Ui.label(title, 12, Ui.MUTED)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	parent.add_child(caption)
+	_counter_captions.append(caption)
+
+
+func _open_counter(id: String, counter: Button) -> void:
+	if id == "population" and context._resource_open != id:
+		remember_sheet_caller(counter)
+	context._select_resource(id)
+
+
 func select_reserve(id: String, toggle := true) -> void:
-	if not _stock_alerts.has(id) or not frame.visible:
+	var counter: Button = _counter_buttons.get("essences" if TechCatalog.ESSENCES.has(id) else id)
+	if counter == null or not frame.visible:
 		return
 	if _reserve_id == id:
 		if toggle:
@@ -309,22 +498,32 @@ func select_reserve(id: String, toggle := true) -> void:
 	var was_open := _reserve_layer.visible
 	context.audio.sheet_changed(_reserve_id, id)
 	_reserve_id = id
+	_reserve_caller = counter
 	for child in _reserve_panel.get_children():
 		_reserve_panel.remove_child(child)
 		child.queue_free()
-	_place_reserve_panel()
 	_update_reserve = context.resource.build_detail(_reserve_panel, id, close_reserve)
 	context.resource.update_rates()
 	_update_reserve.call()
+	_place_reserve_panel()
 	_fit_reserve_panel()
 	_reserve_layer.show()
 	_sync_stock_buttons()
+	_update_advice()
+	Ui.Motion.cancel(_reserve_panel, &"_reserve_slide")
+	Ui.Motion.cancel(_reserve_panel, &"_ui_fade")
+	var resting := _points(4)
 	if not was_open and Ui.Motion.has_movement():
-		_reserve_panel.position.y = -24.0
-		_reserve_slide = context.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_reserve_slide.tween_property(_reserve_panel, "position:y", 4.0, 0.18)
-	elif not was_open:
-		_reserve_panel.position.y = 4.0
+		_reserve_panel.modulate.a = 1.0
+		var from := -_reserve_panel.size.y
+		_reserve_panel.position.y = from
+		Ui.Motion.Transition.run(_reserve_panel, &"_reserve_slide", Ui.Motion.GAUGE,
+			func(t: float) -> void: _reserve_panel.position.y = lerpf(from, resting, t))
+	else:
+		_reserve_panel.position.y = resting
+		_reserve_panel.modulate.a = 1.0 if was_open else 0.0
+		if not was_open:
+			Ui.Motion.fade(_reserve_panel, 1.0)
 
 
 func close_reserve() -> bool:
@@ -334,10 +533,13 @@ func close_reserve() -> bool:
 	_reserve_id = ""
 	_reserve_layer.hide()
 	_update_reserve = Callable()
-	if _reserve_slide != null:
-		_reserve_slide.kill()
-		_reserve_slide = null
+	Ui.Motion.cancel(_reserve_panel, &"_reserve_slide")
+	Ui.Motion.cancel(_reserve_panel, &"_ui_fade")
 	_sync_stock_buttons()
+	if is_instance_valid(_reserve_caller) and _reserve_caller.is_visible_in_tree():
+		_reserve_caller.grab_focus()
+	_reserve_caller = null
+	_update_advice()
 	return true
 
 
@@ -354,7 +556,15 @@ func _place_reserve_panel() -> void:
 	var bar := _resource_bar.get_global_rect()
 	_reserve_layer.global_position = Vector2(bar.position.x, bar.end.y)
 	_reserve_layer.size = Vector2(bar.size.x, maxf(0.0, context.size.y + frame.offset_bottom - _reserve_layer.position.y))
-	_reserve_panel.size.x = minf(340.0, bar.size.x)
+	_reserve_panel.size.x = minf(_points(250 if _reserve_id == "essences" else 330), bar.size.x)
+	var offset := 0.0
+	if is_instance_valid(_reserve_caller):
+		var caller := _reserve_caller.get_global_rect()
+		if _reserve_id == "essences" or TechCatalog.ESSENCES.has(_reserve_id):
+			offset = caller.end.x - bar.position.x - _reserve_panel.size.x
+		else:
+			offset = caller.get_center().x - bar.position.x - _reserve_panel.size.x * 0.5
+	_reserve_panel.position.x = clampf(offset, 0.0, maxf(0.0, bar.size.x - _reserve_panel.size.x))
 
 
 func _fit_reserve_panel() -> void:
@@ -405,6 +615,66 @@ func _build_activity(parent: Container) -> void:
 	line.add_child(_activity_open)
 
 
+func _build_advice(parent: Container) -> void:
+	_advice_card = Ui.panel(Ui.box(Ui.DOCK, Color.TRANSPARENT, 8))
+	_advice_card.name = "ProchaineEtape"
+	_advice_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	parent.add_child(_advice_card)
+	_advice_card.hide()
+	_advice_button = Ui.button("")
+	_advice_button.clip_text = true
+	_advice_button.pressed.connect(_follow_advice)
+	_advice_card.add_child(_advice_button)
+	var line := Ui.row(8)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_advice_button.add_child(line)
+	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	line.offset_left = 12
+	line.offset_right = -12
+	_advice_icon = Ui.texture_icon(Ui.RESOURCE_EMBLEMS["population"], 20)
+	line.add_child(_advice_icon)
+	var words := Ui.stack(0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(words)
+	_advice_context = Ui.label("", 13, Ui.MUTED)
+	_advice_action = Ui.label("", 14, Ui.TEXT)
+	_advice_action.add_theme_font_override("font", Fiche.face("action"))
+	for label in [_advice_context, _advice_action]:
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		words.add_child(label)
+	var arrow := Ui.label("›", 16, Ui.GOLD)
+	arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	line.add_child(arrow)
+	for state in Ui.BUTTON_TEXT_STATES:
+		_advice_button.add_theme_color_override(state, Color.TRANSPARENT)
+	Ui.button_surfaces(_advice_button, Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 8),
+		Ui.box(Ui.DOCK_SELECTED, Color.TRANSPARENT, 8))
+
+
+func _update_advice() -> void:
+	var phase: String = context.tutorial.state.get("phase", "")
+	var guided: bool = phase in ["welcome", "guided"] or (phase == "valley_later" and context._remote_play)
+	var available: bool = context.view == "cité" and not sheet.visible and _reserve_id.is_empty() and not guided
+	_advice = NextStep.recommend(game_world, Territory.seat_view(context.territory_map(), context.territory_seat(), false),
+		false, context.resource.net["vivres"], game_world.worker_assignments()) if available else {}
+	_advice_card.visible = not _advice.is_empty()
+	if _advice_card.visible:
+		var compact := NextStep.compact(_advice, game_world)
+		_advice_context.text = compact[0]
+		_advice_action.text = compact[1]
+		_advice_button.text = _advice["button"]
+		_advice_button.accessibility_name = "Prochaine étape. %s %s" % [_advice["text"], compact[1]]
+		_advice_icon.texture = Ui.RESOURCE_EMBLEMS["vivres" if _advice["action"] == "population" else "bois"]
+
+
+func _follow_advice() -> void:
+	remember_sheet_caller(_advice_button)
+	context.city._next_step = _advice
+	context.city._open_next_step()
+
+
 func detail_key() -> String:
 	if not context._resource_open.is_empty():
 		return context._resource_open
@@ -423,17 +693,67 @@ func detail_key() -> String:
 func _place_nav_background() -> void:
 	_nav_background.visible = frame.visible and context.safe_insets.w > 0 and _keyboard_inset <= context.safe_insets.w
 	_nav_style.draw_center = not _nav_background.visible
-	_nav_style.shadow_size = 0 if _nav_background.visible else 8
+	_nav_style.shadow_size = 0
 	_nav_background.offset_top = _nav_rail.get_global_rect().position.y - context.get_global_rect().end.y
 
 
 func fit_safe_area() -> void:
+	var density := DisplayServer.screen_get_scale() if OS.has_feature("ios") else 1.0
+	# Les fenêtres sous la taille minimale (dont le viewport headless de 64 px) gardent une coque exploitable.
+	_point_scale = maxf(0.7, context.get_viewport().get_final_transform().get_scale().y / density)
 	var insets: Vector4i = context.safe_insets
 	insets.w = maxi(insets.w, _keyboard_inset)
 	SafeArea.apply(frame, insets)
+	for side in ["left", "right"]:
+		frame.add_theme_constant_override("margin_" + side, roundi(_points(8)))
+	for side in ["top", "bottom"]:
+		frame.add_theme_constant_override("margin_" + side, 0)
+	frame.get_child(0).add_theme_constant_override("separation", roundi(_points(4)))
+	for row in _counter_rows:
+		var slot := row.get_parent() as Control
+		slot.custom_minimum_size.y = _points(44)
+		var slate := slot.get_child(0) as Control
+		slate.offset_top = _points(4)
+		slate.offset_bottom = -_points(4)
+	for counter: Button in _counter_buttons.values():
+		counter.custom_minimum_size = Vector2(0, _points(44))
+		counter.add_theme_font_size_override("font_size", roundi(_points(12)))
+	for caption in _counter_captions:
+		caption.add_theme_font_size_override("font_size", roundi(_points(12)))
+	for emblem in _counter_icons:
+		emblem.custom_minimum_size = Vector2.ONE * _points(16)
+	_nav_rail.get_child(0).custom_minimum_size.y = _points(48)
+	for button: Ui.Motion.NavigationButton in _tab_buttons.values():
+		button.custom_minimum_size = Vector2(0, _points(48))
+		button.add_theme_font_size_override("font_size", roundi(_points(12)))
+		button.caption.add_theme_font_size_override("font_size", roundi(_points(12)))
+		var emblem_slot := button.emblem.get_parent() as Control
+		emblem_slot.custom_minimum_size = Vector2.ONE * _points(22)
+		button.emblem.pivot_offset = emblem_slot.custom_minimum_size * 0.5
+	_nav_marker.offset_left = -_points(10)
+	_nav_marker.offset_right = _points(10)
+	_nav_marker.offset_bottom = _points(2)
+	_advice_button.custom_minimum_size = Vector2(_points(250), _points(52))
+	_advice_context.add_theme_font_size_override("font_size", roundi(_points(13)))
+	_advice_action.add_theme_font_size_override("font_size", roundi(_points(14)))
+	for side in [SIDE_LEFT, SIDE_RIGHT]:
+		_paper_frame.set_content_margin(side, _points(16))
+	for side in [SIDE_TOP, SIDE_BOTTOM]:
+		_paper_frame.set_content_margin(side, _points(8))
+	_paper_header.add_theme_constant_override("separation", roundi(_points(8)))
+	_paper_title.add_theme_font_size_override("font_size", roundi(_points(21)))
+	_paper_title.add_theme_constant_override("line_spacing", roundi(_points(1)))
+	_paper_note.add_theme_font_size_override("font_size", roundi(_points(13)))
+	_paper_emblem.custom_minimum_size = Vector2.ONE * _points(28)
+	_paper_close.custom_minimum_size = Vector2.ONE * ceilf(_points(44))
+	_paper_close.add_theme_font_size_override("font_size", roundi(_points(18)))
 	_place_nav_background()
 	_place_reserve_panel()
 	queue_sheet_fit()
+
+
+func _points(value: float) -> float:
+	return value / _point_scale
 
 
 func fit_keyboard(inset: int) -> void:
@@ -462,14 +782,16 @@ func _fit_sheet() -> void:
 	_sheet_scroll_restore = -1
 	if not is_instance_valid(context) or not sheet.visible:
 		return
-	var scroll_height := scroll.get_combined_minimum_size().y
-	var sheet_height := sheet.surface.get_combined_minimum_size().y
-	var fixed_sheet := sheet_height - scroll_height
-	var outside := frame.get_combined_minimum_size().y - sheet_height
+	var fixed_sheet := sheet.surface.get_combined_minimum_size().y - scroll.get_combined_minimum_size().y
+	var outside := frame.get_combined_minimum_size().y - sheet.custom_minimum_size.y
 	var usable := context.size.y + frame.offset_bottom - frame.offset_top
-	var limit := sheet_ceiling if on_paper else minf(sheet_ceiling, usable * 0.63) + fixed_sheet
-	var available := maxf(0.0, floorf(minf(usable - outside, limit) - fixed_sheet))
-	scroll.custom_minimum_size.y = minf(available, options.get_combined_minimum_size().y + (0.0 if on_paper else 6.0))
+	var wanted := fixed_sheet + options.get_combined_minimum_size().y
+	var available := maxf(fixed_sheet, minf(usable - outside,
+		_nav_rail.position.y - _resource_bar.get_rect().end.y - _points(12)))
+	var full := minf(wanted, available)
+	var compact := maxf(fixed_sheet, minf(full, minf(context.size.y * 0.5, sheet_ceiling)))
+	sheet.fit(compact, full)
+	_place_grip()
 	if previous_scroll < 0:
 		return
 	if on_paper and (previous_scroll > 0 or context.population.has_staffing_focus()):
@@ -489,6 +811,130 @@ func _restore_scroll(position: int, content: WeakRef) -> void:
 		scroll.scroll_vertical = position
 		if context._resource_open == "population":
 			context.population.reveal_staffing_control()
+
+
+func _release_closed_contents() -> void:
+	_sheet_scroll_restore = -1
+	if is_instance_valid(options):
+		scroll.remove_child(options)
+		options.queue_free()
+		options = null
+	for child in footer.get_children():
+		footer.remove_child(child)
+		child.queue_free()
+	footer.hide()
+
+
+func remember_sheet_caller(control: Control, replace := true) -> void:
+	if not replace and _sheet_caller != null and is_instance_valid(_sheet_caller.get_ref()):
+		return
+	if is_instance_valid(control) and not sheet.surface.is_ancestor_of(control):
+		_sheet_caller = weakref(control)
+
+
+func restore_sheet_caller() -> void:
+	if _sheet_caller != null:
+		var caller := _sheet_caller.get_ref() as Control
+		if caller != null and caller.is_visible_in_tree():
+			caller.grab_focus()
+		_sheet_caller = null
+
+
+func reset_drawer() -> void:
+	sheet.expanded = false
+	cancel_drawer_gesture()
+	_grip.accessibility_name = "Déployer le feuillet"
+
+
+func cancel_drawer_gesture() -> void:
+	if _drag_finger == -2:
+		return
+	_drag_finger = -2
+	if sheet.visible:
+		sheet.snap()
+
+
+func toggle_drawer() -> void:
+	if not sheet.visible or sheet.expanded_height <= sheet.compact_height + 1.0:
+		return
+	sheet.expanded = not sheet.expanded
+	_grip.accessibility_name = "Replier le feuillet" if sheet.expanded else "Déployer le feuillet"
+	sheet.snap()
+
+
+func _place_grip() -> void:
+	if not is_instance_valid(_grip) or not sheet.surface.visible:
+		return
+	var top := sheet.surface.global_position
+	var heading := (_paper_header if on_paper else _legacy_header).get_global_rect()
+	_grip.global_position = Vector2(heading.position.x, top.y)
+	_grip.size = Vector2(maxf(0.0, sheet_close.global_position.x - heading.position.x),
+		maxf(_points(44), heading.end.y - top.y))
+	_grip_mark.size = Vector2(_points(32), _points(3))
+	_grip_mark.global_position = Vector2(top.x + (sheet.surface.size.x - _grip_mark.size.x) * 0.5,
+		top.y + _points(8) - _grip_mark.size.y * 0.5)
+
+
+func _start_drawer_gesture(event: InputEvent) -> void:
+	# Le toucher natif est suivi ici. Son doublon souris ne doit pas activer le Button.
+	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION:
+		_grip.accept_event()
+		return
+	if _drag_finger != -2 or not sheet.visible or not event.is_pressed():
+		return
+	if event is InputEventScreenTouch:
+		_drag_finger = event.index
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_drag_finger = -1
+	else:
+		return
+	_drag_start = _grip.global_position.y + event.position.y
+	_drag_height = sheet.height_under_finger()
+	_drag_time = Time.get_ticks_msec()
+	_drag_sample_time = _drag_time
+	_drag_velocity = 0.0
+	sheet.begin_drag()
+	_grip.accept_event()
+
+
+func handle_drawer_gesture(event: InputEvent) -> void:
+	if _drag_finger == -2:
+		return
+	var touch := event is InputEventScreenTouch or event is InputEventScreenDrag
+	var mouse: bool = event is InputEventMouseMotion or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)
+	if (touch and event.index != _drag_finger) or (mouse and (_drag_finger != -1 or event.device == InputEvent.DEVICE_ID_EMULATION)):
+		return
+	if not touch and not mouse:
+		return
+	var delta_y: float = event.position.y - _drag_start
+	context.get_viewport().set_input_as_handled()
+	if event is InputEventScreenDrag or event is InputEventMouseMotion:
+		_drag_velocity = event.velocity.y
+		_drag_sample_time = Time.get_ticks_msec()
+		sheet.drag(_drag_height - delta_y)
+		return
+	if event.is_pressed():
+		return
+	_drag_finger = -2
+	if event.is_canceled():
+		sheet.snap()
+		return
+	var now := Time.get_ticks_msec()
+	var recent_speed := _drag_velocity if now - _drag_sample_time < 90 else 0.0
+	var speed := maxf(recent_speed, delta_y * 1000.0 / maxi(1, now - _drag_time))
+	var points := Ui.point_scale(sheet)
+	if not sheet.expanded and sheet.should_dismiss(delta_y * points, speed * points):
+		_dismiss_sheet()
+		if sheet.visible:
+			sheet.snap()
+	elif (absf(delta_y) < _points(7) or (delta_y < -_points(24) and not sheet.expanded)
+			or (delta_y > _points(24) and sheet.expanded)):
+		if sheet.expanded_height > sheet.compact_height + 1.0:
+			toggle_drawer()
+		else:
+			sheet.snap()
+	else:
+		sheet.snap()
 
 
 func update_stage() -> void:
@@ -534,6 +980,41 @@ func update_stage() -> void:
 	map.update_layout()
 
 
+func begin_tab_change() -> void:
+	Ui.Motion.cancel_gains(_gain_layer)
+	_finish_tab_fade()
+	if DisplayServer.get_name() == "headless":
+		return
+	_outgoing_stage = Control.new()
+	_outgoing_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_outgoing_stage.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	_outgoing_stage.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	_outgoing_stage.process_mode = Node.PROCESS_MODE_DISABLED
+	context.add_child(_outgoing_stage)
+	context.move_child(_outgoing_stage, _stage.get_index())
+	_outgoing_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for layer in _stage.get_children():
+		layer.reparent(_outgoing_stage, false)
+	_stage.modulate.a = 0.0
+	Ui.Motion.fade(_stage, 1.0, Ui.Motion.TAB, _finish_tab_fade)
+
+
+func _finish_tab_fade() -> void:
+	Ui.Motion.cancel(_stage, &"_ui_fade")
+	if is_instance_valid(_outgoing_stage):
+		_outgoing_stage.hide()
+		_outgoing_stage.queue_free()
+		_outgoing_stage = null
+	_stage.modulate.a = 1.0
+
+
+func reveal_destination() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	options.modulate.a = 0.45
+	Ui.Motion.fade(options, 1.0)
+
+
 func _add_marker(map: Control, id: String, caption: String, active: bool, action: Callable) -> void:
 	var marker := Ui.button(caption, active)
 	marker.custom_minimum_size.y = 45
@@ -561,6 +1042,8 @@ func prepare_sheet(paper: bool, back: bool, compact_title: bool) -> void:
 	_paper_header.visible = paper
 	_paper_rule.visible = paper
 	sheet_title = _paper_title if paper else _legacy_title
+	if _grip.get_parent() != sheet_title:
+		_grip.reparent(sheet_title, false)
 	sheet_close = _paper_close if paper else _legacy_close
 	sheet_close.text = ("‹" if back else "×") if paper else ("Retour" if back else "Fermer")
 	sheet_close.accessibility_name = "Retour" if back else "Fermer"
@@ -822,21 +1305,25 @@ func add_job(category: String, title: String) -> void:
 
 
 func sync_navigation() -> void:
-	var animate_tabs := _nav_cursor.visible and Ui.Motion.has_movement()
 	for id in _tab_buttons:
 		var button: Ui.Motion.NavigationButton = _tab_buttons[id]
-		button.set_current(id == context.view, animate_tabs)
+		button.set_current(id == context.view, false)
+		button.set_pressed_no_signal(id == context.view)
+		button.accessibility_name = TABS[id] + (", onglet sélectionné" if id == context.view else "")
 	_sync_stock_buttons()
 	_sync_nav_cursor.call_deferred()
 	context.map.sync_header()
 
 
 func _sync_stock_buttons() -> void:
-	var idle_counter := Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 13, 4, 0)
-	var selected_counter := Ui.box(Ui.DOCK_SELECTED, Color.TRANSPARENT, 13, 4, 0)
-	for id in _stock_buttons:
-		var counter: Button = _stock_buttons[id]
-		var selected_counter_now: bool = id == _reserve_id or id == context._resource_open
+	var idle_counter := Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 8)
+	var selected_counter := Ui.box(Ui.DOCK_SELECTED, Color.TRANSPARENT, 8)
+	selected_counter.expand_margin_top = -_points(4)
+	selected_counter.expand_margin_bottom = -_points(4)
+	for id in _counter_buttons:
+		var counter: Button = _counter_buttons[id]
+		var selected_counter_now: bool = (id == _reserve_id or id == context._resource_open
+			or (id == "essences" and TechCatalog.ESSENCES.has(_reserve_id)))
 		Ui.button_surfaces(counter, selected_counter if selected_counter_now else idle_counter, selected_counter)
 
 
@@ -850,16 +1337,12 @@ func _sync_nav_cursor() -> void:
 	if rect.is_equal_approx(_nav_cursor_target):
 		return
 	_nav_cursor_target = rect
-	if _nav_slide != null:
-		_nav_slide.kill()
-	if not _nav_cursor.visible or not Ui.Motion.has_movement():
-		_nav_cursor.position = rect.position
-		_nav_cursor.size = rect.size
-		_nav_cursor.show()
-		return
-	_nav_slide = context.create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_nav_slide.tween_property(_nav_cursor, "position", rect.position, 0.25)
-	_nav_slide.tween_property(_nav_cursor, "size", rect.size, 0.25)
+	var duration := Ui.Motion.TAB if _nav_cursor.visible and Ui.Motion.has_movement() else 0.0
+	var from := _nav_cursor.get_rect()
+	_nav_cursor.show()
+	Ui.Motion.Transition.run(_nav_cursor, &"_nav_cursor", duration, func(t: float) -> void:
+		_nav_cursor.position = from.position.lerp(rect.position, t)
+		_nav_cursor.size = from.size.lerp(rect.size, t))
 
 
 func _next_activity() -> Dictionary:
@@ -948,11 +1431,97 @@ func _update_activity() -> void:
 	_activity_icon.texture = Ui.image(symbols[category])
 	_activity_progress.show()
 	_activity_progress.max_value = maxi(1, int(job["end"]) - int(job["start"]))
-	_activity_progress.value = int(game_world.now) - int(job["start"])
+	Ui.Motion.gauge(_activity_progress, int(game_world.now) - int(job["start"]))
 	_activity_open.text = "Suivre"
 
 
-func refresh_live() -> void:
+func queue_confirmed_gains(values: Dictionary, from_action := false) -> void:
+	if not Ui.Motion.has_movement() or values.is_empty():
+		return
+	var origin := context.get_viewport().gui_get_focus_owner()
+	if from_action and is_instance_valid(origin) and origin.is_visible_in_tree() and not frame.is_ancestor_of(origin):
+		_gain_origin = origin.get_global_rect().get_center()
+	else:
+		_gain_origin = _nav_rail.get_global_rect().get_center() - Vector2(0, _points(35))
+	for id in values:
+		if float(values[id]) > 0.000001:
+			_confirmed_gains[id] = float(_confirmed_gains.get(id, 0.0)) + float(values[id])
+
+
+func _fly_gain(id: String, amount: float) -> bool:
+	var target: Button = _counter_buttons.get("essences" if TechCatalog.ESSENCES.has(id) else id)
+	if target == null or not target.is_visible_in_tree():
+		return false
+	var local := _gain_layer.get_global_transform().affine_inverse()
+	return Fiche.gain(_gain_layer, "+" + Format.resource_amount(id, amount),
+		local * _gain_origin, local * target.get_global_rect().get_center())
+
+
+func _sync_counters(passive: bool) -> void:
+	var world_id := game_world.get_instance_id()
+	var changed_world := world_id != _stock_world
+	if changed_world:
+		_stock_world = world_id
+		_confirmed_gains.clear()
+		Ui.Motion.cancel_gains(_gain_layer)
+	var now := Time.get_ticks_msec()
+	if passive and not changed_world and _confirmed_gains.is_empty() and now < _next_passive_refresh:
+		return
+	_next_passive_refresh = now + 1000
+	var flown: Array[String] = []
+	for id: String in _confirmed_gains:
+		var destination := "essences" if TechCatalog.ESSENCES.has(id) else id
+		if destination not in flown and _fly_gain(id, _confirmed_gains[id]):
+			flown.append(destination)
+	_confirmed_gains.clear()
+	var summary := {"population": game_world.population, "troupes": context.resource.available_troops(),
+		"héros": context.resource.trained_heroes()}
+	var accessible := {"population": "Habitants", "troupes": "Troupes disponibles", "héros": "Héros formés"}
+	# Les cases sont de largeur égale, y compris avant le premier tri des conteneurs.
+	var bar_width := context.size.x + frame.offset_right - frame.offset_left \
+		- frame.get_theme_constant("margin_left") - frame.get_theme_constant("margin_right")
+	for id in _counter_values:
+		var button: Button = _counter_buttons[id]
+		var stock: Ui.Motion.RollingCounter = _counter_values[id]
+		var amount: float = summary[id] if summary.has(id) else game_world.resources[id]
+		var exact := str(int(amount)) if summary.has(id) else context.resource.amount_text(id) as String
+		var caption: String = accessible.get(id, button.text)
+		var shown := exact
+		var falling := false
+		if id == "population":
+			shown = "%d/%d" % [game_world.population, game_world.housing_capacity()]
+			exact = Format.population(game_world.population, game_world.housing_capacity())
+		elif not summary.has(id):
+			falling = context.resource.net[id] < 0.0
+			_stock_alerts[id].visible = falling
+			var cell_width := floorf(bar_width / button.get_parent().get_child_count())
+			var room := cell_width - _points(16) - 3.0
+			if stock.text_width(exact) > room:
+				shown = context.resource.compact_amount(amount)
+				if stock.text_width(shown) > room:
+					shown = shown.replace(" ", "")
+		button.accessibility_name = "%s, %s%s" % [caption, exact, ", réserve en baisse" if falling else ""]
+		var delay := Ui.Motion.GAIN_COUNTER_DELAY if id in flown else 0.0
+		stock.set_total(floori(amount + 0.000001), shown, delay, not changed_world)
+	_counter_buttons["essences"].accessibility_name = "Essences, trois réserves"
+
+
+
+
+
+func refresh_motion_preference() -> void:
+	var enabled := Ui.Motion.has_movement()
+	if enabled == _movement_enabled:
+		return
+	_movement_enabled = enabled
+	if enabled:
+		return
+	cancel_drawer_gesture()
+	Ui.Motion.cancel_gains(_gain_layer)
+	_confirmed_gains.clear()
+
+
+func refresh_live(passive := false) -> void:
 	_update_chronicle_badge()
 	if context._resource_open == "population":
 		var ids = context.population._exploited_deposits().keys()
@@ -965,23 +1534,10 @@ func refresh_live() -> void:
 		context.map.atlas.sync_caravans(context.caravan.routes)
 		context.map.atlas.sync_wars(context.campaigns.wars)
 	context.resource.update_rates()
-	for id in _stock_labels:
-		if id == "population":
-			_stock_labels[id].text = "%d/%d" % [game_world.population, game_world.housing_capacity()]
-			_stock_buttons[id].accessibility_name = "Population, " + Format.population(game_world.population, game_world.housing_capacity())
-			continue
-		var amount: float = game_world.resources[id]
-		var rate: float = context.resource.net[id]
-		if TechCatalog.ESSENCES.has(id):
-			_stock_buttons[id].visible = amount > 0.0 or rate != 0.0 or _reserve_id == id
-		var stock: String = context.resource.amount_text(id)
-		_stock_labels[id].text = stock
-		_stock_alerts[id].visible = rate < 0.0
-		_stock_buttons[id].accessibility_name = "%s, %s%s" % [
-			_stock_buttons[id].text, stock, ", réserve en baisse" if rate < 0.0 else ""]
+	_sync_counters(passive)
 	if _update_reserve.is_valid():
 		_update_reserve.call()
-	context.city.update_next_step(context.resource.net["vivres"])
+	_update_advice()
 	_sheet_feedback.visible = _uses_sheet_feedback() and not context._feedback.is_empty() \
 		and (not on_paper or not context._remote_order_pending or context._resource_open == "population")
 	if _sheet_feedback.visible:

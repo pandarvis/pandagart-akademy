@@ -2,6 +2,7 @@ extends "res://scripts/screens/screen.gd"
 
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const Strategy = preload("res://scripts/strategy.gd")
 
 var production: Dictionary
 var net: Dictionary
@@ -15,10 +16,40 @@ func update_rates() -> void:
 
 func amount_text(id: String) -> String:
 	var amount: float = game_world.resources[id]
-	return Format.decimal(amount) if TechCatalog.ESSENCES.has(id) else Format.number(amount)
+	if TechCatalog.ESSENCES.has(id):
+		return Format.decimal(amount) if amount < 10000.0 else ("%.3f" % amount).rstrip("0").trim_suffix(".").replace(".", ",")
+	return str(floori(amount + 0.000001))
+
+
+func compact_amount(amount: float) -> String:
+	var divisor := 1000.0
+	for suffix in ["k", "M", "Md", "T"]:
+		var scaled := amount / divisor
+		if absf(scaled) < 999.5 or suffix == "T":
+			var rounded := roundf(scaled * 10) / 10 if absf(scaled) < 9.95 else roundf(scaled)
+			return Format.decimal(rounded) + " " + suffix
+		divisor *= 1000.0
+	return Format.number(amount)
+
+
+func available_troops() -> int:
+	var total := 0
+	for count: int in Strategy.garrison(game_world).values():
+		total += count
+	return total
+
+
+func trained_heroes() -> int:
+	var total := 0
+	for id in Strategy.HEROES:
+		if game_world.strategy_data["heroes"].get(id, false):
+			total += 1
+	return total
 
 
 func build_detail(panel: Container, id: String, close: Callable) -> Callable:
+	if id in ["essences", "troupes"]:
+		return _build_group(panel, id, close)
 	var body := Ui.stack(4)
 	panel.add_child(body)
 	var line := Ui.row(7)
@@ -30,7 +61,7 @@ func build_detail(panel: Container, id: String, close: Callable) -> Callable:
 	line.add_child(title)
 	context.tutorial.add_context_help(line, "resource")
 	var dismiss := Ui.button("✕")
-	dismiss.custom_minimum_size = Vector2(44, 44)
+	dismiss.custom_minimum_size = Vector2.ONE * context.shell._points(44)
 	dismiss.accessibility_name = "Fermer le détail de la réserve"
 	dismiss.pressed.connect(close)
 	line.add_child(dismiss)
@@ -76,3 +107,65 @@ func build_detail(panel: Container, id: String, close: Callable) -> Callable:
 		terrain_bonus.text = "Bonus des terrains · %s/h" % Format.signed(float(production[id]) - local)
 		if consumption != null:
 			consumption.text = "Consommation · %s/h" % Format.signed(rate - float(production[id]))
+
+
+func _build_group(panel: Container, id: String, close: Callable) -> Callable:
+	var essences := id == "essences"
+	var body := Ui.stack(0)
+	panel.add_child(body)
+	var header := Ui.row(4)
+	body.add_child(header)
+	var title := Ui.label("Essences" if essences else "Troupes disponibles", 17, Ui.TEXT, true)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header.add_child(title)
+	var dismiss := Ui.button("✕")
+	var touch: float = context.shell._points(44)
+	dismiss.custom_minimum_size = Vector2.ONE * touch
+	dismiss.accessibility_name = "Fermer le détail"
+	dismiss.pressed.connect(close)
+	header.add_child(dismiss)
+	var values := {}
+	var empty := Ui.label("Aucune troupe disponible", 14, Ui.MUTED)
+	body.add_child(empty)
+	for key in (TechCatalog.ESSENCES if essences else Strategy.UNITS):
+		var line := Ui.row(8)
+		line.custom_minimum_size.y = touch
+		body.add_child(line)
+		if essences:
+			var button := Ui.button(game_world.resource_name(key))
+			button.custom_minimum_size.y = touch
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			button.icon = Ui.RESOURCE_EMBLEMS[key]
+			button.add_theme_constant_override("icon_max_width", 16)
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.pressed.connect(context.shell.select_reserve.bind(key, false))
+			line.add_child(button)
+			var value := Ui.label("", 14, Ui.GOLD)
+			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			button.add_child(value)
+			value.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+			value.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			value.offset_right = -8
+			values[key] = value
+		else:
+			var name_label := Ui.label(Strategy.UNITS[key]["name"], 14, Ui.TEXT)
+			name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			line.add_child(name_label)
+			var value := Ui.label("", 15, Ui.GOLD)
+			value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			line.add_child(value)
+			values[key] = value
+	return func() -> void:
+		var garrison := {} if essences else Strategy.garrison(game_world)
+		empty.visible = not essences and garrison.is_empty()
+		for key in values:
+			var value: Label = values[key]
+			if essences:
+				var exact := amount_text(key)
+				value.text = exact + " ›"
+				value.get_parent().accessibility_name = "%s, %s" % [game_world.resource_name(key), exact]
+			else:
+				value.text = Format.number(garrison.get(key, 0))
+				value.get_parent().visible = int(garrison.get(key, 0)) > 0

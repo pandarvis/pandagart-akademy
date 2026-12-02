@@ -245,10 +245,18 @@ func _verify_pages(game: Control, width: int, destination: String) -> void:
 	game.world.release_workers("futaie", 1)
 	game.city.visit_site("academie", "bâtiment")
 	await _verify_sheet(game, "academie", 1, destination, width)
+	var grip := game.shell.sheet.surface.find_child("PoigneeFeuillet", true, false) as Button
+	_expect(grip != null, "L’Académie dispose d’une poignée de déploiement")
+	if grip != null:
+		_touch_button(grip)
+	if DisplayServer.get_name() != "headless":
+		await create_timer(0.20).timeout
+	await process_frame
+	await process_frame
 	for caption in ["Recherches", "Forge", "Armurerie"]:
 		var link := _find_button(game.shell.options, caption)
 		_expect(link != null and game.shell.scroll.get_global_rect().encloses(link.get_global_rect()),
-			"Destination visible dès l’ouverture de l’Académie · " + caption)
+			"Destination visible après déploiement de l’Académie · " + caption)
 	_press(game.shell.options, "Former un mage")
 	await _verify_sheet(game, "formation", 1, "", width)
 	_press(game, "Retour")

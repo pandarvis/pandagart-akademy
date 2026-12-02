@@ -97,7 +97,7 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	game.save_folder = folder
 	root.add_child(game)
 	await process_frame
-	_expect(_find_label(game, "12/18") != null, "Le bandeau affiche le rapport population/logement")
+	_expect(game.shell._counter_values["population"].text == "12/18", "Le bandeau affiche le rapport population/logement")
 	_press(game, "Vivres")
 	_expect(_find_label(game.shell._reserve_panel, "−12/h") != null, "Le compteur des vivres ouvre le solde net")
 	_press(game, "Population")
@@ -135,9 +135,9 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 		"Les compteurs et la navigation tiennent dans 390 px")
 	for node in [game.find_child("ResourceBar", true, false), game.shell.sheet.surface, game.find_child("NavigationRail", true, false)]:
 		_expect(viewport.encloses(node.get_global_rect()), "Le portrait contient %s" % node.name)
-	for id in game.shell._stock_labels:
-		if game.shell._stock_buttons[id].visible:
-			_expect(game.shell._stock_buttons[id].get_global_rect().encloses(game.shell._stock_labels[id].get_global_rect()),
+	for id in game.shell._counter_values:
+		if game.shell._counter_buttons[id].visible:
+			_expect(game.shell._counter_buttons[id].get_global_rect().encloses(game.shell._counter_values[id].get_global_rect()),
 				"Le nombre tient dans son compteur · " + id)
 	_expect(game.shell.options.get_combined_minimum_size().x <= game.shell.scroll.size.x
 		and game.shell.scroll.get_h_scroll_bar().max_value <= game.shell.scroll.get_h_scroll_bar().page,
@@ -215,16 +215,23 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_expect(_find_button(game, "Fer") != null and _find_button(game, "Ambre de lisière") == null,
-		"Le fer est visible dès le départ et les essences vides restent masquées")
-	for id in ["ambre_de_lisiere", "givre_de_scories", "foudre_de_veine"]:
+	var production := game.find_child("BarreProduction", true, false) as Control
+	_expect(_find_button(production, "Fer") != null and _find_button(production, "Essences") != null,
+		"Le fer et le groupe Essences sont visibles même à zéro")
+	_press(production, "Essences")
+	var reserve: Control = game.shell._reserve_panel
+	var essence_ids := ["ambre_de_lisiere", "givre_de_scories", "foudre_de_veine"]
+	for id in essence_ids:
+		var line := _find_button(reserve, game.world.resource_name(id))
+		_expect(line != null and _find_label(line, "0 ›") != null, "Réserve d’essence visible à zéro · " + id)
 		game.world.resources[id] = 0.125
 	game.shell.refresh_live()
 	await process_frame
 	await process_frame
-	_expect(_find_button(game, "Ambre de lisière") != null and _find_button(game, "Givre de scories") != null
-		and _find_button(game, "Foudre de veine") != null and _find_label(game.shell._resource_bar, "0,125") != null,
-		"Les trois essences apparaissent dès qu’une fraction est en réserve")
+	for id in essence_ids:
+		var line := _find_button(reserve, game.world.resource_name(id))
+		_expect(line != null and _find_label(line, "0,125 ›") != null, "Fraction affichée dans le détail · " + id)
+	game.shell.close_reserve()
 	var bar := game.find_child("ResourceBar", true, false) as Control
 	_expect(game.get_viewport_rect().encloses(bar.get_global_rect()), "Tous les compteurs tiennent dans le portrait")
 

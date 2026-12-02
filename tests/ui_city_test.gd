@@ -171,8 +171,12 @@ func _verify_compact_hud(folder: String) -> void:
 	await process_frame
 	await process_frame
 	var bar := game.find_child("ResourceBar", true, false) as Control
-	_expect(bar.size.y <= 50.0 and _find_label(bar, "12/16") != null,
-		"Une ligne fine affiche la population au format 12/16")
+	var units := bar.find_child("BarreUnites", true, false) as Control
+	var inhabitants: Ui.Motion.RollingCounter = game.shell._counter_values["population"]
+	_expect(bar.size.y <= 96.0 and units != null and units.is_ancestor_of(inhabitants)
+		and inhabitants.is_visible_in_tree() and inhabitants.text == "12/16"
+		and bar.find_child("BarreProduction", true, false) != null,
+		"Deux barres fines affichent les unités (population 12/16) et la production")
 	_touch_button(game.shell._stock_buttons["bois"])
 	await process_frame
 	await process_frame
@@ -186,16 +190,15 @@ func _verify_compact_hud(folder: String) -> void:
 			and _find_label(detail, "+78/h") != null, "Le panneau déplie le solde sous la ligne")
 		_touch_at(Vector2(30, 690))
 		_expect(not detail.is_visible_in_tree(), "Toucher ailleurs ferme le panneau")
-	var strip := bar.find_child("DefilementRessources", true, false) as ScrollContainer
-	_expect(strip != null and strip.get_h_scroll_bar().max_value > strip.get_h_scroll_bar().page,
-		"Les réserves qui dépassent restent dans un défilement horizontal")
-	if strip != null:
-		var fixed_population: Rect2 = game.shell._stock_buttons["population"].get_global_rect()
-		_swipe_reserves(strip.get_global_rect().get_center() + Vector2(100, 0))
-		await process_frame
-		_expect(strip.scroll_horizontal > 0 and game.shell._stock_buttons["population"].get_global_rect() == fixed_population,
-			"Un glissement fait défiler les réserves et laisse la population fixe")
-		_expect(detail != null and not detail.is_visible_in_tree(), "Le glissement ne sélectionne aucun compteur")
+	# Les deux barres tiennent sans défilement : chaque compteur reste dans la largeur du bandeau.
+	_expect(bar.find_child("DefilementRessources", true, false) == null, "Le bandeau ne défile plus")
+	var bar_rect := bar.get_global_rect()
+	var all_inside := true
+	for id: String in game.shell._stock_buttons:
+		var counter: Control = game.shell._stock_buttons[id]
+		if counter.is_visible_in_tree() and not bar_rect.grow(1.0).encloses(counter.get_global_rect()):
+			all_inside = false
+	_expect(all_inside, "Tous les compteurs visibles tiennent dans le bandeau sans défilement")
 	game.city.stage.focus_site("serre")
 	_expect(_find_button(game, "Recentrer") == null, "La Cité n’affiche aucun bouton Recentrer")
 	game.navigate("territoires")
@@ -422,10 +425,12 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 	_expect(_find_label(game, "Prochaine étape") != null and _find_button(game, "Ouvrir Population") != null,
 		"Après Iris, le conseil de la Cité donne accès à Population quand les vivres baissent")
 	var card := game.find_child("ProchaineEtape", true, false) as Control
-	_expect(card != null and game.get_viewport_rect().encloses(card.get_global_rect()) and card.size.y <= 138.0,
-		"Le conseil tient en haut de la carte en portrait 390 × 844")
-	_expect(_find_label(game, "15/16") != null, "Le compteur affiche le rapport population/logement")
-	_expect(game.shell._stock_labels["vivres"].text == "18" and game.shell._stock_alerts["vivres"].visible
+	var dock := game.find_child("NavigationRail", true, false) as Control
+	_expect(card != null and game.get_viewport_rect().encloses(card.get_global_rect())
+		and card.size.is_equal_approx(Vector2(250, 52)) and card.get_global_rect().end.y <= dock.global_position.y,
+		"Le conseil occupe 250 × 52 pt au-dessus du dock en portrait 390 × 844")
+	_expect(game.shell._counter_values["population"].text == "15/16", "Le compteur affiche le rapport population/logement")
+	_expect(game.shell._counter_values["vivres"].text == "18" and game.shell._stock_alerts["vivres"].visible
 		and _find_label(game.shell._resource_bar, "−6/h") == null,
 		"Le bandeau affiche la réserve avec une alerte en cas de déficit")
 	await _capture(screenshot_dir, "mobile-cite-prochaine-etape")
