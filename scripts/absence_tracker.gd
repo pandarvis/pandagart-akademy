@@ -90,8 +90,8 @@ static func _claimable_objectives(world: World) -> Array:
 		# La même prime garde son identité lorsqu’elle passe dans les primes reportées.
 		var earned_id := id if "/" in id else "%d/%s" % [day, id]
 		rows.append({"earned_id": earned_id,
-			"title": "Une récompense gagnée pendant votre absence est à récupérer.",
-			"detail": objective["label"], "action": {"label": "Voir cette prime", "route": "objective",
+			"title": "Prime à récupérer",
+			"detail": objective["label"], "action": {"label": "Récupérer la prime", "route": "objective",
 				"target": id, "earned_id": earned_id}})
 	return rows
 

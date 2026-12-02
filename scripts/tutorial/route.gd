@@ -134,9 +134,7 @@ static func visit(game: Control, step: String, target: String, action: String) -
 			else:
 				game.render(true)
 		"claim":
-			var data := territory(game)
-			var selected: String = game.map.selected_cell if game.view == "territoires" else ""
-			game.map.focus_cell_details(claim_cell(data) if claim_sources(data, selected).is_empty() else selected)
+			game.map.focus_cell_details(_claim_destination(game))
 		"deposit": game.map.focus_cell_details(target)
 		"research":
 			game.research.select_study(RESEARCH)
@@ -164,6 +162,19 @@ static func visit(game: Control, step: String, target: String, action: String) -
 
 static func territory(game: Control) -> Dictionary:
 	return Territory.seat_view(game.territory_map(), game.territory_seat(), false)
+
+
+static func claim_action_label(game: Control) -> String:
+	var cell := _claim_destination(game)
+	if cell.is_empty():
+		return "Chercher un terrain à rattacher"
+	return "Rattacher le %s" % Map.title(cell) if cell == FIRST_CELL else "Rattacher « %s »" % Map.title(cell)
+
+
+static func _claim_destination(game: Control) -> String:
+	var data := territory(game)
+	var selected: String = game.map.selected_cell if game.view == "territoires" else ""
+	return claim_cell(data) if claim_sources(data, selected).is_empty() else selected
 
 
 static func claim_sources(data: Dictionary, id: String) -> Array[String]:

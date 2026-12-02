@@ -32,6 +32,7 @@ func _run() -> void:
 	root.content_scale_size = Vector2i(390, 844)
 	root.size = Vector2i(390, 844)
 	_check_duration()
+	_check_grouped_primes()
 	_check_solo_report()
 	_check_completed_projects_and_shortage()
 	_check_defeat()
@@ -49,6 +50,27 @@ func _run() -> void:
 	if failures == 0:
 		print("OK — durée réelle, chantiers, pénuries, combats, alliée et priorités du bilan d’absence")
 	quit(failures)
+
+
+func _check_grouped_primes() -> void:
+	var objectives := []
+	for id in ["bois", "herbes"]:
+		objectives.append({"earned_id": "1/" + id, "title": "Prime à récupérer",
+			"detail": Daily.CATALOG[id]["label"], "action": {"label": "Voir cette prime",
+				"route": "objective", "target": id, "earned_id": "1/" + id}})
+	var before := {"now": START, "objectives": [objectives[0]]}
+	var after := {"now": RETURN, "objectives": objectives}
+	var single := Report.build(before, after, RETURN - START)
+	_expect(single["recommendation"]["label"] == "Récupérer la prime"
+		and single["recommendation"].get("earned_id") == "1/herbes",
+		"Une prime seule garde son lien précis, même si d’autres étaient déjà disponibles")
+	var multiple := Report.build({"now": START}, after, RETURN - START)
+	_expect(multiple["recommendation"]["label"] == "Récupérer 2 primes"
+		and multiple["recommendation"].get("earned_id") == "1/bois"
+		and _rows(multiple, "objectifs").size() == 2,
+		"Le bilan recommande les deux primes sans perdre les événements ni le lien vers le Conseil")
+	_expect(Report.refresh_saved_links(multiple)["recommendation"] == multiple["recommendation"],
+		"La recommandation groupée se retrouve à la réouverture depuis la Chronique")
 
 
 func _check_goal_reward(in_valley: bool, carried: bool) -> void:
@@ -92,8 +114,8 @@ func _check_goal_reward(in_valley: bool, carried: bool) -> void:
 	var report_rows := _rows(game.resume_report.last_report, "objectifs")
 	var button: Button = game.chronicle.report_view._primary
 	var ready: bool = (game.chronicle.report_view.visible and report_rows.size() == 1
-		and report_rows[0]["title"] == "Une récompense gagnée pendant votre absence est à récupérer."
-		and report_rows[0]["detail"].begins_with("Produisez 200 bois") and button.text == "Voir cette prime")
+		and report_rows[0]["title"] == "Prime à récupérer"
+		and report_rows[0]["detail"].begins_with("Produisez 200 bois") and button.text == "Récupérer la prime")
 	_expect(ready, "P2-04 · Le bilan présente la nouvelle prime et un accès au Conseil · " + label)
 	if ready:
 		button.pressed.emit()

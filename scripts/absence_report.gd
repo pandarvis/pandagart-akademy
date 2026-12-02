@@ -54,10 +54,22 @@ static func build(before: Dictionary, after: Dictionary, elapsed: int, finished:
 
 static func _recommendation(sections: Array) -> Dictionary:
 	for section: Dictionary in sections:
+		if section["id"] == "objectifs":
+			return prime_action(section["rows"])
 		# La consultation d’un chantier achevé ne garantit pas une nouvelle amélioration.
 		if section["id"] != "chantiers":
 			return section["rows"][0]["action"]
 	return _action("cité", "Reprendre la cité")
+
+
+static func prime_action(rows: Array) -> Dictionary:
+	var action: Dictionary = rows[0]["action"].duplicate()
+	action["label"] = "Récupérer la prime" if rows.size() == 1 else "Récupérer %s primes" % rows.size()
+	return action
+
+
+static func prime_heading(count: int) -> String:
+	return "1 prime à récupérer" if count == 1 else "%s primes à récupérer" % count
 
 
 static func refresh_saved_links(report: Dictionary) -> Dictionary:
@@ -71,9 +83,6 @@ static func refresh_saved_links(report: Dictionary) -> Dictionary:
 				"battle":
 					row["detail"] = battle_casualties(row["detail"])
 					row["action"] = _battle_link(row["title"], row["detail"], -1)
-				"objective":
-					if not action["target"].is_empty():
-						action["label"] = "Voir cette prime"
 	current["recommendation"] = _recommendation(current["sections"])
 	return current
 

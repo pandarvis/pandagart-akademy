@@ -468,6 +468,46 @@ func _dismiss_notice() -> void:
 	refresh()
 
 
+func resume_action_label() -> String:
+	var battle := Strategy.battle(game.world)
+	if _awaits_battle_result(battle.get("site", "")):
+		return Text.SEE_RESULT if battle.has("report") else Text.REVIEW
+	var step := step_id()
+	if step.is_empty():
+		return ""
+	var lesson := Route.lesson(game, Text.STEPS[int(state["step"])], state)
+	match step:
+		"upgrade":
+			return "Améliorer la futaie"
+		"assign":
+			return "Libérer un poste à la futaie" if Route.assignment_order(game.world)[0] == "release_worker" \
+				else "Affecter un habitant à la futaie"
+		"claim":
+			return Route.claim_action_label(game)
+		"deposit":
+			return "Affecter un habitant au gisement" if lesson[1] == "Voir le gisement" else lesson[1]
+		"research":
+			return "Lancer la recherche Sylviculture"
+		"recruit":
+			return "Former les gardes"
+		"battle":
+			match lesson[1]:
+				"Voir les unités": return "Former les gardes"
+				"Voir Maëlys": return "Choisir Maëlys comme chef" if Strategy.hero_status(game.world, Route.HERO)["trained"] else "Former Maëlys"
+				"Aller aux Lanternes": return "Engager le combat des Lanternes"
+				_: return "Suivre la préparation du combat"
+		"caravan":
+			return "Envoyer une caravane"
+	return ""
+
+
+func resume_action() -> void:
+	if _awaits_battle_result(Strategy.battle(game.world).get("site", "")):
+		game.expedition.visit_lanterns()
+	else:
+		guide_to_action()
+
+
 func guide_to_action() -> void:
 	var step := step_id()
 	var action: String = Route.lesson(game, Text.STEPS[int(state["step"])], state)[1] if step == "battle" else ""

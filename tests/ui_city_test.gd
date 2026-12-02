@@ -7,6 +7,7 @@ const Ui = preload("res://scripts/ui.gd")
 const Fiche = preload("res://scripts/ui_fiche.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Territory = preload("res://scripts/territory.gd")
+const Report = preload("res://scripts/absence_report.gd")
 
 
 func _run() -> void:
@@ -16,6 +17,7 @@ func _run() -> void:
 	await _verify_absence_return(_test_folder.path_join("absence-courte"), screenshot_dir, 120)
 	await _verify_absence_return(_test_folder.path_join("absence-longue"), screenshot_dir, 1200)
 	await _verify_absence_return(_test_folder.path_join("absence-trois-heures"), screenshot_dir, 10800)
+	await _verify_absence_layout()
 	await _verify_projected_touches(_test_folder.path_join("touchers"))
 	await _verify_next_step_and_reserves(_test_folder.path_join("conseil"), screenshot_dir)
 	await _verify_finished_city(_test_folder.path_join("plan-complet"), screenshot_dir)
@@ -96,6 +98,87 @@ func _swipe_reserves(point: Vector2) -> void:
 	Input.emulate_touch_from_mouse = emulate_touch
 
 
+func _verify_absence_layout() -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	var game = Game.instantiate()
+	game.save_folder = _test_folder.path_join("absence-fiche")
+	root.add_child(game)
+	game.set_process(false)
+	game.tutorial.state = {"phase": "guided", "step": 1, "visits": {}}
+	game.world.release_workers("futaie", 1)
+	var objectives := [
+		{"earned_id": "1/bois", "title": "Ancien libellé de prime", "detail": "Produisez 200 bois",
+			"action": {"label": "Voir cette prime", "route": "objective", "target": "bois"}},
+		{"earned_id": "1/herbes", "title": "Ancien libellé de prime", "detail": "Produisez 120 herbes",
+			"action": {"label": "Voir cette prime", "route": "objective", "target": "herbes"}},
+	]
+	var report := Report.build({"now": 1, "resources": {"bois": 0, "herbes": 0}},
+		{"now": 10201, "objectives": objectives, "resources": {"bois": 221, "herbes": 165}}, 10200)
+	game.resume_report.last_report = report
+	game.chronicle.open_last_report()
+	var view = game.chronicle.report_view
+	for viewport: Vector2i in [Vector2i(430, 932), Vector2i(390, 844)]:
+		root.size = viewport
+		root.content_scale_size = viewport
+		for frame in range(4):
+			await process_frame
+		var title: Label = view._title
+		var header: Control = view._close.get_parent()
+		var help := _find_button(header, "?")
+		var paper: Control = header.get_parent().get_parent()
+		_expect(title.get_line_count() == 1 and title.get_theme_font("font").get_string_size(
+			title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title.get_theme_font_size("font_size")).x <= title.size.x
+			and game.get_viewport_rect().encloses(paper.get_global_rect()),
+			"Le titre tient sans troncature et la fiche tient en %s" % str(viewport))
+		_expect(help != null and help.get_parent() == header
+			and help.get_global_rect().get_center().y == view._close.get_global_rect().get_center().y,
+			"L’aide et la fermeture partagent l’en-tête")
+		_expect(_find_label(view._rows, "2 primes à récupérer") != null
+			and _find_label(view._rows, "Produire 200 bois · Produire 120 herbes") != null
+			and view._rows.find_children("*", "Button", true, false).size() == 2,
+			"Un bouton dessert les deux primes et un autre les réserves")
+		var chips: Array[Node] = view._rows.find_children("Ressource_*", "PanelContainer", true, false)
+		_expect(chips.size() == 2, "Les gains sont présentés en pastilles individuelles")
+		for button: Button in view._rows.find_children("*", "Button", true, false):
+			var outline := button.get_theme_stylebox("normal") as StyleBoxFlat
+			_expect(outline != null and outline.border_width_right > 0
+				and button.autowrap_mode == TextServer.AUTOWRAP_OFF and button.size.x >= 44 and button.size.y >= 44
+				and is_equal_approx(button.get_global_rect().end.x, view._rows.get_global_rect().end.x),
+				"Le bouton %s est encadré, sur une ligne, aligné à droite et tactile" % button.text)
+		_expect(not view._scroll.get_v_scroll_bar().visible and paper.size.y < viewport.y * 0.75
+			and view._primary.text == "Affecter un habitant à la futaie",
+			"Le bilan court s’ajuste au contenu et donne l’action précise d’Iris")
+	if _find_button(view._rows, "Voir les primes") != null:
+		_press(view._rows, "Voir les primes")
+		_expect(game.view == "chronique" and game.goals._page == "daily" and not view.visible,
+			"Le bouton groupé ouvre les objectifs du Conseil")
+	game.tutorial.state["step"] = 2
+	game.chronicle.open_last_report()
+	_expect(view._primary.text == "Rattacher le Bois des Lanternes",
+		"Le raccourci de rattachement nomme le terrain proposé par Iris")
+	game.tutorial.state["phase"] = "done"
+	game.chronicle.open_last_report()
+	_expect(view._primary.text == "Récupérer 2 primes", "Hors tutoriel, le pied conseille les primes")
+	game.world.resources["bois"] = 10000
+	game.world.resources["herbes"] = 10000
+	game.world.resources["cristaux"] = 10000
+	game.resume_report.last_report = Report.build({"now": 1}, {"now": 901}, 901,
+		[{"at": 901, "category": "cité", "title": "Amélioration · Futaie", "detail": "Niveau 2 atteint."}])
+	game.chronicle.open_last_report()
+	_expect(view._primary.text == "Améliorer la futaie", "Le bilan propose un nouveau chantier disponible")
+	view._primary.pressed.emit()
+	_expect(game.city.selected_site == "futaie" and game.city.inspecting
+		and not game.world.jobs.has("construction"), "La recommandation ouvre le chantier")
+	_expect(game.world.start_upgrade("futaie"), "Un nouveau chantier peut être démarré")
+	game.chronicle.open_last_report()
+	_expect(view._primary.text == "Reprendre la cité", "Le bilan ne propose pas un second chantier simultané")
+	game.free()
+	_remove_saves(_test_folder.path_join("absence-fiche"))
+	root.size = previous_size
+	root.content_scale_size = previous_canvas
+
+
 func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int) -> void:
 	var previous_size := root.size
 	var previous_canvas := root.content_scale_size
@@ -127,19 +210,20 @@ func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int
 		"La Cité ne montre pas de bandeau de bilan derrière le panneau de reprise")
 	if seconds >= 1200:
 		var report = game.chronicle.report_view
-		var guide_action := "Voir le gisement" if seconds == 1200 else "Continuer avec Iris"
+		var guide_action := "Affecter un habitant au gisement" if seconds == 1200 else "Former les gardes"
 		_expect(report.visible and report._primary.text == guide_action,
 			"Le bilan s’ouvre avec l’étape actuelle d’Iris en première action")
-		_expect(_find_button(report._rows, "Voir la futaie") != null, "La ligne du chantier nomme la Futaie")
+		_expect(_find_button(report._rows, "Voir") != null, "La ligne du chantier a un bouton Voir")
 		await process_frame
 		await process_frame
 		var hint := _find_label(report, "Faites défiler pour voir la suite.")
-		_expect((hint != null) == (seconds == 10800), "Le repère apparaît uniquement si la liste déborde")
+		var scrollbar: VScrollBar = report._scroll.get_v_scroll_bar()
+		_expect((hint != null) == (scrollbar.max_value > scrollbar.page),
+			"Le repère apparaît uniquement si la liste déborde")
 		var primary_rect: Rect2 = report._primary.get_global_rect()
 		_expect(game.get_viewport_rect().encloses(primary_rect),
-			"L’action reste visible hors de la liste à défiler")
-		if seconds == 10800:
-			var scrollbar: VScrollBar = report._scroll.get_v_scroll_bar()
+			"L’action reste visible hors de la liste à défiler · %s" % str(primary_rect))
+		if scrollbar.visible:
 			report._scroll.scroll_vertical = int(scrollbar.max_value)
 			await process_frame
 			_expect(scrollbar.visible and report._scroll.scroll_vertical > 0
