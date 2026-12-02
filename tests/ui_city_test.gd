@@ -9,11 +9,12 @@ const Ui = preload("res://scripts/ui.gd")
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
 	await _verify_city(screenshot_dir)
+	await _verify_projected_touches(_test_folder.path_join("touchers"))
 	await _verify_next_step_and_reserves(_test_folder.path_join("conseil"), screenshot_dir)
 	await _verify_finished_city(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_refused_order(_test_folder.path_join("refus"))
-	_finish("ui_city", ["plan-complet", "refus", "conseil"])
+	_finish("ui_city", ["plan-complet", "refus", "conseil", "touchers"])
 
 
 func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> void:
@@ -147,8 +148,9 @@ func _verify_city_palettes(folder: String, screenshot_dir: String) -> void:
 				game.world.lots[lot] = game.CityDemo.BUILDING_PLAN[lot]
 				game.world.lot_levels[lot] = 1
 		game.render(true)
-		if not screenshot_dir.is_empty() and level > 1:
-			await create_timer(1.02).timeout
+		var transition: Tween = game.city.stage._palette_transition
+		if transition != null and transition.is_running():
+			await transition.finished
 		var current_mist: float = game.city.stage._fog_material.get_shader_parameter("density")
 		var current_ground: Color = game.city.stage._ground_material.get_shader_parameter("soil_color")
 		_expect(current_mist < previous_mist and current_ground != previous_ground,
@@ -166,19 +168,84 @@ func _tap_model(game: Control, id: String, detail := Vector3.ZERO) -> void:
 
 
 func _tap_world_point(game: Control, core: Vector3) -> void:
-	var stage = game.city.stage
-	var local_pos: Vector2 = stage.camera.unproject_position(core) * stage.size / Vector2(stage._viewport.size)
-	var press_at: Vector2 = stage.get_global_transform_with_canvas() * local_pos
+	var press_at := _project_world_point(game, core)
 	_send_mouse_button(press_at, true)
 	_send_mouse_button(press_at, false)
+
+
+func _project_world_point(game: Control, core: Vector3) -> Vector2:
+	var stage = game.city.stage
+	var local_pos: Vector2 = stage.camera.unproject_position(core) * stage.size / Vector2(stage._viewport.size)
+	return stage.get_global_transform_with_canvas() * local_pos
+
+
+func _verify_projected_touches(folder: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	_press(game, "Jouer sans le guide")
+	var portrait := Vector2i(390, 844)
+	for scale_factor: int in [1, 3]:
+		var window_size := portrait * scale_factor
+		root.content_scale_size = previous_canvas if scale_factor == 1 else portrait
+		root.size = window_size
+		if scale_factor == 3:
+			# Insets de la zone sûre iPhone, en points logiques.
+			game.offset_top = 59
+			game.offset_bottom = -34
+			game.clip_contents = true
+		await process_frame
+		await process_frame
+		_expect(root.size == window_size, "La fenêtre de test mesure %s" % window_size)
+		if scale_factor == 3:
+			_expect(root.get_final_transform().get_scale().is_equal_approx(Vector2(3, 3)),
+				"Le format iPhone utilise trois pixels par point")
+		var stage = game.city.stage
+		var points := {
+			"serre": stage.SITES["serre"]["position"] + Vector3.UP * 0.735,
+			"academie": stage.SITES["academie"]["position"] + Vector3(1.34, 3.80, -0.78),
+			"atelier": stage.SITES["atelier"]["position"] + Vector3(0.61, 1.34, 0.56),
+			"futaie": stage.SITES["futaie"]["position"] + Vector3.UP * 0.76,
+			"comptoir": stage.Architecture.TRADER_POSITION + Vector3.UP * 1.31,
+		}
+		for id: String in points:
+			if id == "academie":
+				# La tourelle doit être dégagée du bouton de conseil en haut de la carte.
+				stage.set_camera_view(stage.SITES[id]["position"] + Vector3(0, 0, -0.5), stage.DEFAULT_ZOOM)
+			elif id in ["serre", "futaie"]:
+				stage.focus_site(id)
+			else:
+				stage.reset_camera()
+			if id == "comptoir":
+				stage.market_selected.connect(func() -> void:
+					_expect(root.is_input_handled(), "Le relâchement est consommé avant de quitter la carte"), CONNECT_ONE_SHOT)
+			_touch_at(_project_world_point(game, points[id]))
+			var expected_title: String = "Marché" if id == "comptoir" else World.BUILDINGS[id]["name"]
+			var selected: bool = game.view == "marché" if id == "comptoir" else game.city.selected_site == id and game.city.inspecting
+			_expect(selected and game.shell.sheet.visible and game.shell.sheet_title.text == expected_title,
+				"Le toucher ouvre la fiche %s en %s (sélection %s, titre %s)" % [id, window_size, game.city.selected_site, game.shell.sheet_title.text])
+			if game.shell.sheet.visible:
+				await process_frame
+				await process_frame
+				_touch_button(game.shell.sheet_close)
+				_expect(not game.shell.sheet.visible, "Fermer répond au toucher après %s en %s" % [id, window_size])
+				if game.shell.sheet.visible:
+					game.dismiss_details()
+				await process_frame
+	game.free()
+	root.content_scale_size = previous_canvas
+	root.size = previous_size
 
 
 func _cancel_touch(game: Control) -> void:
 	var stage = game.city.stage
 	var site: Dictionary = stage.SITES["atelier"]
 	var core: Vector3 = site["position"] + Vector3.UP * site["size"] * 0.49
-	var local_pos: Vector2 = stage.camera.unproject_position(core) * stage.size / Vector2(stage._viewport.size)
-	var point: Vector2 = stage.get_global_transform_with_canvas() * local_pos
+	var point := _project_world_point(game, core)
 	var touch := InputEventScreenTouch.new()
 	touch.position = point
 	touch.pressed = true
