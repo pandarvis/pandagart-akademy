@@ -16,6 +16,8 @@ var _hero_gallery: HeroGallery
 var _hero_page := ""
 var _choosing_hero := false
 var _requested_hero := ""
+var _editing_artifact := false
+var _artifact_choice := ""
 
 
 func refresh() -> void:
@@ -35,10 +37,13 @@ func add_hero_choice(parent: Container, caption: String, choosing: bool) -> void
 	var words := Ui.stack(4)
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(words)
-	words.add_child(Ui.label(hero.get("name", "Héros à former"), 24, Ui.TEXT, true, true))
+	var paper: bool = context.shell.on_paper and context.shell.options.is_ancestor_of(row)
+	var title: String = hero.get("name", "Héros à former")
+	words.add_child(Fiche.words(title, "section") if paper else Ui.label(title, 24, Ui.TEXT, true, true))
 	if not choosing and not id.is_empty():
-		words.add_child(Ui.label(Strategy.hero_status(game_world, id)["message"], 14, Ui.MOSS, false, true))
-	var open := Ui.button(caption)
+		var message: String = Strategy.hero_status(game_world, id)["message"]
+		words.add_child(Fiche.words(message, "caption", Fiche.GREEN) if paper else Ui.label(message, 14, Ui.MOSS, false, true))
+	var open := Fiche.button(caption) if paper else Ui.button(caption)
 	open.pressed.connect(_open_hero_gallery.bind(choosing))
 	words.add_child(open)
 
@@ -52,21 +57,28 @@ func _open_hero_gallery(choosing: bool) -> void:
 		_hero_gallery.back_requested.connect(_back_from_heroes)
 	_choosing_hero = choosing
 	_hero_page = ""
+	_editing_artifact = false
 	context._feedback = ""
 	context.render(true)
 
 
 func _open_hero_detail(id: String) -> void:
 	_hero_page = id
+	_editing_artifact = false
 	context._feedback = ""
 	context.render(true)
 
 
 func _back_from_heroes() -> void:
-	if _hero_page.is_empty():
+	if _editing_artifact:
+		_editing_artifact = false
+		context._feedback = ""
+		context.render(true)
+	elif _hero_page.is_empty():
 		close_hero_gallery()
 	else:
 		_hero_page = ""
+	_editing_artifact = false
 	context._feedback = ""
 	context.render(true)
 
@@ -100,7 +112,10 @@ func refresh_hero_gallery() -> void:
 	context.shell.sheet.surface.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	var footer := _hero_gallery.display(_hero_page, selected, _choosing_hero, show_hero_equipment, _familiar_for)
 	if not _hero_page.is_empty():
-		_hero_actions(footer, _hero_page)
+		if _editing_artifact:
+			_artifact_action(footer, _hero_page)
+		else:
+			_hero_actions(footer, _hero_page)
 
 
 func _familiar_for(id: String) -> Control:
@@ -110,7 +125,7 @@ func _familiar_for(id: String) -> Control:
 	var picture := Familiar.new()
 	picture.setup(id)
 	companion.add_child(picture)
-	var caption := Ui.label(Familiar.NAMES[id], 16, Ui.GOLD, false, true)
+	var caption := Fiche.words(Familiar.NAMES[id], "caption", Fiche.GREEN)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	companion.add_child(caption)
 	return companion
@@ -118,35 +133,44 @@ func _familiar_for(id: String) -> Control:
 
 func _hero_actions(footer: VBoxContainer, id: String) -> void:
 	if not Strategy.HEROES.has(id):
-		footer.add_child(Ui.label("Réservé aux Royaumes humains", 16, Ui.MUTED, false, true))
+		footer.add_child(Fiche.words("Réservé aux Royaumes humains", "caption", Fiche.SECONDARY))
 		return
 	if not context._feedback.is_empty():
-		footer.add_child(Ui.label(context._feedback, 15, Ui.ALERT if context._order_failed else Ui.MOSS, false, true))
+		footer.add_child(Fiche.words(context._feedback, "caption", Fiche.RED if context._order_failed else Fiche.GREEN))
 	var state := Strategy.hero_status(game_world, id)
 	var spec: Dictionary = Strategy.HEROES[id]
 	var first_name := String(spec["name"]).get_slice(" ", 0)
 	if state["selected"]:
-		footer.add_child(Ui.label(state["message"], 16, Ui.MOSS, false, true))
+		footer.add_child(Fiche.words(state["message"], "body", Fiche.GREEN))
 		if _choosing_hero:
-			var keep := Ui.button("Garder " + first_name, true)
+			var keep := Fiche.button("Garder " + first_name, true)
+			keep.size_flags_horizontal = Control.SIZE_SHRINK_END
 			footer.add_child(keep)
 			keep.pressed.connect(func() -> void:
 				close_hero_gallery()
 				context.render(true))
 	elif state["trained"]:
-		var deploy := Ui.button("Choisir " + first_name, true)
-		deploy.disabled = not state["can_select"] or not _requested_hero.is_empty()
+		var order := ["select_hero", id]
+		var deploy := Fiche.button("Choisir " + first_name, true)
+		deploy.size_flags_horizontal = Control.SIZE_SHRINK_END
+		deploy.set_meta("guide_order", order)
+		var reason: String = context.shell.action_reason(order, func() -> String:
+			return "" if state["can_select"] else state["message"])
+		Fiche.availability(deploy, reason)
+		if reason == "Envoi en cours":
+			deploy.text = reason
+			deploy.accessibility_name = reason
 		footer.add_child(deploy)
+		if not reason.is_empty() and reason != "Envoi en cours":
+			footer.add_child(Fiche.words(reason, "caption", Fiche.RED))
 		deploy.pressed.connect(func() -> void:
 			if _choosing_hero:
 				_requested_hero = id
-			context.submit_order(["select_hero", id]))
-		if not state["can_select"]:
-			footer.add_child(Ui.label(state["message"], 14, Ui.MUTED, false, true))
+			context.submit_order(order))
 	elif state["training"]:
-		context.shell.countdown(footer, "Formation", state["due_at"])
+		context.workshop_controls.training_progress(footer, "Formation en cours", "hero", id)
 	else:
-		context.shell.priced_action(footer, "Former " + first_name, spec["cost"], state["seconds"],
+		context.shell.folio_action(_hero_gallery.body(), footer, "Former " + first_name, spec["cost"], state["seconds"],
 			["train_hero", id], _hero_blocker.bind(id), "La formation du héros commence.")
 
 
@@ -156,28 +180,43 @@ func _hero_blocker(id: String) -> String:
 
 
 func show_hero_equipment(parent: VBoxContainer, hero: String) -> void:
-	var world: World = game_world
-	var current := Strategy.hero_artifact(world, hero)
+	var current := Strategy.hero_artifact(game_world, hero)
 	if Relics.ARTIFACTS.has(current):
-		var card = context.workshop_controls.card(parent, "ArtefactPorte", Relics.ARTIFACTS[current]["name"])
-		_artifact_comparison(card, hero, "", current)
-		context.workshop_controls.action(card, "Retirer l’artefact", ["equip_artifact", hero, ""],
-			Strategy.artifact_blocker.bind(world, hero, ""))
+		parent.add_child(Fiche.fact("Artefact porté", Relics.ARTIFACTS[current]["name"]))
+		_artifact_comparison(parent, hero, "", current)
 	else:
-		parent.add_child(Ui.label("Aucun artefact porté", 18))
-	var forged := world.forged_items()
-	var alternatives := false
-	for id: String in Relics.ARTIFACTS:
-		var spec: Dictionary = Relics.ARTIFACTS[id]
-		if id == current or id not in forged or not Relics.fits_hero(spec, hero):
-			continue
-		alternatives = true
-		var card = context.workshop_controls.card(parent, "Artefact_" + id, spec["name"])
-		_artifact_comparison(card, hero, current, id)
-		context.workshop_controls.action(card, "Équiper " + String(spec["name"]), ["equip_artifact", hero, id],
-			Strategy.artifact_blocker.bind(world, hero, id))
-	if current.is_empty() and not alternatives:
-		parent.add_child(Ui.label("Aucun artefact compatible dans la réserve.", 16, Ui.MUTED, false, true))
+		parent.add_child(Fiche.words("Aucun artefact porté"))
+	var available := PackedStringArray()
+	for id: String in game_world.forged_items():
+		if Relics.ARTIFACTS.has(id) and Relics.fits_hero(Relics.ARTIFACTS[id], hero):
+			available.append(id)
+	for id: String in available:
+		var caption: String = Relics.ARTIFACTS[id]["name"]
+		if id == current:
+			caption += " · Porté"
+		context.workshop_controls.choice(parent, "Artefact_" + id, caption, _editing_artifact and id == _artifact_choice,
+			_select_artifact.bind(id))
+	if available.is_empty():
+		parent.add_child(Fiche.words("Aucun artefact compatible dans la réserve.", "caption", Fiche.SECONDARY))
+	elif _editing_artifact and _artifact_choice != current:
+		_artifact_comparison(parent, hero, current, _artifact_choice)
+
+
+func _select_artifact(id: String) -> void:
+	_editing_artifact = true
+	_artifact_choice = id
+	context._feedback = ""
+	context.render(true)
+
+
+func _artifact_action(footer: VBoxContainer, hero: String) -> void:
+	if not context._feedback.is_empty():
+		footer.add_child(Fiche.words(context._feedback, "caption", Fiche.RED if context._order_failed else Fiche.GREEN))
+	var current := Strategy.hero_artifact(game_world, hero)
+	var target := "" if _artifact_choice == current else _artifact_choice
+	var verb: String = "Retirer l’artefact" if target.is_empty() else "Équiper " + Relics.ARTIFACTS[target]["name"]
+	context.workshop_controls.action(_hero_gallery.body(), verb, ["equip_artifact", hero, target],
+		Strategy.artifact_blocker.bind(game_world, hero, target), {}, 0, footer)
 
 
 func _artifact_comparison(parent: VBoxContainer, hero: String, from: String, to: String) -> void:
@@ -186,8 +225,8 @@ func _artifact_comparison(parent: VBoxContainer, hero: String, from: String, to:
 		"weapons": context["weapons"]})
 	var next := Loadout.context_for([], [to], {}, {"hero": hero, "technologies": context["technologies"],
 		"weapons": context["weapons"]})
-	parent.add_child(Ui.label("Par combattant · %s" % ("sans → avec" if from.is_empty() else "actuel → après"),
-		14, Ui.MUTED, false, true))
+	parent.add_child(Fiche.words("Par combattant · %s" % ("sans → avec" if from.is_empty() else "actuel → après"),
+		"caption", Fiche.SECONDARY))
 	var changed := false
 	for unit: String in Catalog.UNITS:
 		var before := Stats.effective_unit(unit, prior)
@@ -198,7 +237,7 @@ func _artifact_comparison(parent: VBoxContainer, hero: String, from: String, to:
 				values.append("%s %s → %s" % [BONUSES[key], Format.decimal(before[key]), Format.decimal(after[key])])
 		if not values.is_empty():
 			changed = true
-			parent.add_child(Ui.label(Catalog.UNITS[unit]["name"], 15, Ui.MOSS, false, true))
-			parent.add_child(Ui.label(" · ".join(values), 15, Ui.TEXT, false, true))
+			parent.add_child(Fiche.words(Catalog.UNITS[unit]["name"], "caption", Fiche.GREEN))
+			parent.add_child(Fiche.words(" · ".join(values)))
 	if not changed:
-		parent.add_child(Ui.label("Mêmes statistiques.", 15, Ui.MUTED))
+		parent.add_child(Fiche.words("Mêmes statistiques.", "caption", Fiche.SECONDARY))

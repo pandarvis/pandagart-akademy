@@ -593,8 +593,9 @@ func render(keep_scroll: bool) -> void:
 	var composing := view == "territoires" and caravan.opened and _resource_open.is_empty()
 	var composing_war := not campaigns.order_action.is_empty() and _resource_open.is_empty()
 	var workshop := city.workshop_open()
-	shell.sheet_title.add_theme_font_size_override("font_size", 30 if composing or composing_war else 34)
-	shell.sheet_close.text = "Retour" if _resource_open.is_empty() and (composing_war or campaigns.opened or workshop) else "Fermer"
+	var paper := _resource_open == "population" or (_resource_open.is_empty() and view == "cité" and not composing_war and not campaigns.opened)
+	var back := _resource_open.is_empty() and (composing_war or campaigns.opened or workshop or population.can_return_from_deposit())
+	shell.prepare_sheet(paper, back, composing or composing_war)
 	var settlement_id := ""
 	if view == "territoires" and not composing and not composing_war and not map.cell_only and not valley_screen.opened and _resource_open.is_empty():
 		if territory_map()["cities"].has(map.selected_cell):
@@ -610,7 +611,7 @@ func render(keep_scroll: bool) -> void:
 		if shell.options != null:
 			shell.scroll.remove_child(shell.options)
 			shell.options.queue_free()
-		shell.options = Ui.stack(7)
+		shell.options = Ui.stack(8 if paper else 7)
 		shell.options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		shell.scroll.add_child(shell.options)
 		if _resource_open == "population":
@@ -632,14 +633,13 @@ func render(keep_scroll: bool) -> void:
 		var battle_sheet := view == "expéditions" and _resource_open.is_empty() and not campaigns.opened and battle.has_battle()
 		if battle_sheet or composing_war or campaigns.opened or workshop:
 			room = 520.0
-		if _resource_open == "population":
-			room = 510.0
-		room = minf(room, size.y * 0.63)
+		if paper:
+			room = city.sheet_height() if _resource_open.is_empty() else 590.0
 		shell.sheet_ceiling = room
 		shell.scroll.custom_minimum_size.y = minf(room, 156.0) if view == "cité" else room
-		if battle_sheet and Strategy.battle_active(world):
+		if paper or (battle_sheet and Strategy.battle_active(world)):
 			shell.options.minimum_size_changed.connect(shell.queue_sheet_fit)
-		shell.queue_sheet_fit(old_scroll)
+		shell.queue_sheet_fit(population.take_scroll(old_scroll) if _resource_open == "population" else old_scroll)
 		var context := shell.detail_key()
 		if had_sheet and context != shell.sheet_context:
 			Ui.Motion.reveal_detail(shell.options)

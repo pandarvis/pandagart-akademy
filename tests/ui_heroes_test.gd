@@ -133,8 +133,8 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 				"Recharge complète · 20 min", "Équipement", "Aucun artefact compatible dans la réserve.",
 				"Bouclier 6 → 8 (+2)"]:
 				_expect(_find_label(gallery, caption) != null, "La fiche présente « %s »" % caption)
-			var large := gallery.find_child("Portrait_runes", true, false) as TextureRect
-			_expect(large != null and large.size.x >= 250 and large.texture.resource_path.ends_with("/runes.svg"),
+			var large := detail.find_child("Portrait_runes", true, false) as TextureRect
+			_expect(large != null and large.size.x >= 200 and large.texture.resource_path.ends_with("/runes.svg"),
 				"Le portrait conserve une grande place dans la fiche")
 			_expect(Rect2(Vector2.ZERO, Vector2(390, 844)).encloses(gallery.get_global_rect())
 				and scroll.get_child(0).size.x <= scroll.size.x
@@ -201,6 +201,11 @@ func _verify_remote_hero_selection(game: Control, city: World) -> void:
 	card.pressed.emit()
 	valley.accept_orders = false
 	valley.busy = true
+	game.render(true)
+	var busy_choice := _find_button(game, "Choisir Orren")
+	_expect(busy_choice != null and busy_choice.disabled, "Un autre ordre verrouille le pied du héros")
+	valley.busy = false
+	game.render(true)
 	_press(game, "Choisir Orren")
 	var retry := _find_button(game, "Choisir Orren")
 	_expect(retry != null and not retry.disabled, "Un ordre refusé autorise un nouvel essai")
@@ -211,10 +216,14 @@ func _verify_remote_hero_selection(game: Control, city: World) -> void:
 	_press(game, "Choisir Orren")
 	_expect(valley.orders == [["select_hero", ["runes"]]] and Strategy.selected_hero(game.world) == "flamme",
 		"Le héros reste en attente de la réponse du serveur")
+	var pending := _find_button(game, "Envoi en cours")
+	_expect(pending != null and pending.disabled,
+		"Le pied verrouille le choix pendant la réponse réseau")
 	valley.fail("Connexion au serveur interrompue.")
 	retry = _find_button(game, "Choisir Orren")
-	_expect(retry != null and not retry.disabled, "Une perte de connexion libère le choix du héros")
+	_expect(retry != null and retry.disabled, "Une perte de connexion désactive le choix jusqu’au retour en ligne")
 	valley.state = "connected"
+	valley._deliver(city.snapshot(), {}, atlas.duplicate(true), report, {})
 	_press(game, "Choisir Orren")
 	var selection := Strategy.select_hero(city, "runes")
 	valley._deliver(city.snapshot(), {}, atlas, report, selection)

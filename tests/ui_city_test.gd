@@ -4,6 +4,7 @@ const Game = preload("res://main.tscn")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Ui = preload("res://scripts/ui.gd")
+const Fiche = preload("res://scripts/ui_fiche.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Territory = preload("res://scripts/territory.gd")
 
@@ -154,7 +155,7 @@ func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int
 			for caption: Label in game.shell.options.find_children("*", "Label", true, false):
 				if caption.text.begins_with("+145,6 bois/h"):
 					city_rate_found = true
-			var upgrade := _find_button(game.shell.options, "Améliorer")
+			var upgrade := _find_button(game.shell.footer, "Améliorer")
 			_press(game, "Bois")
 			_expect(upgrade != null and upgrade.disabled and city_rate_found
 				and _find_label(game.shell._reserve_panel, "+145,6/h") != null,
@@ -225,12 +226,12 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 	game.shell.priced_action(game.shell.options, "Payer le devis", {"fer": 45, "ambre_de_lisiere": 1}, 0, [],
 		func() -> String: return "", "")
 	game.shell.refresh_live()
-	var iron := _find_label(game.shell.options, "Fer : 5 / 45")
-	var essence := _find_label(game.shell.options, "Ambre de lisière : 0,125 / 1")
-	_expect(iron != null and essence != null and iron.get_theme_color("font_color") == Ui.ALERT
-		and essence.get_theme_color("font_color") == Ui.ALERT,
+	var iron := _find_label(game.shell.options, "5 / 45")
+	var essence := _find_label(game.shell.options, "0,125 / 1")
+	_expect(iron != null and essence != null and iron.get_theme_color("font_color") == Fiche.RED
+		and essence.get_theme_color("font_color") == Fiche.RED,
 		"Le devis affiche les ressources rares et signale les quantités hors budget")
-	_expect(_find_label(game.shell.options, "Il manque 40 fer · 0,875 ambre de lisière") != null,
+	_expect(_find_label(game.shell.footer, "Il manque 40 fer · 0,875 ambre de lisière") != null,
 		"Le devis calcule le manque, même pour une fraction d’essence")
 	_expect(Format.signed(145.553) == "+145,6" and Format.signed(-0.006) == "−0,006"
 		and Format.duration(45) == "45 s", "Les débits et les durées gardent une précision lisible")
@@ -584,8 +585,8 @@ func _verify_city(screenshot_dir: String) -> void:
 	await _capture(screenshot_dir, "mobile-futaie")
 	if screenshot_dir != "":
 		var viewport_height: float = game.get_viewport_rect().size.y
-		_expect(game.shell.sheet.size.y / viewport_height < 245.0 / 844.0,
-			"Le panneau d’un bâtiment simple laisse la carte dégagée")
+		_expect(game.shell.sheet.size.y / viewport_height <= 450.0 / 932.0 + 0.01,
+			"Le feuillet d’un bâtiment simple respecte son plafond de hauteur")
 	_press(game, "Améliorer")
 	_expect(game.world.jobs.has("construction"), "Le bouton de chantier débite et lance le chantier")
 	_press(game, "Fermer")
@@ -602,6 +603,7 @@ func _verify_city(screenshot_dir: String) -> void:
 	game.city.stage.reset_camera()
 	_press_site(game, "academie")
 	_expect(game.city.selected_site == "academie", "Choisir l’académie sur la carte ouvre ses actions")
-	_press(game, "Former un mage")
+	_press(game.shell.options, "Former un mage")
+	_press(game.shell.footer, "Former un mage")
 	_expect(game.world.jobs.has("formation"), "La formation est accessible depuis la cité")
 	game.free()

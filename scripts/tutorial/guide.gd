@@ -198,7 +198,7 @@ func refresh() -> void:
 	current_topic = Route.topic(game)
 	var host := normal_host
 	if game.heroes._hero_gallery != null:
-		host = game.heroes._hero_gallery._title.get_parent().get_parent()
+		host = game.heroes._hero_gallery.help_row.get_parent()
 	elif game.settlement.is_open():
 		host = game.settlement._settlement_kind.get_parent().get_parent()
 	if shelf.get_parent() != host:
@@ -318,11 +318,11 @@ func _place_help() -> void:
 	var header: Container = shelf
 	if not card.visible:
 		if game.heroes._hero_gallery != null:
-			header = game.heroes._hero_gallery._title.get_parent()
+			header = game.heroes._hero_gallery.help_row
 		elif game.settlement.is_open():
 			header = game.settlement._settlement_kind.get_parent()
-		elif game.shell.sheet.visible:
-			header = game.shell.sheet_title.get_parent()
+		elif game.shell.sheet.visible and (not game.shell.on_paper or help_button.text != "Iris"):
+			header = game.shell.help_host()
 	if help_button.get_parent() != header:
 		help_button.reparent(header, false)
 	shelf.visible = card.visible or header == shelf

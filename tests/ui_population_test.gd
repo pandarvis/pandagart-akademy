@@ -3,7 +3,7 @@ extends "res://tests/support/ui_test.gd"
 const Game = preload("res://main.tscn")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
-const Ui = preload("res://scripts/ui.gd")
+const Fiche = preload("res://scripts/ui_fiche.gd")
 const Territory = preload("res://scripts/territory.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
 
@@ -37,7 +37,7 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	for caption in ["12 habitants", "18 places de logement", "8 habitants libres", "Réserves : 2,0 h", "Gisements"]:
 		_expect(_find_label(game, caption) != null, "La fiche Population affiche « %s »" % caption)
 	var deficit := _find_label(game, "−12 vivres/h")
-	_expect(deficit != null and deficit.get_theme_color("font_color") == Ui.ALERT, "Le déficit horaire est en alerte")
+	_expect(deficit != null and deficit.get_theme_color("font_color") == Fiche.RED, "Le déficit horaire est en alerte")
 	_expect(_find_label(game, "Sans vivres, des habitants partent toutes les 6 h.") != null,
 		"La fiche prévient des départs après épuisement des réserves")
 	await _capture(screenshot_dir, "mobile-population")
@@ -80,7 +80,7 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 		"Les postes et les deux productions de la serre changent immédiatement")
 	_press_worker(game, "Ajouter_serre")
 	var surplus := _find_label(game, "+6 vivres/h")
-	_expect(surplus != null and surplus.get_theme_color("font_color") == Ui.MOSS and _find_label(game, "Réserves : 2,0 h") == null,
+	_expect(surplus != null and surplus.get_theme_color("font_color") == Fiche.GREEN and _find_label(game, "Réserves : 2,0 h") == null,
 		"Un excédent apparaît en vert et masque l’autonomie")
 	var full := game.shell.options.find_child("Ajouter_serre", true, false) as Button
 	_expect(game.world.worker_assignments().get("serre", 0) == 2 and _find_label(game, "Tous les postes sont occupés.") != null,
@@ -155,7 +155,7 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 	await _select_hex(game, "1:0", screenshot_dir)
 	_expect(_find_label(game, "Bois") != null and _find_label(game, "Richesse · 13 par habitant et par heure") != null,
 		"La fiche indique la ressource et la richesse du gisement")
-	_expect(_find_label(game, "0 habitants · 0/h · 4 postes libres") != null
+	_expect(_find_label(game, "0 / 4 postes") != null
 		and _find_label(game, "Sans habitant affecté, ce gisement ne produit rien.") != null,
 		"La scierie offre quatre postes et ne produit rien sans hommes")
 	await process_frame
@@ -165,7 +165,7 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 	var free_before: int = game.world.free_workers()
 	_press_worker(game, "Ajouter_1_0")
 	_expect(game.world.worker_assignments().get("1:0", 0) == 1 and game.world.free_workers() == free_before - 1
-		and _find_label(game, "1 habitant · 13/h · 3 postes libres") != null
+		and _find_label(game, "1 / 4 postes") != null and _find_label(game, "13 bois/h") != null
 		and _find_label(game, "%s habitants libres" % (free_before - 1)) != null,
 		"L’affectation depuis la carte actualise les postes, la production et les habitants libres")
 	await process_frame
@@ -175,7 +175,7 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 		"La fiche de gisement tient dans 390 × 844")
 	await _capture(screenshot_dir, "mobile-fiche-gisement")
 	_press(game, "Population")
-	_expect(_find_label(game, "Bois des Lanternes") != null and _find_label(game, "Bois") != null
+	_expect(_find_label(game, "Bois des Lanternes") != null
 		and _find_label(game, "13 bois/h") != null and _find_label(game, "78 bois/h") != null,
 		"Population affiche ensemble le gisement exploité et le rendement de la futaie")
 	_press_worker(game, "Retirer_futaie")
@@ -183,17 +183,39 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game, "44,8 bois/h") != null and _find_label(game, "26 bois/h") != null
 		and _find_label(game, "2 / 4 postes") != null and game.world.free_workers() == free_before - 1,
 		"Déplacer un habitant de la futaie au gisement change les deux rendements affichés")
+	for frame in range(5):
+		await process_frame
+	var scroll := game.shell.scroll as ScrollContainer
+	scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+	var position := scroll.scroll_vertical
+	_expect(position > 0, "Les gisements se trouvent plus bas dans la liste des postes")
 	_press(game, "Voir sur la carte")
 	_expect(game.view == "territoires" and game.map.selected_cell == "1:0"
-		and _find_label(game, "2 habitants · 26/h · 2 postes libres") != null,
+		and _find_label(game, "2 / 4 postes") != null and _find_label(game, "26 bois/h") != null,
 		"Le lien ouvre la fiche du gisement sélectionné sur la carte")
-	_press(game, "Population")
+	_press(game, "Retour")
+	for frame in range(5):
+		await process_frame
+	_expect(scroll.scroll_vertical == position, "Population retrouve sa position au retour de la carte (%d → %d)" % [position, scroll.scroll_vertical])
 	_press_worker(game, "Retirer_1_0")
 	_press_worker(game, "Retirer_1_0")
 	_expect(_find_label(game, "Bois des Lanternes") == null and game.world.free_workers() == free_before + 1,
 		"Le dernier rappel retire le gisement de la liste des exploitations")
+	_expect(game.world.assign_workers("1:0", 1), "Le gisement peut être remis en service")
+	game.world.population -= game.world.free_workers() - 1
+	game.render(false)
+	for frame in range(5):
+		await process_frame
+	var last_post := game.find_child("Ajouter_1_0", true, false) as Button
+	if last_post != null:
+		scroll.ensure_control_visible(last_post)
 	await process_frame
-	await process_frame
+	_press_worker(game, "Ajouter_1_0")
+	for frame in range(5):
+		await process_frame
+	last_post = game.find_child("Ajouter_1_0", true, false) as Button
+	_expect(last_post != null and last_post.disabled and scroll.get_global_rect().encloses(last_post.get_global_rect()),
+		"Le dernier habitant libre peut être affecté sans perdre le poste de vue")
 	game.free()
 	root.content_scale_size = previous_canvas
 	root.size = previous_size
