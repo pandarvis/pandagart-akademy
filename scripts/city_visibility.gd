@@ -6,10 +6,9 @@ extends RefCounted
 ##   - moyenne (17 à 26) : variantes réduites cuites au chargement (sans petits accessoires, city_kit.gd),
 ##     plus d’ombre pour les secteurs de décor, les arbres ni la maçonnerie (les bâtiments jouables gardent
 ##     la leur) ;
-##   - plan (≥ 26) : plus aucune pièce ne projette d’ombre (le soleil garde les siennes actives pour ne pas
-##     changer de variante de shader) ; décor, réseau et parcelles s’affichent en lots assemblés de
-##     32 unités par matériau, préparés hors de l’image (une fois, puis gardés tant que la cité ne change
-##     pas).
+##   - plan (≥ 26) : le soleil ne projette plus d’ombre ; décor, réseau et parcelles s’affichent en lots
+##     assemblés de 32 unités par matériau, préparés hors de l’image (une fois, puis gardés tant que la
+##     cité ne change pas).
 ## Le rejet hors champ projette chaque boîte sur les trois axes de la caméra orthographique. Une pièce
 ## qui porte une ombre reste affichée jusqu’à SHADOW_MARGIN unités hors du cadre, côté soleil compris :
 ## son ombre peut entrer à l’écran (bords d’écran vérifiés dans tests/ui_city_test.gd).

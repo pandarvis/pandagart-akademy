@@ -2514,8 +2514,8 @@ func _verify_lot6_detail(folder: String) -> void:
 	await _lot6_settle(stage)
 	var casters: Array = _lot6_casters(stage)
 	_expect(stage.detail_tier() == "plan" and vis.map_ready and vis.map_root.visible and not vis.shadows and casters.is_empty()
-		and stage._sun.shadow_enabled and vis.map_root.get_child_count() > 0,
-		"Lot 6 · plan : %d lots assemblés, aucune ombre projetée (%d pièces en projettent encore)" % [
+		and not stage._sun.shadow_enabled and vis.map_root.get_child_count() > 0,
+		"Lot 6 · plan : %d lots assemblés, soleil sans ombre (%d pièces en projettent encore)" % [
 			vis.map_root.get_child_count(), casters.size()])
 	_expect(sample != null and not sample.visible, "Lot 6 · plan : les secteurs de décor cèdent la place aux lots")
 	var shortcuts: Array = stage.open_quarters().filter(func(id: String) -> bool:

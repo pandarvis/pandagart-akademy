@@ -8,7 +8,8 @@ extends "res://tests/support/muted_scene_tree.gd"
 ## Arguments après « -- » :
 ##   --captures=<dossier>  une capture PNG par scénario (mode graphique) ;
 ##   --plafond=<n>         échoue (code 1) si les appels de rendu de la vue fixe au niveau V dépassent n
-##                         (réels en mode graphique, estimés en headless) ;
+##                         (réels en mode graphique, estimés en headless). Plafonds du lot 6, mesurés
+##                         puis majorés de 15 % : 632 réels, 763 estimés (docs/ville-v2/lot-6) ;
 ##   --vsync               garde la synchronisation verticale (sinon coupée : temps bruts du PC) ;
 ##   --rapide              scénarios dix fois plus courts (contrôle du banc lui-même).
 ## Le relevé est écrit dans user://perf/ et affiché dans la console.

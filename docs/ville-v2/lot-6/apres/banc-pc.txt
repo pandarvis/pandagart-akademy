@@ -1,0 +1,11 @@
+Banc de la cité · 0.9.0 (build dev) · 2026-12-03 00:30:01
+ROG STRIX Z390-H GAMING · NVIDIA GeForce RTX 2080 · 4.7.1-stable (official) · 430 × 932
+Premier affichage de la cité V : construction 2005.7 ms, première image 1.1 ms
+  dont relief et bois 187 ms, relief et bois (max) 187 ms, sites (modèles) 131 ms, sites (modèles) (max) 131 ms, ambiance (couches) 2 ms, ambiance (couches) (max) 2 ms, synchro · sites 3 ms, synchro · sites (max) 3 ms, quartiers · dessin 521 ms, quartiers · dessin (max) 6 ms, quartiers · cuisson 563 ms, quartiers · cuisson (max) 8 ms, synchro · réseau et quartiers 1621 ms, synchro · réseau et quartiers (max) 1621 ms, synchro · palette, voile, ambiance 51 ms, synchro · palette, voile, ambiance (max) 51 ms
+Vue fixe au niveau V · 1976 images · moy. 1.99 ms (503 i/s) · P95 2.36 ms · pire 5.12 ms · CPU rendu 1.60 ms · GPU 0.57 ms · appels 549 (estimés 535) · mémoire 60.9 Mio · vidéo 71.6 Mio
+Glissement continu · 1498 images · moy. 2.63 ms (380 i/s) · P95 3.08 ms · pire 12.51 ms · CPU rendu 1.62 ms · GPU 0.71 ms · appels 541 (estimés 523) · mémoire 60.9 Mio · vidéo 71.6 Mio
+Pincement · 1153 images · moy. 3.33 ms (300 i/s) · P95 4.04 ms · pire 26.70 ms · CPU rendu 1.44 ms · GPU 0.79 ms · appels 346 (estimés 311) · mémoire 61.2 Mio · vidéo 87.4 Mio
+Ouverture d’un anneau (IV → V) · 1074 images · moy. 3.69 ms (271 i/s) · P95 13.86 ms · pire 31.52 ms · CPU rendu 1.77 ms · GPU 0.83 ms · appels 598 (estimés 433) · mémoire 60.8 Mio · vidéo 71.6 Mio · pic 31.52 ms (synchronisation 10.2 ms)
+  dont synchro · sites 6 ms, quartiers · dessin 538 ms, quartiers · cuisson 585 ms, synchro · réseau et quartiers 3 ms, passage d’âge · choix des pièces 12 ms, préparation · site 35 ms, passage d’âge · cases 1130 ms, préparation · reseau 158 ms
+Livraison d’un chantier · 1191 images · moy. 2.06 ms (485 i/s) · P95 2.45 ms · pire 18.37 ms · CPU rendu 1.66 ms · GPU 0.54 ms · appels 550 (estimés 535) · mémoire 60.7 Mio · vidéo 71.8 Mio · pic 18.37 ms (synchronisation 12.0 ms)
+  dont synchro · sites 10 ms, synchro · palette, voile, ambiance 2 ms

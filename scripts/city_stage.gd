@@ -1273,10 +1273,8 @@ func _apply_visibility() -> void:
 	_visibility_pending = false
 	# Le soleil est posé sans parent tourné : son repère local est celui de la scène.
 	_visibility.apply(camera, visible_width(), camera.size, -_sun.basis.z)
-	# Le soleil garde ses ombres à toutes les distances : les couper changerait la variante de shader de
-	# chaque matériau, compilée au premier passage sur le plan (≈ 135 ms d’image figée sur PC). Sur le
-	# plan, plus aucune pièce ne projette d’ombre : la passe d’ombre est vide.
-	_sun.shadow_enabled = true
+	# Sur le plan, le soleil ne projette plus d’ombre (ni passe d’ombre ni lecture de l’atlas).
+	_sun.shadow_enabled = _visibility.shadows
 
 
 ## La cité a changé : l’index des pièces sera refait et le rejet réappliqué à l’image suivante.
@@ -2000,10 +1998,10 @@ func _process(delta: float) -> void:
 		var lap := started
 		while _visibility.prepare_map_step() and Time.get_ticks_usec() - started < BUILD_BUDGET:
 			pass
-		lap = _lap("plan · lots assemblés", lap)
+		_lap("plan · lots assemblés", lap)
 		if _visibility.map_ready:
-			_apply_visibility()
-			_lap("plan · bascule", lap)
+			# La bascule vers les lots se fait à l’image suivante, séparée du dernier assemblage.
+			_visibility_pending = true
 	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
 		return
 	# Lot 4 : inertie et retour aux limites, puis cadrage rejoué quand la zone visible a changé.

@@ -35,6 +35,7 @@ const SCENARIOS: Array[Dictionary] = [
 ]
 const WARMUP := 0.8
 const SLOW_FRAME := 33.4
+const ESTIMATE_EVERY := 15
 ## Doigts simulés : index élevés pour ne jamais rencontrer un vrai doigt.
 const FINGER_A := 40
 const FINGER_B := 41
@@ -242,7 +243,10 @@ func _process(delta: float) -> void:
 	_cpu.append(cpu)
 	_gpu.append(gpu)
 	_draws.append(float(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)))
-	_estimated.append(float(stage.estimated_draw_calls()) if stage.has_method("estimated_draw_calls") else 0.0)
+	# Le compte estimé parcourt toute la scène : une image sur ESTIMATE_EVERY seulement, hors du temps mesuré.
+	if _frames.size() % ESTIMATE_EVERY == 1 and stage.has_method("estimated_draw_calls"):
+		_estimated.append(float(stage.estimated_draw_calls()))
+		_last_tick = Time.get_ticks_usec()
 	_drive(scenario["id"], _elapsed / time_scale)
 	if _elapsed >= float(scenario["seconds"]) * time_scale:
 		_end(scenario["id"])
@@ -429,6 +433,8 @@ func _capture(id: String) -> void:
 	if image != null:
 		image.save_png(capture_dir.path_join("banc-%d-%s.png" % [_scenario + 1, id]))
 		print("Capture : ", capture_dir.path_join("banc-%d-%s.png" % [_scenario + 1, id]))
+	# La lecture de l’image et l’écriture du PNG ne comptent pas dans l’image mesurée suivante.
+	_last_tick = Time.get_ticks_usec()
 
 
 func _finish() -> void:
