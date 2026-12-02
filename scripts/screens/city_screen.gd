@@ -807,10 +807,28 @@ func _destination(parent: Container, caption: String, visit: Callable) -> Button
 	return link
 
 
+## Lot 6 · la scène de la cité mise de côté pendant qu’un autre écran est ouvert (cachée, sans rendu).
+var parked_stage: Control
+
+
+## Met la scène de côté en quittant la cité : geste annulé, passage d’âge et préparations terminés. La
+## coque la range ensuite, cachée (interface_shell.gd, parking()).
+func park_stage() -> Control:
+	if not is_instance_valid(stage):
+		return null
+	parked_stage = stage
+	stage.cancel_gesture()
+	stage.complete_age_transition()
+	return stage
+
+
 func mount_stage(parent: Control) -> void:
 	var iris_card: PanelContainer = context.tutorial.card
 	if is_instance_valid(iris_card) and not iris_card.visibility_changed.is_connected(_keep_iris_inline):
 		iris_card.visibility_changed.connect(_keep_iris_inline, CONNECT_DEFERRED)
+	if is_instance_valid(parked_stage):
+		_remount_stage(parent)
+		return
 	stage = CityStage.new()
 	stage.safe_insets = context.safe_insets
 	if context.demo_city:
@@ -825,6 +843,25 @@ func mount_stage(parent: Control) -> void:
 	stage.framing_changed.connect(_refresh_bar)
 	sync_stage()
 	parent.add_child(stage)
+	if camera_zoom > 0.0:
+		stage.restore_camera(camera_offset, camera_zoom, camera_intent)
+	else:
+		stage.reset_camera()
+	_refresh_bar()
+
+
+## Retour à la capitale : la scène mise de côté reprend sa place, accordée à la partie pendant qu’elle est
+## encore cachée (une livraison ou un nouveau rang survenus entre-temps se posent sans passage d’âge).
+func _remount_stage(parent: Control) -> void:
+	stage = parked_stage
+	parked_stage = null
+	stage.safe_insets = context.safe_insets
+	sync_stage()
+	stage.complete_age_transition()
+	if stage.get_parent() != parent:
+		stage.reparent(parent, false)
+	parent.move_child(stage, -1)
+	stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if camera_zoom > 0.0:
 		stage.restore_camera(camera_offset, camera_zoom, camera_intent)
 	else:

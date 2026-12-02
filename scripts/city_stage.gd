@@ -25,6 +25,7 @@ const Ages = preload("res://scripts/city_ages.gd")
 const CityLife = preload("res://scripts/city_life.gd")
 const TradesMotion = preload("res://scripts/city_trades_motion.gd")
 const CityCrops = preload("res://scripts/city_crops.gd")
+const Visibility = preload("res://scripts/city_visibility.gd")
 ## Rue vivante (lot 5) : cadence des passants et des métiers, cadence du paysage sur le plan.
 const LIFE_INTERVAL := 1.0 / 24.0
 const MAP_INTERVAL := 1.0 / 6.0
@@ -223,6 +224,9 @@ var _ambience_size := -1.0
 var _in_foreground := true
 ## Lot 6 · profil du premier affichage et des reconstructions : {étape: ms cumulées} (banc de mesure).
 var build_profile: Dictionary = {}
+## Lot 6 · niveaux de détail (rue, moyenne, plan) et rejet hors champ (city_visibility.gd).
+var _visibility: Visibility
+var _visibility_pending := false
 
 
 func _ready() -> void:
@@ -288,6 +292,8 @@ func _ready() -> void:
 	ring.ring_segments = 8
 	_selection_ring = _mesh(_field, Vector3.ZERO, ring, "#eed493", true)
 	_selection_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_visibility = Visibility.new(_field)
+	_visibility.ignore(_selection_ring)
 	_viewport.size_changed.connect(_place_markers)
 	_viewport.size_changed.connect(_refresh_fog)
 	resized.connect(_place_markers)
@@ -407,6 +413,7 @@ func _sync_site(point: Node3D, id: String) -> void:
 				_upgrade_scaffold(frame, id)
 			_kit.bake(frame)
 			point.add_child(frame)
+		_invalidate_visibility()
 	point.set_meta("building_work", work)
 
 
@@ -445,6 +452,7 @@ func _install_parcel(point: Node3D, holder: Node3D) -> void:
 		old.queue_free()
 	point.add_child(holder)
 	point.move_child(holder, 0)
+	_invalidate_visibility()
 	holder.visible = _site_accessible(String(point.name).trim_prefix("Site_"))
 	# Les ancrages d’animation du nouveau modèle seront relus par la couche des métiers.
 	_ambience_dirty = true
@@ -585,6 +593,7 @@ func _signpost(point: Node3D) -> Node3D:
 		_box(signpost, Vector3(0, 0.46, 0.055), dims, "#485852")
 	_kit.bake(signpost)
 	point.add_child(signpost)
+	_invalidate_visibility()
 	return signpost
 
 
@@ -608,6 +617,7 @@ func _borne(point: Node3D) -> Node3D:
 	_box(badge, Vector3(0, 0.01, 0.076), Vector3(0.043, 0.10, 0.018), STAKE)
 	_kit.bake(borne)
 	point.add_child(borne)
+	_invalidate_visibility()
 	return borne
 
 
@@ -740,7 +750,7 @@ func veil_retired() -> bool:
 
 
 func _refresh_fog() -> void:
-	if camera == null or _fog_material == null or _viewport.size.x < 2 or _viewport.size.y < 2:
+	if camera == null or not camera.is_inside_tree() or _fog_material == null or _viewport.size.x < 2 or _viewport.size.y < 2:
 		return
 	var origin := _ground_point(Vector2.ZERO)
 	var side := _ground_point(Vector2(size.x, 0)) - origin
@@ -895,6 +905,7 @@ func _sync_network() -> void:
 	var cells := _district_cells(level)
 	for cell: Vector2i in cells:
 		_bake_cell(_district, cell, cells[cell])
+	_invalidate_visibility()
 
 
 func _install_network(network: Node3D) -> void:
@@ -903,6 +914,7 @@ func _install_network(network: Node3D) -> void:
 		_network.queue_free()
 	_network = network
 	_field.add_child(_network)
+	_invalidate_visibility()
 
 
 ## Âge affiché de la ville (1 hameau … 5 cité).
@@ -985,6 +997,8 @@ func _begin_age_shift(from: int, to: int) -> void:
 	var next_district := Node3D.new()
 	next_district.name = "QuartiersSuivants"
 	_field.add_child(next_district)
+	# Lot 6 : pendant le passage d’âge, tout le décor reste complet et affiché (la caméra recule).
+	_visibility.suspend()
 	var moving := Ui.Motion.has_movement()
 	_shift = {"from": Ages.age_of(from), "to": Ages.age_of(to), "time": 0.0, "cells": {}, "order": [],
 		"built": {}, "swapped": {}, "old_groups": old_groups, "reach": reach,
@@ -1206,6 +1220,8 @@ func _finish_age_shift() -> void:
 		if is_instance_valid(veil):
 			veil.queue_free()
 	_shift = {}
+	_visibility.resume()
+	_visibility_pending = true
 
 
 func _light_scene() -> void:
@@ -1236,13 +1252,56 @@ func _light_scene() -> void:
 func _place_camera() -> void:
 	var distance := _orient_camera(_offset, camera.size)
 	var width := visible_width()
-	_sun.shadow_enabled = width < 26.0
+	_apply_visibility()
 	_sun.directional_shadow_max_distance = distance + width
 	# Les vitrages lointains gagnent en éclat quand la vue recule vers le plan.
 	Kit.MATERIALS[Kit.VITRAGE].set_shader_parameter("far_glow", smoothstep(14.0, 60.0, width))
 	_place_markers()
 	_refresh_fog()
 	framing_changed.emit()
+
+
+## Lot 6 : distance de détail, ombres du soleil et rejet hors champ pour le cadrage courant.
+func _apply_visibility() -> void:
+	if _visibility == null:
+		_sun.shadow_enabled = visible_width() < Visibility.MAP_IN
+		return
+	if not camera.is_inside_tree():
+		# Scène hors de l’arbre (mise de côté) : le rejet attend son retour.
+		_visibility_pending = true
+		return
+	_visibility_pending = false
+	# Le soleil est posé sans parent tourné : son repère local est celui de la scène.
+	_visibility.apply(camera, visible_width(), camera.size, -_sun.basis.z)
+	# Le soleil garde ses ombres à toutes les distances : les couper changerait la variante de shader de
+	# chaque matériau, compilée au premier passage sur le plan (≈ 135 ms d’image figée sur PC). Sur le
+	# plan, plus aucune pièce ne projette d’ombre : la passe d’ombre est vide.
+	_sun.shadow_enabled = true
+
+
+## La cité a changé : l’index des pièces sera refait et le rejet réappliqué à l’image suivante.
+func _invalidate_visibility() -> void:
+	if _visibility != null:
+		_visibility.invalidate()
+		_visibility_pending = true
+
+
+## Distance de détail affichée (« rue », « moyenne » ou « plan »).
+func detail_tier() -> String:
+	return _visibility.tier_name()
+
+
+func visibility() -> Visibility:
+	return _visibility
+
+
+## Appels de rendu estimés pour le cadrage courant (banc de mesure, tests sans pilote graphique).
+func estimated_draw_calls() -> int:
+	if _visibility == null or camera == null:
+		return 0
+	if _visibility_pending:
+		_apply_visibility()
+	return _visibility.estimated_draw_calls(camera)
 
 
 ## Oriente la caméra sur un centre et un zoom ; renvoie sa distance au sol visé.
@@ -1408,7 +1467,7 @@ func screen_point(point: Vector3) -> Vector2:
 
 ## La scène a une taille : les projections de la caméra ont un sens.
 func _measurable() -> bool:
-	return camera != null and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2 \
+	return camera != null and camera.is_inside_tree() and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2 \
 		and size.x >= 2.0 and size.y >= 2.0
 
 
@@ -1933,6 +1992,18 @@ func _process(delta: float) -> void:
 			flush_builds()
 	if not _shift.is_empty():
 		_advance_age_shift(delta, maxi(0, BUILD_BUDGET - spent))
+	elif (_visibility_pending or _visibility != null and _visibility.dirty) and camera != null:
+		_apply_visibility()
+	elif _visibility != null and _visibility.map_pending() and is_visible_in_tree():
+		# Lots du plan : assemblés hors de l’image, sous le budget, puis affichés d’un bloc.
+		var started := Time.get_ticks_usec()
+		var lap := started
+		while _visibility.prepare_map_step() and Time.get_ticks_usec() - started < BUILD_BUDGET:
+			pass
+		lap = _lap("plan · lots assemblés", lap)
+		if _visibility.map_ready:
+			_apply_visibility()
+			_lap("plan · bascule", lap)
 	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
 		return
 	# Lot 4 : inertie et retour aux limites, puis cadrage rejoué quand la zone visible a changé.
@@ -1979,6 +2050,8 @@ func _overview() -> bool:
 ## (sur le plan, seulement si les Cultures sont ouvertes). Sinon le moteur peut se reposer.
 func wants_frames() -> bool:
 	if not _jobs.is_empty() or not _shift.is_empty() or _area_pending or not camera_idle():
+		return true
+	if _visibility_pending or _visibility != null and _visibility.map_pending():
 		return true
 	return ambience_allowed() and (not _overview() or _crops.enabled)
 
@@ -2181,7 +2254,7 @@ func _create_guide() -> void:
 
 
 func refresh_guide() -> void:
-	if camera != null and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2:
+	if camera != null and camera.is_inside_tree() and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2:
 		_place_guide(SafeArea.bounds(size, safe_insets), maxf(68.0, framing_area().position.y + 4.0))
 
 
@@ -2209,7 +2282,8 @@ func _place_guide(safe: Rect2, top := 68.0) -> void:
 
 
 func _place_markers() -> void:
-	if camera == null or _viewport.size.x < 2 or _viewport.size.y < 2:
+	# Hors de l’arbre (scène mise de côté, changement de parent) : rien à projeter.
+	if camera == null or not camera.is_inside_tree() or _viewport.size.x < 2 or _viewport.size.y < 2:
 		return
 	var safe := SafeArea.bounds(size, safe_insets)
 	# Repères et étiquettes restent sous le bandeau : rien ne dépasse entre ses compteurs.

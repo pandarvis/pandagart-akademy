@@ -132,6 +132,7 @@ var _keyboard_inset := 0
 var _nav_cursor_target := Rect2()
 var _nav_marker: ColorRect
 var _outgoing_stage: Control
+var _parking: Control
 var _activity: PanelContainer
 var _activity_icon: TextureRect
 var _activity_title: Label
@@ -975,7 +976,15 @@ func update_stage() -> void:
 		return
 	context.city.remember_camera()
 	context.map.remember_camera()
+	# Lot 6 : la scène de la cité est mise de côté, cachée, plutôt que libérée ; le retour à la capitale
+	# la retrouve sans reconstruire la ville (environ 2 s de construction au niveau V).
+	var parked: Control = context.city.park_stage()
+	if is_instance_valid(parked) and parked.get_parent() == _stage:
+		parked.reparent(parking(), false)
+	# Pendant un fondu d’onglet, elle reste dans l’image sortante jusqu’à _finish_tab_fade().
 	for layer in _stage.get_children():
+		if layer == context.city.parked_stage:
+			continue
 		_stage.remove_child(layer)
 		layer.queue_free()
 	_stage_view = context.view
@@ -1029,8 +1038,23 @@ func begin_tab_change() -> void:
 	Ui.Motion.fade(_stage, 1.0, Ui.Motion.TAB, _finish_tab_fade)
 
 
+## Conteneur caché de la scène de la cité mise de côté (aucun rendu, aucune saisie).
+func parking() -> Control:
+	if not is_instance_valid(_parking):
+		_parking = Control.new()
+		_parking.name = "CiteDeCote"
+		_parking.visible = false
+		_parking.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		context.add_child(_parking)
+	return _parking
+
+
 func _finish_tab_fade() -> void:
 	Ui.Motion.cancel(_stage, &"_ui_fade")
+	var parked: Control = context.city.parked_stage
+	if is_instance_valid(_outgoing_stage) and is_instance_valid(parked) and parked.get_parent() == _outgoing_stage:
+		# Le fondu d’onglet est fini : la cité mise de côté quitte l’image sortante sans être libérée.
+		parked.reparent(parking(), false)
 	if is_instance_valid(_outgoing_stage):
 		_outgoing_stage.hide()
 		_outgoing_stage.queue_free()

@@ -19,6 +19,13 @@ const MATERIALS := {
 	VITRAGE: preload("res://assets/ville/vitrage.tres"),
 }
 const SECTOR_SIZE := 10.0
+## Lot 6 · variante réduite d’une instance cuite (méta) ; ou instance masquée en distance moyenne et plan.
+const REDUCED_MESH := &"maillage_reduit"
+const REDUCED_HIDE := &"masque_reduit"
+const MASS_MIDDLE := 0.14
+const MASS_LARGEST := 0.32
+## Une variante réduite n’est gardée que si elle retire au moins 25 % des triangles d’une surface.
+const MIN_TRIM := 0.75
 ## Pièces de métal : laiton, cuivre, fer forgé et lames.
 const LAITON_TONES := ["#c49b66", "#c9a477", "#99715b", "#b16e49", "#505461", "#38444d", "#d69a45", "#b58d60",
 	"#53474c", "#a1a7aa", "#91979a", "#a2b3b2", "#a8b7b2", "#a5ada6", "#a1a0a0", "#ceab69", "#bca065",
@@ -326,14 +333,17 @@ func _gather_list(parts: Array, from_root: Transform3D, cells: Dictionary, consu
 				usable = false
 		if not usable:
 			continue
+		var shape := surface_arrays(piece.mesh)
+		var shape_pose: Transform3D = pose * shape[1]
+		# Boîte englobante de la pièce dans la scène, sans regénérer la primitive.
+		var bounds: AABB = shape_pose * (shape[2] as AABB)
 		var cell := Vector2i.ZERO
 		if sector > 0.0:
-			var mid := pose * piece.mesh.get_aabb().get_center()
+			var mid := bounds.get_center()
 			cell = Vector2i(floori(mid.x / sector), floori(mid.z / sector))
 		if not cells.has(cell):
 			cells[cell] = {}
-		var shape := surface_arrays(piece.mesh)
-		var shape_pose: Transform3D = pose * shape[1]
+		var mass := is_mass(bounds.size)
 		var normal_pose := Transform3D(shape_pose.basis.inverse().transposed(), Vector3.ZERO)
 		for s in piece.mesh.get_surface_count():
 			var source := _surface_material(piece, s) as StandardMaterial3D
@@ -341,20 +351,31 @@ func _gather_list(parts: Array, from_root: Transform3D, cells: Dictionary, consu
 			var finish: StringName = source.get_meta(&"finish", finish_of("#" + source.albedo_color.to_html(false), glow))
 			var color := source.albedo_color
 			if not cells[cell].has(finish):
-				cells[cell][finish] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
-			_append(cells[cell][finish], shape[0][s], shape_pose, normal_pose, color)
+				cells[cell][finish] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array(),
+					PackedInt32Array()]
+			_append(cells[cell][finish], shape[0][s], shape_pose, normal_pose, color, mass)
 		consumed.append(piece)
 
 
-## Tableaux des surfaces d’un maillage et repère qui ramène la forme lue aux dimensions du maillage :
-## [[tableaux par surface], Transform3D]. Une boîte sans subdivision se lit sur la boîte unité ; un cylindre
+## Lot 6 · une pièce « massive » reste dans la variante réduite (distance moyenne et plan) : sa dimension
+## médiane couvre au moins deux pixels à 26 unités de large (0,14) et sa plus grande au moins 0,32
+## (ville/assemblage.gd). Les petits accessoires (ferrures, enseignes, pots, moulures) disparaissent.
+static func is_mass(dims: Vector3) -> bool:
+	var largest := dims[dims.max_axis_index()]
+	var middle := dims.x + dims.y + dims.z - largest - dims[dims.min_axis_index()]
+	return middle >= MASS_MIDDLE and largest >= MASS_LARGEST
+
+
+## Tableaux des surfaces d’un maillage, repère qui ramène la forme lue aux dimensions du maillage et
+## boîte englobante de la forme lue : [[tableaux par surface], Transform3D, AABB]. Une boîte sans subdivision se lit sur la boîte unité ; un cylindre
 ## sur le cylindre de même proportion, de rayon 1 et de hauteur 1 ; un maillage partagé n’est lu qu’une fois.
 func surface_arrays(mesh: Mesh) -> Array:
 	if mesh is BoxMesh:
 		var box := mesh as BoxMesh
-		if box.subdivide_width == 0 and box.subdivide_height == 0 and box.subdivide_depth == 0 				and box.size.x > 0.0 and box.size.y > 0.0 and box.size.z > 0.0:
-			return [_canonical("box", func() -> Mesh: return BoxMesh.new()),
-				Transform3D(Basis.from_scale(box.size), Vector3.ZERO)]
+		if box.subdivide_width == 0 and box.subdivide_height == 0 and box.subdivide_depth == 0 \
+				and box.size.x > 0.0 and box.size.y > 0.0 and box.size.z > 0.0:
+			var unit: Array = _canonical("box", func() -> Mesh: return BoxMesh.new())
+			return [unit[0], Transform3D(Basis.from_scale(box.size), Vector3.ZERO), unit[1]]
 	elif mesh is CylinderMesh:
 		var tube := mesh as CylinderMesh
 		var radius := maxf(tube.top_radius, tube.bottom_radius)
@@ -362,7 +383,7 @@ func surface_arrays(mesh: Mesh) -> Array:
 			var top := tube.top_radius / radius
 			var bottom := tube.bottom_radius / radius
 			var key := "cylindre|%s|%s|%d|%d|%s|%s" % [top, bottom, tube.radial_segments, tube.rings, tube.cap_top, tube.cap_bottom]
-			return [_canonical(key, func() -> Mesh:
+			var canonical: Array = _canonical(key, func() -> Mesh:
 				var unit := CylinderMesh.new()
 				unit.top_radius = top
 				unit.bottom_radius = bottom
@@ -371,18 +392,23 @@ func surface_arrays(mesh: Mesh) -> Array:
 				unit.rings = tube.rings
 				unit.cap_top = tube.cap_top
 				unit.cap_bottom = tube.cap_bottom
-				return unit), Transform3D(Basis.from_scale(Vector3(radius, tube.height, radius)), Vector3.ZERO)]
+				return unit)
+			return [canonical[0], Transform3D(Basis.from_scale(Vector3(radius, tube.height, radius)), Vector3.ZERO),
+				canonical[1]]
 	var id := mesh.get_instance_id()
 	var known: Array = _shared.get(id, [])
 	if known.is_empty() or (known[0] as WeakRef).get_ref() != mesh:
-		known = [weakref(mesh), _read(mesh)]
+		var surfaces := _read(mesh)
+		known = [weakref(mesh), surfaces, mesh.get_aabb()]
 		_shared[id] = known
-	return [known[1], Transform3D.IDENTITY]
+	return [known[1], Transform3D.IDENTITY, known[2]]
 
 
+## Forme canonique lue une fois : [[tableaux par surface], AABB].
 func _canonical(key: String, make: Callable) -> Array:
 	if not _shapes.has(key):
-		_shapes[key] = _read(make.call())
+		var mesh: Mesh = make.call()
+		_shapes[key] = [_read(mesh), mesh.get_aabb()]
 	return _shapes[key]
 
 
@@ -400,7 +426,8 @@ func _surface_material(piece: MeshInstance3D, surface: int) -> Material:
 	return material if material != null else piece.mesh.surface_get_material(surface)
 
 
-func _append(buffers: Array, arrays: Array, pose: Transform3D, normal_pose: Transform3D, color: Color) -> void:
+## buffers : sommets, normales, couleurs, indices et plages [début, fin) des indices des pièces massives.
+func _append(buffers: Array, arrays: Array, pose: Transform3D, normal_pose: Transform3D, color: Color, mass := true) -> void:
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	var indices: Variant = arrays[Mesh.ARRAY_INDEX]
@@ -409,6 +436,7 @@ func _append(buffers: Array, arrays: Array, pose: Transform3D, normal_pose: Tran
 	var target_normals: PackedVector3Array = buffers[1]
 	var target_colors: PackedColorArray = buffers[2]
 	var target_indices: PackedInt32Array = buffers[3]
+	var masses: PackedInt32Array = buffers[4]
 	buffers.fill(null)
 	var base := target_vertices.size()
 	target_vertices.append_array(pose * vertices)
@@ -427,16 +455,27 @@ func _append(buffers: Array, arrays: Array, pose: Transform3D, normal_pose: Tran
 		target_indices.resize(start + source.size())
 		for i in source.size():
 			target_indices[start + i] = base + source[i]
+	if mass:
+		# Les pièces massives consécutives forment une seule plage.
+		if not masses.is_empty() and masses[masses.size() - 1] == start:
+			masses[masses.size() - 1] = target_indices.size()
+		else:
+			masses.append(start)
+			masses.append(target_indices.size())
 	buffers[0] = target_vertices
 	buffers[1] = target_normals
 	buffers[2] = target_colors
 	buffers[3] = target_indices
+	buffers[4] = masses
 
 
 func _emit(root: Node3D, finishes: Dictionary, prefix: String) -> Array[MeshInstance3D]:
 	var made: Array[MeshInstance3D] = []
 	var solid := ArrayMesh.new()
 	var glass := ArrayMesh.new()
+	# Lot 6 · variantes réduites (sans petits accessoires) : mêmes sommets, indices des pièces massives.
+	var reduced := {solid: ArrayMesh.new(), glass: ArrayMesh.new()}
+	var trimmed := {solid: false, glass: false}
 	for finish: StringName in FINISHES:
 		if not finishes.has(finish):
 			continue
@@ -451,6 +490,23 @@ func _emit(root: Node3D, finishes: Dictionary, prefix: String) -> Array[MeshInst
 		target.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		target.surface_set_material(target.get_surface_count() - 1, MATERIALS[finish])
 		target.surface_set_name(target.get_surface_count() - 1, String(finish))
+		var masses: PackedInt32Array = buffers[4]
+		var all: PackedInt32Array = buffers[3]
+		if masses.size() == 2 and masses[0] == 0 and masses[1] == all.size():
+			_add_reduced(reduced[target], arrays, finish)
+			continue
+		var kept := PackedInt32Array()
+		for k in range(0, masses.size(), 2):
+			kept.append_array(all.slice(masses[k], masses[k + 1]))
+		if kept.size() >= all.size() * MIN_TRIM:
+			# Trop peu d’accessoires pour justifier une seconde copie des sommets en mémoire vidéo.
+			_add_reduced(reduced[target], arrays, finish)
+			continue
+		trimmed[target] = true
+		if kept.is_empty():
+			continue
+		arrays[Mesh.ARRAY_INDEX] = kept
+		_add_reduced(reduced[target], arrays, finish)
 	for mesh: ArrayMesh in [solid, glass]:
 		if mesh.get_surface_count() == 0:
 			continue
@@ -459,9 +515,21 @@ func _emit(root: Node3D, finishes: Dictionary, prefix: String) -> Array[MeshInst
 		instance.mesh = mesh
 		if mesh == glass:
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if trimmed[mesh]:
+			var light: ArrayMesh = reduced[mesh]
+			if light.get_surface_count() == 0:
+				instance.set_meta(REDUCED_HIDE, true)
+			else:
+				instance.set_meta(REDUCED_MESH, light)
 		root.add_child(instance)
 		made.append(instance)
 	return made
+
+
+func _add_reduced(mesh: ArrayMesh, arrays: Array, finish: StringName) -> void:
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(mesh.get_surface_count() - 1, MATERIALS[finish])
+	mesh.surface_set_name(mesh.get_surface_count() - 1, String(finish))
 
 
 ## Retire les pièces cuites, puis les pivots devenus vides ; garde lumières, nœuds hors kit et ancrages

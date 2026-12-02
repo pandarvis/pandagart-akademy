@@ -32,6 +32,10 @@ func _framed_on(stage: Control, id: String) -> bool:
 
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
+	if "--lot6-only" in OS.get_cmdline_user_args():
+		await _verify_lot6("")
+		_finish("ui_city · lot 6", LOT6_FOLDERS)
+		return
 	await _verify_opening(screenshot_dir)
 	for phone in [Vector2i(430, 932), Vector2i(390, 844)]:
 		await _verify_building_sheets(phone, screenshot_dir)
@@ -55,8 +59,9 @@ func _run() -> void:
 	await _verify_lot3("")
 	await _verify_lot4("")
 	await _verify_lot5("")
+	await _verify_lot6("")
 	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "niveaux", "niveaux-ancienne", "passage-age", "bandeau", "plan-complet", "refus", "conseil", "touchers",
-		"absence-courte", "absence-longue", "absence-trois-heures"] + LOT3_FOLDERS + LOT4_FOLDERS + LOT5_FOLDERS)
+		"absence-courte", "absence-longue", "absence-trois-heures"] + LOT3_FOLDERS + LOT4_FOLDERS + LOT5_FOLDERS + LOT6_FOLDERS)
 
 
 func _verify_opening(screenshot_dir: String) -> void:
@@ -2398,3 +2403,394 @@ func _lot5_shots(stage, folder: String) -> void:
 		_lot5_look(stage, shot[0], shot[2])
 		await _lot5_tick(stage)
 		await _capture(folder, shot[1])
+
+
+# --- Lot 6 · fluidité et qualification -------------------------------------------------------------------
+
+const LOT6_FOLDERS := ["lot6-cite", "lot6-parcours", "lot6-mouvement-reduit", "lot6-banc"]
+const CityBench = preload("res://scripts/city_bench.gd")
+const Visibility = preload("res://scripts/city_visibility.gd")
+const Kit = preload("res://scripts/city_kit.gd")
+## Plafonds des appels de rendu estimés au niveau V, en 430 × 932 (cité de démonstration) : mesurés le
+## 3 décembre 2026 puis majorés de 15 % (voir docs/ville-v2/lot-6). Le banc PC vérifie de même les appels
+## réels (tools/city_bench.gd -- --plafond=…).
+const LOT6_DRAW_CEILINGS := {"parvis": 634, "rue": 763, "moyenne": 528, "plan": 302}
+
+
+## Recette du lot 6. folder non vide : captures 430 × 932 (bords d’écran, distances).
+func _verify_lot6(folder: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(430, 932)
+	root.content_scale_size = Vector2i(430, 932)
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+	Ui.Motion.set_power_saving_reader(func() -> bool: return false)
+	await _verify_lot6_detail(folder)
+	await _verify_lot6_course(_test_folder.path_join("lot6-parcours"), false, folder)
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return true)
+	await _verify_lot6_course(_test_folder.path_join("lot6-mouvement-reduit"), true, folder)
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+	await _verify_lot6_bench()
+	Ui.Motion.set_power_saving_reader(Callable())
+	Ui.Motion.set_reduce_motion_reader(Callable())
+	root.size = previous_size
+	root.content_scale_size = previous_canvas
+
+
+## Attend que la scène ait fini ses préparations, son passage d’âge et le rejet (images réelles).
+func _lot6_settle(stage, limit_msec := 12000) -> void:
+	var started := Time.get_ticks_msec()
+	while (stage.pending_builds() > 0 or stage.age_transition_active() or not stage.camera_idle()
+			or stage._visibility_pending or stage.visibility().map_pending()) and Time.get_ticks_msec() - started < limit_msec:
+		await process_frame
+	await process_frame
+
+
+## Pièces cuites d’un site (instances de maillage, hors pièces mobiles).
+func _lot6_models(stage, id: String) -> Array:
+	var parcel := _parcel(stage, id, "Parcelle")
+	if parcel == null:
+		return []
+	return parcel.find_children("*", "MeshInstance3D", true, false).filter(
+		func(part: MeshInstance3D) -> bool: return not part.has_meta(&"keep"))
+
+
+func _lot6_width(stage, width: float, center := Vector3(0, 0, 8)) -> void:
+	stage.set_camera_view(center, stage.zoom_for_width(width))
+
+
+## Distances de détail, variantes réduites, plan assemblé, rejet hors champ, ombres aux bords et plafond
+## des appels de rendu, sur la cité V de démonstration.
+func _verify_lot6_detail(folder: String) -> void:
+	var city := CityDemo.create_world(int(Time.get_unix_time_from_system()))
+	var game = await _load_city(_test_folder.path_join("lot6-cite"), city)
+	var stage = game.city.stage
+	stage.flush_builds()
+	stage.complete_age_transition()
+	await process_frame
+	var vis = stage.visibility()
+	_expect(stage.academy_level() == 5 and vis != null, "Lot 6 · cité V de démonstration")
+
+	# Variantes réduites cuites au chargement : un secteur de décor perd ses petits accessoires.
+	var reduced_parts: Array = stage._district.find_children("*", "MeshInstance3D", true, false).filter(
+		func(part: MeshInstance3D) -> bool: return part.has_meta(Kit.REDUCED_MESH))
+	var lighter := not reduced_parts.is_empty()
+	for part: MeshInstance3D in reduced_parts:
+		var full_mesh: Mesh = part.mesh
+		var light: Mesh = part.get_meta(Kit.REDUCED_MESH)
+		var full_count := 0
+		var light_count := 0
+		for s in full_mesh.get_surface_count():
+			full_count += full_mesh.surface_get_array_index_len(s)
+		for s in light.get_surface_count():
+			light_count += light.surface_get_array_index_len(s)
+		lighter = lighter and light_count < full_count
+	_expect(lighter, "Lot 6 · %d secteurs de décor ont une variante réduite plus légère" % reduced_parts.size())
+	_expect(Kit.is_mass(Vector3(1.2, 0.9, 0.6)) and not Kit.is_mass(Vector3(0.10, 0.08, 0.5))
+		and not Kit.is_mass(Vector3(0.2, 0.2, 0.2)), "Lot 6 · un mur reste, une ferrure et un pot disparaissent au loin")
+
+	# Trois distances : rue, moyenne, plan (avec hystérésis).
+	var sample: MeshInstance3D = reduced_parts[0] if not reduced_parts.is_empty() else null
+	var site_parts := _lot6_models(stage, "atelier")
+	_lot6_width(stage, 10.0)
+	_expect(stage.detail_tier() == "rue" and stage._sun.shadow_enabled and sample != null
+		and sample.mesh != sample.get_meta(Kit.REDUCED_MESH) and sample.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"Lot 6 · rue : modèles complets et ombres du décor")
+	_lot6_width(stage, 14.0)
+	await _capture(folder, "distance-rue")
+	_lot6_width(stage, 21.0)
+	_expect(stage.detail_tier() == "moyenne" and stage._sun.shadow_enabled and sample != null
+		and sample.mesh == sample.get_meta(Kit.REDUCED_MESH) and sample.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"Lot 6 · distance moyenne : variantes réduites, décor sans ombre")
+	_expect(not site_parts.is_empty() and site_parts.all(func(part: MeshInstance3D) -> bool:
+		return part.name.ends_with("Vitrage") or part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF),
+		"Lot 6 · distance moyenne : les bâtiments jouables gardent leur ombre")
+	await _capture(folder, "distance-moyenne")
+	_lot6_width(stage, 16.0)
+	_expect(stage.detail_tier() == "moyenne", "Lot 6 · hystérésis : 16 unités restent à la distance moyenne")
+	_lot6_width(stage, 15.0)
+	_expect(stage.detail_tier() == "rue", "Lot 6 · sous 15,5 unités, retour à la rue")
+	stage.show_plan()
+	await _lot6_settle(stage)
+	var casters: Array = _lot6_casters(stage)
+	_expect(stage.detail_tier() == "plan" and vis.map_ready and vis.map_root.visible and not vis.shadows and casters.is_empty()
+		and stage._sun.shadow_enabled and vis.map_root.get_child_count() > 0,
+		"Lot 6 · plan : %d lots assemblés, aucune ombre projetée (%d pièces en projettent encore)" % [
+			vis.map_root.get_child_count(), casters.size()])
+	_expect(sample != null and not sample.visible, "Lot 6 · plan : les secteurs de décor cèdent la place aux lots")
+	var shortcuts: Array = stage.open_quarters().filter(func(id: String) -> bool:
+		return stage.quarter_shortcut(id) != null and stage.quarter_shortcut(id).visible)
+	_expect(shortcuts.size() == 4, "Lot 6 · plan : les quatre repères de quartier restent affichés · %s" % [shortcuts])
+	var plan_draws: int = stage.estimated_draw_calls()
+	await _capture(folder, "plan-lots-assembles")
+	_lot6_width(stage, 24.0)
+	_expect(stage.detail_tier() == "plan", "Lot 6 · hystérésis : 24 unités restent au plan")
+	_lot6_width(stage, 21.0)
+	_expect(stage.detail_tier() == "moyenne" and not vis.map_root.visible and vis.shadows and site_parts.any(
+		func(part: MeshInstance3D) -> bool: return part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF),
+		"Lot 6 · retour du plan à la distance moyenne : les bâtiments jouables retrouvent leur ombre")
+
+	# Rejet hors champ : à hauteur de rue, la plus grande partie de la cité V n’est pas dessinée.
+	stage.reset_camera()
+	await process_frame
+	_expect(stage.detail_tier() == "rue" and vis.culled_count * 2 > vis.visible_count,
+		"Lot 6 · au parvis, %d pièces rejetées pour %d affichées" % [vis.culled_count, vis.visible_count])
+	var parvis_draws: int = stage.estimated_draw_calls()
+	# Vue fixe du banc : la plus large des vues de rue (ombres de tout le décor).
+	_lot6_width(stage, 16.0)
+	_expect(stage.detail_tier() == "rue", "Lot 6 · vue fixe du banc à hauteur de rue")
+	var street_draws: int = stage.estimated_draw_calls()
+	_lot6_width(stage, 22.0, Vector3(0, 0, 8))
+	var medium_draws: int = stage.estimated_draw_calls()
+	# La marge de rejet évite de refaire le calcul pour un petit glissement.
+	var passes: int = vis.cull_passes
+	stage.set_camera_view(Vector3(0.3, 0, 8.2), stage.camera.size)
+	_expect(vis.cull_passes == passes, "Lot 6 · un glissement de 0,4 unité réutilise le rejet précédent")
+
+	# Ombres aux bords d’écran : l’atelier, juste hors du cadre du côté du soleil, reste dessiné (son
+	# ombre entre à l’écran) ; à la même distance du côté opposé, il est rejeté.
+	_lot6_width(stage, 12.0, Layout.SITES["atelier"]["position"])
+	var edges := _lot6_shadow_edges(stage, "atelier")
+	_expect(edges[0], "Lot 6 · bord d’écran côté soleil : l’atelier hors cadre projette encore son ombre")
+	_expect(edges[1], "Lot 6 · bord d’écran opposé : l’atelier hors cadre est rejeté")
+	_lot6_width(stage, 12.0, Layout.SITES["atelier"]["position"] + Vector3(4.0, 0, 0))
+	await _capture(folder, "ombres-bord-ecran")
+
+	# Plafonds des appels de rendu au niveau V (estimés : le test tourne sans pilote graphique).
+	var measured := {"parvis": parvis_draws, "rue": street_draws, "moyenne": medium_draws, "plan": plan_draws}
+	print("Lot 6 · appels de rendu estimés au niveau V : %s" % measured)
+	for view: String in measured:
+		var ceiling: int = LOT6_DRAW_CEILINGS[view]
+		_expect(measured[view] > 0 and measured[view] <= ceiling,
+			"Lot 6 · appels de rendu au niveau V (%s) : %d pour un plafond de %d" % [view, measured[view], ceiling])
+
+	# Une livraison invalide les lots du plan, refaits hors de l’image au prochain passage sur le plan.
+	stage.show_plan()
+	await _lot6_settle(stage)
+	_expect(vis.map_ready, "Lot 6 · plan prêt avant la livraison")
+	var ranks: Dictionary = stage.lot_levels.duplicate()
+	ranks["clos"] = int(ranks.get("clos", 1)) + 1
+	stage.lot_levels = ranks
+	stage.synchronize()
+	_expect(not vis.map_ready and stage.detail_tier() == "plan", "Lot 6 · la livraison invalide les lots du plan")
+	var frames := 0
+	var worst := 0
+	while vis.map_pending() and frames < 600:
+		var started := Time.get_ticks_usec()
+		await process_frame
+		worst = maxi(worst, Time.get_ticks_usec() - started)
+		frames += 1
+	_expect(vis.map_ready and frames > 1, "Lot 6 · lots du plan refaits sur %d images" % frames)
+	game.free()
+
+
+## Pièces indexées par la visibilité, affichées, qui projettent encore une ombre.
+func _lot6_casters(stage) -> Array:
+	var casters := []
+	for record: Array in stage.visibility()._entries:
+		var part = record[0]
+		if is_instance_valid(part) and part.is_visible_in_tree() 				and part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			casters.append(part)
+	return casters
+
+
+## [côté soleil affiché, côté opposé rejeté] pour les pièces cuites d’un site placé juste hors du cadre.
+func _lot6_shadow_edges(stage, id: String) -> Array:
+	var vis = stage.visibility()
+	var parts := _lot6_models(stage, id).filter(func(part: MeshInstance3D) -> bool:
+		return part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	if parts.is_empty():
+		return [false, false]
+	var part: MeshInstance3D = parts[0]
+	var axes: Basis = stage.camera.global_transform.basis
+	var to_sun: Vector3 = stage._sun.global_transform.basis.z
+	var sun_x := to_sun.dot(axes.x) * Visibility.SHADOW_MARGIN
+	var side := signf(sun_x) if absf(sun_x) > 0.2 else 1.0
+	var bounds: AABB = part.global_transform * part.get_aabb()
+	var half: float = (bounds.size * 0.5).dot(axes.x.abs())
+	var width: float = stage.visible_width()
+	var results := []
+	for toward_sun: bool in [true, false]:
+		var sign := side if toward_sun else -side
+		# Juste au-delà du cadre et de la marge de rejet ; côté soleil, encore dans la marge d’ombre.
+		var gap := Visibility.CULL_SLACK + absf(sun_x) * 0.6
+		var across := sign * (width * 0.5 + half + gap)
+		var now: float = (bounds.get_center() - stage.camera.global_position).dot(axes.x)
+		var shift := axes.x * (now - across)
+		var center: Vector3 = stage.camera_offset() + Vector3(shift.x, 0, shift.z)
+		stage.set_camera_view(center, stage.camera.size)
+		var placed: float = (bounds.get_center() - stage.camera.global_position).dot(axes.x)
+		var outside := absf(placed) > width * 0.5 + half
+		results.append(outside and part.visible == toward_sun)
+	return results
+
+
+## Parcours complet : fondation, chaque seuil de niveau (passage d’âge joué image par image), les quinze
+## sites, un lot de la dernière rangée au toucher, chantier puis livraison, retour à la capitale.
+## reduced : « Réduire les animations » (fondu sans caméra, promeneurs et fumée au repos).
+func _verify_lot6_course(save_folder: String, reduced: bool, folder: String) -> void:
+	var label := "mouvement réduit" if reduced else "animations"
+	var game = Game.instantiate()
+	game.save_folder = save_folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	_press(game, "Jouer sans le guide")
+	var stage = game.city.stage
+	var vis = stage.visibility()
+	stage.reset_camera()
+	await _lot6_settle(stage)
+	_expect(stage.academy_level() == 1 and stage.detail_tier() == "rue" and stage.site_state("academie") == "batie"
+		and _lot6_models(stage, "academie").any(func(part: MeshInstance3D) -> bool: return part.visible),
+		"Lot 6 · %s · fondation : l’Académie est dessinée au parvis" % label)
+	for site: String in World.FIRST_BUILDINGS:
+		_expect(stage.site_state(site) == "libre" and _shows(stage, site, "Parcelle") and _shows(stage, site, "Panneau"),
+			"Lot 6 · %s · fondation : %s prête à bâtir" % [label, site])
+
+	# Chaque seuil : l’anneau s’ouvre sous les yeux du joueur, sans gel ; la cité reste lisible.
+	for level in range(2, 6):
+		game.world.levels["academie"] = level
+		for lot in game.CityDemo.BUILDING_PLAN:
+			if game.world.lot_unlocked(lot) and game.world.lots[lot].is_empty() and int(World.LOT_REQUIREMENTS[lot]) < level:
+				game.world.lots[lot] = game.CityDemo.BUILDING_PLAN[lot]
+				game.world.lot_levels[lot] = 1
+		stage.reset_camera()
+		var frames := 0
+		var worst := 0
+		game.render(true)
+		var shifting: bool = stage.age_transition_active()
+		var started := Time.get_ticks_msec()
+		while (stage.age_transition_active() or stage.pending_builds() > 0) and Time.get_ticks_msec() - started < 15000:
+			var before := Time.get_ticks_usec()
+			await process_frame
+			worst = maxi(worst, Time.get_ticks_usec() - before)
+			frames += 1
+		await _lot6_settle(stage)
+		var readable := true
+		for id: String in stage.accessible_sites():
+			var state: String = stage.site_state(id)
+			readable = readable and state in ["batie", "libre"] and _shows(stage, id, "Parcelle")
+		_expect(shifting and not stage.age_transition_active() and stage.pending_builds() == 0 and not vis.suspended
+			and stage.city_age() >= 1 and readable,
+			"Lot 6 · %s · niveau %d : passage joué sur %d images, sites lisibles" % [label, level, frames])
+		print("Lot 6 · %s · niveau %d : %d images, pire %.1f ms (headless)" % [label, level, frames, worst / 1000.0])
+		_expect(_lot6_models(stage, "academie").any(func(part: MeshInstance3D) -> bool: return part.visible)
+			and vis.culled_count > 0, "Lot 6 · %s · niveau %d : rejet hors champ réappliqué après le passage" % [label, level])
+		if reduced:
+			_expect(not stage.street_life_running() and not stage.life_layer().visible
+				and stage.trades_layer().emissions("atelier") == 0,
+				"Lot 6 · %s · niveau %d : promeneurs et fumée au repos" % [label, level])
+
+	# Les quinze identifiants de sites : un modèle, un repère, un état et une fiche chacun.
+	_expect(Layout.SITES.size() == 15, "Lot 6 · quinze identifiants de sites")
+	for id: String in Layout.SITES:
+		var state: String = stage.site_state(id)
+		_expect(stage._settlement.has(id) and stage._markers.has(id) and state in ["batie", "libre", "chantier"],
+			"Lot 6 · %s · site %s : état %s" % [label, id, state])
+		_open_site(game, id)
+		_expect(game.city.selected_site == id and game.shell.sheet.visible and not game.shell.sheet_title.text.is_empty(),
+			"Lot 6 · %s · la fiche de %s s’ouvre (%s)" % [label, id, game.shell.sheet_title.text])
+	game.dismiss_details()
+
+	# Dernière rangée (Hauts-du-Val) : le toucher atteint la bonne fiche.
+	for id: String in ["hauts", "tours"]:
+		if game.shell.sheet.visible:
+			game.dismiss_details()
+		# Les deux lots du plateau, cadrés ensemble (environ 20 unités les séparent).
+		var row: Vector3 = (Layout.SITES["hauts"]["position"] + Layout.SITES["tours"]["position"]) * 0.5
+		stage.set_camera_view(row, stage.zoom_for_width(24.0))
+		await _lot6_settle(stage)
+		var tap: Vector3 = Layout.SITES[id]["position"] + Vector3.UP * float(Layout.SITES[id]["size"]) * 0.49
+		_touch_at(_project_world_point(game, tap))
+		_expect(game.city.selected_site == id and game.shell.sheet.visible,
+			"Lot 6 · %s · un toucher sur %s (dernière rangée) ouvre sa fiche (choisi : %s)" % [label, id, game.city.selected_site])
+	game.dismiss_details()
+
+	# Chantier puis livraison sur un lot libre de la dernière rangée.
+	var lot := "tours"
+	var buildings: Array[String] = game.world.available_buildings(lot)
+	_expect(game.world.lots[lot].is_empty() and not buildings.is_empty(), "Lot 6 · %s · le Plateau des Tours est libre" % label)
+	if not buildings.is_empty():
+		game.world.resources.merge({"bois": 5000.0, "herbes": 5000.0, "pierre": 5000.0, "ecus": 5000.0, "cristaux": 5000.0}, true)
+		game.submit_order(["build", lot, buildings[0]])
+		await _lot6_settle(stage)
+		_expect(stage.site_state(lot) == "chantier" and _shows(stage, lot, "Echafaudage"),
+			"Lot 6 · %s · chantier : l’échafaudage se dresse aux Tours" % label)
+		game._advance_world(game.world.jobs["construction"]["end"])
+		game.render(true)
+		game.dismiss_details()
+		stage.focus_site(lot)
+		await _lot6_settle(stage)
+		_expect(stage.site_state(lot) == "batie" and not _shows(stage, lot, "Echafaudage")
+			and _lot6_models(stage, lot).any(func(part: MeshInstance3D) -> bool: return part.visible),
+			"Lot 6 · %s · livraison : le bâtiment remplace le chantier et reste dessiné" % label)
+		if reduced:
+			await _capture(folder, "mouvement-reduit-livraison")
+
+	# Retour à la capitale : un autre écran, puis la cité retrouve son cadrage et son rejet.
+	stage.settle_camera()
+	var saved: Vector3 = stage.camera.position
+	_press(game, "Territoires")
+	_press(game, "Cité")
+	await _lot6_settle(stage)
+	_expect(game.city.stage == stage and stage.is_visible_in_tree() and stage.camera.position.is_equal_approx(saved)
+		and vis.visible_count > 0, "Lot 6 · %s · retour à la capitale : même scène, cadrage et cité intacts (même scène %s, caméra %s → %s, %d affichées)"
+		% [label, game.city.stage == stage, saved, stage.camera.position, vis.visible_count])
+	if reduced:
+		_expect(not stage.wants_frames(), "Lot 6 · %s · la cité immobile laisse le moteur se reposer (préparations %d, passage %s, zone %s, caméra %s, rejet %s, plan %s)"
+			% [label, stage.pending_builds(), stage.age_transition_active(), stage._area_pending, stage.camera_idle(),
+			stage._visibility_pending, vis.map_pending()])
+	game.free()
+
+
+## Le banc intégré : lancé par cinq touchers sur la version (Réglages de la Chronique), il mesure ses
+## cinq scénarios et écrit son relevé dans user://perf/.
+func _verify_lot6_bench() -> void:
+	var game = Game.instantiate()
+	game.save_folder = _test_folder.path_join("lot6-banc")
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	_press(game, "Jouer sans le guide")
+	_press(game, "Chronique")
+	var version := game.find_child("VersionJeu", true, false) as Label
+	_expect(version != null and version.mouse_filter != Control.MOUSE_FILTER_IGNORE, "Lot 6 · la version des Réglages écoute les touchers")
+	if version == null:
+		game.free()
+		return
+	for i in 4:
+		_lot6_tap(version)
+	_expect(not CityBench.running, "Lot 6 · quatre touchers ne lancent rien")
+	_lot6_tap(version)
+	var bench: CanvasLayer = null
+	for child in root.get_children():
+		if child.get_script() == CityBench:
+			bench = child
+	_expect(bench != null and CityBench.running, "Lot 6 · le cinquième toucher lance le banc de mesure")
+	if bench != null:
+		bench.time_scale = 0.08
+		var report: Dictionary = await bench.finished
+		await process_frame
+		var scenarios: Array = report.get("scenarios", [])
+		var complete := scenarios.size() == 5
+		for result: Dictionary in scenarios:
+			complete = complete and int(result["frames"]) > 0 and float(result["p95_ms"]) > 0.0 \
+				and float(result["worst_ms"]) >= float(result["p95_ms"]) and float(result["estimated_draw_calls"]) > 0.0
+		var path: String = report.get("path", "")
+		_expect(complete and path.begins_with("user://perf/") and FileAccess.file_exists(path)
+			and FileAccess.file_exists(path.get_basename() + ".txt") and float(report.get("first_display_ms", 0.0)) > 0.0,
+			"Lot 6 · le banc écrit moyenne, P95, pire image et appels de rendu de ses cinq scénarios · %s" % path)
+		_expect(bench.find_child("FermerBanc", true, false) != null, "Lot 6 · le relevé s’affiche avec un bouton de fermeture")
+		bench.free()
+		await process_frame
+		_expect(not CityBench.running, "Lot 6 · le banc fermé rend la main à la partie")
+		for file: String in [path, path.get_basename() + ".txt"]:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+	game.free()
+
+
+func _lot6_tap(label: Label) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = label.size * 0.5
+	label.gui_input.emit(touch)

@@ -24,7 +24,7 @@ const AppVersion = preload("res://scripts/app_version.gd")
 const FOLDER := "user://perf"
 const START := 1_800_000_000
 ## Largeur de sol de la vue fixe et du glissement (navigation au niveau V, ombres actives).
-const STREET_WIDTH := 20.0
+const STREET_WIDTH := 16.0
 const FIXED_CENTER := Vector3(0.0, 0.0, 8.0)
 const SCENARIOS: Array[Dictionary] = [
 	{"id": "fixe", "name": "Vue fixe au niveau V", "seconds": 4.0},
@@ -38,6 +38,9 @@ const SLOW_FRAME := 33.4
 ## Doigts simulés : index élevés pour ne jamais rencontrer un vrai doigt.
 const FINGER_A := 40
 const FINGER_B := 41
+## Demi-écart des doigts du pincement (points) : de la rue (16 unités) au plan (≈ 55 unités).
+const PINCH_WIDE := 190.0
+const PINCH_NARROW := 55.0
 
 ## Un banc est en cours : la partie garde le moteur éveillé (pas de repos à 30 i/s).
 static var running := false
@@ -103,6 +106,11 @@ func _ready() -> void:
 		"godot": Engine.get_version_info()["string"], "os": OS.get_name(), "model": OS.get_model_name(),
 		"processor": OS.get_processor_name(), "adapter": RenderingServer.get_video_adapter_name(),
 		"display": DisplayServer.get_name(), "size": [0, 0], "scenarios": []}
+	# Deux images pour afficher « préparation » avant la construction de la cité V.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
 	_build_stage(5)
 	report["first_display_ms"] = float(stage.get_meta(&"bench_build_ms", 0.0))
 	report["build_profile"] = stage.build_profile.duplicate()
@@ -265,8 +273,8 @@ func _begin(id: String) -> void:
 			_press(FINGER_A, _screen_center())
 		"pincement":
 			var center := _screen_center()
-			_press(FINGER_A, center - Vector2(60, 0))
-			_press(FINGER_B, center + Vector2(60, 0))
+			_press(FINGER_A, center - Vector2(PINCH_WIDE, 0))
+			_press(FINGER_B, center + Vector2(PINCH_WIDE, 0))
 		"anneau":
 			var levels := stage.levels.duplicate()
 			levels["academie"] = 5
@@ -286,9 +294,15 @@ func _drive(id: String, t: float) -> void:
 			# Aller-retour horizontal et léger tangage : le sol défile en continu sous le doigt.
 			_move(FINGER_A, center + Vector2(sin(t * TAU / 2.0) * 150.0, sin(t * TAU / 3.1) * 90.0))
 		"pincement":
-			var spread := 60.0 + (1.0 - cos(t * TAU / 2.0)) * 70.0
+			# Les doigts se rapprochent puis s’écartent : la vue recule de la rue jusqu’au plan, puis revient.
+			var spread := PINCH_WIDE - (1.0 - cos(t * TAU / 2.0)) * 0.5 * (PINCH_WIDE - PINCH_NARROW)
 			_move(FINGER_A, center - Vector2(spread, 0))
 			_move(FINGER_B, center + Vector2(spread, 0))
+			if t >= 1.0 and not _delivered:
+				_delivered = true
+				report["plan_tier"] = stage.detail_tier() if stage.has_method("detail_tier") else ""
+				report["plan_width"] = stage.visible_width()
+				_capture("pincement-plan")
 		"livraison":
 			if not _delivered and t >= 0.5:
 				_delivered = true
@@ -414,6 +428,7 @@ func _capture(id: String) -> void:
 	var image := get_viewport().get_texture().get_image()
 	if image != null:
 		image.save_png(capture_dir.path_join("banc-%d-%s.png" % [_scenario + 1, id]))
+		print("Capture : ", capture_dir.path_join("banc-%d-%s.png" % [_scenario + 1, id]))
 
 
 func _finish() -> void:
@@ -423,11 +438,11 @@ func _finish() -> void:
 	report["static_mem_peak_mib"] = OS.get_static_memory_peak_usage() / 1048576.0
 	report["path"] = save_report(report)
 	print(as_text(report))
+	if not auto_close:
+		_show_report()
 	finished.emit(report)
 	if auto_close:
 		queue_free()
-		return
-	_show_report()
 
 
 ## Écrit le relevé (JSON et texte) dans user://perf/ ; renvoie le chemin du JSON.
