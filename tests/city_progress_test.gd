@@ -11,6 +11,8 @@ const Trades = preload("res://scripts/city_trades.gd")
 const Signs = preload("res://scripts/city_signs.gd")
 const Palette = preload("res://scripts/city_palette.gd")
 const Architecture = preload("res://scripts/city_architecture.gd")
+const Ages = preload("res://scripts/city_ages.gd")
+const Streets = preload("res://scripts/city_streets.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Game = preload("res://main.tscn")
 const START := 1_800_000_000
@@ -41,6 +43,7 @@ func _initialize() -> void:
 	_check_districts()
 	_check_trade_models()
 	_check_house_variety()
+	_check_city_ages()
 	_check_construction()
 	_check_full_city()
 	_check_legacy_save()
@@ -552,6 +555,198 @@ func _top(node: Node3D, pose: Transform3D) -> float:
 	return top
 
 
+## Idée de Kévin : l’Académie entraîne l’évolution de toute la ville, du hameau (I) à la cité (V).
+## Chaque âge a son sol et ses toitures ; une adresse garde sa place et son orientation d’un âge à l’autre
+## et ne régresse jamais ; commerces et mobilier arrivent avec l’âge ; l’enceinte suit le contour du bâti
+## sans couper rue, parcelle, maison ni cour, et s’interrompt à la rivière.
+func _check_city_ages() -> void:
+	var kit := Kit.new()
+	var grounds := {}
+	var curbs := {}
+	for age in range(1, 6):
+		grounds[Ages.ground(age)] = true
+		curbs[str(Ages.curb(age)["colors"])] = true
+	_expect(grounds.size() == 5 and curbs.size() == 5,
+		"Chaque âge a son sol et ses bordures (%d sols, %d bordures)" % [grounds.size(), curbs.size()])
+	_expect(Ages.ground(1) == "terre" and Ages.ground(2) == "empierre" and Ages.ground(3) == "pave",
+		"Terre battue au hameau, chemins empierrés au village, pavés au bourg")
+	for stone: String in Ages.STONES:
+		_expect(Palette.luminance(Color(stone)) >= Palette.ROAD_VALUE + Palette.FACADE_CONTRAST,
+			"La pierre %s se détache de la chaussée" % stone)
+	# Le réseau posé à chaque âge porte son sol et ses bordures ; les lanternes arrivent avec le bourg.
+	var stage: Control = CityStage.new()
+	var streets = Streets.new(stage)
+	var previous_lamps := -1
+	for age in range(1, 6):
+		var open: Array[String] = []
+		for id: String in Layout.SITES:
+			if int(Layout.SITES[id]["rank"]) <= age:
+				open.append(id)
+		var paving := Node3D.new()
+		var masonry := Node3D.new()
+		streets.road_network(paving, masonry, Layout.open_streets(age, open), age, [])
+		streets.set_ground(age)
+		var tones: Array = Ages.curb(age)["colors"]
+		var curbs_ok: bool = streets.curb_runs.size() > 0
+		var lamps := 0
+		for piece in masonry.get_children():
+			if piece is MeshInstance3D and piece.material_override is StandardMaterial3D:
+				var tint: Color = (piece.material_override as StandardMaterial3D).albedo_color
+				if piece.has_meta("curb"):
+					curbs_ok = curbs_ok and tones.has("#" + tint.to_html(false))
+				elif tint.is_equal_approx(Color("#ffcc7c")):
+					lamps += 1
+		_expect(curbs_ok and int(streets.street.get_shader_parameter("age")) == age
+			and int(streets.square.get_shader_parameter("age")) == age,
+			"Âge %d · la chaussée et les bordures sont celles de l’âge" % age)
+		_expect((lamps == 2) == (age <= 2) and lamps >= previous_lamps,
+			"Âge %d · lanternes de rue (%d) avec le bourg, seules celles du parvis avant" % [age, lamps])
+		previous_lamps = lamps
+		paving.free()
+		masonry.free()
+	stage.free()
+	# Toute la cité habillée à chaque âge : mêmes adresses, d’autres toitures, sans régression.
+	var dressed: Array = []
+	var roof_signatures := {}
+	for age in range(1, 6):
+		var quarters = Quarters.new(kit)
+		quarters.select(5, [], age)
+		var roofs := {"chaume": 0, "tuile": 0, "ardoise": 0}
+		var walls := {"bois": 0, "torchis": 0, "colombage": 0, "pierre": 0}
+		for house: Dictionary in quarters.houses:
+			roofs[house["dress"]["roof_kind"]] += 1
+			walls[house["dress"]["wall_kind"]] += 1
+		roof_signatures[str(roofs)] = true
+		dressed.append(quarters.houses)
+		var count: int = quarters.houses.size()
+		match age:
+			1:
+				_expect(roofs["chaume"] == count and walls["pierre"] == 0 and walls["colombage"] == 0,
+					"Âge I · chaume et murs de bois ou de torchis (%s)" % [roofs])
+			3:
+				_expect(roofs["tuile"] > count / 2, "Âge III · la tuile domine (%s)" % [roofs])
+			5:
+				_expect(roofs["chaume"] == 0 and roofs["ardoise"] > count / 2 and walls["pierre"] > count / 2,
+					"Âge V · ardoise et pierre dominent (%s, %s)" % [roofs, walls])
+	_expect(roof_signatures.size() == 5, "Chaque âge habille la cité d’autres toitures (%d)" % roof_signatures.size())
+	var same_place := true
+	var never_back := true
+	var shops: Array[int] = []
+	var shop_kinds := {}
+	for age in range(5):
+		var count := 0
+		for house: Dictionary in dressed[age]:
+			if not String(house["dress"]["shop"]).is_empty():
+				count += 1
+				if age == 4:
+					shop_kinds[house["dress"]["shop"]] = true
+		shops.append(count)
+	for i in dressed[0].size():
+		var first: Dictionary = dressed[0][i]
+		for age in range(1, 5):
+			var now: Dictionary = dressed[age][i]
+			var before: Dictionary = dressed[age - 1][i]
+			same_place = same_place and now["address"] == first["address"] and now["position"] == first["position"] \
+				and now["yaw"] == first["yaw"] and now["size"] == first["size"]
+			never_back = never_back \
+				and Ages.ROOF_ORDER.find(now["dress"]["roof_kind"]) >= Ages.ROOF_ORDER.find(before["dress"]["roof_kind"]) \
+				and Ages.WALL_ORDER.find(now["dress"]["wall_kind"]) >= Ages.WALL_ORDER.find(before["dress"]["wall_kind"]) \
+				and int(now["dress"]["storeys"]) >= int(before["dress"]["storeys"]) \
+				and (String(before["dress"]["shop"]).is_empty() or not String(now["dress"]["shop"]).is_empty())
+	_expect(same_place, "Une même adresse garde sa place, son orientation et son emprise d’un âge à l’autre")
+	_expect(never_back, "Une maison se modernise sans jamais régresser (toiture, murs, étages, devanture)")
+	_expect(shops[0] == 0 and shops[1] > 0 and shops[4] > shops[1] and shops[2] >= shops[1] and shops[3] >= shops[2] and shops[4] >= shops[3],
+		"Les commerces de décor ouvrent au village et se multiplient avec l’âge (%s)" % [shops])
+	_expect(shop_kinds.has("boulangerie") and shop_kinds.has("auberge") and shop_kinds.has("echoppe"),
+		"Boulangeries, auberges et échoppes à la cité (%s)" % [shop_kinds.keys()])
+	# La cité grandit : chaque maison posée garde son adresse, sa place et son orientation au niveau suivant.
+	var grown = Quarters.new(kit)
+	grown.select(5)
+	var by_address := {}
+	for house: Dictionary in grown.houses:
+		by_address[house["address"]] = house
+	for level in range(1, 6):
+		var quarters = Quarters.new(kit)
+		quarters.select(level)
+		var kept := true
+		for house: Dictionary in quarters.houses:
+			var later: Dictionary = by_address.get(house["address"], {})
+			kept = kept and not later.is_empty() and later["position"] == house["position"] and later["yaw"] == house["yaw"]
+		_expect(kept, "Niveau %d · les maisons posées gardent leur adresse quand la cité grandit" % level)
+		if level == 1:
+			var hamlet: bool = quarters.houses.size() >= 3 and quarters.houses.size() <= 10
+			for house: Dictionary in quarters.houses:
+				hamlet = hamlet and house["dress"]["roof_kind"] == "chaume" and int(house["dress"]["storeys"]) == 1 \
+					and String(house["dress"]["shop"]).is_empty() and (house["position"] as Vector2).length() < 13.0
+			_expect(hamlet, "Hameau · quelques chaumières basses autour de l’Académie (%d)" % quarters.houses.size())
+		_check_enclosure(quarters, level)
+	# Mobilier d’âge : puits du village, halle du bourg, statues puis monument.
+	for age in [2, 3, 4, 5]:
+		var quarters = Quarters.new(kit)
+		var root := Node3D.new()
+		quarters.populate(root, age)
+		var marks: Dictionary = quarters.landmarks
+		_expect(marks.has("puits") and marks.has("halle") == (age >= 3) and (marks.get("statue", []).size() >= 2) == (age >= 4)
+			and marks.has("monument") == (age == 5),
+			"Âge %d · mobilier : puits, halle, statues et monument à leur âge (%s)" % [age, marks.keys()])
+		for extra: Dictionary in quarters.extras:
+			var others: Array = Layout.open_streets(age, []).filter(func(name: String) -> bool: return name != extra["place"])
+			_expect(not Layout.polygon_hits_streets(Quarters._disc(extra["position"], 0.4), others)
+				and Layout.distance_to_street(extra["position"], extra["place"]) < -0.4,
+				"Âge %d · %s sur sa place (%s), hors des rues" % [age, extra["kind"], extra["place"]])
+		root.free()
+
+
+## L’enceinte d’un niveau : sa sorte, ses portes et ses tours ; aucune pièce ne coupe une rue ouverte,
+## une parcelle ouverte, une maison, une cour ou le mobilier ; aucune n’entre dans la rivière.
+func _check_enclosure(quarters, level: int) -> void:
+	var plan: Dictionary = quarters.enclosure
+	var kinds := ["", "", "palissade", "porte", "remparts"]
+	_expect(String(plan.get("kind", "")) == kinds[level - 1], "Niveau %d · enceinte « %s »" % [level, kinds[level - 1]])
+	if plan.is_empty():
+		return
+	var gates: Array = plan["gates"]
+	var stone_gates := gates.filter(func(gate: Dictionary) -> bool: return gate["kind"] == "pierre").size()
+	match level:
+		3:
+			_expect(gates.size() >= 1 and stone_gates == 0 and plan["towers"].is_empty(), "Bourg · palissade de bois et portail")
+		4:
+			_expect(stone_gates >= 1 and plan["towers"].is_empty(), "Petite ville · palissade et porte fortifiée")
+		5:
+			_expect(stone_gates >= 2 and plan["towers"].size() >= 8 and plan["pieces"].size() > 200,
+				"Cité · remparts, %d tours et %d portes" % [plan["towers"].size(), stone_gates])
+	var solids: Array[PackedVector2Array] = []
+	for name: String in Layout.open_streets(level, []):
+		solids.append(Layout.surface(name))
+	for id: String in Layout.SITES:
+		if int(Layout.SITES[id]["rank"]) <= level:
+			solids.append(Layout.site_outline(id))
+	for house: Dictionary in quarters.houses:
+		solids.append(Quarters.house_outlines(house)[0])
+	for yard: Dictionary in quarters.yards:
+		solids.append(yard["outline"])
+	var cuts := 0
+	var wet := 0
+	for shape: PackedVector2Array in Ages.enclosure_footprints(plan):
+		if Layout.polygon_river_distance(shape) < 1.5:
+			wet += 1
+		for solid in solids:
+			if Quarters.overlaps(shape, solid):
+				cuts += 1
+				break
+	_expect(cuts == 0, "Niveau %d · l’enceinte ne coupe ni rue, ni parcelle, ni maison, ni cour (%d pièces fautives)" % [level, cuts])
+	_expect(wet == 0, "Niveau %d · l’enceinte s’arrête au bord de la rivière (%d pièces dans l’eau)" % [level, wet])
+	# Tout le bâti est dedans : chaque centre de maison et de parcelle ouverte est dans le tracé.
+	var inside := true
+	for house: Dictionary in quarters.houses:
+		inside = inside and Geometry2D.is_point_in_polygon(house["position"], plan["ring"])
+	for id: String in Layout.SITES:
+		if int(Layout.SITES[id]["rank"]) <= level:
+			var center: Vector3 = Layout.SITES[id]["position"]
+			inside = inside and Geometry2D.is_point_in_polygon(Vector2(center.x, center.z), plan["ring"])
+	_expect(inside, "Niveau %d · l’enceinte entoure toutes les maisons et parcelles ouvertes" % level)
+
+
 ## Demande de Kévin : les maisons de décor varient (gabarits, teintes, annexes, décalages) et le tirage
 ## dépend de l’adresse seule : la même ville revient à chaque chargement.
 func _check_house_variety() -> void:
@@ -559,6 +754,8 @@ func _check_house_variety() -> void:
 	var first = Quarters.new(kit)
 	var root := Node3D.new()
 	first.populate(root, 5, [])
+	# Le plan partagé est oublié : le second chargement retire chaque adresse.
+	Quarters.forget_plan()
 	var again = Quarters.new(kit)
 	var other := Node3D.new()
 	again.populate(other, 5, [])

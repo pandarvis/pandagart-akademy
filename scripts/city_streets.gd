@@ -3,15 +3,19 @@ extends RefCounted
 ## Porté de ville/paysage.gd. Lot 1 bis : les rues sont des rubans lissés qui suivent leur axe
 ## (city_layout.gd), pavés dans le sens de la rue ; les places sont des dalles à contour irrégulier.
 ## Les bordures courent le long des bords et s’interrompent aux carrefours et aux seuils.
+## Âges de la ville (city_ages.gd) : le sol passe de la terre battue (I) à l’empierrement (II), aux
+## pavés (III), aux pavés réglés à caniveau (IV) et à la grande avenue dallée (V) ; les bordures passent
+## des planches à la pierre blanche ; les réverbères arrivent avec le bourg, les bannières avec la cité.
+## Au passage d’âge, une onde partie de l’Académie fait passer le sol de l’ancien âge au nouveau.
 
 const Layout = preload("res://scripts/city_layout.gd")
+const Ages = preload("res://scripts/city_ages.gd")
 const PAVING = preload("res://scripts/city_paving.gdshader")
 const SECTOR_SIZE := 10.0
 const WOODS_SECTOR := 32.0
 # Le même lit relie les cultures, le quai de l’Estacade et le pont des Hauts.
 const RIVER := Layout.RIVER
 const WATER := "#426e76"
-const CURB := ["#aba298", "#a59d93", "#b6ab98"]
 const THRESHOLD_STONE := "#b9ad97"
 ## Hauteur du dessus des chaussées ; chaque chaussée ouverte s’empile d’un cran au-dessus de la précédente.
 const DECK_HEIGHT := 0.042
@@ -20,8 +24,12 @@ const DECK_STEP := 0.0012
 var m: Control
 var street := ShaderMaterial.new()
 var square := ShaderMaterial.new()
+## Le parvis de l’Académie reste dallé à tout âge.
+var forecourt := ShaderMaterial.new()
 ## Poses de bordure du dernier réseau construit (polylignes au sol), pour les contrôles.
 var curb_runs: Array[PackedVector2Array] = []
+## Âge du dernier réseau construit.
+var age := 3
 
 
 func _init(stage: Control) -> void:
@@ -30,6 +38,19 @@ func _init(stage: Control) -> void:
 	street.set_shader_parameter("along_street", true)
 	square.shader = PAVING
 	square.set_shader_parameter("parvis", true)
+	forecourt.shader = PAVING
+	forecourt.set_shader_parameter("parvis", true)
+	forecourt.set_shader_parameter("academy", true)
+
+
+## Sol des chaussées à l’âge donné. Pendant un passage d’âge, l’ancien âge reste au-delà de radius
+## (distance à l’Académie) ; radius négatif : tout le réseau à l’âge donné.
+func set_ground(to_age: int, from_age := -1, radius := -1.0) -> void:
+	for material: ShaderMaterial in [street, square]:
+		material.set_shader_parameter("age", Ages.age_of(to_age))
+		material.set_shader_parameter("previous_age", Ages.age_of(to_age if from_age < 0 else from_age))
+		material.set_shader_parameter("wave_origin", Vector2(Layout.ACADEMY.x, Layout.ACADEMY.z))
+		material.set_shader_parameter("wave_radius", 100000.0 if radius < 0.0 else radius)
 
 
 static func river_distance(p: Vector2) -> float:
@@ -222,9 +243,10 @@ func woods(root: Node3D, leaves: Array[Material], trunk: Material, stone: Materi
 ## Chaussées lissées : chaque rue ouverte devient un ruban cuit qui suit son axe, pavé dans le sens de
 ## la rue (abscisse curviligne continue d’une rue à celle qui la prolonge) ; chaque place devient une
 ## dalle à son contour. Les bordures suivent les bords sans cassure, s’ouvrent aux carrefours, aux
-## seuils et se referment au bout des impasses.
-func road_network(paving: Node3D, masonry: Node3D, names: Array, _level: int, doors: Array[Vector3]) -> void:
+## seuils et se referment au bout des impasses. level est l’âge de la ville (niveau de l’Académie).
+func road_network(paving: Node3D, masonry: Node3D, names: Array, level: int, doors: Array[Vector3]) -> void:
 	curb_runs.clear()
+	age = Ages.age_of(level)
 	var thresholds: Array[Vector2] = []
 	for door in doors:
 		thresholds.append(Vector2(door.x, door.z))
@@ -237,7 +259,8 @@ func road_network(paving: Node3D, masonry: Node3D, names: Array, _level: int, do
 	for name: String in names:
 		_curbs(masonry, name, names, thresholds)
 	parvis(masonry)
-	_lamps(masonry, names)
+	if Ages.spec(age)["lamps"]:
+		_lamps(masonry, names)
 	_furniture(masonry, names)
 	if names.has("pont"):
 		bridge(masonry)
@@ -282,16 +305,18 @@ func _ribbon(root: Node3D, name: String, height: float) -> void:
 			var rb := line[b] - side[b] * half
 			var ua := offset + arcs[a]
 			var ub := offset + arcs[b]
+			# UV2.x porte la demi-largeur : le shader y lit les ornières, le caniveau et la grande avenue.
 			_quad(tool, [Vector3(la.x, height, la.y), Vector3(lb.x, height, lb.y), Vector3(rb.x, height, rb.y),
 				Vector3(ra.x, height, ra.y)], Vector3.UP, [Vector2(ua, half), Vector2(ub, half), Vector2(ub, -half),
-				Vector2(ua, -half)])
+				Vector2(ua, -half)], Vector2(half, 0))
 			# Joues : le ruban ne laisse jamais voir le sol sous son bord, même au droit d’un seuil.
 			for edge: Array in [[la, lb, side[a]], [rb, ra, -side[a]]]:
 				var p: Vector2 = edge[0]
 				var q: Vector2 = edge[1]
 				var out: Vector2 = edge[2]
 				_quad(tool, [Vector3(p.x, height, p.y), Vector3(p.x, -0.08, p.y), Vector3(q.x, -0.08, q.y),
-					Vector3(q.x, height, q.y)], Vector3(out.x, 0, out.y), [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+					Vector3(q.x, height, q.y)], Vector3(out.x, 0, out.y), [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO],
+					Vector2(half, 0))
 		var piece := MeshInstance3D.new()
 		piece.mesh = tool.commit()
 		piece.material_override = street
@@ -330,13 +355,13 @@ func _square_deck(root: Node3D, name: String, height: float) -> void:
 		_quad(tool, wall, Vector3(out.x, 0, out.y), [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 	var piece := MeshInstance3D.new()
 	piece.mesh = tool.commit()
-	piece.material_override = square
+	piece.material_override = forecourt if name == "parvis" else square
 	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(piece)
 
 
 ## Quadrilatère plan ; l’ordre des sommets est corrigé pour que la face regarde normal.
-static func _quad(tool: SurfaceTool, corners: Array, normal: Vector3, uvs: Array) -> void:
+static func _quad(tool: SurfaceTool, corners: Array, normal: Vector3, uvs: Array, uv2 := Vector2.INF) -> void:
 	var a: Vector3 = corners[0]
 	var b: Vector3 = corners[1]
 	var c: Vector3 = corners[2]
@@ -347,6 +372,8 @@ static func _quad(tool: SurfaceTool, corners: Array, normal: Vector3, uvs: Array
 	for k: int in order:
 		tool.set_normal(normal)
 		tool.set_uv(uvs[k])
+		if uv2 != Vector2.INF:
+			tool.set_uv2(uv2)
 		tool.add_vertex(corners[k])
 
 
@@ -433,9 +460,14 @@ static func _resample(points: PackedVector2Array, step: float) -> PackedVector2A
 	return dense
 
 
-## Pose continue de pierres de bordure (prismes de 0,13 × 0,087) le long d’une polyligne, en tronçons
-## de quelques unités ; trois teintes de pierre alternent sans joint visible dans les courbes.
+## Pose continue de pierres de bordure le long d’une polyligne, en tronçons de quelques unités ; trois
+## teintes alternent sans joint visible dans les courbes. Gabarit et teintes suivent l’âge : planches au
+## hameau, moellons au village, pierre au bourg, pierre de taille puis pierre blanche.
 func _curb_run(root: Node3D, run: PackedVector2Array, sign: float) -> void:
+	var style := Ages.curb(age)
+	var tones: Array = style["colors"]
+	var top: float = style["top"]
+	var half: float = style["half"]
 	var length := 0.0
 	for i in range(1, run.size()):
 		length += run[i - 1].distance_to(run[i])
@@ -447,19 +479,19 @@ func _curb_run(root: Node3D, run: PackedVector2Array, sign: float) -> void:
 		var along := (run[mini(i + 1, run.size() - 1)] - run[maxi(i - 1, 0)]).normalized()
 		outs.append(_perp(along) * sign)
 	var buffers: Array = []
-	for k in CURB.size():
+	for k in tones.size():
 		buffers.append([PackedVector3Array(), PackedVector3Array()])
 	var stone := 0
 	var span := 0.0
 	var i := 0
 	while i < run.size() - 1:
 		var j := mini(i + 2, run.size() - 1)
-		_stone(buffers[stone % CURB.size()], run, outs, i, j)
+		_stone(buffers[stone % tones.size()], run, outs, i, j, top, half)
 		span += run[i].distance_to(run[j])
 		stone += 1
 		i = j
 		if span > 6.0 or i >= run.size() - 1:
-			for k in CURB.size():
+			for k in tones.size():
 				var vertices: PackedVector3Array = buffers[k][0]
 				if vertices.is_empty():
 					continue
@@ -471,7 +503,7 @@ func _curb_run(root: Node3D, run: PackedVector2Array, sign: float) -> void:
 				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 				var piece := MeshInstance3D.new()
 				piece.mesh = mesh
-				piece.material_override = m._material(CURB[k], false)
+				piece.material_override = m._material(tones[k], false)
 				piece.set_meta("curb", true)
 				root.add_child(piece)
 				buffers[k] = [PackedVector3Array(), PackedVector3Array()]
@@ -479,10 +511,9 @@ func _curb_run(root: Node3D, run: PackedVector2Array, sign: float) -> void:
 
 
 ## Une pierre : dessus et deux joues le long des points from..to, têtes aux deux bouts.
-static func _stone(buffer: Array, run: PackedVector2Array, outs: PackedVector2Array, from: int, to: int) -> void:
-	var top := 0.10
+static func _stone(buffer: Array, run: PackedVector2Array, outs: PackedVector2Array, from: int, to: int,
+		top := 0.10, half := 0.065) -> void:
 	var bottom := -0.035
-	var half := 0.065
 	var vertices: PackedVector3Array = buffer[0]
 	var normals: PackedVector3Array = buffer[1]
 	buffer[0] = null
@@ -522,10 +553,18 @@ static func _face(vertices: PackedVector3Array, normals: PackedVector3Array, a: 
 
 
 ## Réverbères des rues ouvertes (positions tirées du plan, au bord de la bordure).
+## À la cité, un réverbère sur deux porte une bannière.
 func _lamps(root: Node3D, names: Array) -> void:
+	var banners: bool = Ages.spec(age)["banners"]
+	var count := 0
 	for spot: Array in Layout.lamp_spots():
 		if names.has(spot[1]):
 			lamp(root, spot[0].x, spot[0].y)
+			if banners and count % 2 == 0:
+				var p := Vector3(spot[0].x, 0, spot[0].y)
+				m._box(root, p + Vector3(-0.03, 0.74, 0), Vector3(0.2, 0.025, 0.025), "#38444d")
+				m._box(root, p + Vector3(-0.1, 0.57, 0), Vector3(0.02, 0.3, 0.13), Ages.BANNERS[(count >> 1) % Ages.BANNERS.size()])
+			count += 1
 
 
 ## Mobilier des petites places ouvertes : puits, arbre, banc et lanterne.
