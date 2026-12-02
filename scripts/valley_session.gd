@@ -13,6 +13,7 @@ const Map = preload("res://scripts/territory_map.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const TerritoryMigration = preload("res://scripts/territory_migration.gd")
+const Format = preload("res://scripts/ui_format.gd")
 const PORT := 24422
 const PROTOCOL := 7
 const HANDSHAKE_MS := 7500
@@ -21,6 +22,7 @@ const PREVIOUS_SAVE := SAVE_FILE + ".previous"
 const SAVE_VERSION := 5
 const CONNECTION_FILE := "connexion-vallee.cfg"
 const OFFLINE_ORDER := "Vallée hors ligne, nouvel essai en cours."
+const INVALID_SEAT := "Le serveur refuse ce siège. Choisissez Cité 1 ou Cité 2."
 const REFRESH_MS := 1000
 const CODE_LIMIT := 128
 const DEVICE_ID_LENGTH := 32
@@ -563,7 +565,7 @@ func _login(version: int, seat: int, credentials: String) -> void:
 		_denied.rpc_id(sender, "Cette vallée utilise une autre version de Pandagart.")
 		return
 	if seat not in [1, 2]:
-		_denied.rpc_id(sender, "Le serveur refuse ce siège. Choisissez Cité 1 ou Cité 2.")
+		_denied.rpc_id(sender, INVALID_SEAT)
 		return
 	if credentials.length() > DEVICE_ID_LENGTH + 1 + CODE_LIMIT:
 		_denied.rpc_id(sender, "Le code ne correspond pas à cette cité.")
@@ -629,12 +631,16 @@ func _commit_order(seat: int, command: String, parameters: Array, id: String, re
 	var result: Dictionary
 	if command == "territoire":
 		result = Territory.perform_on_map(world, territory_map, str(seat), parameters)
+		if result["message"] == "Une autre cité porte déjà ce nom.":
+			result["message"] = "Ce nom est déjà utilisé. Choisissez-en un autre."
 	elif command == "guerre":
 		result = WarMap.perform(territory_map, _war_worlds(), str(seat), parameters)
 	elif command == "caravane":
 		result = _exchange_order(seat, parameters, id)
 	else:
 		result = Actions.perform(world, command, parameters)
+		if command == "trade" and not result["ok"]:
+			result["message"] = _trade_refusal(world, parameters, result["message"])
 	result["request_id"] = id
 	requests[id] = result
 	if _save_state(world.now):
@@ -643,6 +649,22 @@ func _commit_order(seat: int, command: String, parameters: Array, id: String, re
 	_caravans.resize(previous_routes)
 	_restore_checkpoint(previous, previous_map)
 	return {"ok": false, "request_id": id, "message": SAVE_ERROR}
+
+
+func _trade_refusal(world: World, parameters: Array, message: String) -> String:
+	if message == "Toutes les caravanes sont en route.":
+		var first_return: int = world.strategy_data["shipments"][0]["due_at"]
+		for trip: Dictionary in world.strategy_data["shipments"]:
+			first_return = mini(first_return, int(trip["due_at"]))
+		return "Une caravane revient dans %s. Vous pourrez en envoyer une autre à son retour." % Format.duration(first_return - world.now)
+	var sale_limit := "Le partenaire n’accepte que "
+	if message.begins_with(sale_limit):
+		var accepted := message.trim_prefix(sale_limit).to_int()
+		var city: String = Strategy.CITIES[parameters[0]]["name"]
+		if accepted == 0:
+			return "%s n'en achète plus pour le moment. Choisissez une autre ressource ou une autre cité." % city
+		return "%s accepte jusqu'à %s unités. Réduisez la quantité avec −." % [city, accepted]
+	return message
 
 
 func _exchange_order(seat: int, parameters: Array, id: String) -> Dictionary:
@@ -658,7 +680,13 @@ func _exchange_order(seat: int, parameters: Array, id: String) -> Dictionary:
 	if not error.is_empty():
 		return {"ok": false, "message": error}
 	if not world.spend(cargo):
-		return {"ok": false, "message": "Les ressources à la capitale sont insuffisantes."}
+		var shortages := PackedStringArray()
+		for resource: String in cargo:
+			var missing := ceili(float(cargo[resource]) - float(world.resources[resource]) - 0.000001)
+			if missing > 0:
+				shortages.append("%s %s" % [missing, world.resource_name(resource).to_lower()])
+		return {"ok": false, "message":
+			"Il vous manque %s à la capitale. Réduisez le chargement avec −." % ", ".join(shortages)}
 	var distance := Map.distance(Map.coordinates(_capital(seat)), Map.coordinates(destination))
 	var due_at := world.now + CARAVAN_BASE_SECONDS + distance * CARAVAN_SECONDS_PER_HEX
 	_caravans.append(_caravan(id, seat, destination, cargo, world.now, due_at))

@@ -4,6 +4,7 @@ const World = preload("res://scripts/world.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
+const Strategy = preload("res://scripts/strategy.gd")
 
 class TestHost extends Session:
 	var clock := 1_800_000_000
@@ -67,6 +68,7 @@ func _run() -> void:
 	second.refresh()
 	await _wait(func() -> bool: return first.neighbor.get("online", false) and second.neighbor.get("online", false))
 	_expect(first.neighbor.get("online") and second.neighbor.get("online"), "Chaque client voit l’autre en ligne")
+	await _check_refusals(host, first)
 	await _hex_order(first, ["claim", "1:0", "0:0"], true)
 	host.clock += 60
 	second.refresh()
@@ -372,7 +374,7 @@ func _hex_order(client: Session, args: Array, accepted: bool) -> void:
 	await _city_order(client, "territoire", args, accepted)
 
 
-func _city_order(client: Session, command: String, args: Array, accepted: bool) -> void:
+func _city_order(client: Session, command: String, args: Array, accepted: bool, message := "") -> void:
 	var result := {}
 	var on_updated := func(update: Dictionary) -> void: result.merge(update["order"], true)
 	client.updated.connect(on_updated)
@@ -381,6 +383,33 @@ func _city_order(client: Session, command: String, args: Array, accepted: bool) 
 	client.updated.disconnect(on_updated)
 	_expect(result.get("ok") == accepted and not result.get("message", "").is_empty(),
 		"L’ordre %s %s reçoit le résultat attendu et un motif" % [command, args])
+	if not message.is_empty():
+		_expect(result.get("message") == message, "Motif de refus précis : %s" % message)
+
+
+func _check_refusals(host: TestHost, client: Session) -> void:
+	var city: World = host._worlds[1]
+	city.resources["bois"] = 5.2
+	await _city_order(client, "caravane", ["2:2", {"bois": 30}, "manque-bois"], false,
+		"Il vous manque 25 bois à la capitale. Réduisez le chargement avec −.")
+	await _city_order(client, "territoire", ["rename", "0:0", "Lunargent"], false,
+		"Ce nom est déjà utilisé. Choisissez-en un autre.")
+	var quote := Strategy.trade_quote(city, "aube", "bois")
+	var stock: Dictionary = city.strategy_data["markets"]["aube"]["stock"]
+	stock["bois"] = 34
+	await _city_order(client, "trade", ["aube", "bois", "sell", 3], false,
+		"Clairval accepte jusqu'à 2 unités. Réduisez la quantité avec −.")
+	stock["bois"] = 36
+	await _city_order(client, "trade", ["aube", "bois", "sell", 3], false,
+		"Clairval n'en achète plus pour le moment. Choisissez une autre ressource ou une autre cité.")
+	var shipments: Array = city.strategy_data["shipments"]
+	for index in int(quote["route_limit"]):
+		shipments.append({"city": "aube", "good": "bois", "side": "sell", "quantity": 1,
+			"total": 1, "unit_price": 1, "started_at": city.now, "due_at": city.now + 35 + index * 10})
+	shipments.reverse()
+	await _city_order(client, "trade", ["aube", "bois", "sell", 3], false,
+		"Une caravane revient dans 35 s. Vous pourrez en envoyer une autre à son retour.")
+	shipments.clear()
 
 
 func _remove_save(folder: String) -> void:
