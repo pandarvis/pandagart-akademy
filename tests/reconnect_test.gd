@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/support/muted_scene_tree.gd"
 
 const Session = preload("res://scripts/valley_session.gd")
 const Game = preload("res://main.tscn")

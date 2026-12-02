@@ -124,7 +124,7 @@ Le retour indique la version du projet ou le commit si le build renseigne `appli
 
 ## Vérifier
 
-Depuis le dossier du projet, lancez d’abord l’import, puis les 35 suites dans l’ordre de `mayhem.toml`. Remplacez `godot` par le chemin vers l’exécutable local si nécessaire.
+Depuis le dossier du projet, lancez d’abord l’import, puis les suites dans l’ordre de `mayhem.toml`. Remplacez `godot` par le chemin vers l’exécutable local si nécessaire.
 
 ```text
 godot --headless --path . --import
@@ -154,6 +154,7 @@ godot --headless --path . --script res://tests/tutorial_test.gd
 godot --headless --path . --script res://tests/next_step_test.gd
 godot --headless --path . --script res://tests/ui_army_test.gd
 godot --headless --path . --script res://tests/ui_city_test.gd
+godot --headless --path . --script res://tests/ui_fiche_test.gd
 godot --headless --path . --script res://tests/ui_heroes_test.gd
 godot --headless --path . --script res://tests/ui_map_test.gd
 godot --headless --path . --script res://tests/ui_population_test.gd
@@ -168,8 +169,10 @@ godot --headless --path . --script res://tests/version_test.gd
 
 Les suites `game` et `ui_*` acceptent un dossier de captures après `--` en mode graphique. La suite `ui_city` capture notamment la Cité après une absence courte, au retour après 20 minutes et après fermeture du bilan.
 
+Les tests, le playtest et les outils de capture coupent le bus Master au démarrage. Vous pouvez aussi lancer Godot avec `--audio-driver Dummy` pour désactiver la sortie audio, même en mode graphique.
+
 ```text
-godot --path . --resolution 390x844 --script res://tests/ui_city_test.gd -- res://build/captures
+godot --path . --audio-driver Dummy --resolution 390x844 --script res://tests/ui_city_test.gd -- res://build/captures
 ```
 
 ## Test grandeur nature

@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/support/muted_scene_tree.gd"
 
 class RecordingValley extends "res://scripts/valley_session.gd":
 	var orders: Array = []

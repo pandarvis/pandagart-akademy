@@ -13,6 +13,7 @@ var audio: Director
 
 
 func _run() -> void:
+	_expect(AudioServer.is_bus_mute(0), "Le bus Master est muet au démarrage des tests")
 	audio = root.get_node_or_null("AudioDirector")
 	_expect(audio != null, "Le gestionnaire audio est chargé en autoload")
 	if audio == null:
@@ -142,7 +143,9 @@ func _effect_loudness(pcm: PackedFloat64Array) -> float:
 
 func _verify_settings() -> void:
 	audio.load_settings()
-	for pair: Array in [["Master", 1.0], ["Musique", 0.64], ["Effets", 0.6], ["Ambiance", 0.6 * 0.55]]:
+	_expect(AudioServer.is_bus_mute(0), "Le chargement des réglages garde le bus Master muet")
+	_expect(is_zero_approx(AudioServer.get_bus_volume_db(0)), "Volume par défaut · Master")
+	for pair: Array in [["Musique", 0.64], ["Effets", 0.6], ["Ambiance", 0.6 * 0.55]]:
 		var index := AudioServer.get_bus_index(pair[0])
 		_expect(not AudioServer.is_bus_mute(index) and is_equal_approx(
 			db_to_linear(AudioServer.get_bus_volume_db(index)), pair[1]), "Volume par défaut · " + str(pair[0]))
@@ -159,12 +162,13 @@ func _verify_settings() -> void:
 	_expect(is_equal_approx(reloaded.music_volume, 0.25) and is_equal_approx(reloaded.effects_volume, 0.81),
 		"Les deux volumes reviennent du fichier de test")
 	reloaded.free()
-	for bus: String in ["Master", "Musique", "Ambiance", "Effets"]:
+	for bus: String in ["Musique", "Ambiance", "Effets"]:
 		_expect(AudioServer.is_bus_mute(AudioServer.get_bus_index(bus)) == (bus == "Effets"),
 			"La coupure mémorisée agit uniquement sur les bruitages · " + bus)
 	audio.play_effect("bouton")
 	_expect(_playing("bouton") == 0, "Aucun bruitage ne démarre lorsque la case est cochée")
 	audio.set_levels(0.25, 0.81, false)
+	_expect(AudioServer.is_bus_mute(0), "La réactivation des bruitages garde le bus Master muet")
 	for pair: Array in [["Musique", 0.25], ["Effets", 0.81], ["Ambiance", 0.81 * 0.55]]:
 		var index := AudioServer.get_bus_index(pair[0])
 		_expect(not AudioServer.is_bus_mute(index) and is_equal_approx(

@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/support/muted_scene_tree.gd"
 
 const World = preload("res://scripts/world.gd")
 const Map = preload("res://scripts/territory_map.gd")

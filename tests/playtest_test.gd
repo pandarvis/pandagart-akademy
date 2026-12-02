@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/support/muted_scene_tree.gd"
 
 const Clock = preload("res://scripts/game_clock.gd")
 const World = preload("res://scripts/world.gd")

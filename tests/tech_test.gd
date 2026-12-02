@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/support/muted_scene_tree.gd"
 
 const Catalog = preload("res://scripts/army_catalog.gd")
 const Stats = preload("res://scripts/army_stats.gd")

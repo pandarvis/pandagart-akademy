@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/support/muted_scene_tree.gd"
 
 const Actions = preload("res://scripts/city_actions.gd")
 const START := 1_800_000_000
