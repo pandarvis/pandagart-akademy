@@ -24,6 +24,29 @@ Le préréglage cible l’iPhone en portrait et ajoute le message d’autorisati
 2. Branche le premier iPhone au Mac, déverrouille-le et accepte **Faire confiance** si demandé. Si Xcode demande d’activer le mode développeur, ouvre **Réglages → Confidentialité et sécurité → Mode développeur** sur l’iPhone et suis les instructions de redémarrage. [Mode développeur sur iPhone](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
 3. Choisis l’iPhone comme destination en haut de Xcode et clique sur **Run** (▶). Attends que l’app s’ouvre. Recommence avec le second iPhone en le sélectionnant comme destination.
 
+## Mettre à jour à distance et garder l'app valide
+
+1. Branche chaque iPhone au Mac une première fois en USB. Déverrouille-le et accepte **Faire confiance**. Dans Xcode, sélectionne l’iPhone dans **Window → Device Hub** (ou **Devices and Simulators** selon la version) et active **Connect via network** si l’option apparaît. Débranche le câble et vérifie que l’iPhone est joignable dans Xcode sur le même Wi-Fi. [Guide Apple des commandes pour appareils](https://developer.apple.com/documentation/xcode/interacting-with-devices-using-the-command-line)
+2. Active **Mode développeur** dans **Réglages → Confidentialité et sécurité** sur chaque iPhone, puis confirme après le redémarrage. Installe l’app une première fois avec **Run** dans Xcode pour enregistrer l’appareil auprès de la **Personal Team**. Si iOS demande d’approuver le développeur, ouvre **Réglages → Général → VPN et gestion de l’appareil**, puis approuve ton compte développeur. [Mode développeur sur iPhone](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
+3. Crée `~/.config/pandagart/deploiement.conf` sur le Mac avec l’identifiant d’équipe de dix caractères relevé dans Xcode. Garde le fichier privé avec `chmod 600 ~/.config/pandagart/deploiement.conf`. Ajoute `BUNDLE_ID` seulement si tu as choisi un identifiant différent. Utilise celui qui a servi à la première installation pour conserver les données de l’app sur les deux iPhone.
+
+   ```ini
+   TEAM_ID=XXXXXXXXXX
+   BUNDLE_ID=com.pandagart.akademy
+   ```
+
+   Le script injecte l’identifiant d’équipe dans une copie temporaire utilisée pour l’export. Si tu as saisi l’identifiant dans Godot pour le premier essai, garde cette modification de `export_presets.cfg` hors de l’index Git.
+
+4. Depuis la session graphique du Mac, installe le LaunchAgent avec `bash tools/macos/installer-deploiement.sh`. Utilise ensuite `bash tools/macos/lancer-deploiement.sh` en SSH pour mettre à jour le jeu, la vallée et les iPhone. Tu peux examiner les étapes avec `bash tools/macos/deployer.sh --simulation`. [Commande à distance et journaux](serveur-mac.md#mettre-à-jour-à-distance-et-garder-lapp-valide)
+
+Apple limite une **Personal Team** gratuite à trois appareils par plateforme. Les profils de signature expirent sept jours après leur émission. Le Mac essaie tous les six jours de reconstruire, signer et réinstaller l’app avec Xcode, depuis la version déjà présente. Ce passage laisse tourner la vallée et attend un autre passage si Pandagart est ouvert sur l’iPhone. [Limites du compte gratuit](https://developer.apple.com/help/account/basics/about-your-developer-account)
+
+Consulte `~/Library/Logs/Pandagart/deploiement.log` et le résumé `~/Library/Logs/Pandagart/deploiement-dernier.txt`. Le résumé indique l’expiration du profil fourni par Xcode et signale s’il expire avant le prochain passage. Dans ce cas, relance le passage iOS dès que Xcode peut renouveler le profil. Si un iPhone n’est pas joignable, déverrouille-le, même en Wi-Fi. Pour réessayer la réinstallation sur les iPhone sans relancer la vallée, ferme le jeu sur les iPhone, puis exécute sur le Mac la commande suivante.
+
+```bash
+launchctl kickstart "gui/$(id -u)/com.pandagart.deploiement"
+```
+
 ## 4. Lancer et rejoindre la vallée
 
 1. Connecte le Mac mini et les deux iPhone au réseau de la maison. Installe le serveur et relève l’adresse IP locale affichée par l’installateur ou le script d’état. [Guide du serveur sur le Mac mini](serveur-mac.md)
