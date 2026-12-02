@@ -9,27 +9,30 @@ var _branch := "militaire"
 var _selected := {}
 
 
-func show_territorial(parent: VBoxContainer = null) -> void:
+func show_territorial(parent: VBoxContainer = null, in_settlement := false) -> void:
 	var world: World = game_world
 	var data := territory_data()
 	var rate := Territory.research_rate(world, data)
 	if parent == null:
 		parent = context.shell.options
-	var paper: bool = context.shell.on_paper
+	var paper: bool = in_settlement or context.shell.on_paper
 	parent.add_child(Fiche.rule() if paper else Ui.rule())
 	var entry: VBoxContainer = context.shell.entry("Cartographie runique",
-		"Les caravanes de vivres mettent 20 % de temps en moins. Les bourgs savants accélèrent l’étude.", "academie", parent)
+		"Les caravanes de vivres mettent 20 % de temps en moins. Les bourgs savants accélèrent l’étude.", "academie", parent, paper)
 	if data["surveyed"]:
 		entry.add_child(Fiche.words("Étude achevée", "body", Fiche.GREEN) if paper else Ui.label("Étude achevée", 14, Ui.MOSS))
 	elif not data["research"].is_empty():
 		var text := Fiche.words("", "number", Fiche.GREEN) if paper else Ui.label("", 14, Ui.MOSS)
-		if paper:
+		if paper and not in_settlement:
 			entry = context.shell.footer
 			entry.show()
 			entry.add_child(Fiche.rule())
 		entry.add_child(text)
 		context.live_updates.append(func() -> void:
 			text.text = "En cours · " + Format.duration(ceili(float(territory_data()["research"].get("remaining", 0)) / rate)))
+	elif in_settlement:
+		context.shell.folio_action(entry, entry, "Financer la recherche", Territory.RESEARCH_PRICE,
+			ceili(Territory.RESEARCH_EFFORT / rate), ["territoire", "research"], Callable(), "", false)
 	else:
 		context.shell.priced_action(entry, "Financer la recherche", Territory.RESEARCH_PRICE,
 			ceili(Territory.RESEARCH_EFFORT / rate), ["territoire", "research"], func() -> String: return "", "")

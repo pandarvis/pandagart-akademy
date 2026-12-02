@@ -400,6 +400,16 @@ func detail_key() -> String:
 	return context.view
 
 
+func fit_keyboard(inset: float) -> void:
+	if is_equal_approx(frame.offset_bottom, -inset):
+		return
+	frame.offset_bottom = -inset
+	queue_sheet_fit()
+	var focused := context.get_viewport().gui_get_focus_owner()
+	if inset > 0.0 and focused is LineEdit and scroll.is_ancestor_of(focused):
+		scroll.ensure_control_visible.call_deferred(focused)
+
+
 func queue_sheet_fit(previous_scroll := -1) -> void:
 	if not sheet.visible or not context.is_inside_tree():
 		return
@@ -420,8 +430,7 @@ func _fit_sheet() -> void:
 	var sheet_height := sheet.surface.get_combined_minimum_size().y
 	var fixed_sheet := sheet_height - scroll_height
 	var outside := frame.get_combined_minimum_size().y - sheet_height
-	var keyboard := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
-	var usable := context.size.y - keyboard / context.get_viewport().get_final_transform().get_scale().y
+	var usable := context.size.y + frame.offset_bottom
 	var limit := sheet_ceiling if on_paper else minf(sheet_ceiling, usable * 0.63) + fixed_sheet
 	var available := maxf(0.0, floorf(minf(usable - outside, limit) - fixed_sheet))
 	scroll.custom_minimum_size.y = minf(available, options.get_combined_minimum_size().y + (0.0 if on_paper else 6.0))
@@ -529,6 +538,7 @@ func prepare_sheet(paper: bool, back: bool, compact_title: bool) -> void:
 	footer.hide()
 	_paper_note.hide()
 	_paper_emblem.hide()
+	_paper_emblem.name = "Embleme"
 	_help_row = null
 
 
@@ -572,10 +582,10 @@ func _uses_sheet_feedback() -> bool:
 		and (context.campaigns.opened or not context.campaigns.order_action.is_empty()))
 
 
-func entry(title: String, note: String, symbol: String, parent: VBoxContainer = null) -> VBoxContainer:
+func entry(title: String, note: String, symbol: String, parent: VBoxContainer = null, paper := false) -> VBoxContainer:
 	var entry := Ui.stack(5)
 	(parent if parent != null else options).add_child(entry)
-	if _paper_body(entry):
+	if paper or _paper_body(entry):
 		entry.add_child(Fiche.words(title, "section"))
 		if not note.is_empty():
 			entry.add_child(Fiche.words(note))
@@ -625,7 +635,7 @@ func action_reason(order: Array, blocker: Callable = Callable()) -> String:
 
 
 func folio_action(body: VBoxContainer, foot: VBoxContainer, title: String, price: Dictionary,
-		duration: int, order: Array, blocker: Callable, feedback := "") -> Button:
+		duration: int, order: Array, blocker: Callable, feedback := "", primary := true) -> Button:
 	var amounts := {}
 	if not price.is_empty():
 		body.add_child(Fiche.rule())
@@ -657,21 +667,14 @@ func folio_action(body: VBoxContainer, foot: VBoxContainer, title: String, price
 		row.add_child(timing)
 		timing.add_child(Fiche.words("Durée", "caption", Fiche.SECONDARY))
 		timing.add_child(Fiche.words(Format.duration(duration), "number"))
-	var button := action_button(row, title, context.submit_order.bind(order, feedback), true, true)
+	var button := action_button(row, title, context.submit_order.bind(order, feedback), primary, true)
 	button.set_meta("guide_order", order)
 	var hint := Fiche.words("", "caption", Fiche.RED)
 	foot.add_child(hint)
 	var update := func() -> void:
 		var missing := Format.missing_cost(price, game_world.resources)
 		for id in amounts:
-			var line: VBoxContainer = amounts[id]
-			var total: Label = line.find_child("Valeur", true, false)
-			total.text = Format.cost_stock(id, game_world.resources.get(id, 0.0), price[id]).get_slice(" : ", 1)
-			total.add_theme_color_override("font_color", Fiche.RED if missing.has(id) else Fiche.INK)
-			var shortage: Label = line.get_node("Manque")
-			shortage.visible = missing.has(id)
-			if shortage.visible:
-				shortage.text = "Manque " + Format.decimal(missing[id])
+			Fiche.update_cost(amounts[id], id, game_world.resources.get(id, 0.0), price[id])
 		hint.text = action_reason(order, blocker)
 		if not missing.is_empty() and hint.text in ["", "Ressources insuffisantes."]:
 			hint.text = "Il manque " + Format.cost_shortage(missing)
@@ -679,7 +682,11 @@ func folio_action(body: VBoxContainer, foot: VBoxContainer, title: String, price
 		button.text = hint.text if sending else title
 		button.accessibility_name = button.text
 		hint.visible = not hint.text.is_empty() and not sending
-		Fiche.availability(button, hint.text)
+		if primary:
+			Fiche.availability(button, hint.text)
+		else:
+			button.disabled = not hint.text.is_empty()
+			button.accessibility_description = hint.text
 	update.call()
 	context.live_updates.append(update)
 	return button
@@ -998,7 +1005,7 @@ func update_status() -> void:
 
 
 func territory_clock(title: String, due: int, parent: VBoxContainer = null) -> void:
-	var text := Ui.label("", 15, Ui.MOSS, false, true)
+	var text := Fiche.words("", "body", Fiche.GREEN) if on_paper else Ui.label("", 15, Ui.MOSS, false, true)
 	if parent == null:
 		parent = options
 	parent.add_child(text)
@@ -1007,7 +1014,7 @@ func territory_clock(title: String, due: int, parent: VBoxContainer = null) -> v
 
 
 func countdown(parent: Container, title: String, end: int) -> void:
-	var line := Ui.label("", 14, Ui.MOSS, false, true)
+	var line := Fiche.words("", "caption", Fiche.GREEN) if _paper_body(parent) else Ui.label("", 14, Ui.MOSS, false, true)
 	parent.add_child(line)
 	context.live_updates.append(func() -> void:
 		line.text = "%s · %s" % [title, Format.duration(end - game_world.now)])

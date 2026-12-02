@@ -10,6 +10,10 @@ var _settlement_body: VBoxContainer
 var _settlement_id := ""
 var _settlement_title: Label
 var _settlement_kind: Label
+var help_row: HBoxContainer
+var _settlement_close: Button
+var _settlement_footer: VBoxContainer
+var _settlement_action: VBoxContainer
 var _settlement_feedback: Label
 var _caravan_notice: Label
 var _caravan_notice_link: Button
@@ -23,7 +27,7 @@ var _rename_waiting := false
 
 
 func mount() -> void:
-	_settlement_view = Ui.panel(Ui.box(Color(Ui.SHEET, 1.0), Color.TRANSPARENT, 0, 16, 12))
+	_settlement_view = Ui.panel(Ui.parchment(24, 21))
 	_settlement_view.name = "FicheBourg"
 	_settlement_view.clip_contents = true
 	_settlement_view.hide()
@@ -31,49 +35,45 @@ func mount() -> void:
 	_settlement_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var layout := Ui.stack(8)
 	_settlement_view.add_child(layout)
+	var header := Fiche.header("", "", Ui.NAV_EMBLEMS["cité"], context.dismiss_details)
+	layout.add_child(header)
+	_settlement_title = header.find_child("Titre", true, false)
+	_settlement_kind = header.find_child("Contexte", true, false)
+	_settlement_kind.show()
+	_settlement_close = header.get_node("Fermer")
+	layout.add_child(Fiche.rule())
 	var navigation := Ui.row(8)
 	layout.add_child(navigation)
-	_settlement_kind = Ui.label("", 14, Ui.MOSS)
-	_settlement_kind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settlement_kind.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	navigation.add_child(_settlement_kind)
-	_settlement_cell = Ui.button("Voir la case")
+	_settlement_cell = Fiche.button("Voir la case")
+	_settlement_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_settlement_cell.pressed.connect(func() -> void: context.map.focus_cell_details(_settlement_id))
 	navigation.add_child(_settlement_cell)
-	var close := Ui.button("Fermer")
-	close.pressed.connect(context.dismiss_details)
-	navigation.add_child(close)
-	var heading := Ui.row(8)
-	layout.add_child(heading)
-	_settlement_title = Ui.label("", 38, Ui.TEXT, true, true)
-	_settlement_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settlement_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	heading.add_child(_settlement_title)
-	_rename = Ui.button("Renommer")
-	_rename.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_rename = Fiche.button("Renommer")
+	_rename.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rename.pressed.connect(_begin_rename)
-	heading.add_child(_rename)
-	layout.add_child(Ui.Motion.StemRule.new())
+	navigation.add_child(_rename)
+	help_row = Ui.row(0)
+	help_row.alignment = BoxContainer.ALIGNMENT_END
+	help_row.size_flags_horizontal = Control.SIZE_SHRINK_END
+	navigation.add_child(help_row)
 
 	_rename_row = Ui.row(6)
 	layout.add_child(_rename_row)
 	_rename_input = Ui.name_field()
+	Fiche.style_field(_rename_input)
 	_rename_input.text_submitted.connect(_submit_rename)
 	_rename_row.add_child(_rename_input)
-	_rename_submit = Ui.button("Valider", true)
-	_rename_submit.pressed.connect(func() -> void: _submit_rename(_rename_input.text))
-	_rename_row.add_child(_rename_submit)
-	var cancel := Ui.button("Annuler")
+	var cancel := Fiche.button("Annuler")
 	cancel.pressed.connect(_cancel_rename)
 	_rename_row.add_child(cancel)
 	_rename_row.hide()
-	_settlement_feedback = Ui.label("", 14, Ui.MOSS)
+	_settlement_feedback = Fiche.words("", "caption", Fiche.GREEN)
 	layout.add_child(_settlement_feedback)
-	_caravan_notice = Ui.label("", 14, Ui.MOSS, false, true)
+	_caravan_notice = Fiche.words("", "caption", Fiche.GREEN)
 	_caravan_notice.hide()
 	layout.add_child(_caravan_notice)
 	_caravan_notice_link = action_button(layout, "Ouvrir le bourg", func() -> void:
-		context.caravan.open_bourg(_caravan_notice_target))
+		context.caravan.open_bourg(_caravan_notice_target), false, true)
 	_caravan_notice_link.hide()
 
 	_settlement_scroll = ScrollContainer.new()
@@ -82,6 +82,12 @@ func mount() -> void:
 	_settlement_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_settlement_scroll.follow_focus = true
 	layout.add_child(_settlement_scroll)
+	_settlement_footer = Ui.stack(4)
+	layout.add_child(_settlement_footer)
+	var rename_footer := Ui.stack(4)
+	layout.add_child(rename_footer)
+	_rename_submit = Fiche.footer_button(rename_footer, "Valider", func() -> void: _submit_rename(_rename_input.text))
+	rename_footer.hide()
 
 
 func is_open() -> bool:
@@ -129,16 +135,16 @@ func present(id: String, keep_scroll: bool) -> void:
 	var capital: bool = id == context.territory_map()["seats"][city["seat"]]["capital"]
 	_settlement_kind.text = ("Capitale" if mine else "Capitale alliée") if capital else ("Bourg" if mine else "Bourg allié")
 	_settlement_title.text = city["name"]
+	_settlement_close.accessibility_name = "Fermer la fiche " + _settlement_title.text
 	_settlement_cell.visible = mine
 	_rename.visible = mine and not _rename_row.visible
 	_rename_input.editable = not _rename_waiting
-	_rename_submit.disabled = _rename_waiting
+	Fiche.availability(_rename_submit, "Envoi en cours" if _rename_waiting else "")
 	_settlement_feedback.text = context._feedback if mine else ""
 	if mine and context._remote_play and session.state != "connected" and not context._order_failed:
 		_settlement_feedback.text = "Vallée hors connexion"
 	_settlement_feedback.visible = not _settlement_feedback.text.is_empty()
-	_settlement_feedback.add_theme_color_override("font_color", Ui.ALERT if context._order_failed else Ui.MOSS)
-	Ui.single_line(_settlement_feedback)
+	_settlement_feedback.add_theme_color_override("font_color", Fiche.RED if context._order_failed else Fiche.GREEN)
 	if _settlement_body != null:
 		_settlement_scroll.remove_child(_settlement_body)
 		_settlement_body.queue_free()
@@ -146,30 +152,34 @@ func present(id: String, keep_scroll: bool) -> void:
 	_settlement_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_settlement_scroll.add_child(_settlement_body)
 	_settlement_scroll.set_deferred("scroll_vertical", old_scroll)
+	if is_instance_valid(_settlement_action):
+		_settlement_footer.remove_child(_settlement_action)
+		_settlement_action.queue_free()
+	_settlement_action = Ui.stack(4)
+	_settlement_action.hide()
+	_settlement_footer.add_child(_settlement_action)
 	context.campaigns.add_war_actions(_settlement_body, id)
 	if not mine:
 		if capital:
-			_settlement_body.add_child(Ui.label(Format.residents(city["population"]), 18))
+			_settlement_body.add_child(Fiche.words(Format.residents(city["population"])))
 		else:
 			_settlement_overview(id, false, {}, city["seat"])
 		if not capital and context._remote_play and session.state == "connected":
-			context.caravan.add_send_button(_settlement_body, id)
+			context.caravan.add_send_button(_settlement_body, id, _settlement_action)
 		else:
-			_settlement_body.add_child(Ui.label("Lecture seule", 14, Ui.MUTED))
+			_settlement_body.add_child(Fiche.words("Lecture seule", "caption", Fiche.SECONDARY))
 		return
 
 	var world: World = game_world
 	var report := Territory.zone_report(world, id, data)
 	_settlement_overview(id, capital, report, city["seat"])
 	if capital:
-		var enter := Ui.button("Entrer dans la cité", true)
-		enter.pressed.connect(context.navigate.bind("cité"))
-		_settlement_body.add_child(enter)
-		context.research.show_territorial(_settlement_body)
+		Fiche.footer_button(_settlement_action, "Entrer dans la cité", context.navigate.bind("cité"))
+		context.research.show_territorial(_settlement_body, true)
 	else:
 		_specialty_controls(id, city)
-		_show_advice(id, data)
 		_supply_controls(id, data, _settlement_body)
+		_show_advice(id, data)
 		_show_zone_report(report, data)
 	if changed:
 		Ui.Motion.reveal_detail(_settlement_body)
@@ -180,6 +190,8 @@ func _begin_rename() -> void:
 	_rename_input.text = _settlement_title.text
 	_rename.hide()
 	_rename_row.show()
+	_settlement_footer.hide()
+	(_rename_submit.get_parent() as Control).show()
 	_rename_input.grab_focus()
 	_rename_input.edit()
 	_rename_input.select_all()
@@ -216,26 +228,28 @@ func _reset_rename() -> void:
 	if _rename_input.has_focus():
 		_rename_input.release_focus()
 	_rename_row.hide()
+	_settlement_footer.show()
+	(_rename_submit.get_parent() as Control).hide()
 	_rename_waiting = false
 	_settlement_view.offset_bottom = 0.0
 
 
 func _settlement_overview(id: String, capital: bool, report: Dictionary, seat: String) -> void:
-	var overview := Ui.panel(Ui.box(Ui.BG, Ui.EDGE, 12, 11, 9))
+	var overview := Ui.panel(Ui.box(Fiche.CLEAR, Fiche.RULE, 7, 11, 9))
 	_settlement_body.add_child(overview)
 	var stats := Ui.stack(5)
 	overview.add_child(stats)
 	var people := Ui.row(8)
 	stats.add_child(people)
 	people.add_child(Ui.texture_icon(Ui.RESOURCE_EMBLEMS["population"], 24))
-	var census := Ui.label("", 16, Ui.TEXT, false, true)
+	var census := Fiche.words("")
 	census.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	people.add_child(census)
-	stats.add_child(Ui.rule())
+	stats.add_child(Fiche.rule())
 	var food_row := Ui.row(8)
 	stats.add_child(food_row)
 	food_row.add_child(Ui.texture_icon(Ui.RESOURCE_EMBLEMS["vivres"], 24))
-	var granary := Ui.label("", 16, Ui.MOSS, false, true)
+	var granary := Fiche.words("", "body", Fiche.GREEN)
 	granary.name = "VivresBourg"
 	granary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	food_row.add_child(granary)
@@ -262,22 +276,21 @@ func _settlement_overview(id: String, capital: bool, report: Dictionary, seat: S
 			granary.text += " · " + Format.depletion(stock, balance).to_lower()
 		if remote_bourg:
 			granary.text += context.caravan.food_estimate_note(estimate)
-		granary.add_theme_color_override("font_color", Ui.ALERT if balance < 0.0 else Ui.MOSS))
+		granary.add_theme_color_override("font_color", Fiche.RED if balance < 0.0 else Fiche.GREEN))
 
 
 func _specialty_controls(id: String, city: Dictionary) -> void:
 	var block := Ui.stack(5)
 	_settlement_body.add_child(block)
-	block.add_child(Ui.label("Spécialité · %s" % Territory.SPECIALTIES[city["specialty"]], 16, Ui.TEXT, false, true))
+	block.add_child(Fiche.words("Spécialité · %s" % Territory.SPECIALTIES[city["specialty"]]))
 	var specialties := GridContainer.new()
-	specialties.columns = 4
+	specialties.columns = 2
 	specialties.add_theme_constant_override("h_separation", 5)
 	block.add_child(specialties)
 	for kind in Territory.SPECIALTIES:
-		var choice := Ui.button(Territory.SPECIALTIES[kind], city["specialty"] == kind)
-		choice.add_theme_font_size_override("font_size", 13)
+		var choice := Fiche.selection(Territory.SPECIALTIES[kind], "Specialite_" + kind, city["specialty"] == kind,
+			context.submit_order.bind(["territoire", "specialty", id, kind]))
 		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		choice.pressed.connect(context.submit_order.bind(["territoire", "specialty", id, kind]))
 		specialties.add_child(choice)
 
 
@@ -285,7 +298,7 @@ func _show_advice(id: String, data: Dictionary) -> void:
 	var section := Ui.stack(6)
 	section.name = "ConseilsBourg"
 	_settlement_body.add_child(section)
-	section.add_child(Ui.label("Conseils", 28, Ui.GOLD, true))
+	section.add_child(Fiche.words("Conseils", "section", Fiche.GREEN))
 	var cards := Ui.stack(6)
 	section.add_child(cards)
 	var displayed: Array[Dictionary] = Territory.zone_advice(game_world, id, data)
@@ -302,11 +315,11 @@ func _fill_advice(cards: VBoxContainer, advice: Array[Dictionary]) -> void:
 		cards.remove_child(child)
 		child.queue_free()
 	for item in advice:
-		var card := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 12, 9, 8))
+		var card := Ui.panel(Ui.box(Fiche.CLEAR, Fiche.RULE, 7, 9, 8))
 		cards.add_child(card)
 		var row := Ui.row(8)
 		card.add_child(row)
-		var text := Ui.label(item["text"], 14, Ui.TEXT, false, true)
+		var text := Fiche.words(item["text"], "caption")
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		row.add_child(text)
@@ -314,10 +327,10 @@ func _fill_advice(cards: VBoxContainer, advice: Array[Dictionary]) -> void:
 		if item.has("order"):
 			var order: Array = item["order"]
 			var captions := {"supply": "Ravitailler", "workers": "Affecter", "claim": "Rattacher", "specialty": "Spécialiser"}
-			action = Ui.button(captions.get(order[0], "Appliquer"), true)
+			action = Fiche.button(captions.get(order[0], "Appliquer"))
 			action.pressed.connect(context.submit_order.bind(["territoire"] + order))
 		else:
-			action = Ui.button("Voir sur la carte")
+			action = Fiche.button("Voir sur la carte")
 			action.pressed.connect(context.map.focus_cell_details.bind(item["focus"]))
 		action.add_theme_font_size_override("font_size", 13)
 		action.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -325,11 +338,11 @@ func _fill_advice(cards: VBoxContainer, advice: Array[Dictionary]) -> void:
 
 
 func _show_zone_report(report: Dictionary, data: Dictionary) -> void:
-	_settlement_body.add_child(Ui.Motion.StemRule.new())
-	_settlement_body.add_child(Ui.label("Rapport de zone", 29, Ui.GOLD, true))
+	_settlement_body.add_child(Fiche.rule())
+	_settlement_body.add_child(Fiche.words("Rapport de zone", "section", Fiche.GREEN))
 	var threats := Ui.stack(5)
 	_settlement_body.add_child(threats)
-	threats.add_child(Ui.label("Menaces connues", 18))
+	threats.add_child(Fiche.words("Menaces connues"))
 	var has_hostile := false
 	var has_ally_border := false
 	for threat: Dictionary in report["threats"]:
@@ -339,23 +352,23 @@ func _show_zone_report(report: Dictionary, data: Dictionary) -> void:
 		has_hostile = true
 		_show_threat(threats, threat)
 	if has_ally_border and context._remote_play:
-		_settlement_body.add_child(Ui.label("Territoire voisin", 18, Ui.MOSS))
+		_settlement_body.add_child(Fiche.words("Territoire voisin", "body", Fiche.GREEN))
 		var ally: String = context.caravan.city_name(context.caravan.ally_capital())
-		_settlement_body.add_child(Ui.label("Frontière avec %s, votre alliée" % ally, 14, Ui.TEXT, false, true))
+		_settlement_body.add_child(Fiche.words("Frontière avec %s, votre alliée" % ally, "caption"))
 	if not has_hostile:
-		threats.add_child(Ui.label("Aucune menace repérée.", 14, Ui.MUTED))
+		threats.add_child(Fiche.words("Aucune menace repérée.", "caption", Fiche.SECONDARY))
 
 	var essences := Ui.stack(5)
 	_settlement_body.add_child(essences)
-	essences.add_child(Ui.label("Essences proches", 18, Ui.GOLD))
+	essences.add_child(Fiche.words("Essences proches", "body", Fiche.GREEN))
 	if report["essences"].is_empty():
-		essences.add_child(Ui.label("Aucune essence repérée.", 14, Ui.MUTED))
+		essences.add_child(Fiche.words("Aucune essence repérée.", "caption", Fiche.SECONDARY))
 	for id: String in report["essences"]:
 		_report_deposit(essences, id, report["essences"][id], data, true)
 
 	var deposits := Ui.stack(4)
 	_settlement_body.add_child(deposits)
-	deposits.add_child(Ui.label("Gisements", 18))
+	deposits.add_child(Fiche.words("Gisements"))
 	var sites: Dictionary = report["deposits"]
 	var ids: Array = sites.keys()
 	ids.sort_custom(func(a: String, b: String) -> bool: return sites[a]["distance"] < sites[b]["distance"])
@@ -368,65 +381,75 @@ func _report_deposit(parent: VBoxContainer, id: String, site: Dictionary, data: 
 	var resource: String = site["resource"]
 	var row := Ui.row(8)
 	if essence:
-		var highlight := Ui.panel(Ui.box(Ui.BG, Ui.GOLD, 10, 8, 6))
+		var highlight := Ui.panel(Ui.box(Fiche.SOFT, Fiche.RULE, 7, 8, 6))
 		parent.add_child(highlight)
 		highlight.add_child(row)
 	else:
-		parent.add_child(Ui.rule())
+		parent.add_child(Fiche.rule())
 		parent.add_child(row)
 	row.add_child(Ui.texture_icon(Ui.RESOURCE_EMBLEMS[resource], 25))
 	var details := Ui.stack(1)
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(details)
 	var city: Dictionary = data["cities"].get(id, {})
-	details.add_child(Ui.label(city.get("name", Map.title(id)), 15, Ui.TEXT, false, true))
+	details.add_child(Fiche.words(city.get("name", Map.title(id))))
 	var name: String = game_world.resource_name(resource)
-	details.add_child(Ui.label("%s · Richesse %s par habitant et par heure" % [name, Format.decimal(site["richness"])],
-		13, Ui.GOLD if essence else Ui.MUTED, false, true))
+	details.add_child(Fiche.words("%s · Richesse %s par habitant et par heure" % [name, Format.decimal(site["richness"])], "caption", Fiche.GREEN if essence else Fiche.SECONDARY))
 	var owner: Dictionary = data["cities"].get(site["city"], {})
 	if not owner.is_empty() and owner["seat"] != data["seat"]:
-		details.add_child(Ui.label("Terres alliées · production privée", 13, Ui.MUTED, false, true))
+		details.add_child(Fiche.words("Terres alliées · production privée", "caption", Fiche.SECONDARY))
 	else:
-		details.add_child(Ui.label("%s / %s postes · Production %s par heure" % [site["workers"], site["slots"],
-			Format.decimal(site["production"])], 13, Ui.MOSS, false, true))
+		details.add_child(Fiche.words("%s / %s postes · Production %s par heure" % [site["workers"], site["slots"],
+			Format.decimal(site["production"])], "caption", Fiche.GREEN))
 
 
 func _show_threat(parent: VBoxContainer, threat: Dictionary) -> void:
 	var level := "Modéré"
 	var kind := "Cité bot"
-	var color := Ui.GOLD
+	var color := Fiche.GREEN
 	match threat["kind"]:
 		"raid":
 			kind = "Site de raid"
 			if threat.get("protected", false):
 				level = "Protégé"
-				color = Ui.MOSS
+				color = Fiche.GREEN
 			elif threat.has("raid_at"):
 				level = "Élevé"
-				color = Ui.ALERT
+				color = Fiche.RED
 	var row := Ui.row(8)
 	parent.add_child(row)
-	var description := Ui.label("%s · %s" % [kind, threat["name"]], 14, Ui.TEXT, false, true)
+	var description := Fiche.words("%s · %s" % [kind, threat["name"]], "caption")
 	description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(description)
-	row.add_child(Ui.label(level, 13, color))
+	row.add_child(Fiche.words(level, "caption", color))
 
 
 func _supply_controls(id: String, data: Dictionary, parent: VBoxContainer) -> void:
 	var home: Dictionary = data["cities"][data["capital"]]
 	if data["supplies"].has(id):
-		context.shell.territory_clock("Caravane de vivres", data["supplies"][id]["end"], parent)
+		var trip: Dictionary = data["supplies"][id]
+		context.shell.show_progress(_settlement_action, "Caravane de vivres", trip["start"], trip["end"])
 	else:
-		var shipment := Ui.stack(3)
-		parent.add_child(shipment)
-		var supply := Ui.button("Envoyer %s vivres" % Territory.SUPPLY_AMOUNT, false, "marché")
-		supply.pressed.connect(context.submit_order.bind(["territoire", "supply", id]))
-		shipment.add_child(supply)
-		var source := Ui.label("Depuis le grenier de " + String(home["name"]), 13, Ui.MUTED, false, true)
-		source.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		shipment.add_child(source)
+		var order := ["territoire", "supply", id]
+		var supply := Fiche.footer_button(_settlement_action, "Envoyer %s vivres" % Territory.SUPPLY_AMOUNT,
+			context.submit_order.bind(order))
+		parent.add_child(Fiche.rule())
+		parent.add_child(Fiche.words("Ravitaillement", "section"))
+		parent.add_child(Fiche.words("Depuis le grenier de " + String(home["name"]), "caption", Fiche.SECONDARY))
+		parent.add_child(Fiche.words("Stock / requis", "caption", Fiche.SECONDARY))
+		var stock := Fiche.cost("vivres", "Vivres", home["food"], Territory.SUPPLY_AMOUNT)
+		parent.add_child(stock)
+		var hint := Fiche.words("", "caption", Fiche.RED)
+		_settlement_action.add_child(hint)
 		context.live_updates.append(func() -> void:
-			supply.disabled = float(territory_data()["cities"][data["capital"]]["food"]) < Territory.SUPPLY_AMOUNT)
+			var amount := float(territory_data()["cities"][data["capital"]]["food"])
+			Fiche.update_cost(stock, "vivres", amount, Territory.SUPPLY_AMOUNT)
+			var reason: String = context.shell.action_reason(order)
+			if reason.is_empty() and amount < Territory.SUPPLY_AMOUNT:
+				reason = "Vivres insuffisants à la capitale."
+			Fiche.availability(supply, reason)
+			hint.text = reason
+			hint.visible = not reason.is_empty())
+
 	if data["cities"][id]["specialty"] == "recherche":
-		parent.add_child(Ui.label("Les savants accélèrent la recherche financée à " + String(home["name"]) + ".",
-			14, Ui.MOSS, false, true))
+		parent.add_child(Fiche.words("Les savants accélèrent la recherche financée à " + String(home["name"]) + ".", "caption", Fiche.GREEN))

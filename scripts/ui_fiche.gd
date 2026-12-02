@@ -59,8 +59,13 @@ static func button(caption: String, primary := false) -> Button:
 	var b := Ui.Motion.SoftButton.new()
 	b.wash_style = Ui.box(Color("#d8eedc"), CLEAR, 7)
 	b.text = caption
-	b.set_meta("fiche_primary", primary)
 	b.accessibility_name = caption
+	style_button(b, primary)
+	return b
+
+
+static func style_button(b: Button, primary := false) -> void:
+	b.set_meta("fiche_primary", primary)
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.custom_minimum_size = Vector2(TOUCH, 53 if primary else TOUCH)
 	b.add_theme_font_override("font", face("action"))
@@ -73,12 +78,13 @@ static func button(caption: String, primary := false) -> Button:
 	for key in Ui.BUTTON_TEXT_STATES:
 		b.add_theme_color_override(key, Ui.TEXT if primary else GREEN)
 	b.add_theme_color_override("font_disabled_color", SECONDARY)
-	if primary:
-		var width := face("action").get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, ROLES.action[0]).x
+	var width := face("action").get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, ROLES.action[0]).x
+	if not primary:
+		b.custom_minimum_size.x = clampf(ceilf(width) + 26.0, TOUCH, 112.0)
+	else:
 		b.custom_minimum_size.x = clampf(width + 62.0, 145.0, 245.0)
 		b.icon = Ui.SEALS.action
 		b.add_theme_constant_override("icon_max_width", 26)
-	return b
 
 static func icon_button(symbol: String, accessible: String) -> Button:
 	var b := button(symbol)
@@ -119,6 +125,7 @@ static func tabs(names: PackedStringArray, active: int, select: Callable) -> HBo
 	var group := ButtonGroup.new()
 	for i in names.size():
 		var b := button(names[i])
+		b.name = "Onglet_" + str(i)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		b.button_group = group
@@ -161,19 +168,25 @@ static func fact(caption: String, value: String, color := INK, art: Texture2D = 
 
 static func cost(id: String, name_text: String, stock: float, needed: float) -> VBoxContainer:
 	var block := Ui.stack(0)
-	var missing := Format.missing_cost({id: needed}, {id: stock})
-	var color := RED if not missing.is_empty() else INK
-	var quantities := Format.cost_stock(id, stock, needed).get_slice(" : ", 1)
-	block.add_child(fact(name_text, quantities,
-		color, Ui.RESOURCE_EMBLEMS.get(id)))
+	block.add_child(fact(name_text, "", INK, Ui.RESOURCE_EMBLEMS.get(id)))
 	var reason := words("", "caption", RED)
 	reason.name = "Manque"
+	reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	block.add_child(reason)
+	update_cost(block, id, stock, needed)
+	return block
+
+
+static func update_cost(block: VBoxContainer, id: String, stock: float, needed: float) -> void:
+	var missing := Format.missing_cost({id: needed}, {id: stock})
+	var total := block.find_child("Valeur", true, false) as Label
+	total.text = Format.cost_stock(id, stock, needed).get_slice(" : ", 1)
+	total.add_theme_color_override("font_color", RED if missing.has(id) else INK)
+	var reason := block.get_node("Manque") as Label
 	reason.visible = missing.has(id)
 	if reason.visible:
 		reason.text = "Manque " + Format.decimal(missing[id])
-	reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	block.add_child(reason)
-	return block
+
 
 static func progress(caption: String, elapsed: float, total: float, remaining: String) -> VBoxContainer:
 	var block := Ui.stack(5)
@@ -181,11 +194,9 @@ static func progress(caption: String, elapsed: float, total: float, remaining: S
 	var bar := Ui.progress_bar()
 	bar.name = "Jauge"
 	bar.accessibility_name = caption + " · " + remaining
-	bar.custom_minimum_size.y = 6
+	style_progress(bar)
 	bar.max_value = maxf(total, 1)
 	bar.value = clampf(elapsed, 0, bar.max_value)
-	bar.add_theme_stylebox_override("background", Ui.box(SOFT, CLEAR, 3))
-	bar.add_theme_stylebox_override("fill", Ui.box(GREEN, CLEAR, 3))
 	block.add_child(bar)
 	return block
 
@@ -241,3 +252,43 @@ static func selection(caption: String, id: String, active: bool, select: Callabl
 	choice.add_theme_stylebox_override("hover_pressed", highlighted)
 	choice.pressed.connect(select)
 	return choice
+
+
+static func footer_button(foot: VBoxContainer, title: String, action: Callable) -> Button:
+	foot.show()
+	foot.add_child(rule())
+	var command := button(title, true)
+	command.size_flags_horizontal = Control.SIZE_SHRINK_END
+	command.pressed.connect(action)
+	foot.add_child(command)
+	return command
+
+
+static func style_field(field: Control) -> void:
+	field.custom_minimum_size.y = maxf(TOUCH, field.custom_minimum_size.y)
+	field.add_theme_font_override("font", face("body"))
+	field.add_theme_font_size_override("font_size", ROLES.body[0])
+	field.add_theme_color_override("font_color", INK)
+	field.add_theme_color_override("font_placeholder_color", SECONDARY)
+	field.add_theme_color_override("caret_color", GREEN)
+	field.add_theme_stylebox_override("normal", Ui.box(Color("#f7eddb"), RULE, 7, 10, 7, 1))
+	field.add_theme_stylebox_override("focus", Ui.box(CLEAR, GREEN, 7, 0, 0, 2))
+	field.add_theme_stylebox_override("read_only", Ui.box(SOFT, RULE, 7, 10, 7, 1))
+
+
+static func style_progress(bar: ProgressBar, tint := GREEN) -> void:
+	bar.custom_minimum_size.y = 6
+	bar.add_theme_stylebox_override("background", Ui.box(SOFT, CLEAR, 3))
+	bar.add_theme_stylebox_override("fill", Ui.box(tint, CLEAR, 3))
+
+
+static func style_picker(picker: OptionButton) -> void:
+	style_button(picker)
+	var popup := picker.get_popup()
+	popup.add_theme_font_override("font", face("action"))
+	popup.add_theme_font_size_override("font_size", ROLES.action[0])
+	popup.add_theme_constant_override("v_separation", 34)
+	popup.add_theme_color_override("font_color", INK)
+	popup.add_theme_color_override("font_hover_color", INK)
+	popup.add_theme_stylebox_override("hover", Ui.box(SOFT, CLEAR, 4))
+	popup.add_theme_stylebox_override("panel", Ui.box(PAPER, RULE, 7, 8, 8))

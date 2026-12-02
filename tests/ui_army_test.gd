@@ -90,14 +90,20 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	game.world.resources["ecus"] = 0.0
 	game.render(true)
 	var quote := Strategy.trade_quote(game.world, game.market.market_city, "bois")
-	var buy := _find_button(game, "Acheter")
-	var sell := _find_button(game, "Vendre")
-	_expect(buy != null and buy.disabled and sell != null and not sell.disabled
-		and _find_label(game, "Vous pouvez vendre vos surplus pour obtenir des écus.") != null,
+	_press(game.shell.options, "Achat")
+	var buy := _find_button(game.shell.footer, "Acheter")
+	_expect(buy != null and buy.disabled
+		and _find_label(game.shell.footer, "Vous pouvez vendre vos surplus pour obtenir des écus.") != null,
 		"À zéro écu, l’interface indique que la vente reste possible")
-	var terms := "Vous payez %s écus\nVous recevrez %s écus à l’arrivée de la caravane, dans %s" % [
-		quote["buy_total"], quote["sell_total"], Format.duration(quote["seconds"])]
-	_expect(_find_label(game, terms) != null, "Le marché annonce le débit et le paiement à la livraison")
+	var delivery := Format.duration(quote["seconds"])
+	_expect(_find_label(game.shell.footer, "Vous payez %s écus · Livraison dans %s" % [quote["buy_total"], delivery]) != null,
+		"Le marché annonce le débit d’un achat")
+	_press(game.shell.options, "Vente")
+	var sell := _find_button(game.shell.footer, "Vendre")
+	_expect(sell != null and not sell.disabled and _find_label(game.shell.footer,
+		"Vous recevrez %s écus à l’arrivée · Livraison dans %s" % [quote["sell_total"], delivery]) != null,
+		"Le marché annonce le paiement à la livraison")
+	_press(game.shell.options, "Achat")
 	game.world.resources["ecus"] = rich_balance
 	game.render(true)
 	var herbs := game.find_child("Marchandise_herbes", true, false) as Button
@@ -155,8 +161,10 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 		"La prochaine frappe reflète la valeur réelle du moteur")
 	_expect(_find_label(game, "se déclenche à la prochaine frappe") == null,
 		"L’indication disparaît après le déclenchement du pouvoir")
-	_expect(game.shell.options.get_combined_minimum_size().y <= game.shell.scroll.custom_minimum_size.y,
-		"Le journal qui s’allonge laisse les renforts visibles sans redimensionner la fenêtre")
+	var reinforcements := _find_button(game.shell.footer, "Envoyer des renforts · 2 en réserve")
+	_expect(reinforcements != null and game.shell.footer.get_global_rect().encloses(reinforcements.get_global_rect())
+		and not game.shell.scroll.get_global_rect().intersects(reinforcements.get_global_rect()),
+		"Le journal qui s’allonge laisse les renforts visibles dans le pied fixe")
 	_expect(_find_button(game, "Feinte") == null and _find_button(game, "Brasier") == null, "Les ordres tactiques ont disparu")
 	var old_size := root.size
 	var old_canvas := root.content_scale_size
@@ -164,9 +172,15 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	root.content_scale_size = Vector2i(390, 844)
 	await process_frame
 	await process_frame
+	var journal := game.find_child("JournalBataille", true, false) as Label
 	_expect(game.shell.options.get_combined_minimum_size().x <= game.shell.scroll.size.x
-		and game.shell.options.get_combined_minimum_size().y <= game.shell.scroll.size.y + 1,
-		"Les armées, les jauges, le journal et l’action tiennent dans l’écran 390×844")
+		and journal != null and game.shell.scroll.is_ancestor_of(journal),
+		"Les armées et le journal utilisent le même défilement dans le portrait 390×844")
+	if journal != null:
+		game.shell.scroll.ensure_control_visible(journal)
+		await process_frame
+		_expect(game.shell.scroll.get_global_rect().encloses(journal.get_global_rect()),
+			"Le journal entier est lisible en faisant défiler la bataille")
 	var canvas: Vector2 = game.get_viewport_rect().size
 	var top := ceili(canvas.y * 59.0 / 844.0)
 	var bottom := ceili(canvas.y * 34.0 / 844.0)
@@ -345,8 +359,10 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 			_expect(valley.orders == [["guerre", ["envoyer", "-3:1", {"garde": 1}]]],
 				"L’envoi en vallée transmet une fois la cible et les unités sélectionnées")
 			valley._deliver(snapshot, neighbor, atlas, report, {"ok": false, "message": "Trajet refusé par la vallée."})
+			await process_frame
+			await process_frame
 			var refusal := _find_label(game, "Trajet refusé par la vallée.")
-			_expect(refusal != null and refusal.autowrap_mode == TextServer.AUTOWRAP_OFF,
+			_expect(refusal != null and refusal.get_line_count() == 1,
 				"Le refus est visible sur une ligne")
 			_expect(_find_button(game, "Choisir une autre case") != null, "Le refus de la vallée propose une autre cible")
 			await _expect_war_layout(game, "Composition de l’armée")
@@ -465,7 +481,8 @@ func _verify_expedition_requirements(screenshot_dir: String) -> void:
 	var amounts := game.world.expedition_loot("foret") as Dictionary
 	var loot := "%s et %s" % [Format.resource_amount("herbes", amounts["herbes"]),
 		Format.resource_amount("cristaux", amounts["cristaux"])]
-	_expect(_find_label(game, "Départ · " + Format.cost(game.world.expedition_cost("foret"))) != null
+	_expect(_find_label(game.shell.options, "Stock / requis") != null
+		and _find_label(game.shell.options, "Herbes") != null
 		and _find_label(game, "Butin si vous gagnez · %s. Crédits de butin : 7/8. Un crédit est réservé au départ et rendu si vous ne gagnez pas." % loot) != null,
 		"Le départ indique son prix, le butin calculé et les crédits réels")
 	for index in World.EXPEDITION_CREDIT_LIMIT - 1:
@@ -506,7 +523,7 @@ func _verify_defeat_and_archived_result() -> void:
 	game._select_resource("population")
 	_expect(_find_label(game, "Reformez votre troupe à l’Académie pour retenter les Lanternes.") != null,
 		"La défaite explique comment préparer une nouvelle tentative")
-	_press(game.shell.options, "Former des gardes")
+	_press(game.shell.footer, "Former des gardes")
 	_expect(game.city.selected_site == "academie" and game.city.academy_mode == "unités" and Strategy.battle(game.world).is_empty(),
 		"Le raccourci de défaite clôture le résultat et ouvre les Unités")
 	var restored := World.new(game.world.now)
@@ -519,6 +536,6 @@ func _verify_defeat_and_archived_result() -> void:
 		and _find_label(game, "0 combattant apte · 1 blessé · 0 mort.") != null,
 		"Le résultat archivé ouvre la fiche de la bataille clôturée")
 	_press(game.shell.options, "Revenir aux expéditions")
-	_expect(_find_button(game.shell.options, "Engager le combat") != null,
+	_expect(_find_button(game.shell.footer, "Engager le combat") != null,
 		"Quitter le résultat archivé rouvre la préparation")
 	game.free()

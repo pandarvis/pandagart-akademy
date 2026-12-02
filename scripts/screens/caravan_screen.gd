@@ -38,12 +38,16 @@ func city_name(id: String) -> String:
 	return context._remote_territory["cities"].get(id, {}).get("name", id)
 
 
-func add_send_button(parent: Container, destination := "") -> void:
+func add_send_button(parent: Container, destination := "", foot: VBoxContainer = null) -> void:
 	var resuming := not _caravan_manifest.is_empty() and not _caravan_transport_error.is_empty()
-	var button := Ui.button("Reprendre le même envoi" if resuming else "Envoyer une caravane", true)
-	button.disabled = session.state != "connected"
-	button.pressed.connect(_open_caravan.bind(destination))
-	parent.add_child(button)
+	var title := "Reprendre le même envoi" if resuming else "Envoyer une caravane"
+	var blocker := func() -> String: return "" if session.state == "connected" else "Vallée hors connexion"
+	if foot != null:
+		Fiche.footer_button(foot, title, _open_caravan.bind(destination))
+	elif parent == context.shell.options:
+		footer_action(title, _open_caravan.bind(destination), blocker)
+	else:
+		action_button(parent, title, _open_caravan.bind(destination), false, true)
 
 
 func _open_caravan(destination: String) -> void:
@@ -62,7 +66,7 @@ func _open_caravan(destination: String) -> void:
 
 
 func refresh() -> void:
-	context.shell.sheet_title.text = "Envoyer une caravane"
+	context.shell.heading("Envoyer une caravane", "", "Vallée à deux", Ui.NAV_EMBLEMS["marché"])
 	var capital := ally_capital()
 	var allied_seat = str(3 - context._valley_seat)
 	var cities: Dictionary = context._remote_territory["cities"]
@@ -84,7 +88,7 @@ func refresh() -> void:
 	var picker := OptionButton.new()
 	picker.name = "DestinationCaravane"
 	picker.accessibility_name = "Destination de la caravane"
-	picker.custom_minimum_size.y = 46
+	Fiche.style_picker(picker)
 	picker.fit_to_longest_item = false
 	picker.clip_text = true
 	for id in destinations:
@@ -97,9 +101,9 @@ func refresh() -> void:
 	var origin: String = context._remote_territory["seats"][context.territory_seat()]["capital"]
 	var distance := HexMap.distance(HexMap.coordinates(origin), HexMap.coordinates(_caravan_destination))
 	var duration := Valley.CARAVAN_BASE_SECONDS + distance * Valley.CARAVAN_SECONDS_PER_HEX
-	context.shell.options.add_child(Ui.label("Trajet estimé · " + Format.duration(duration), 14, Ui.GOLD))
+	context.shell.options.add_child(Fiche.fact("Trajet estimé", Format.duration(duration)))
 	if _caravan_destination != capital:
-		var reserve := Ui.label("", 14, Ui.MOSS, false, true)
+		var reserve := Fiche.words("", "caption", Fiche.GREEN)
 		context.shell.options.add_child(reserve)
 		var bourg := _caravan_destination
 		context.live_updates.append(func() -> void:
@@ -162,17 +166,19 @@ func food_estimate_note(estimate: Dictionary) -> String:
 
 
 func _add_caravan_resource(resource: String) -> void:
+	var section := Ui.stack(2)
+	context.shell.options.add_child(section)
+	section.add_child(Fiche.rule())
+	var resource_name := game_world.resource_name(resource)
+	var stock := Fiche.fact(resource_name, "", Fiche.INK, Ui.RESOURCE_EMBLEMS.get(resource))
+	section.add_child(stock)
 	var row := Ui.row(4)
 	row.name = "Caravane_" + resource
-	context.shell.options.add_child(row)
-	var resource_name := game_world.resource_name(resource)
-	var title := Ui.label(resource_name, 14, Ui.TEXT, false, true)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(title)
+	section.add_child(row)
 	var less := _caravan_step(row, "−", resource, -1)
-	var quantity := Ui.label("", 15, Ui.GOLD)
-	quantity.custom_minimum_size.x = 28
+	var quantity := Fiche.words("", "body", Fiche.GREEN)
+	quantity.custom_minimum_size.x = 34
+	quantity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quantity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	quantity.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(quantity)
@@ -181,6 +187,7 @@ func _add_caravan_resource(resource: String) -> void:
 	var twenty_five := _caravan_step(row, "+25", resource, 25)
 	context.live_updates.append(func() -> void:
 		var amount: int = _caravan_cargo.get(resource, 0)
+		stock.get_node("Valeur").text = Format.decimal(game_world.resources.get(resource, 0.0)) + " en stock"
 		quantity.text = str(amount)
 		quantity.accessibility_name = "%s unités de %s" % [amount, resource_name.to_lower()]
 		var locked := not _caravan_manifest.is_empty()
@@ -191,9 +198,8 @@ func _add_caravan_resource(resource: String) -> void:
 
 
 func _caravan_step(parent: Container, caption: String, resource: String, step: int) -> Button:
-	var button := Ui.button(caption)
+	var button := Fiche.button(caption)
 	button.set_meta("guide_cargo", step == 1)
-	button.custom_minimum_size.x = 44
 	button.add_theme_font_size_override("font_size", 14)
 	button.accessibility_name = "%s %s · %s" % [
 		"Retirer" if step < 0 else "Ajouter", absi(step), game_world.resource_name(resource)]
@@ -284,9 +290,9 @@ func finish_order(result: Dictionary) -> bool:
 
 
 func _show_caravans() -> void:
-	context.shell.options.add_child(Ui.label("Caravanes en route", 25, Ui.TEXT, true))
+	context.shell.options.add_child(Fiche.words("Caravanes en route", "section"))
 	if routes.is_empty():
-		context.shell.options.add_child(Ui.label("Aucune caravane en route", 14, Ui.MUTED))
+		context.shell.options.add_child(Fiche.words("Aucune caravane en route", "caption", Fiche.SECONDARY))
 		return
 	var sorted_routes := routes.duplicate()
 	sorted_routes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["due_at"] < b["due_at"])
@@ -306,16 +312,16 @@ func _show_caravans() -> void:
 			direction = "En route vers votre bourg" if bourg else "En route vers votre capitale"
 		if route.get("returning", false):
 			direction = "Retour en attente de place · " + city_name(destination)
-		words.add_child(Ui.label(direction, 16, Ui.TEXT, false, true))
+		words.add_child(Fiche.words(direction))
 		if bourg:
-			words.add_child(Ui.label(city_name(destination), 14, Ui.TEXT, false, true))
+			words.add_child(Fiche.words(city_name(destination), "caption"))
 		var goods := PackedStringArray()
 		var cargo: Dictionary = route["cargo"]
 		for resource: String in cargo:
 			goods.append("%s %s" % [Format.decimal(cargo[resource]), game_world.resource_name(resource).to_lower()])
-		words.add_child(Ui.label(", ".join(goods), 14, Ui.MUTED, false, true))
+		words.add_child(Fiche.words(", ".join(goods), "caption", Fiche.SECONDARY))
 		if not route.get("returning", false):
-			var clock := Ui.label("", 14, Ui.GOLD)
+			var clock := Fiche.words("", "caption", Fiche.GREEN)
 			words.add_child(clock)
 			_caravan_countdowns[clock] = int(route["due_at"])
 
@@ -403,10 +409,21 @@ func update_footer() -> void:
 	_caravan_total.text = "%s / %s" % [_caravan_load(), Valley.CARAVAN_CAPACITY]
 	_caravan_total.accessibility_name = "Chargement · " + _caravan_total.text
 	_caravan_submit.text = "Renvoyer le même chargement" if not _caravan_manifest.is_empty() and not _caravan_waiting else "Envoyer"
-	_caravan_submit.disabled = _caravan_waiting or session.state != "connected" or session.busy or _caravan_cargo.is_empty()
-	_caravan_feedback.text = _caravan_feedback_text()
+	_caravan_submit.accessibility_name = _caravan_submit.text
+	var blocker := ""
+	if _caravan_waiting:
+		blocker = "La vallée confirme l’envoi…"
+	elif session.state != "connected":
+		blocker = "Vallée hors connexion"
+	elif session.busy:
+		blocker = "Un autre ordre est en cours."
+	elif _caravan_cargo.is_empty():
+		blocker = "Ajoutez des marchandises."
+	Fiche.availability(_caravan_submit, blocker)
+	var feedback := _caravan_feedback_text()
+	_caravan_feedback.text = feedback if not feedback.is_empty() else blocker
 	_caravan_feedback.visible = not _caravan_feedback.text.is_empty()
-	_caravan_feedback.add_theme_color_override("font_color", Ui.MUTED if _caravan_waiting else Ui.ALERT)
+	_caravan_feedback.add_theme_color_override("font_color", Fiche.SECONDARY if _caravan_waiting else Fiche.RED)
 	_caravan_tracking.visible = not _caravan_waiting and not _caravan_manifest.is_empty()
 
 
@@ -428,21 +445,23 @@ func mount_footer(sheet_content: VBoxContainer) -> void:
 	footer.hide()
 	sheet_content.add_child(footer)
 	var caravan_actions := Ui.row(8)
+	footer.add_child(Fiche.rule())
 	footer.add_child(caravan_actions)
-	_caravan_total = Ui.label("", 17, Ui.GOLD)
+	_caravan_total = Fiche.words("", "number")
+	_caravan_total.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_caravan_total.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	caravan_actions.add_child(_caravan_total)
-	_caravan_submit = Ui.button("Envoyer", true)
-	Ui.seal(_caravan_submit, "alliee")
+	_caravan_submit = Fiche.button("Envoyer", true)
 	_caravan_submit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_caravan_submit.set_meta("guide_order", ["caravane"])
 	_caravan_submit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_caravan_submit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_caravan_submit.pressed.connect(_send_caravan)
 	caravan_actions.add_child(_caravan_submit)
-	_caravan_feedback = Ui.label("", 14, Ui.ALERT, false, true)
+	_caravan_feedback = Fiche.words("", "caption", Fiche.RED)
 	_caravan_feedback.hide()
 	footer.add_child(_caravan_feedback)
-	_caravan_tracking = Ui.button("Voir les caravanes en route")
+	_caravan_tracking = Fiche.button("Voir les caravanes en route")
 	_caravan_tracking.hide()
 	_caravan_tracking.pressed.connect(func() -> void: context.valley_screen.open())
 	footer.add_child(_caravan_tracking)

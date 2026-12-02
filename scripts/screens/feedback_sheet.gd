@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const Ui = preload("res://scripts/ui.gd")
+const Fiche = preload("res://scripts/ui_fiche.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const Feedback = preload("res://scripts/feedback.gd")
 const Store = preload("res://scripts/feedback_store.gd")
@@ -18,6 +19,7 @@ var _preview: TextureRect
 var _input: TextEdit
 var _category: OptionButton
 var _status: Label
+var _send_reason: Label
 var _send: Button
 var _close: Button
 var _timeout: Timer
@@ -41,7 +43,8 @@ func _ready() -> void:
 
 
 func add_launcher(parent: Container) -> void:
-	var button := Ui.button(LAUNCH)
+	var button := Fiche.button(LAUNCH)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(open)
 	parent.add_child(button)
 
@@ -116,21 +119,15 @@ func _build() -> void:
 	overlay.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	_panel = Ui.panel(Ui.box(Ui.SHEET, Ui.EDGE, 16, 16, 14))
+	_panel = Ui.panel(Ui.parchment(24, 21))
 	_panel.name = "PanneauRetour"
 	overlay.add_child(_panel)
 	var content := Ui.stack(8)
 	_panel.add_child(content)
-	var heading := Ui.row(8)
+	var heading := Fiche.header(LAUNCH, "", Ui.NAV_EMBLEMS["chronique"], _close_sheet)
 	content.add_child(heading)
-	var title := Ui.label(LAUNCH, 27, Ui.TEXT, true, true)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	heading.add_child(title)
-	_close = Ui.button("Fermer")
-	_close.pressed.connect(_close_sheet)
-	heading.add_child(_close)
-	content.add_child(Ui.Motion.StemRule.new())
+	_close = heading.get_node("Fermer")
+	content.add_child(Fiche.rule())
 
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -157,26 +154,26 @@ func _build() -> void:
 	_input.virtual_keyboard_enabled = true
 	_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_input.custom_minimum_size.y = 106
-	_input.add_theme_stylebox_override("normal", Ui.box(Ui.PANEL, Ui.LINE, 10, 10, 8))
-	_input.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, Ui.MOSS, 10, 10, 8, 2))
-	_input.add_theme_color_override("font_color", Ui.TEXT)
-	_input.add_theme_color_override("font_placeholder_color", Ui.MUTED)
+	Fiche.style_field(_input)
 	_input.text_changed.connect(_input_changed)
 	body.add_child(_input)
 
 	_category = OptionButton.new()
-	_category.custom_minimum_size.y = 49
+	Fiche.style_picker(_category)
+	_category.fit_to_longest_item = false
 	_category.accessibility_name = "Catégorie facultative"
 	_category.add_item("Catégorie (facultatif)")
 	for category: String in Feedback.CATEGORIES:
 		_category.add_item(category)
 	body.add_child(_category)
 
-	_status = Ui.label("", 15, Ui.MOSS, false, true)
+	_status = Fiche.words("", "body", Fiche.GREEN)
 	content.add_child(_status)
-	_send = Ui.button("Envoyer", true)
-	_send.pressed.connect(_submit)
-	content.add_child(_send)
+	var foot := Ui.stack(4)
+	content.add_child(foot)
+	_send = Fiche.footer_button(foot, "Envoyer", _submit)
+	_send_reason = Fiche.words("", "caption", Fiche.RED)
+	foot.add_child(_send_reason)
 	_timeout = Timer.new()
 	_timeout.one_shot = true
 	_timeout.timeout.connect(_show_queued)
@@ -199,7 +196,7 @@ func _fit() -> void:
 	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
 		keyboard = DisplayServer.virtual_keyboard_get_height() / transform.get_scale().y
 	var available := Rect2(Vector2(safe.x, safe.y), bounds - Vector2(safe.x + safe.z, safe.y + maxf(safe.w, keyboard)))
-	_panel.size = Vector2(minf(available.size.x - 24, 420), minf(available.size.y - 20, 490))
+	_panel.size = Vector2(minf(available.size.x - 24, 420), minf(available.size.y - 20, 550))
 	_panel.position = (available.get_center() - _panel.size / 2.0).round()
 	if keyboard != _keyboard_height:
 		_keyboard_height = keyboard
@@ -225,7 +222,18 @@ func _input_changed() -> void:
 
 func _sync_send_button() -> void:
 	var length := _input.text.strip_edges().length()
-	_send.disabled = _saved or _png.is_empty() or length == 0 or length > Feedback.TEXT_LIMIT
+	var reason := ""
+	if _saved:
+		reason = "Retour enregistré."
+	elif _png.is_empty():
+		reason = _status.text
+	elif length == 0:
+		reason = "Décrivez ce que vous avez remarqué."
+	elif length > Feedback.TEXT_LIMIT:
+		reason = _status.text
+	Fiche.availability(_send, reason)
+	_send_reason.text = reason
+	_send_reason.visible = not reason.is_empty() and not _saved and reason != _status.text
 	# Maintenir la navigation au clavier dans la fiche.
 	var controls: Array[Control] = [_close]
 	if not _saved:
@@ -275,7 +283,7 @@ func _show_queued() -> void:
 func _set_status(message: String, error := false) -> void:
 	_status.text = message
 	_status.visible = not message.is_empty()
-	_status.add_theme_color_override("font_color", Ui.ALERT if error else Ui.MOSS)
+	_status.add_theme_color_override("font_color", Fiche.RED if error else Fiche.GREEN)
 
 
 func _close_sheet() -> void:

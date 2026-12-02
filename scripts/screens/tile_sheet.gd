@@ -3,7 +3,15 @@ extends "res://scripts/screens/screen.gd"
 const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Route = preload("res://scripts/tutorial/route.gd")
-const Text = preload("res://scripts/tutorial/texts.gd")
+
+
+var _selected_building := ""
+var _selected_owner := ""
+
+
+func reset_choices() -> void:
+	_selected_building = ""
+	_selected_owner = ""
 
 
 func refresh(id: String) -> void:
@@ -36,9 +44,9 @@ func refresh(id: String) -> void:
 	elif id in Map.RAID_SITES:
 		status = "Repaire"
 	context.shell.heading(settlement["name"] if not settlement.is_empty() else Map.title(id),
-		"%s · %s" % [desc, status])
+		"", "%s · %s" % [desc, status], Ui.NAV_EMBLEMS["territoires"])
 	if data["bot_tiles"].has(id):
-		action_button(context.shell.options, "Voir la cité", context.map.select_cell.bind(data["bot_tiles"][id]))
+		action_button(context.shell.options, "Voir la cité", context.map.select_cell.bind(data["bot_tiles"][id]), false, true)
 	if terrain == "eau":
 		return
 	context.campaigns.add_war_actions(context.shell.options, id)
@@ -52,7 +60,7 @@ func refresh(id: String) -> void:
 		context.shell.territory_clock("Caravane de vivres", data["supplies"][id]["end"])
 	var work: Dictionary = data["work"].get(owned["city"], {})
 	if work.get("tile", "") == id:
-		context.shell.territory_clock("%s · Chantier" % Territory.BUILDINGS[work["kind"]]["name"], work["end"])
+		context.shell.show_progress(context.shell.footer, "%s · Chantier" % Territory.BUILDINGS[work["kind"]]["name"], work["start"], work["end"])
 		return
 	var building: String = owned["building"]
 	if building == "academie":
@@ -60,23 +68,43 @@ func refresh(id: String) -> void:
 	if not building.is_empty():
 		_structure(id, owned, data)
 		return
-	for kind in Territory.build_options(world, id, data):
+	var choices := Territory.build_options(world, id, data)
+	if choices.is_empty():
+		return
+	if _selected_building not in choices:
+		_selected_building = choices[0]
+	context.shell.options.add_child(Fiche.words("Chantier", "section"))
+	for kind in choices:
 		var spec: Dictionary = Territory.BUILDINGS[kind]
-		var entry: VBoxContainer = context.shell.entry(spec["name"], spec["detail"], spec["icon"])
-		context.shell.priced_action(entry, "Construire · " + String(spec["name"]), Territory.building_price(world, "build", id, kind, data),
-			spec["seconds"], ["territoire", "build", id, kind], Territory.building_blocker.bind(world, "build", id, data), "")
-		context.shell.options.add_child(Ui.rule())
+		context.shell.options.add_child(Fiche.selection(spec["name"], "Chantier_" + kind,
+			kind == _selected_building, _choose_building.bind(kind)))
+	var kind := _selected_building
+	var spec: Dictionary = Territory.BUILDINGS[kind]
+	context.shell.options.add_child(Fiche.words(spec["detail"]))
+	context.shell.priced_action(context.shell.options, "Construire · " + String(spec["name"]),
+		Territory.building_price(world, "build", id, kind, data), spec["seconds"],
+		["territoire", "build", id, kind], Territory.building_blocker.bind(world, "build", id, data), "")
+
+
+func _choose_building(kind: String) -> void:
+	_selected_building = kind
+	context.render(true)
+
+
+func _choose_owner(id: String) -> void:
+	_selected_owner = id
+	context.render(true)
 
 
 func _show_ally(id: String, terrain: String, plot: Dictionary, owner: Dictionary, capital: String) -> void:
 	var is_city: bool = id == plot["city"]
 	var status := "Capitale alliée" if id == capital else ("Bourg allié" if is_city else "Terres de l’alliée · " + String(owner["name"]))
-	context.shell.heading(owner["name"] if is_city else Map.title(id), "%s · %s" % [terrain, status])
-	context.shell.options.add_child(Ui.label("Lecture seule", 14, Ui.MUTED))
+	context.shell.heading(owner["name"] if is_city else Map.title(id), "", "%s · %s" % [terrain, status], Ui.NAV_EMBLEMS["territoires"])
+	context.shell.options.add_child(Fiche.words("Lecture seule", "caption", Fiche.SECONDARY))
 	if is_city:
 		if id != capital and context._remote_play and session.state == "connected":
 			context.caravan.add_send_button(context.shell.options, id)
-		var census := Ui.label("", 15, Ui.TEXT)
+		var census := Fiche.words("")
 		context.shell.options.add_child(census)
 		context.live_updates.append(func() -> void:
 			var settlement: Dictionary = territory_data()["cities"][id]
@@ -97,16 +125,19 @@ func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
 				continue
 			var city_name: String = data["cities"][settlement]["name"]
 			if seat != data["seat"]:
-				context.shell.options.add_child(Ui.label("L’alliée rattache cette case à " + city_name + ".", 14, Ui.MUTED, false, true))
+				context.shell.options.add_child(Fiche.words("L’alliée rattache cette case à " + city_name + ".", "caption", Fiche.SECONDARY))
 				return
 			var progress := Ui.progress_bar()
+			Fiche.style_progress(progress)
 			progress.max_value = Territory.claim_effort(id)
-			var caption := Ui.label("", 14, Ui.MOSS, false, true)
+			var caption := Fiche.words("", "caption", Fiche.GREEN)
 			var guided: bool = context.tutorial.step_id() == "deposit" and context.tutorial.state.get("claimed") == id
 			if guided:
 				caption.name = "SuiviDuRattachement"
-			context.shell.options.add_child(progress)
-			context.shell.options.add_child(caption)
+			context.shell.footer.show()
+			context.shell.footer.add_child(Fiche.rule())
+			context.shell.footer.add_child(caption)
+			context.shell.footer.add_child(progress)
 			context.live_updates.append(func() -> void:
 				var current := territory_data()
 				if current["claims"].get(settlement, {}).get("tile") != id:
@@ -117,23 +148,28 @@ func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
 					caption.text = Route.claim_message(world, current, id, settlement)
 				else:
 					caption.text = "Rattachement à %s · %s" % [city_name,
-						Format.duration(ceili(remaining / Territory.pressure(world, settlement, id, 0, current)))])
+						Format.duration(ceili(remaining / Territory.pressure(world, settlement, id, 0, current)))]
+				progress.accessibility_name = caption.text)
 			return
 	var choices := Territory.claim_sources_in(data, id)
 	if choices.is_empty():
-		context.shell.options.add_child(Ui.label("Étendez d’abord la frontière d’une ville jusqu’à cette case.", 15, Ui.MUTED, false, true))
+		context.shell.options.add_child(Fiche.words("Étendez d’abord la frontière d’une ville jusqu’à cette case.", "body", Fiche.SECONDARY))
 		return
-	for settlement in choices:
-		var seconds := ceili(Territory.claim_effort(id) / Territory.pressure(world, settlement, id, 0, data))
-		var option := Ui.button("Rattacher à " + String(data["cities"][settlement]["name"]), true, "territoires")
-		option.set_meta("guide_order", ["territoire", "claim", id, settlement])
-		option.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		option.pressed.connect(context.submit_order.bind(["territoire", "claim", id, settlement]))
-		var busy: bool = data["claims"].has(settlement)
-		option.disabled = busy
-		context.shell.options.add_child(option)
-		context.shell.options.add_child(Ui.label("Une autre case est en cours de rattachement." if busy
-			else Text.CLAIM_HINT % Format.duration(seconds), 14, Ui.MUTED, false, true))
+	if _selected_owner not in choices:
+		_selected_owner = data["capital"] if data["capital"] in choices else choices[0]
+	if choices.size() > 1:
+		context.shell.options.add_child(Fiche.words("Ville de rattachement", "section"))
+		for settlement: String in choices:
+			context.shell.options.add_child(Fiche.selection(data["cities"][settlement]["name"],
+				"Rattachement_" + settlement, settlement == _selected_owner, _choose_owner.bind(settlement)))
+	var settlement := _selected_owner
+	var seconds := ceili(Territory.claim_effort(id) / Territory.pressure(world, settlement, id, 0, data))
+	var order := ["territoire", "claim", id, settlement]
+	context.shell.folio_action(context.shell.options, context.shell.footer,
+		"Rattacher à " + String(data["cities"][settlement]["name"]), {}, seconds, order,
+		func() -> String:
+			return "Une autre case est en cours de rattachement." if territory_data()["claims"].has(settlement) else "")
+
 
 
 func _structure(id: String, owned: Dictionary, data: Dictionary) -> void:
@@ -147,9 +183,9 @@ func _structure(id: String, owned: Dictionary, data: Dictionary) -> void:
 		note = "Qualité du terrain %s/3 · %s" % [Map.quality(Map.coordinates(id)), note]
 	var entry: VBoxContainer = context.shell.entry("%s · Niveau %s" % [spec["name"], owned["level"]], note, spec["icon"])
 	if Territory.is_protected_in(data, id) and kind != "fortin":
-		entry.add_child(Ui.label("Sous la protection d’un fortin", 14, Ui.MOSS))
+		entry.add_child(Fiche.words("Sous la protection d’un fortin", "caption", Fiche.GREEN))
 	if int(owned["level"]) >= World.MAX_BUILDING_LEVEL:
-		entry.add_child(Ui.label("Niveau maximum", 15, Ui.MOSS))
+		entry.add_child(Fiche.words("Niveau maximum", "body", Fiche.GREEN))
 		if not owned.get("damaged", false):
 			return
 	var action := "repair" if owned.get("damaged", false) else "upgrade"
@@ -168,4 +204,4 @@ func _risk(id: String, owned: Dictionary, data: Dictionary) -> void:
 		text = "Une nouvelle attaque menace la structure dans %s." % Format.duration(int(owned["raid_at"]) - world.now)
 	elif int(owned.get("raid_at", 0)) > 0 and Territory.has_watch(world, id, data):
 		text = "La tour de guet a repéré un raid dans %s." % Format.duration(int(owned["raid_at"]) - world.now)
-	context.shell.options.add_child(Ui.label(text, 14, Ui.ALERT if not protected else Ui.MOSS, false, true))
+	context.shell.options.add_child(Fiche.words(text, "caption", Fiche.RED if not protected else Fiche.GREEN))

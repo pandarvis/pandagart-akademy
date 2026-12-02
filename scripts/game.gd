@@ -141,8 +141,10 @@ func _process(delta: float) -> void:
 	if not _built or _background:
 		return
 	_update_render_power(delta)
-	if settlement.is_open() and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
-		settlement.fit_keyboard(DisplayServer.virtual_keyboard_get_height())
+	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		var keyboard := DisplayServer.virtual_keyboard_get_height()
+		settlement.fit_keyboard(keyboard)
+		valley_screen.fit_keyboard(keyboard)
 	_clock += delta
 	if _clock < (1.0 if _remote_play else 0.5):
 		return
@@ -586,6 +588,11 @@ func _select_resource(id: String) -> void:
 func render(keep_scroll: bool) -> void:
 	var had_sheet := shell.sheet.visible
 	var old_scroll := shell.scroll.scroll_vertical if keep_scroll else 0
+	var former_focus := get_viewport().gui_get_focus_owner()
+	var focus_name := &""
+	if keep_scroll and shell.options != null and former_focus != null and shell.options.is_ancestor_of(former_focus):
+		if not String(former_focus.name).begins_with("@"):
+			focus_name = former_focus.name
 	live_updates.clear()
 	caravan.clear_countdowns()
 	shell.update_stage()
@@ -593,8 +600,9 @@ func render(keep_scroll: bool) -> void:
 	var composing := view == "territoires" and caravan.opened and _resource_open.is_empty()
 	var composing_war := not campaigns.order_action.is_empty() and _resource_open.is_empty()
 	var workshop := city.workshop_open()
-	var paper := _resource_open == "population" or (_resource_open.is_empty() and view == "cité" and not composing_war and not campaigns.opened)
-	var back := _resource_open.is_empty() and (composing_war or campaigns.opened or workshop or population.can_return_from_deposit())
+	var paper := _resource_open.is_empty() or _resource_open == "population"
+	var back := _resource_open.is_empty() and (composing_war or campaigns.opened or workshop
+		or population.can_return_from_deposit())
 	shell.prepare_sheet(paper, back, composing or composing_war)
 	var settlement_id := ""
 	if view == "territoires" and not composing and not composing_war and not map.cell_only and not valley_screen.opened and _resource_open.is_empty():
@@ -634,12 +642,18 @@ func render(keep_scroll: bool) -> void:
 		if battle_sheet or composing_war or campaigns.opened or workshop:
 			room = 520.0
 		if paper:
-			room = city.sheet_height() if _resource_open.is_empty() else 590.0
+			room = 640.0 if battle_sheet or view == "marché" else 590.0
+			if view == "cité" and not composing_war and _resource_open.is_empty():
+				room = city.sheet_height()
 		shell.sheet_ceiling = room
-		shell.scroll.custom_minimum_size.y = minf(room, 156.0) if view == "cité" else room
+		shell.scroll.custom_minimum_size.y = 156.0 if paper or view == "cité" else room
 		if paper or (battle_sheet and Strategy.battle_active(world)):
 			shell.options.minimum_size_changed.connect(shell.queue_sheet_fit)
 		shell.queue_sheet_fit(population.take_scroll(old_scroll) if _resource_open == "population" else old_scroll)
+		if not focus_name.is_empty():
+			var focus := shell.options.find_child(String(focus_name), true, false) as Control
+			if focus != null:
+				_restore_fiche_focus.call_deferred(weakref(focus))
 		var context := shell.detail_key()
 		if had_sheet and context != shell.sheet_context:
 			Ui.Motion.reveal_detail(shell.options)
@@ -649,6 +663,12 @@ func render(keep_scroll: bool) -> void:
 	_sync_audio(settlement_id)
 	shell.refresh_live()
 	tutorial.refresh()
+
+
+func _restore_fiche_focus(previous: WeakRef) -> void:
+	var control := previous.get_ref() as Control
+	if control != null and control.is_visible_in_tree():
+		control.grab_focus()
 
 
 func _sync_audio(settlement_id: String) -> void:

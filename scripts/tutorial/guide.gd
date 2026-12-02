@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Ui = preload("res://scripts/ui.gd")
+const Fiche = preload("res://scripts/ui_fiche.gd")
 const Text = preload("res://scripts/tutorial/texts.gd")
 const Route = preload("res://scripts/tutorial/route.gd")
 const Book = preload("res://scripts/tutorial/grimoire.gd")
@@ -65,11 +66,11 @@ func _help_button() -> Button:
 
 
 func add_deposit_help(row: Container) -> void:
-	add_context_help(row, "deposit")
+	add_context_help(row, "deposit", true)
 
 
-func add_context_help(row: Container, topic: String) -> void:
-	var button := _help_button()
+func add_context_help(row: Container, topic: String, on_paper := false) -> void:
+	var button := Fiche.icon_button("?", Text.HELP) if on_paper else _help_button()
 	button.accessibility_name = "%s · %s" % [Text.HELP, Text.PAGES[topic][0]]
 	button.pressed.connect(open_help.bind(topic))
 	row.add_child(button)
@@ -200,7 +201,7 @@ func refresh() -> void:
 	if game.heroes._hero_gallery != null:
 		host = game.heroes._hero_gallery.help_row.get_parent()
 	elif game.settlement.is_open():
-		host = game.settlement._settlement_kind.get_parent().get_parent()
+		host = game.settlement.help_row.get_parent().get_parent()
 	if shelf.get_parent() != host:
 		shelf.reparent(host, false)
 		host.move_child(shelf, game.shell._status.get_index() if host == normal_host else 1)
@@ -320,7 +321,7 @@ func _place_help() -> void:
 		if game.heroes._hero_gallery != null:
 			header = game.heroes._hero_gallery.help_row
 		elif game.settlement.is_open():
-			header = game.settlement._settlement_kind.get_parent()
+			header = game.settlement.help_row
 		elif game.shell.sheet.visible and (not game.shell.on_paper or help_button.text != "Iris"):
 			header = game.shell.help_host()
 	if help_button.get_parent() != header:
@@ -486,8 +487,8 @@ func _reveal_action() -> void:
 	if not is_instance_valid(game) or not game.is_inside_tree():
 		return
 	if step_id() == "deposit" and game.shell.sheet.visible:
-		var caption: Control = game.shell.options.find_child("SuiviDuRattachement", true, false)
-		if caption != null:
+		var caption: Control = game.shell.sheet.surface.find_child("SuiviDuRattachement", true, false)
+		if caption != null and game.shell.scroll.is_ancestor_of(caption):
 			game.shell.scroll.ensure_control_visible(caption)
 	_highlight(true)
 

@@ -10,6 +10,7 @@ const TutorialText = preload("res://scripts/tutorial/texts.gd")
 
 
 var _reinforcements_open := false
+var _selected_reinforcement := ""
 var _last_result: Dictionary = {}
 var _result_world: World
 
@@ -53,15 +54,15 @@ func refresh() -> void:
 		_show_battle_report(parent, site, battle)
 		return
 
-	context.shell.heading(World.EXPEDITIONS[site]["name"], "Bataille en cours")
+	context.shell.heading(World.EXPEDITIONS[site]["name"], "", "Bataille en cours", Ui.NAV_EMBLEMS["expéditions"])
 	var state: Dictionary = battle["state"]
 	var line := Ui.row(8)
 	parent.add_child(line)
-	_battle_force(line, "attacker", "Votre armée", state["forces"]["attacker"], Ui.MOSS)
-	_battle_force(line, "defender", Strategy.ENCOUNTERS[site]["enemy"], state["forces"]["defender"], Ui.ALERT)
+	_battle_force(line, "attacker", "Votre armée", state["forces"]["attacker"], Fiche.GREEN)
+	_battle_force(line, "defender", Strategy.ENCOUNTERS[site]["enemy"], state["forces"]["defender"], Fiche.RED)
 
-	parent.add_child(Ui.label("Dernières frappes", 18, Ui.TEXT, true))
-	var log := Ui.label("", 14, Ui.MUTED, false, true)
+	parent.add_child(Fiche.words("Dernières frappes", "section"))
+	var log := Fiche.words("", "caption", Fiche.SECONDARY)
 	log.name = "JournalBataille"
 	parent.add_child(log)
 	context.live_updates.append(func() -> void:
@@ -70,12 +71,12 @@ func refresh() -> void:
 
 
 func _battle_force(parent: Container, role: String, camp: String, force: Dictionary, tint: Color) -> void:
-	var card := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 10, 9, 8))
+	var card := Ui.panel(Ui.box(Fiche.CLEAR, Fiche.RULE, 7, 9, 8))
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(card)
 	var column := Ui.stack(4)
 	card.add_child(column)
-	var caption := Ui.label(camp, 13, tint, false, true)
+	var caption := Fiche.words(camp, "caption", tint)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(caption)
 	var hero_id: String = force["context"].get("hero", "")
@@ -84,14 +85,14 @@ func _battle_force(parent: Container, role: String, camp: String, force: Diction
 	portrait.name = "Portrait_" + role
 	portrait.accessibility_name = hero.get("name", camp)
 	column.add_child(portrait)
-	var leader := Ui.label(hero.get("name", "Sans héros"), 18, Ui.TEXT, true, true)
+	var leader := Fiche.words(hero.get("name", "Sans héros"), "section")
 	leader.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(leader)
 	var current_force := func() -> Dictionary:
 		return Strategy.battle(game_world).get("state", {}).get("forces", {}).get(role, {})
 	_add_combat_gauges(column, role, camp, hero, tint, current_force)
-	column.add_child(Ui.rule())
-	var counts := Ui.label("", 14, Ui.TEXT, false, true)
+	column.add_child(Fiche.rule())
+	var counts := Fiche.words("", "caption")
 	column.add_child(counts)
 	context.live_updates.append(func() -> void:
 		var current: Dictionary = current_force.call()
@@ -106,23 +107,26 @@ func _battle_force(parent: Container, role: String, camp: String, force: Diction
 
 func _add_combat_gauges(parent: Container, role: String, camp: String, hero: Dictionary, tint: Color,
 		current_force: Callable) -> void:
-	parent.add_child(Ui.label("Prochaine frappe", 13, Ui.TEXT, false, true))
+	parent.add_child(Fiche.words("Prochaine frappe", "caption"))
 	var initiative := Ui.battle_gauge("Prochaine frappe · " + camp, tint)
 	initiative.name = "Initiative_" + role
 	initiative.step = 0.0
+	Fiche.style_progress(initiative, tint)
 	parent.add_child(initiative)
 	var active: Dictionary = hero.get("active", {})
 	var charge: ProgressBar
 	var ready: Label
 	if not active.is_empty():
 		var caption := "Pouvoir de %s" % hero["name"]
-		parent.add_child(Ui.label(caption, 13, Ui.TEXT, false, true))
-		charge = Ui.battle_gauge(caption, Ui.GOLD)
+		parent.add_child(Fiche.words(caption, "caption"))
+		charge = Ui.battle_gauge(caption, Fiche.GREEN)
 		charge.name = "Capacite_" + role
 		charge.step = 0.0
+		Fiche.style_progress(charge)
 		charge.tooltip_text = "%s · %s" % [active["name"], active["description"]]
+		charge.accessibility_description = charge.tooltip_text
 		parent.add_child(charge)
-		ready = Ui.label("se déclenche à la prochaine frappe", 12, Ui.GOLD, false, true)
+		ready = Fiche.words("se déclenche à la prochaine frappe", "caption", Fiche.GREEN)
 		parent.add_child(ready)
 	context.live_updates.append(func() -> void:
 		var force: Dictionary = current_force.call()
@@ -168,34 +172,43 @@ func _show_reinforcements(parent: Container) -> void:
 	var reserve := reserve_count(stock)
 	if reserve == 0:
 		_reinforcements_open = false
-	var caption := "Masquer les renforts" if _reinforcements_open else "Envoyer des renforts"
+	var blocker := func() -> String:
+		var reason: String = context.campaigns.order_blocker()
+		return "Aucune troupe en réserve" if reason.is_empty() and reserve == 0 else reason
+	var caption := "Envoyer des renforts"
 	if reserve > 0:
 		caption += " · %s en réserve" % reserve
-	var toggle := action_button(parent, caption, _toggle_reinforcements, true)
-	var blocker: String = context.campaigns.order_blocker()
-	toggle.disabled = reserve == 0 or not blocker.is_empty()
-	if not blocker.is_empty():
-		context.campaigns.add_order_blocker(parent, blocker)
-	elif reserve == 0:
-		context.campaigns.add_empty_reserve(parent)
-	else:
-		parent.add_child(Ui.label("Les troupes choisies rejoignent immédiatement votre armée.", 14, Ui.MUTED, false, true))
-	if toggle.disabled or not _reinforcements_open:
+	if not _reinforcements_open or not blocker.call().is_empty():
+		footer_action(caption, _toggle_reinforcements, blocker)
+		var reason: String = context.campaigns.order_blocker()
+		if not reason.is_empty():
+			context.campaigns.add_order_blocker(parent, reason)
+		elif reserve == 0:
+			context.campaigns.add_empty_reserve(parent)
+		else:
+			parent.add_child(Fiche.words("Les troupes choisies rejoignent immédiatement votre armée.",
+				"caption", Fiche.SECONDARY))
 		return
-	for id in Strategy.UNITS:
+	action_button(parent, "Masquer les renforts · %s en réserve" % reserve, _toggle_reinforcements, false, true)
+	if int(stock.get(_selected_reinforcement, 0)) <= 0:
+		for id: String in Strategy.UNITS:
+			if int(stock[id]) > 0:
+				_selected_reinforcement = id
+				break
+	for id: String in Strategy.UNITS:
 		var count := mini(int(stock[id]), ArmyStats.MAX_UNIT_COUNT)
-		if count <= 0:
-			continue
-		var row := Ui.row(7)
-		parent.add_child(row)
-		var title := Ui.label(Strategy.UNITS[id]["name"], 15, Ui.TEXT, false, true)
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		row.add_child(title)
-		var send := Ui.button("Envoyer %s" % count)
-		send.accessibility_name = "Envoyer %s en renfort · %s" % [count, title.text]
-		send.pressed.connect(_send_reinforcements.bind(id, count))
-		row.add_child(send)
+		if count > 0:
+			parent.add_child(Fiche.selection("%s · %s" % [Strategy.UNITS[id]["name"], count],
+				"Renfort_" + id, id == _selected_reinforcement, _select_reinforcement.bind(id)))
+	var id := _selected_reinforcement
+	var count := mini(int(stock[id]), ArmyStats.MAX_UNIT_COUNT)
+	var send := footer_action("Envoyer %s" % count, _send_reinforcements.bind(id, count), blocker)
+	send.accessibility_name = "Envoyer %s en renfort · %s" % [count, Strategy.UNITS[id]["name"]]
+
+
+func _select_reinforcement(id: String) -> void:
+	_selected_reinforcement = id
+	context.render(true)
 
 
 func reserve_count(stock: Dictionary) -> int:
@@ -226,40 +239,41 @@ func _show_battle_report(parent: Container, site: String, battle: Dictionary, ar
 		"defender": verdict = "Défaite"
 	var title := "Ancienne expédition close" if battle.get("legacy", false) and report["winner"] == "" else verdict
 	var duration: String = Format.duration(ceili(float(report["duration_seconds"])))
-	context.shell.heading(World.EXPEDITIONS[site]["name"], title if battle.get("legacy", false) else title + " · " + duration)
-	var parchment := Ui.panel(Ui.parchment(24, 15))
+	context.shell.heading(World.EXPEDITIONS[site]["name"], "",
+		title if battle.get("legacy", false) else title + " · " + duration, Ui.NAV_EMBLEMS["expéditions"])
+	var parchment := Ui.panel(Ui.box(Fiche.CLEAR, Fiche.RULE, 7, 10, 8))
 	parent.add_child(parchment)
 	var summary := Ui.stack(5)
 	parchment.add_child(summary)
 	var forces: Dictionary = report["forces"]
 	var rival: String = Strategy.ENCOUNTERS[site]["enemy"]
 	if report["winner"] == "attacker":
-		summary.add_child(Ui.label("Vainqueur : votre armée", 20, Ui.INK, true, true))
+		summary.add_child(Fiche.words("Vainqueur : votre armée", "section"))
 	elif report["winner"] == "defender":
-		summary.add_child(Ui.label("Vainqueur : " + rival, 20, Ui.INK, true, true))
+		summary.add_child(Fiche.words("Vainqueur : " + rival, "section"))
 	var player: Dictionary = forces["attacker"]
-	summary.add_child(Ui.label("Votre armée", 15, Ui.INK, true, true))
-	summary.add_child(Ui.label("%s · %s · %s." % [
+	summary.add_child(Fiche.words("Votre armée", "section"))
+	summary.add_child(Fiche.words("%s · %s · %s." % [
 		_count_with_label(int(player["survivors"]), "combattant apte", "combattants aptes"),
 		_count_with_label(int(player["wounded"]), "blessé", "blessés"),
-		_count_with_label(int(player["dead"]), "mort", "morts")], 15, Ui.INK, false, true))
+		_count_with_label(int(player["dead"]), "mort", "morts")]))
 	if not battle.get("legacy", false):
 		_add_loss_total(summary, rival, forces["defender"])
-	summary.add_child(Ui.label("Butin livré · " + Format.cost(battle["reward"]) if not battle["reward"].is_empty()
-		else "Aucun butin", 15, Ui.INK, false, true))
+	summary.add_child(Fiche.words("Butin livré · " + Format.cost(battle["reward"]) if not battle["reward"].is_empty()
+		else "Aucun butin"))
 	_show_wounded_return(summary, parent, player, battle.get("wounded_return", {}))
 	var retry: bool = site == "foret" and report["winner"] == "defender"
+	var check := func() -> String: return "" if archived else context.campaigns.order_blocker()
+	var finish: Callable = _leave_last_result if archived else context.submit_order.bind(["end_battle"])
 	if retry:
-		parent.add_child(Ui.label(TutorialText.RETRY_LANTERNS, 15, Ui.TEXT, false, true))
-		var train := action_button(parent, TutorialText.TRAIN_GUARDS, _train_guards.bind(archived), true)
-		train.disabled = not archived and not context.campaigns.order_blocker().is_empty()
-	var blocker: String = "" if archived else context.campaigns.order_blocker()
-	if not blocker.is_empty():
-		context.campaigns.add_order_blocker(parent, blocker)
-	var finish := Ui.button("Revenir aux expéditions", not retry)
-	finish.disabled = not blocker.is_empty()
-	finish.pressed.connect(_leave_last_result if archived else context.submit_order.bind(["end_battle"]))
-	parent.add_child(finish)
+		parent.add_child(Fiche.words(TutorialText.RETRY_LANTERNS))
+		footer_action(TutorialText.TRAIN_GUARDS, _train_guards.bind(archived), check)
+		var back := action_button(parent, "Revenir aux expéditions", finish, false, true)
+		back.disabled = not check.call().is_empty()
+	else:
+		footer_action("Revenir aux expéditions", finish, check)
+	if not check.call().is_empty():
+		context.campaigns.add_order_blocker(parent, check.call())
 
 
 func _show_wounded_return(summary: Container, parent: Container, player: Dictionary, arrival: Variant) -> void:
@@ -274,15 +288,15 @@ func _show_wounded_return(summary: Container, parent: Container, player: Diction
 			var name := "Le garde blessé" if wounded == 1 and source["wounded"].has("garde") else "Le blessé"
 			var message := name + " a rejoint la population." if admitted == 1 \
 				else "%s blessés ont rejoint la population." % admitted
-			summary.add_child(Ui.label(message, 15, Ui.INK, false, true))
+			summary.add_child(Fiche.words(message))
 		if waiting > 0:
 			var message := "1 blessé en convalescence. Il rejoindra la population quand une place et des vivres seront disponibles." \
 				if waiting == 1 else "%s blessés en convalescence. Ils rejoindront la population quand des places et des vivres seront disponibles." % waiting
-			summary.add_child(Ui.label(message, 15, Ui.INK, false, true))
+			summary.add_child(Fiche.words(message))
 	else:
 		var message := "1 blessé de votre armée est rentré." if wounded == 1 else "%s blessés de votre armée sont rentrés." % wounded
-		summary.add_child(Ui.label(message, 15, Ui.INK, false, true))
-	action_button(parent, "Voir Population", context._select_resource.bind("population"))
+		summary.add_child(Fiche.words(message))
+	action_button(parent, "Voir Population", context._select_resource.bind("population"), false, true)
 
 
 func _count_with_label(count: int, singular: String, plural: String) -> String:
@@ -303,34 +317,33 @@ func _leave_last_result() -> void:
 
 
 func _add_loss_total(parent: Container, camp: String, force: Dictionary) -> void:
-	parent.add_child(Ui.label("%s · %s morts · %s blessés" % [camp, force["dead"], force["wounded"]],
-		15, Ui.INK, false, true))
+	parent.add_child(Fiche.words("%s · %s morts · %s blessés" % [camp, force["dead"], force["wounded"]]))
 
 
 func add_casualties(parent: Container, camp: String, force: Dictionary) -> void:
-	var card := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 10, 10, 8))
+	var card := Ui.panel(Ui.box(Fiche.CLEAR, Fiche.RULE, 7, 10, 8))
 	parent.add_child(card)
 	var content := Ui.stack(4)
 	card.add_child(content)
-	content.add_child(Ui.label(camp, 19, Ui.TEXT, true, true))
-	_casualty_row(content, "Unité", ["Survivants", "Blessés", "Morts"], Ui.MUTED)
+	content.add_child(Fiche.words(camp, "section"))
+	_casualty_row(content, "Unité", ["Survivants", "Blessés", "Morts"], Fiche.SECONDARY)
 	var source: Dictionary = force["sources"][force["owner"]]
 	var units: Dictionary = source["initial"].merged(source["reinforcements"])
 	for id in units:
 		var unit: Dictionary = Strategy.UNITS.get(id, Catalog.UNITS[id])
 		_casualty_row(content, unit["name"], [int(source["survivors"].get(id, 0)),
-			int(source["wounded"].get(id, 0)), int(source["dead"].get(id, 0))], Ui.TEXT)
-	_casualty_row(content, "Total", [int(force["survivors"]), int(force["wounded"]), int(force["dead"])], Ui.MOSS)
+			int(source["wounded"].get(id, 0)), int(source["dead"].get(id, 0))], Fiche.INK)
+	_casualty_row(content, "Total", [int(force["survivors"]), int(force["wounded"]), int(force["dead"])], Fiche.GREEN)
 
 
 func _casualty_row(parent: Container, unit: String, values: Array, tint: Color) -> void:
 	var row := Ui.row(5)
 	parent.add_child(row)
-	var name_cell := Ui.label(unit, 14, tint, false, true)
+	var name_cell := Fiche.words(unit, "caption", tint)
 	name_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_cell)
 	for value in values:
-		var cell := Ui.label(str(value), 13, tint)
+		var cell := Fiche.words(str(value), "caption", tint)
 		cell.custom_minimum_size.x = 64
 		cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(cell)
@@ -338,7 +351,7 @@ func _casualty_row(parent: Container, unit: String, values: Array, tint: Color) 
 
 func show_siege(id: String, war: Dictionary) -> void:
 	var battle: Dictionary = war["battle"]
-	context.shell.heading(context.campaigns.war_place(war["target"]), "Bataille du siège")
+	context.shell.heading(context.campaigns.war_place(war["target"]), "", "Bataille du siège", Ui.NAV_EMBLEMS["expéditions"])
 	var parent: VBoxContainer = context.shell.options
 	context.campaigns.show_status(parent, war)
 	var forces: Dictionary = battle.get("forces", {})
@@ -353,28 +366,29 @@ func show_siege(id: String, war: Dictionary) -> void:
 	for role: String in ["attacker", "defender"]:
 		var force: Dictionary = forces.get(role, {})
 		var camp: String = context.campaigns.war_camp(force.get("owner", ""))
-		var tint := Ui.GOLD if role == "attacker" else Ui.MOSS
-		var card := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 10, 9, 8))
+		var tint := Fiche.GREEN if role == "attacker" else Fiche.GREEN
+		var card := Ui.panel(Ui.box(Fiche.CLEAR, Fiche.RULE, 7, 9, 8))
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(card)
 		var content := Ui.stack(5)
 		card.add_child(content)
-		content.add_child(Ui.label("Attaque" if role == "attacker" else "Défense", 13, tint))
-		content.add_child(Ui.label(camp, 21, Ui.TEXT, true, true))
+		content.add_child(Fiche.words("Attaque" if role == "attacker" else "Défense", "caption", tint))
+		content.add_child(Fiche.words(camp, "section"))
 		var live := _solo_siege_force(id, role) if war["status"] == "besieging" else {}
 		var leader: String = live.get("context", {}).get("hero", hero_id if role == "attacker" else "")
 		if Strategy.HEROES.has(leader):
 			content.add_child(Ui.texture_icon(Portraits.texture_for(leader), 62))
-			content.add_child(Ui.label(Strategy.HEROES[leader]["name"], 14, Ui.MUTED, false, true))
+			content.add_child(Fiche.words(Strategy.HEROES[leader]["name"], "caption", Fiche.SECONDARY))
 		if not live.is_empty():
 			_add_combat_gauges(content, role, camp, Catalog.HEROES.get(leader, {}), tint, _solo_siege_force.bind(id, role))
 		var remaining := int(force.get("survivors", 0))
 		var engaged := int(force.get("initial", 0)) + int(force.get("reinforcements", 0))
-		content.add_child(Ui.label("%s combattants debout" % remaining, 14, Ui.TEXT, false, true))
+		content.add_child(Fiche.words("%s combattants debout" % remaining, "caption"))
 		var gauge := Ui.battle_gauge("Combattants debout · " + camp, tint)
+		Fiche.style_progress(gauge, tint)
 		gauge.value = 100.0 * float(remaining) / maxi(1, engaged)
 		content.add_child(gauge)
-	context.campaigns.add_siege_actions(parent, id, war)
+	context.campaigns.add_siege_actions(parent, id, war, true)
 	show_siege_casualties(parent, battle)
 
 
@@ -388,8 +402,8 @@ func _solo_siege_force(id: String, role: String) -> Dictionary:
 func show_siege_casualties(parent: Container, battle: Dictionary) -> void:
 	if battle.is_empty():
 		return
-	parent.add_child(Ui.rule())
-	parent.add_child(Ui.label("Bilan par provenance", 21, Ui.TEXT, true))
+	parent.add_child(Fiche.rule())
+	parent.add_child(Fiche.words("Bilan par provenance", "section"))
 	for role: String in ["attacker", "defender"]:
 		var force: Dictionary = battle.get("forces", {}).get(role, {})
 		for seat: String in force.get("sources", {}):
