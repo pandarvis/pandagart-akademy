@@ -803,6 +803,9 @@ static func perform_on_map(world: World, atlas: Dictionary, seat: String, order:
 					[data["cities"][city_id]["name"], Map.title(target), Format.duration(remaining)])
 			if data["reserved_claims"].has(id):
 				var claiming_city: String = data["reserved_claims"][id]
+				if not _owns_city(data, claiming_city):
+					return _failure("%s rattache %s. Vos armées peuvent continuer à la traverser." %
+						[data["cities"][claiming_city]["name"], Map.title(id)])
 				return _failure("%s rattache déjà ce terrain. Choisissez une autre case marquée d'un point doré." %
 					data["cities"][claiming_city]["name"])
 			data["claims"][city_id] = {"tile": id, "start": world.now, "remaining": claim_effort(id)}

@@ -6,6 +6,7 @@ const World = preload("res://scripts/world.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
 const Strategy = preload("res://scripts/strategy.gd")
+const WarMap = preload("res://scripts/war_map.gd")
 const TITLES := ["Apprenti", "Compagnon", "Maître", "Grand Maître"]
 const BOURGS_REQUIRED := 4
 const QUESTS := [
@@ -44,6 +45,10 @@ static func sync(world: World, day: int, atlas: Dictionary, seat: String, second
 		saved["won"] = world.chronicle.any(_past_victory)
 	elif day > saved["day"]:
 		Daily.open_day(saved, day, int(saved["seed"]), _eligible(world, atlas, seconds_left))
+	if not saved["won"]:
+		saved["won"] = atlas.get("wars", {}).values().any(func(campaign: Dictionary) -> bool:
+			return seat in [campaign["lead"], campaign["invited"]] and not campaign["invited"].is_empty() \
+				and campaign["state"].get("result", {}).get("outcome") == "victory")
 	saved["bourgs"] = mini(BOURGS_REQUIRED, _count_bourgs(atlas, seat))
 	if not saved["attained"] and progression(world, atlas, seat)["rank"] == 3:
 		saved["attained"] = true
@@ -52,7 +57,8 @@ static func sync(world: World, day: int, atlas: Dictionary, seat: String, second
 static func _past_victory(event: Dictionary) -> bool:
 	var title: String = event["title"]
 	return (event["category"] == "combat" and title.begins_with("Victoire · ")) \
-		or (event["category"] == "expédition" and title.begins_with("Retour des mages · "))
+		or (event["category"] == "expédition" and title.begins_with("Retour des mages · ")) \
+		or (event["category"] == "guerre" and title == WarMap.JOINT_VICTORY)
 
 
 static func _eligible(world: World, atlas: Dictionary, seconds_left: int) -> Array[String]:
@@ -95,16 +101,29 @@ static func note(world: World, event: String, amount: float) -> void:
 
 static func daily_rows(world: World) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	for card: Dictionary in state(world).get("cards", []):
+	var saved := state(world)
+	for card: Dictionary in saved.get("cards", []):
 		var row: Dictionary = Daily.CATALOG[card["id"]].merged(card)
 		row["progress"] = floori(float(card["progress"]) + 0.000001)
 		row["ready"] = not card["claimed"] and Daily.completed(card)
 		result.append(row)
+	var archive: Dictionary = saved.get("unclaimed", {})
+	for elapsed in range(1, Daily.REWARD_DAYS + 1):
+		var day := int(saved.get("day", 0)) - elapsed
+		for id: String in archive.get(str(day), []):
+			var row: Dictionary = Daily.CATALOG[id].duplicate()
+			row["id"] = "%s/%s" % [day, id]
+			row["label"] += " · " + Time.get_date_string_from_unix_time(day * Daily.DAY)
+			row["progress"] = row["target"]
+			row["ready"] = true
+			row["claimed"] = false
+			result.append(row)
 	return result
 
 
 static func has_reward(world: World) -> bool:
-	return state(world).get("cards", []).any(func(card: Dictionary) -> bool:
+	var saved := state(world)
+	return not saved.get("unclaimed", {}).is_empty() or saved.get("cards", []).any(func(card: Dictionary) -> bool:
 		return not card["claimed"] and Daily.completed(card))
 
 
@@ -156,11 +175,7 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 	if not saved.is_empty():
 		match command:
 			"goal_claim":
-				if args[1] == str(int(saved["day"])):
-					for card: Dictionary in saved["cards"]:
-						if card["id"] == args[0] and not card["claimed"] and Daily.completed(card):
-							card["claimed"] = true
-							return _reward(world, Daily.CATALOG[card["id"]])
+				return _claim_daily(world, saved, args[0], args[1])
 			"academy_quest":
 				var current := quest(world)
 				if current.get("ready", false) and current["id"] == args[0]:
@@ -174,6 +189,27 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 					saved["celebrated"] = true
 					world.record("académie", "Grand Maître de l’Académie", "Le conseil a remis les insignes de Grand Maître.")
 					return {"ok": true}
+	return {"ok": false, "message": "Cette action de l’Académie n’est plus disponible."}
+
+
+static func _claim_daily(world: World, saved: Dictionary, id: String, date: String) -> Dictionary:
+	if date == str(int(saved["day"])):
+		for card: Dictionary in saved["cards"]:
+			if card["id"] == id and not card["claimed"] and Daily.completed(card):
+				card["claimed"] = true
+				return _reward(world, Daily.CATALOG[id])
+		# Le tableau envoie le jour courant avec l’identifiant daté des primes reportées.
+		var parts := id.split("/", true, 1)
+		if parts.size() == 2:
+			date = parts[0]
+			id = parts[1]
+	var archive: Dictionary = saved.get("unclaimed", {})
+	var earned: Array = archive.get(date, [])
+	if id in earned:
+		earned.erase(id)
+		if earned.is_empty():
+			archive.erase(date)
+		return _reward(world, Daily.CATALOG[id])
 	return {"ok": false, "message": "Cette action de l’Académie n’est plus disponible."}
 
 

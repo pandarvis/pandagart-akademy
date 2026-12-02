@@ -3,6 +3,8 @@ extends RefCounted
 
 const DAY := 86_400
 const COUNT := 3
+const REWARD_DAYS := 7
+const CARAVAN_MIN_DELIVERY := 20
 const QUEST_COUNT := 4
 const HARVESTS := ["bois", "herbes", "cristaux"]
 const CATALOG := {
@@ -13,7 +15,8 @@ const CATALOG := {
 	"build_twice": {"label": "Lancez deux chantiers en cité", "event": "construction", "target": 2, "good": "bois", "amount": 15},
 	"research": {"label": "Lancez une recherche", "event": "research", "target": 1, "good": "bois", "amount": 12},
 	"victory": {"label": "Gagnez une expédition", "event": "victory", "target": 1, "good": "herbes", "amount": 12},
-	"caravan": {"label": "Envoyez une caravane à votre alliée", "event": "caravan", "target": 1, "good": "ecus", "amount": 5},
+	"caravan": {"label": "Livrez au moins %s unités à votre alliée en une caravane" % CARAVAN_MIN_DELIVERY,
+		"event": "caravan", "target": 1, "good": "ecus", "amount": 5},
 }
 
 
@@ -39,10 +42,28 @@ static func open_day(state: Dictionary, day: int, seed: int, actions: Array[Stri
 	if state.is_empty():
 		state.merge({"seed": seed, "chapter": 0, "won": false, "bourgs": 0,
 			"attained": false, "celebrated": false})
+	else:
+		_archive_rewards(state, day)
 	state["day"] = day
 	state["cards"] = []
 	for id in chosen:
 		state["cards"].append({"id": id, "progress": 0.0, "claimed": false})
+
+
+static func _archive_rewards(state: Dictionary, day: int) -> void:
+	var archive: Dictionary = state.get("unclaimed", {})
+	var oldest := day - REWARD_DAYS
+	for date: String in archive.keys():
+		if int(date) < oldest:
+			archive.erase(date)
+	if int(state["day"]) >= oldest:
+		var earned := []
+		for card: Dictionary in state["cards"]:
+			if not card["claimed"] and completed(card):
+				earned.append(card["id"])
+		if not earned.is_empty():
+			archive[str(int(state["day"]))] = earned
+	state["unclaimed"] = archive
 
 
 static func note(state: Dictionary, event: String, amount: float) -> void:
@@ -86,6 +107,22 @@ static func valid(state: Variant) -> bool:
 				or amount < 0 or amount > CATALOG[card["id"]]["target"] or (card["claimed"] and not completed(card)):
 			return false
 		seen[card["id"]] = true
+	var archive: Variant = state.get("unclaimed", {})
+	if not archive is Dictionary or archive.size() > REWARD_DAYS:
+		return false
+	var day := int(state["day"])
+	for date in archive:
+		if not date is String or not date.is_valid_int() or date != str(int(date)) \
+				or int(date) < maxi(0, day - REWARD_DAYS) or int(date) >= day:
+			return false
+		var earned: Variant = archive[date]
+		if not earned is Array or earned.is_empty() or earned.size() > COUNT:
+			return false
+		seen.clear()
+		for id in earned:
+			if not id is String or not CATALOG.has(id) or seen.has(id):
+				return false
+			seen[id] = true
 	return true
 
 
