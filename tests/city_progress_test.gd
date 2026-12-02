@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Game = preload("res://main.tscn")
@@ -39,7 +41,7 @@ func _check_solo_clock() -> void:
 	var folder := "user://city-clock-%s" % Time.get_ticks_usec()
 	var future := int(Time.get_unix_time_from_system())
 	var real_time := future - 8 * 86400
-	var seeded := World.new(real_time)
+	var seeded := CityFixture.established(real_time)
 	_expect(Store.new(folder).save(seeded), "I01 · une cité est sauvegardée avant le saut d’horloge")
 	var game := _open_solo(folder, future)
 	var resumed_at: int = game.world.now
@@ -86,7 +88,7 @@ func _check_autosave_retry(wall: int) -> void:
 	marker.close()
 	var game := _open_solo(folder, wall)
 	_expect(not game._save_ok, "I09 · l’écriture initiale attend le verrou actif")
-	_expect(game.world.build_on("clos", "jardin"), "I09 · un chantier est payé pendant l’attente")
+	_expect(game.world.start_upgrade("futaie"), "I09 · le premier chantier est payé pendant l’attente")
 	game._save()
 	DirAccess.remove_absolute(owner)
 	DirAccess.remove_absolute(lock)
@@ -154,7 +156,7 @@ func _check_districts() -> void:
 
 
 func _check_construction() -> void:
-	var world = World.new(START)
+	var world = CityFixture.established(START)
 	for resource in world.resources:
 		world.resources[resource] = 150.0
 	_expect(world.start_upgrade("academie"), "L’académie peut évoluer dès la fondation")
@@ -186,7 +188,7 @@ func _check_construction() -> void:
 
 
 func _check_legacy_save() -> void:
-	var world = World.new(START)
+	var world = CityFixture.established(START)
 	var legacy: Dictionary = world.snapshot()
 	legacy.erase("strategy")
 	legacy.erase("lot_levels")
@@ -194,6 +196,9 @@ func _check_legacy_save() -> void:
 	legacy["resources"].erase("ecus")
 	legacy["lots"] = {"clos": "", "belvedere": "jardin"}
 	_expect(world.restore(legacy), "Une sauvegarde d’origine demeure compatible")
+	_expect(world.levels == {"academie": 1, "futaie": 1, "serre": 1, "atelier": 1}
+		and world.population == 12 and world.resources["bois"] == 105.0,
+		"La reprise conserve les bâtiments, la population et les stocks de l’ancienne cité")
 	_expect(world.lot_unlocked("belvedere") and world.building_level("belvedere") == 1 and world.resources["pierre"] == 0.0, "Un ancien terrain bâti reste accessible")
 	legacy["lots"]["belvedere"] = ""
 	legacy["jobs"]["construction"] = {"id": "belvedere/observatoire", "start": START, "end": START + 100}
@@ -203,10 +208,13 @@ func _check_legacy_save() -> void:
 	_expect(world.lots["belvedere"] == "observatoire" and world.lot_unlocked("belvedere"), "Un ancien chantier termine sous le niveau requis aujourd’hui")
 	world.levels["academie"] = 2
 	_expect(world.available_buildings("clos").has("marche"), "Une partie déjà bâtie peut utiliser ses places libres malgré une ancienne affectation")
+	legacy["levels"]["futaie"] = 6
+	_expect(world.restore(legacy) and world.building_level("futaie") == 6,
+		"Un niveau atteint avant l’introduction du plafond est conservé")
 
 
 func _check_full_city() -> void:
-	var world = World.new(START)
+	var world = CityFixture.established(START)
 	for resource in world.resources:
 		world.resources[resource] = 15000.0
 	for level in range(1, 5):

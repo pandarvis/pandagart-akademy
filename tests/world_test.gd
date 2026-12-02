@@ -6,6 +6,7 @@ const Store = preload("res://scripts/world_store.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Actions = preload("res://scripts/city_actions.gd")
+const CityFixture = preload("res://tests/support/city_fixture.gd")
 var failures := 0
 
 
@@ -16,7 +17,8 @@ func _initialize() -> void:
 		quit(1)
 		return
 
-	var fresh = world_script.new(START)
+	_check_founding()
+	var fresh := CityFixture.established(START)
 	var before: float = fresh.resources["bois"]
 	var cost: int = fresh.upgrade_cost("futaie")["bois"]
 	_expect(fresh.start_upgrade("futaie"), "Un chantier peut être lancé")
@@ -29,7 +31,7 @@ func _initialize() -> void:
 	var other_process = store_script.new(folder)
 	var reopened = other_process.load_world(START + 3600)
 	var report: Dictionary = reopened.advance_to(START + 3600)
-	_expect(reopened.levels["futaie"] == 2, "Le chantier se termine en l’absence du joueur")
+	_expect(reopened.levels["futaie"] == 2, "L’amélioration se termine en l’absence du joueur")
 	_expect(report["finished"].size() == 1, "Le bilan contient le chantier terminé")
 	var new_rate: float = reopened.production_rates()["bois"]
 	var expected: float = before - cost + (old_rate * (boundary - START) + new_rate * (3600 + START - boundary)) / 3600.0
@@ -61,7 +63,7 @@ func _initialize() -> void:
 	_expect(not other_writer.save(stale), "Une session obsolète ne peut pas remplacer la sauvegarde")
 	_expect(store_script.new(folder).load_world(START).allegiance == "aube", "La partie conserve l’allégeance déjà enregistrée")
 
-	var city = world_script.new(START)
+	var city := CityFixture.established(START)
 	_expect(city.build_on("clos", "jardin"), "Le joueur choisit où construire une nouvelle source de production")
 	var placed: Dictionary = city.advance_to(START + 70)
 	_expect(city.lots["clos"] == "jardin" and placed["finished"].size() == 1, "La parcelle se bâtit à l’échéance")
@@ -85,6 +87,37 @@ func _initialize() -> void:
 	if failures == 0:
 		print("OK — simulation, sauvegarde, allégeance, formation, commerce et PvE")
 	quit(failures)
+
+
+func _check_founding() -> void:
+	var city := World.new(START)
+	_expect(city.levels == {"academie": 1, "futaie": 0, "serre": 0, "atelier": 0}
+		and city.lot_levels.is_empty() and city.population == 4 and city.free_workers() == 4,
+		"La fondation ne possède que l’Académie et loge quatre habitants sans poste")
+	_expect(city.housing_capacity() >= city.population and city.production_rates()["bois"] == 0.0,
+		"L’Académie loge les habitants et une parcelle vide ne produit rien")
+	if city.building_level("futaie") != 0:
+		return
+	var initial := city.resources.duplicate()
+	_expect(not city.build_on("clos", "scierie") and city.resources == initial,
+		"Un chantier concurrent ne peut pas consommer la réserve des deux premiers bâtiments")
+	city.resources["bois"] = 73.0
+	Strategy.ensure(city)
+	_expect(Strategy.trade_quote(city, "aube", "bois")["max_sell"] == 3,
+		"Le marché ne propose à la vente que le bois qui dépasse les deux chantiers")
+	city.resources = initial
+	_expect(Actions.perform(city, "upgrade", ["futaie"])["ok"], "La Futaie peut être construite au niveau 1")
+	city.advance_to(START + 44)
+	_expect(city.building_level("futaie") == 0 and city.jobs.has("construction"), "La Futaie attend la fin de son chantier")
+	var saved := World.new(START)
+	_expect(saved.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "Une cité vide avec chantier peut être rechargée")
+	saved.advance_to(START + 45)
+	_expect(saved.building_level("futaie") == 1 and saved.assign_workers("futaie", 1),
+		"La Futaie ouvre un poste que le joueur peut pourvoir")
+	_expect(Actions.perform(saved, "upgrade", ["serre"])["ok"], "La Serre peut suivre immédiatement la Futaie")
+	saved.advance_to(START + 105)
+	_expect(saved.building_level("serre") == 1 and saved.food_balance_per_hour() > 0.0,
+		"La Serre produit assez de vivres pour les quatre habitants")
 
 
 func _expect(condition: bool, message: String) -> void:

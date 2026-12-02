@@ -14,7 +14,16 @@ const Daily = preload("res://scripts/daily_goals.gd")
 static func recommend(world: World, data: Dictionary, tutorial_active: bool, food_balance: float, workers: Dictionary) -> Dictionary:
 	if tutorial_active:
 		return {}
+	if world.building_level("futaie") > 0 and world.building_level("atelier") == 0 \
+			and int(workers.get("futaie", 0)) == 0 and world.free_workers() > 0:
+		return _advice("population", "Ouvrir Population", "Affectez un habitant à la futaie pour produire du bois.")
+	if not world.jobs.has("construction"):
+		for site: String in World.FIRST_BUILDINGS:
+			if world.building_level(site) == 0 and world.can_afford(world.upgrade_cost(site), site):
+				return _advice("build", "Voir la parcelle", "Construisez · %s" % world.construction_name(site), site)
 	if food_balance < 0.0:
+		if world.building_level("serre") == 0:
+			return _advice("build", "Voir la parcelle", "La serre lunaire fournira des vivres à votre cité.", "serre")
 		var instruction := "Vérifiez les affectations de la serre."
 		if int(workers.get("serre", 0)) < world.worker_slots("serre"):
 			var assigned := 0
@@ -77,7 +86,7 @@ static func _cheapest_upgrade(world: World) -> String:
 		if level <= 0 or level >= World.MAX_BUILDING_LEVEL:
 			continue
 		var price := world.upgrade_cost(site)
-		if price.is_empty() or not world.can_afford(price):
+		if price.is_empty() or not world.can_afford(price, site):
 			continue
 		var total := 0.0
 		for amount in price.values():

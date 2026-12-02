@@ -7,6 +7,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Simulation = preload("res://tools/playtest/simulation.gd")
 const Robot = preload("res://tools/playtest/robot.gd")
+const CityFixture = preload("res://tests/support/city_fixture.gd")
 const START := 1_800_000_000
 
 class Solo extends "res://scripts/game.gd":
@@ -72,14 +73,14 @@ func _check_solo_restart() -> void:
 	game._load_solo_clock()
 	Strategy.ensure(game.world)
 	Territory.map_state(game.world)
-	_expect(game.world.start_upgrade("academie"), "Le chantier solo démarre sur une cité fraîche.")
+	_expect(game.world.start_upgrade("futaie"), "Le chantier solo démarre sur une cité fraîche.")
 	var end: int = game.world.jobs["construction"]["end"]
 	game.tick = end - START - 1
 	game._advance_world(game._timestamp(), false)
-	_expect(game.world.building_level("academie") == 1, "Le chantier solo attend sa seconde exacte.")
+	_expect(game.world.building_level("futaie") == 0, "Le chantier solo attend sa seconde exacte.")
 	game.tick += 1
 	game._advance_world(game._timestamp(), false)
-	_expect(game.world.building_level("academie") == 2, "Le chantier solo finit à l’échéance ×1000.")
+	_expect(game.world.building_level("futaie") == 1, "Le chantier solo finit à l’échéance ×1000.")
 	game.tick = 1000
 	game._advance_world(game._timestamp(), false)
 	game._save()
@@ -105,7 +106,7 @@ func _check_valley_restart() -> void:
 	if error != OK:
 		host.free()
 		return
-	var result := host._commit_order(1, "upgrade", ["academie"], "construction", host._order_requests["1"])
+	var result := host._commit_order(1, "upgrade", ["futaie"], "construction", host._order_requests["1"])
 	_expect(result["ok"], "Le serveur accepte un chantier légitime.")
 	var stocks: Dictionary = host._worlds[1].resources.duplicate()
 	var invalid := host._commit_order(1, "caravane", ["2:2", {"bois": 101}, "oversize"],
@@ -129,7 +130,7 @@ func _check_valley_restart() -> void:
 	_expect(error == OK, "La vallée accélérée se recharge.")
 	if error == OK:
 		var city: World = host._worlds[1]
-		_expect(city.now == START + 2500 and city.building_level("academie") == 2,
+		_expect(city.now == START + 2500 and city.building_level("futaie") == 1,
 			"Les échéances et le temps hors ligne sont conservés au redémarrage de la vallée.")
 		var arrivals: Array = host._worlds[2].chronicle.filter(func(event: Dictionary) -> bool:
 			return event["category"] == "commerce" and event["at"] == caravan.get("due_at", -1))
@@ -161,7 +162,8 @@ func _check_profiles() -> void:
 		_expect(city["milestones"].get("title_0", {}).get("seconds", -1) == 0
 			and city["milestones"].has("title_1"), "%s date les titres réellement atteints." % profile)
 		if profile == "occasionnel":
-			_expect(city["visits"].size() == 9, "L’occasionnel se connecte trois fois par jour.")
+			_expect(city["visits"].size() == 11 and city["visits"].slice(0, 3) == [0, 45, 105],
+				"L’occasionnel termine sa fondation à la première visite, puis se connecte trois fois par jour.")
 		else:
 			_expect(city["successes"].get("caravane", 0) > 0
 				and journal["cities"]["2"]["successes"].get("caravane", 0) > 0,
@@ -185,7 +187,7 @@ func _remove_files(folder: String, files: Array) -> void:
 
 
 func _check_territory_preparation() -> void:
-	var city := World.new(START)
+	var city := CityFixture.established(START)
 	var atlas := Territory.map_state(city)
 	city.levels["academie"] = 3
 	var robot := Robot.new("24h", "1")

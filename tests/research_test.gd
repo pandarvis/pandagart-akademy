@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
@@ -24,7 +26,7 @@ func _initialize() -> void:
 
 
 func _test_timing_and_production() -> void:
-	var city = World.new(START)
+	var city = CityFixture.established(START)
 	city.release_workers("futaie", 1)
 	var before: Dictionary = city.resources.duplicate()
 	var rates: Dictionary = city.production_rates()
@@ -59,7 +61,7 @@ func _test_timing_and_production() -> void:
 
 
 func _test_refusals_and_army() -> void:
-	var city = World.new(START)
+	var city = CityFixture.established(START)
 	_test_refusal(city, "inconnue", "inconnue")
 	_test_refusal(city, "greffes_lunaires", "Prérequis")
 	_test_refusal(city, MILITARY, "Ressources")
@@ -95,7 +97,7 @@ func _test_refusal(city: World, id: String, reason: String) -> void:
 
 
 func _test_stacked_bonuses() -> void:
-	var city := World.new(START)
+	var city := CityFixture.established(START)
 	city.resources.merge({"bois": 500.0, "herbes": 300.0, "cristaux": 55.0, "pierre": 410.0,
 		"ecus": 320.0, "vivres": 200.0, "givre_de_scories": 5.0, "foudre_de_veine": 7.0}, true)
 	var rates := city.production_rates()
@@ -113,7 +115,7 @@ func _test_stacked_bonuses() -> void:
 
 
 func _test_save() -> void:
-	var city = World.new(START)
+	var city = CityFixture.established(START)
 	_expect(city.start_research(ECONOMY).get("ok", false), "La cité à sauvegarder lance la sylviculture")
 	city.advance_to(START + 90)
 	_expect(city.start_research("greffes_lunaires").get("ok", false), "La cité à sauvegarder lance une deuxième recherche")
@@ -132,7 +134,7 @@ func _test_save() -> void:
 		"La recherche sauvegardée se termine pendant l’absence")
 
 	var legacy_path := folder.path_join("a.json")
-	var old_city = World.new(START)
+	var old_city = CityFixture.established(START)
 	old_city.resources["bois"] = 42.0
 	var legacy: Dictionary = old_city.snapshot()
 	legacy.erase("acquired_technologies")

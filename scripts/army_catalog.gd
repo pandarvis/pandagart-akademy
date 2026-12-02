@@ -8,6 +8,7 @@ const FACTIONS := {
 }
 
 const STAT_KEYS := ["attack", "defense", "shield", "hp", "morale", "initiative", "efficiency"]
+const GUARD_TRAINING_COST := {"bois": 8, "herbes": 4}
 
 # hp représente les PV d’un seul combattant. shield est une protection fixe.
 # morale et efficiency sont exprimés de 0 à 100. Pour le futur moteur, la part

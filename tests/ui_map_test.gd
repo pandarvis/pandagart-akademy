@@ -10,6 +10,7 @@ const Territory = preload("res://scripts/territory.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
 const HexMap = preload("res://scripts/territory_map.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
+const CityFixture = preload("res://tests/support/city_fixture.gd")
 
 class BotValleyHost extends GameValley:
 	var clock := 1_800_000_000
@@ -117,7 +118,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	if not screenshot_dir.is_empty():
 		root.size = Vector2i(390, 844)
 		await process_frame
-	var seeded := World.new(int(Time.get_unix_time_from_system()) - 1200)
+	var seeded := CityFixture.established(int(Time.get_unix_time_from_system()) - 1200)
 	seeded.resources["vivres"] = 68.0
 	Territory.prepare(seeded, seeded.now)
 	_expect(Territory.perform(seeded, ["claim", "1:0", "0:0"])["ok"], "L’influence peut partir avant la fermeture")
@@ -414,6 +415,8 @@ func _verify_bot_valley(game: Control, folder: String) -> void:
 	var started := host.serve("127.0.0.1", port, path, ["forme-une", "forme-deux"]) == OK
 	_expect(started, "Le serveur du jeu peut enregistrer la chronique des bots")
 	if started:
+		for city: World in host._worlds.values():
+			CityFixture.develop(city)
 		var atlas := host.territory_map
 		var capital := "2:-2"
 		atlas["kingdoms"][capital]["aggressiveness"] = 1.0

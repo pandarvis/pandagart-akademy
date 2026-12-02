@@ -1,5 +1,7 @@
 extends "res://tests/support/ui_test.gd"
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const Game = preload("res://main.tscn")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
@@ -12,6 +14,10 @@ const Report = preload("res://scripts/absence_report.gd")
 
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
+	await _verify_opening(screenshot_dir)
+	if "--opening-only" in OS.get_cmdline_user_args():
+		await _finish("parcelles de fondation", ["fondation"])
+		return
 	await _verify_compact_hud(_test_folder.path_join("bandeau"))
 	await _verify_city(screenshot_dir)
 	await _verify_absence_return(_test_folder.path_join("absence-courte"), screenshot_dir, 120)
@@ -24,7 +30,54 @@ func _run() -> void:
 	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_refused_order(_test_folder.path_join("refus"))
 	await _verify_edge_to_edge(screenshot_dir)
-	_finish("ui_city", ["bandeau", "plan-complet", "refus", "conseil", "touchers", "absence-courte", "absence-longue", "absence-trois-heures"])
+	_finish("ui_city", ["fondation", "bandeau", "plan-complet", "refus", "conseil", "touchers", "absence-courte", "absence-longue", "absence-trois-heures"])
+
+
+func _verify_opening(screenshot_dir: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(430, 932)
+	root.content_scale_size = Vector2i(430, 932)
+	var game := Game.instantiate()
+	game.save_folder = _test_folder.path_join("fondation")
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	_press(game, "Jouer sans le guide")
+	var stage = game.city.stage
+	_expect(stage._settlement["academie"].get_meta("building") == "academie"
+		and stage._settlement["atelier"].get_meta("building") == "", "L’Académie domine les parcelles vides")
+	await _capture(screenshot_dir, "cite-depart-430x932")
+	for site: String in World.FIRST_BUILDINGS:
+		var plot: Node3D = stage._settlement[site]
+		var marker: Button = stage._markers[site]
+		_expect(plot.get_meta("building") == "" and marker.icon.resource_path.ends_with("/chantier.svg"),
+			"La parcelle est préparée et porte un panneau · " + site)
+		var tap := marker.get_global_rect().get_center()
+		_atlas_finger(0, true, tap)
+		_atlas_finger(0, false, tap)
+		_expect(game.city.selected_site == site and game.shell.sheet.visible, "Le toucher ouvre la parcelle · " + site)
+		_expect(_find_label(game.shell.options, "Coût") != null and _find_label(game.shell.options, "À effectif complet") != null
+			and _find_label(game.shell.footer, Format.duration(World.BUILDINGS[site]["duration"])) != null,
+			"Le feuillet indique le coût, le rendement et la durée · " + site)
+		_press(game.shell.footer, "Construire")
+		_expect(plot.get_meta("building_work") and game.world.building_level(site) == 0,
+			"Le terrain montre un chantier avant le bâtiment · " + site)
+		if not game.world.jobs.has("construction"):
+			break
+		game._advance_world(game.world.jobs["construction"]["end"])
+		game.render(true)
+		_expect(plot.get_meta("building") == site and not plot.get_meta("building_work"),
+			"Le bâtiment remplace le chantier à l’échéance · " + site)
+		_press(game, "Fermer")
+		if site == "futaie":
+			_expect(game.world.assign_workers(site, 1), "Un habitant rejoint la Futaie")
+			game.render(true)
+		stage.reset_camera()
+		await _capture(screenshot_dir, "cite-apres-%s-430x932" % site)
+	game.free()
+	root.size = previous_size
+	root.content_scale_size = previous_canvas
 
 
 func _verify_edge_to_edge(screenshot_dir: String) -> void:
@@ -109,7 +162,7 @@ func _verify_compact_hud(folder: String) -> void:
 	var previous_canvas := root.content_scale_size
 	root.size = Vector2i(390, 844)
 	root.content_scale_size = Vector2i(390, 844)
-	var city := World.new(int(Time.get_unix_time_from_system()))
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()))
 	_expect(Store.new(folder).save(city), "La cité du bandeau est sauvegardée")
 	var game = Game.instantiate()
 	game.save_folder = folder
@@ -190,6 +243,7 @@ func _verify_absence_layout() -> void:
 	root.add_child(game)
 	game.set_process(false)
 	game.tutorial.state = {"phase": "guided", "step": 1, "visits": {}}
+	CityFixture.develop(game.world)
 	game.world.release_workers("futaie", 1)
 	var objectives := [
 		{"earned_id": "1/bois", "title": "Ancien libellé de prime", "detail": "Produisez 200 bois",
@@ -269,7 +323,7 @@ func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int
 	root.size = Vector2i(390, 844)
 	root.content_scale_size = Vector2i(390, 844)
 	var start := int(Time.get_unix_time_from_system()) - seconds
-	var seeded := World.new(start)
+	var seeded := CityFixture.established(start)
 	seeded.start_upgrade("futaie")
 	seeded.jobs["construction"]["end"] = start + 60
 	if seconds >= 1200:
@@ -358,6 +412,7 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 	await process_frame
 	_expect(_find_label(game, "Prochaine étape") == null, "Iris a la priorité sur la carte de conseil")
 	_press(game, "Jouer sans le guide")
+	CityFixture.develop(game.world)
 	game.world.release_workers("serre", 1)
 	game.world.population = 15
 	game.world.resources["vivres"] = 18.0
@@ -523,6 +578,8 @@ func _verify_projected_touches(folder: String) -> void:
 	game.set_process(false)
 	await process_frame
 	_press(game, "Jouer sans le guide")
+	CityFixture.develop(game.world)
+	game.render(true)
 	var portrait := Vector2i(390, 844)
 	for scale_factor: int in [1, 3]:
 		var window_size := portrait * scale_factor
@@ -666,6 +723,8 @@ func _verify_city(screenshot_dir: String) -> void:
 	root.add_child(game)
 	await process_frame
 	_press(game, "Jouer sans le guide")
+	CityFixture.develop(game.world)
+	game.render(true)
 	var detail: Control = game.shell._reserve_panel
 	_press(game, "Bois")
 	_expect(_find_label(detail, "+78/h") != null, "La production de bois est consultable au toucher")

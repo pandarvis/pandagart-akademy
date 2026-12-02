@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Territory = preload("res://scripts/territory.gd")
@@ -81,7 +83,7 @@ func _check_distribution() -> void:
 
 
 func _check_workers() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	Strategy.ensure(world)
 	var farm := "0:1"
 	var atlas := Territory.map_state(world)
@@ -110,7 +112,7 @@ func _check_workers() -> void:
 		"La perte de la case libère les trois hommes")
 	_expect(not world.assign_workers(farm, 1) and Territory.exploited_deposits(world, "0:0").is_empty(),
 		"La case perdue ne peut plus être exploitée")
-	var crowded := World.new(START)
+	var crowded := CityFixture.established(START)
 	Territory.map_state(crowded)
 	crowded.population = 7
 	_expect(not crowded.assign_workers(farm, 2) and crowded.assign_workers(farm, 1),
@@ -118,7 +120,7 @@ func _check_workers() -> void:
 
 
 func _check_damaged_assignment() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var farm := "0:1"
 	var atlas := Territory.map_state(world)
 	_expect(Territory.perform(world, ["workers", farm, "1"])["ok"], "M03 · la ferme accueille un habitant avant le raid")
@@ -142,7 +144,7 @@ func _check_damaged_assignment() -> void:
 
 
 func _check_offline() -> void:
-	var large := World.new(START)
+	var large := CityFixture.established(START)
 	Strategy.ensure(large)
 	var atlas := Territory.map_state(large)
 	for id in ["2:0", "14:-14", "-5:-10"]:
@@ -152,7 +154,7 @@ func _check_offline() -> void:
 	_expect(large.assign_workers("0:1", 2), "La cité envoie aussi des ouvriers aux vivres")
 	_expect(Territory.perform(large, ["build", "2:0", "scierie"])["ok"], "Une scierie démarre avant l’absence")
 	_expect(large.start_research("sylviculture")["ok"], "La recherche économique démarre avant l’absence")
-	var small := World.new(START)
+	var small := CityFixture.established(START)
 	_expect(small.restore(large.snapshot()), "Les effectifs de la carte se rechargent")
 	var until := START + 3 * 24 * HOUR
 	Actions.advance(large, until)
@@ -170,7 +172,7 @@ func _check_offline() -> void:
 	_expect(large.resources["fer"] > 0.0 and large.resources["givre_de_scories"] > 0.0,
 		"Le fer et les essences entrent réellement dans les stocks")
 
-	var boosted := World.new(START)
+	var boosted := CityFixture.established(START)
 	Strategy.ensure(boosted)
 	Territory.map_state(boosted)["tiles"]["1:0"] = {"city": "0:0", "building": "", "level": 0}
 	_expect(boosted.assign_workers("1:0", 1) and boosted.start_research("sylviculture")["ok"],
@@ -183,7 +185,7 @@ func _check_offline() -> void:
 
 
 func _check_legacy_save() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	Strategy.ensure(world)
 	var atlas := Territory.map_state(world)
 	atlas["seats"]["1"].erase("deposit_staffing")
@@ -223,7 +225,7 @@ func _check_legacy_frost_sites() -> void:
 	var sites := {1: "0:-6", 2: "2:8"}
 	var worlds := {}
 	for seat: int in sites:
-		var city := World.new(START)
+		var city := CityFixture.established(START)
 		var id: String = sites[seat]
 		atlas["tiles"][id] = Territory._plot(atlas["seats"][str(seat)]["capital"])
 		city.bind_deposit_map(atlas, str(seat))
@@ -264,6 +266,7 @@ func _check_valley() -> void:
 	var started := host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"])
 	_expect(started == OK, "Le serveur de la vallée démarre")
 	if started == OK:
+		CityFixture.develop(host._worlds[2])
 		client.join("127.0.0.1", port, 2, "forme-deux")
 		await _wait(func() -> bool: return client.state == "connected")
 		_expect(client.state == "connected", "Le client du siège 2 reçoit la carte")

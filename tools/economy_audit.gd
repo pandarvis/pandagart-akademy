@@ -113,9 +113,14 @@ static func simulate(visits: Array, horizons: Array) -> Dictionary:
 				day += 1
 			if was_available and not _useful_now(city, atlas):
 				blocked = true
+		elif pending_end == city.now and elapsed <= opening_duration():
+			_visit(city, atlas, result)
 		if elapsed == probe:
 			probe += HOUR
 		elapsed = mini(probe, day * DAY + int(visits[visit]))
+		var opening_end := int(city.jobs.get("construction", {}).get("end", -1))
+		if opening_end > city.now and opening_end <= START + opening_duration():
+			elapsed = mini(elapsed, opening_end - START)
 	return result
 
 
@@ -126,7 +131,22 @@ static func _is_maximum(city: World) -> bool:
 	return true
 
 
+static func opening_duration() -> int:
+	return int(World.BUILDINGS["futaie"]["duration"]) + int(World.BUILDINGS["serre"]["duration"])
+
+
+static func founding_choices(city: World) -> Array[Dictionary]:
+	var choices: Array[Dictionary] = []
+	for site: String in World.FIRST_BUILDINGS:
+		if city.building_level(site) == 0:
+			choices.append({"site": site, "price": city.upgrade_cost(site)})
+	return choices
+
+
 static func _construction_choices(city: World) -> Array[Dictionary]:
+	var opening := founding_choices(city)
+	if not opening.is_empty():
+		return opening
 	var choices: Array[Dictionary] = []
 	if city.building_level("academie") < World.MAX_BUILDING_LEVEL:
 		choices.append({"site": "academie", "price": city.upgrade_cost("academie")})
@@ -134,9 +154,9 @@ static func _construction_choices(city: World) -> Array[Dictionary]:
 		var building: String = LOT_PLAN[site]
 		if building in city.available_buildings(site):
 			choices.append({"site": site, "build": building, "price": World.LOT_BUILDINGS[building]["cost"]})
-	for level in range(1, World.MAX_BUILDING_LEVEL):
+	for level in range(World.MAX_BUILDING_LEVEL):
 		for site: String in UPGRADE_ORDER:
-			if site != "academie" and city.building_level(site) == level:
+			if site != "academie" and city.building_level(site) == level and (level > 0 or World.BUILDINGS.has(site)):
 				choices.append({"site": site, "price": city.upgrade_cost(site)})
 	return choices
 
@@ -155,7 +175,7 @@ static func _visit(city: World, atlas: Dictionary, result: Dictionary) -> void:
 				if float(city.resources[resource]) < reserve[resource]:
 					result["blockers"][resource] += 1
 		for choice: Dictionary in choices:
-			if not city.can_afford(choice["price"]):
+			if not city.can_afford(choice["price"], choice["site"]):
 				continue
 			if choice.has("build"):
 				city.build_on(choice["site"], choice["build"])

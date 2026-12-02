@@ -37,7 +37,7 @@ func setup(host: Control) -> void:
 	local_world = game.world
 	state = local_world.strategy_data.get(KEY, {})
 	if state.is_empty() and not game.demo_city and game.store.new_city:
-		state = {"phase": "welcome", "step": 0, "visits": {}}
+		state = {"phase": "welcome", "step": 0, "visits": {}, "opening": true}
 		local_world.strategy_data[KEY] = state
 
 
@@ -148,10 +148,15 @@ func accept_result(order: Array, result: Dictionary) -> void:
 
 func step_id() -> String:
 	var i := int(state.get("step", 0))
-	if state.get("phase") == "guided" and i >= 0 and i < Text.STEPS.size() \
+	var steps := _steps()
+	if state.get("phase") == "guided" and i >= 0 and i < steps.size() \
 			and (not state.get("battle_review", false) or _review_in_this_city()):
-		return Text.STEPS[i][0]
+		return steps[i][0]
 	return ""
+
+
+func _steps() -> Array:
+	return Text.STEPS if state.get("opening", false) else Text.LEGACY_STEPS
 
 
 func guides_lanterns() -> bool:
@@ -214,6 +219,14 @@ func refresh() -> void:
 
 
 func _update_card() -> void:
+	# La cité alliée ou une première construction libre peut avoir devancé Iris.
+	var step := step_id()
+	if (step == "build_futaie" and game.world.building_level("futaie") > 0) \
+			or (step == "build_serre" and game.world.building_level("serre") > 0) \
+			or (step == "research" and state.get("opening", false) and (Route.RESEARCH in game.world.acquired_technologies() \
+				or game.world.research_in_progress().get("id") == Route.RESEARCH)):
+		state["step"] = int(state["step"]) + 1
+		_persist()
 	if step_id() == "recruit":
 		var guard := Strategy.unit_status(game.world, Route.GUARD)
 		if guard["training"] or int(guard["count"]) >= Strategy.GUIDED_GUARD_COUNT:
@@ -267,7 +280,11 @@ func _action_topic(display: Array) -> String:
 		"step":
 			if display[1] == "battle":
 				return {"Voir Maëlys": "heroes", "Voir les unités": "units"}.get(display[3], "expedition")
-			return {"upgrade": "city", "assign": "population", "claim": "tile", "deposit": "tile",
+			if display[1] == "assign" and display[3] == "Voir la parcelle":
+				return "city"
+			if display[1] == "recruit" and display[3] == "Voir la population":
+				return "population"
+			return {"upgrade": "city", "build_futaie": "city", "build_serre": "city", "assign": "population", "claim": "tile", "deposit": "tile",
 				"research": "research", "recruit": "units", "caravan": "caravan"}.get(display[1], "")
 	return ""
 
@@ -350,7 +367,7 @@ func _display() -> Array:
 			return ["notice", Text.DELIVERED % [_caravan_delivery["destination"], Format.duration(remaining)]]
 	var step := step_id()
 	if not step.is_empty():
-		var spec: Array = Text.STEPS[int(state["step"])]
+		var spec: Array = _steps()[int(state["step"])]
 		var lesson := Route.lesson(game, spec, state)
 		return ["step", step, lesson[0], lesson[1], state.get("notice", "")]
 	var notice: String = state.get("notice", "")
@@ -391,8 +408,9 @@ func _draw_card(display: Array) -> void:
 		return
 	if display[0] != "visit":
 		var heading := Text.GUIDE
-		if display[0] == "step":
-			heading += " · %d/%d" % [int(state["step"]) + 1, Text.STEPS.size()]
+		if display[0] == "step" and (not state.get("opening", false) or display[1] != "caravan"):
+			var count := Text.STEPS.size() - 1 if state.get("opening", false) else Text.LEGACY_STEPS.size()
+			heading += " · %d/%d" % [int(state["step"]) + 1, count]
 		_card_header(body, heading, 16, _dismiss_card, "FermerIris", "Réduire le guide d’Iris")
 	match display[0]:
 		"step":
@@ -475,11 +493,17 @@ func resume_action_label() -> String:
 	var step := step_id()
 	if step.is_empty():
 		return ""
-	var lesson := Route.lesson(game, Text.STEPS[int(state["step"])], state)
+	var lesson := Route.lesson(game, _steps()[int(state["step"])], state)
 	match step:
 		"upgrade":
 			return "Améliorer la futaie"
+		"build_futaie":
+			return "Construire la futaie"
+		"build_serre":
+			return "Construire la serre lunaire"
 		"assign":
+			if game.world.building_level("futaie") == 0:
+				return "Construire la futaie" if lesson[1] == "Voir la parcelle" else ""
 			return "Libérer un poste à la futaie" if Route.assignment_order(game.world)[0] == "release_worker" \
 				else "Affecter un habitant à la futaie"
 		"claim":
@@ -489,7 +513,7 @@ func resume_action_label() -> String:
 		"research":
 			return "Lancer la recherche Sylviculture"
 		"recruit":
-			return "Former les gardes"
+			return "Affecter un habitant à la futaie" if lesson[1] == "Voir la population" else "Former les gardes"
 		"battle":
 			match lesson[1]:
 				"Voir les unités": return "Former les gardes"
@@ -510,7 +534,7 @@ func resume_action() -> void:
 
 func guide_to_action() -> void:
 	var step := step_id()
-	var action: String = Route.lesson(game, Text.STEPS[int(state["step"])], state)[1] if step == "battle" else ""
+	var action: String = Route.lesson(game, _steps()[int(state["step"])], state)[1] if not step.is_empty() else ""
 	var dismissed_notice := state.erase("notice")
 	if state.erase("minimized_step") or dismissed_notice:
 		_persist()
@@ -560,7 +584,9 @@ func _action_button() -> Button:
 	if not scope.is_visible_in_tree() or scope.get_meta("exiting", false):
 		return null
 	var target: String = state.get("deposit_target", "")
-	var assignment := Route.assignment_order(game.world) if step == "assign" else []
+	var assignment: Array = []
+	if step == "assign":
+		assignment = ["upgrade", "futaie"] if last_display[3] == "Voir la parcelle" else Route.assignment_order(game.world)
 	if step == "caravan" and not game.caravan._caravan_cargo.is_empty():
 		var send: Button = game.caravan._caravan_submit
 		return send if is_instance_valid(send) and send.is_visible_in_tree() and not send.disabled else null
@@ -575,6 +601,11 @@ func _action_button() -> Button:
 				if order == assignment:
 					return button
 				continue
+			"recruit":
+				if last_display[3] == "Voir la population":
+					if order == ["assign_worker", "futaie"]:
+						return button
+					continue
 			"caravan":
 				if button.get_parent() == wood_row and button.get_meta("guide_cargo", false):
 					return button
@@ -605,7 +636,8 @@ func restart() -> void:
 	clear_pending()
 	_caravan_delivery.clear()
 	close_book()
-	state = {"phase": "guided", "step": 0, "visits": state.get("visits", {})}
+	state = {"phase": "guided", "step": 0, "visits": state.get("visits", {}),
+		"opening": game.world.building_level("serre") == 0 or game.world.building_level("futaie") == 0}
 	_visit_topic = ""
 	_persist()
 	guide_to_action()

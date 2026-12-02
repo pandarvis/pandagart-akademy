@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Territory = preload("res://scripts/territory.gd")
@@ -254,7 +256,7 @@ func _check_capital_overflow() -> void:
 func _seed_valley() -> bool:
 	if not _expect(DirAccess.make_dir_recursive_absolute(folder) == OK, "Le dossier de test est créé"):
 		return false
-	var sender := World.new(START)
+	var sender := CityFixture.established(START)
 	sender.resources["fer"] = 50.0
 	sender.resources["vivres"] = 60.0
 	var atlas := Territory.new_map(START, true)
@@ -264,7 +266,7 @@ func _seed_valley() -> bool:
 	if not _expect(file != null, "Une sauvegarde version 2 sans échanges est créée"):
 		return false
 	file.store_string(JSON.stringify({"version": 2, "map": atlas,
-		"worlds": {"1": sender.snapshot(), "2": World.new(START).snapshot()}}))
+		"worlds": {"1": sender.snapshot(), "2": CityFixture.established(START).snapshot()}}))
 	file.close()
 	return true
 

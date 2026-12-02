@@ -1,5 +1,7 @@
 extends "res://tests/support/ui_test.gd"
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const Game = preload("res://main.tscn")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
@@ -49,7 +51,7 @@ func _verify_unit_selection(folder: String) -> void:
 
 
 func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
-	var city := World.new(int(Time.get_unix_time_from_system()) - 3600)
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()) - 3600)
 	Strategy.ensure(city)
 	_expect(not city.lot_unlocked("belvedere"), "Un terrain futur reste dans la brume au niveau 1")
 	_expect(city.start_upgrade("academie"), "L’académie peut démarrer son premier chantier")
@@ -313,7 +315,7 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 	game.add_child(valley)
 	game._valley = valley
 	valley.updated.connect(game._receive_valley)
-	var city := World.new(game.world.now)
+	var city := CityFixture.established(game.world.now)
 	Strategy.ensure(city)
 	city.strategy_data["units"]["garde"] = 20
 	city.strategy_data["heroes"]["runes"] = true

@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const Session = preload("res://scripts/valley_session.gd")
 const Game = preload("res://main.tscn")
 const CODES := ["forme-une", "forme-deux"]
@@ -40,6 +42,8 @@ func _run() -> void:
 	root.content_scale_size = root.size
 	address = IP.resolve_hostname("localhost")
 	if _start_host():
+		for city in host._worlds.values():
+			CityFixture.develop(city)
 		await _check_reconnect()
 	for node in [game, ally, host]:
 		if is_instance_valid(node):

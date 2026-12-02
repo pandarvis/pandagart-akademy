@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Session = preload("res://scripts/valley_session.gd")
@@ -32,7 +34,7 @@ func _run() -> void:
 
 
 func _check_rename_and_expansion() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var atlas: Dictionary = Territory.map_state(world)
 	atlas["tiles"][BOURG] = _plot("0:0")
 	_expect(Territory.perform(world, ["build", BOURG, "prevot"])["ok"], "Le prévôt lance la fondation du bourg")
@@ -61,7 +63,7 @@ func _check_rename_and_expansion() -> void:
 
 
 func _check_report() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var atlas: Dictionary = Territory.new_map(START, true)
 	_add_bourg(atlas, BOURG, "1")
 	atlas["tiles"]["1:0"] = _plot(BOURG, "scierie", 1)
@@ -103,7 +105,7 @@ func _check_report() -> void:
 
 
 func _check_advice() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var atlas: Dictionary = Territory.map_state(world)
 	_add_bourg(atlas, BOURG, "1")
 	atlas["tiles"]["1:0"] = _plot(BOURG)
@@ -160,7 +162,7 @@ func _check_advice() -> void:
 
 
 func _check_local_supply_overflow() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var atlas := Territory.map_state(world)
 	_add_bourg(atlas, BOURG, "1")
 	var bourg: Dictionary = atlas["cities"][BOURG]
@@ -178,7 +180,7 @@ func _check_local_supply_overflow() -> void:
 
 
 func _check_bourg_farm() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var atlas := Territory.map_state(world)
 	atlas["tiles"][BOURG] = _plot("0:0")
 	_expect(Territory.perform(world, ["build", BOURG, "prevot"])["ok"], "I04 · la fondation du Gué démarre")
@@ -204,7 +206,7 @@ func _check_bourg_farm() -> void:
 
 
 func _check_territory_refusals() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var atlas := Territory.map_state(world)
 	_add_bourg(atlas, BOURG, "1")
 	atlas["tiles"]["1:0"] = _plot(BOURG, "scierie", 1)
@@ -252,7 +254,7 @@ func _check_valley() -> void:
 			await _rename_valley(client, "2:1", "Val d’Argent", true)
 			_expect(client.territory_map["cities"][BOURG]["name"] == "Bourg d’essai " + BOURG,
 				"Le nom de l’autre bourg demeure inchangé")
-			var world := World.new(START)
+			var world := CityFixture.established(START)
 			_expect(world.restore(client.snapshot), "Le client recharge le monde de son siège")
 			var data: Dictionary = Territory.seat_view(client.territory_map, "2")
 			_expect(Territory.zone_report(world, BOURG, data).is_empty()

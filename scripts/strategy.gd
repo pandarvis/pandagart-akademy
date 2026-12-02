@@ -49,7 +49,7 @@ const HEROES := {
 
 const UNITS := {
 	"garde": {"name": "Garde", "role": "Défense", "description": "Protège la première ligne avec son bouclier d’ardoise.",
-		"level": 1, "seconds": 16, "cost": {"bois": 8, "herbes": 4}},
+		"level": 1, "seconds": 16, "cost": Catalog.GUARD_TRAINING_COST},
 	"arcaniste": {"name": "Arcaniste", "role": "Soutien magique", "description": "Frappe avec un prisme dont la magie s’amplifie en forêt.",
 		"level": 2, "seconds": 24, "cost": {"herbes": 5, "cristaux": 2}},
 	"eclaireur": {"name": "Éclaireur", "role": "Mobilité", "description": "Prend l’initiative et tire rapidement à l’arc court.",
@@ -676,7 +676,7 @@ static func _can_afford(world, price: Dictionary) -> bool:
 
 
 static func _affordable_quantity(world, resource: String, unit_cost: int, limit: int) -> int:
-	var owned := float(world.resources.get(resource, 0.0))
+	var owned := float(world.available_stock(resource))
 	return floori(clampf((owned + 0.000001) / float(unit_cost), 0.0, float(limit)))
 
 

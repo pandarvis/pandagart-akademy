@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Actions = preload("res://scripts/city_actions.gd")
@@ -43,7 +45,7 @@ func _check_factions() -> void:
 
 
 func _check_specialty_and_market() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var atlas := Territory.new_map(START)
 	# Clairval est déplacée au cœur du massif forestier de l’ouest.
 	atlas["kingdoms"] = {"-9:4": {"id": "aube", "name": "Clairval"}}
@@ -69,7 +71,7 @@ func _check_specialty_and_market() -> void:
 
 
 func _check_market_deposit_control() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var atlas := Territory.map_state(world)
 	Strategy.ensure(world)
 	var before := Strategy.trade_quote(world, "aube", "bois")
@@ -80,8 +82,8 @@ func _check_market_deposit_control() -> void:
 
 
 func _check_expansion() -> void:
-	var offline := World.new(START)
-	var online := World.new(START)
+	var offline := CityFixture.established(START)
+	var online := CityFixture.established(START)
 	var map_offline := Territory.map_state(offline)
 	var map_online := Territory.map_state(online)
 	for pair in [[offline, map_offline], [online, map_online]]:
@@ -105,7 +107,7 @@ func _check_expansion() -> void:
 
 
 func _check_essence_rivalry(rival: String) -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var atlas := Territory.new_map(START)
 	atlas["kingdoms"] = {"7:-6": {"id": "aube", "name": "Clairval"},
 		rival: {"id": "cendres", "name": "Cendrecime"}}
@@ -129,7 +131,7 @@ func _check_essence_rivalry(rival: String) -> void:
 
 
 func _check_threat() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var atlas := Territory.map_state(world)
 	atlas["cities"]["1:1"] = {"name": "Le Gué", "seat": "1", "population": 12, "food": 30.0, "specialty": "equilibre"}
 	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
@@ -154,8 +156,8 @@ func _check_shared_essence_on_default_map() -> void:
 func _check_valley() -> void:
 	var session := Session.new()
 	session.territory_map = Territory.new_map(START, true)
-	var first := World.new(START)
-	var second := World.new(START)
+	var first := CityFixture.established(START)
+	var second := CityFixture.established(START)
 	Strategy.ensure(first)
 	Strategy.ensure(second)
 	session._worlds = {1: first, 2: second}
@@ -187,7 +189,7 @@ func _check_valley() -> void:
 
 
 func _check_legacy_save() -> void:
-	var world := World.new(START)
+	var world := CityFixture.established(START)
 	var atlas := Territory.new_map(START)
 	for key in ["bots_at", "bot_tiles"]:
 		atlas.erase(key)

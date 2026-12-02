@@ -15,6 +15,8 @@ const Architecture = preload("res://scripts/city_architecture.gd")
 const World = preload("res://scripts/world.gd")
 const Layout = preload("res://scripts/city_layout.gd")
 const DEFAULT_ZOOM := 19.0
+const FOUNDATION_ZOOM := 36.0
+const FOUNDATION_CENTER := Vector3(-1.6, 0, 0)
 const MIN_ZOOM := 12.5
 const MAX_ZOOM := 38.0
 const FOG_CAPACITY := 20 # Matches MAX_CLEARINGS in valley_fog.gdshader.
@@ -44,6 +46,7 @@ var camera: Camera3D
 var _viewport: SubViewport
 var _field: Node3D
 var _architecture: Architecture
+var _street_stalls: Node3D
 var _selection_ring: MeshInstance3D
 var _fog_material: ShaderMaterial
 var _visible_clearings: Dictionary = {}
@@ -101,8 +104,7 @@ func _ready() -> void:
 		site.position = SITES[id]["position"]
 		_field.add_child(site)
 		_settlement[id] = site
-		site.set_meta("building", lots.get(id, ""))
-		_build_site(site, id)
+		_sync_site(site, id)
 		_create_marker(id)
 	for index in 4:
 		_add_walker(index)
@@ -125,15 +127,9 @@ func synchronize() -> void:
 		return
 	for id in SITES:
 		var point: Node3D = _settlement[id]
-		if lots.has(id) and point.get_meta("building", "") != lots[id]:
-			for part in point.get_children():
-				_magic.erase(part)
-				point.remove_child(part)
-				part.queue_free()
-			point.set_meta("building", lots[id])
-			_build_site(point, id)
+		_sync_site(point, id)
 		var marker: Button = _markers[id]
-		var is_empty_lot: bool = lots.has(id) and lots[id].is_empty()
+		var is_empty_lot: bool = point.get_meta("building") == ""
 		var locked := not _site_accessible(id)
 		point.visible = not locked
 		var icon: Texture2D
@@ -161,9 +157,44 @@ func synchronize() -> void:
 		_selection_ring.scale = Vector3(broadness, 1.0, broadness)
 	_sync_palette()
 	_sync_fog()
+	_street_stalls.visible = int(levels.get("atelier", 1)) > 0
 	_place_markers()
 	for i in _walkers.size():
 		_walkers[i].visible = i < mages + 1
+
+
+func _sync_site(point: Node3D, id: String) -> void:
+	var building: String = lots.get(id, id if levels.get(id, 1) > 0 else "")
+	var is_building := building.is_empty() and id == active_site
+	if point.get_meta("building", "?") == building and point.get_meta("building_work", false) == is_building:
+		return
+	for part in point.get_children():
+		_magic.erase(part)
+		point.remove_child(part)
+		part.queue_free()
+	point.set_meta("building", building)
+	point.set_meta("building_work", is_building)
+	if building.is_empty():
+		_prepared_plot(point, is_building)
+	else:
+		_build_site(point, building)
+
+
+func _prepared_plot(point: Node3D, in_progress: bool) -> void:
+	_foundation(point, Vector3(1.7, 0.13, 1.36), "#807d74")
+	_box(point, Vector3(0, 0.08, 0), Vector3(1.51, 0.12, 1.18), "#a68b69")
+	for x in [-0.73, 0.73]:
+		for z in [-0.54, 0.54]:
+			_box(point, Vector3(x, 0.17, z), Vector3(0.10, 0.24, 0.10), "#614b38")
+	if not in_progress:
+		return
+	for x in [-0.63, 0.63]:
+		for z in [-0.42, 0.42]:
+			_box(point, Vector3(x, 0.48, z), Vector3(0.12, 0.78, 0.12), "#71503a")
+		_box(point, Vector3(x, 0.64, 0), Vector3(0.13, 0.12, 0.96), "#ad8458")
+	_box(point, Vector3(0, 0.66, -0.42), Vector3(1.38, 0.10, 0.15), "#ad8458")
+	for y in [0.19, 0.28, 0.37]:
+		_box(point, Vector3(0.2, y, 0.12), Vector3(0.69, 0.08, 0.42), "#ae9781")
 
 
 func _site_accessible(id: String) -> bool:
@@ -336,9 +367,11 @@ func _make_terrain() -> void:
 	_footbridge(Layout.WOODS_CROSSING)
 	_footbridge(Layout.GARDEN_CROSSING)
 	_architecture.square(_field, Layout.SQUARE * Layout.SPACING)
-	_architecture.trader(_field)
-	_architecture.stall(_field, Vector3(-1.52, -0.005, 1.83) * Layout.SPACING, 0.85, "#67547e")
-	_architecture.stall(_field, Vector3(1.12, -0.09, 4.35) * Layout.SPACING, -0.29, "#73517a")
+	_street_stalls = Node3D.new()
+	_field.add_child(_street_stalls)
+	_architecture.trader(_street_stalls)
+	_architecture.stall(_street_stalls, Vector3(-1.52, -0.005, 1.83) * Layout.SPACING, 0.85, "#67547e")
+	_architecture.stall(_street_stalls, Vector3(1.12, -0.09, 4.35) * Layout.SPACING, -0.29, "#73517a")
 	for lantern in [Vector3(-2.48, 0.04, -3.49), Vector3(1.59, 0.04, -3.30),
 			Vector3(-0.99, 0.055, -1.50), Vector3(0.59, 0.055, 1.51),
 			Vector3(-3.83, -0.08, 1.69), Vector3(3.04, -0.10, 5.05), Vector3(5.91, -0.09, 5.26)]:
@@ -454,21 +487,18 @@ func _build_site(root: Node3D, id: String) -> void:
 			_architecture.shops(root)
 		"futaie":
 			_timber_yard(root, false)
-		_:
-			match lots.get(id, ""):
-				"jardin":
-					_foundation(root, Vector3(1.65, 0.14, 1.35))
-					for row in [-0.43, 0.0, 0.43]:
-						_box(root, Vector3(row, 0.11, 0), Vector3(0.28, 0.15, 0.94), "#b19d78")
-						for bed in [-0.32, 0.0, 0.32]:
-							_solid(root, Vector3(row, 0.25, bed), Vector3(0.24, 0.29, 0.24), "#6a987a", 12)
-				"observatoire":
-					_foundation(root, Vector3(1.68, 0.24, 1.5))
-					_cylinder(root, Vector3(0, 0.46, 0), 0.50, 0.67, 0.75, "#8791a4", 16)
-					_cylinder(root, Vector3(0, 0.91, 0), 0.17, 0.64, 0.26, "#53677f", 16)
-					_crystal(root, Vector3(0, 1.29, 0), "#9be2e7", 0.22)
-				"": _foundation(root, Vector3(1.45, 0.12, 1.05), "#807d74")
-				var building: _district_building(root, building)
+		"jardin":
+			_foundation(root, Vector3(1.65, 0.14, 1.35))
+			for row in [-0.43, 0.0, 0.43]:
+				_box(root, Vector3(row, 0.11, 0), Vector3(0.28, 0.15, 0.94), "#b19d78")
+				for bed in [-0.32, 0.0, 0.32]:
+					_solid(root, Vector3(row, 0.25, bed), Vector3(0.24, 0.29, 0.24), "#6a987a", 12)
+		"observatoire":
+			_foundation(root, Vector3(1.68, 0.24, 1.5))
+			_cylinder(root, Vector3(0, 0.46, 0), 0.50, 0.67, 0.75, "#8791a4", 16)
+			_cylinder(root, Vector3(0, 0.91, 0), 0.17, 0.64, 0.26, "#53677f", 16)
+			_crystal(root, Vector3(0, 1.29, 0), "#9be2e7", 0.22)
+		_: _district_building(root, id)
 	var parts := []
 	for part in root.get_children():
 		if part is MeshInstance3D and part.material_override != null and not part.has_meta("height"):
@@ -872,6 +902,8 @@ func _landmark_at(screen: Vector2) -> String:
 		"comptoir": [Architecture.TRADER_POSITION, Architecture.TRADER_OUTLINE],
 	}
 	for id in landmarks:
+		if id != "academie" and not _street_stalls.visible:
+			continue
 		var base: Vector3 = landmarks[id][0]
 		for volume: AABB in landmarks[id][1]:
 			var hit: Variant = volume.intersects_ray(origin - base, direction)

@@ -1,5 +1,7 @@
 extends "res://tests/support/ui_test.gd"
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const Game = preload("res://main.tscn")
 const World = preload("res://scripts/world.gd")
 const Actions = preload("res://scripts/city_actions.gd")
@@ -82,7 +84,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	game._valley = valley
 	valley.updated.connect(game._receive_valley)
 	game._valley_seat = 2
-	var seat_world := World.new(game.world.now)
+	var seat_world := CityFixture.established(game.world.now)
 	Strategy.ensure(seat_world)
 	seat_world.levels["academie"] = 2
 	seat_world.resources["vivres"] = 68.0
@@ -362,7 +364,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_button(game, "Envoyer une caravane") == null
 		and _find_label(game, "Caravanes en route") == null, "Les caravanes entre alliées sont absentes du solo")
 
-	var city := World.new(game.world.now)
+	var city := CityFixture.established(game.world.now)
 	Strategy.ensure(city)
 	city.resources["bois"] = 150.0
 	city.resources["vivres"] = 150.0

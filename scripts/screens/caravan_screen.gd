@@ -216,7 +216,7 @@ func _caravan_load() -> int:
 
 
 func _caravan_room(resource: String) -> int:
-	var available := floori(float(game_world.resources[resource]) + 0.000001) - int(_caravan_cargo.get(resource, 0))
+	var available := floori(game_world.available_stock(resource) + 0.000001) - int(_caravan_cargo.get(resource, 0))
 	return maxi(0, mini(available, Valley.CARAVAN_CAPACITY - _caravan_load()))
 
 

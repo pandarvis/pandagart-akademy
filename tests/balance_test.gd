@@ -9,6 +9,7 @@ const Actions = preload("res://scripts/city_actions.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const CityFixture = preload("res://tests/support/city_fixture.gd")
 const DAY := 86_400
 const HOUR := 3600
 var failures := 0
@@ -80,7 +81,7 @@ func _fits_storage(city: World, price: Dictionary) -> bool:
 
 
 func _check_storage() -> void:
-	var city := World.new(Audit.START)
+	var city := CityFixture.established(Audit.START)
 	var capacity := city.storage_capacity("bois")
 	var saved := city.snapshot()
 	var savings := capacity + 12.5
@@ -105,6 +106,8 @@ func _check_storage() -> void:
 func _check_playthroughs() -> void:
 	var model := Audit.simulate(Audit.VISITS, [30, 60, 90, 120])
 	var active := Audit.simulate(Audit.ACTIVE_VISITS, [30, 60, 90, 120])
+	print("Capitale complète · 4 visites/jour J%.2f · 6 visites/jour J%.2f" % [
+		float(model["maximum"]) / DAY, float(active["maximum"]) / DAY])
 	_expect(model["maximum"] >= 35 * DAY and model["maximum"] <= 60 * DAY,
 		"Quatre visites par jour terminent la capitale entre J35 et J60")
 	_expect(active["maximum"] >= 35 * DAY and active["maximum"] <= 60 * DAY
@@ -149,7 +152,7 @@ func _check_playthroughs() -> void:
 func _check_fortifications() -> void:
 	var materials := {"fortin": ["fer", "givre_de_scories"], "guet": ["ambre_de_lisiere", "foudre_de_veine"]}
 	for kind: String in materials:
-		var city := World.new(Audit.START)
+		var city := CityFixture.established(Audit.START)
 		city.levels["academie"] = 5
 		var atlas := Territory.map_state(city)
 		var site := "1:-1"
@@ -354,11 +357,12 @@ func _check_perfect_playthroughs() -> void:
 		"La file unique des recherches requises par le Grand Maître impose au moins trente jours.")
 	var scenarios := {"combat-sans-carte": "librairie", "duo-combat-sans-carte": "ouverture",
 		"marche-combat-sans-carte": "librairie"}
-	var expected := (World.BUILDINGS.size() + World.LOTS.size()) * World.MAX_BUILDING_LEVEL - World.BUILDINGS.size()
+	var expected := (World.BUILDINGS.size() + World.LOTS.size()) * World.MAX_BUILDING_LEVEL - 1
 	for scenario: String in scenarios:
 		var run := Perfect.simulate(scenario, scenarios[scenario])
+		print("Capitale complète · %s J%.2f" % [scenario, float(run["maximum"]) / DAY])
 		_expect(run["events"].size() == expected and run["final"]["levels"][World.MAX_BUILDING_LEVEL] == 15,
-			"%s termine les quinze bâtiments après les 71 chantiers" % scenario)
+			"%s termine les quinze bâtiments après les %s chantiers" % [scenario, expected])
 		_expect(run["maximum"] >= 30 * DAY and run["maximum"] == run["work"] + run["idle"],
 			"%s termine après trente jours, selon les durées des chantiers et l’inactivité" % scenario)
 		if scenario.begins_with("duo"):

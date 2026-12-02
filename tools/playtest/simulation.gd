@@ -79,6 +79,7 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, worlds: 
 	var horizon: int = journal["seconds"]
 	var target := 0
 	var probe := 0
+	var opening_follow_ups := {}
 	while true:
 		# Replay real elapsed milliseconds through exactly the same conversion as the game.
 		var real_msec := clock.elapsed_msec_at(START + target)
@@ -103,11 +104,18 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, worlds: 
 			var robot: Robot = robots[seat]
 			var ally: Robot = robots.get("2" if seat == "1" else "1")
 			var acted := false
-			var visited := target == robot.next_visit and target < horizon
+			var regular_visit := target == robot.next_visit
+			var visited := (regular_visit or target == int(opening_follow_ups.get(seat, -1))) and target < horizon
 			var reasons := PackedStringArray()
 			if visited:
 				acted = _visit(robot, journal, city, atlas, ally, host, seconds, reasons)
-				robot.schedule_next_visit()
+				if regular_visit:
+					robot.schedule_next_visit()
+				opening_follow_ups.erase(seat)
+				var work: Dictionary = city.jobs.get("construction", {})
+				var site: String = work.get("id", "")
+				if site in World.FIRST_BUILDINGS and city.building_level(site) == 0:
+					opening_follow_ups[seat] = int(work["end"]) - START
 			if visited:
 				Report.observe(notes, seconds, acted, reasons, journal["blocked_hours"] * Robot.HOUR, false)
 			elif robot.profile == "24h" and target == horizon:
@@ -123,6 +131,8 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, worlds: 
 		target = mini(probe, horizon)
 		for robot: Robot in robots.values():
 			target = mini(target, robot.next_visit)
+		for due: int in opening_follow_ups.values():
+			target = mini(target, due)
 	return false
 
 

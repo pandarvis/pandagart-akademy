@@ -76,6 +76,9 @@ static func construction_floor() -> Dictionary:
 	var city := World.new(START)
 	city.lots = Audit.LOT_PLAN.duplicate()
 	var initial := 0
+	for site: String in World.BUILDINGS:
+		if city.building_level(site) == 0:
+			initial += city.upgrade_duration(site)
 	for building: String in World.LOT_BUILDINGS:
 		initial += int(World.LOT_BUILDINGS[building]["duration"])
 	var relaxed := initial
@@ -209,6 +212,11 @@ static func _sample(city: World, day: float) -> Dictionary:
 
 
 static func _choices(city: World, policy: String) -> Array[Dictionary]:
+	var founding := Audit.founding_choices(city)
+	if not founding.is_empty():
+		for choice in founding:
+			choice["build"] = ""
+		return founding
 	var choices: Array[Dictionary] = []
 	var opening := policy == "ouverture" and city.now < START + 8 * HOUR
 	for site: String in Audit.UPGRADE_ORDER:
@@ -216,9 +224,9 @@ static func _choices(city: World, policy: String) -> Array[Dictionary]:
 		if level == World.MAX_BUILDING_LEVEL or (opening and site != "academie" and not PRODUCTION.has(site)):
 			continue
 		var building: String = Audit.LOT_PLAN.get(site, "")
-		if level == 0 and building not in city.available_buildings(site):
+		if not building.is_empty() and level == 0 and building not in city.available_buildings(site):
 			continue
-		var price: Dictionary = World.LOT_BUILDINGS[building]["cost"] if level == 0 else city.upgrade_cost(site)
+		var price: Dictionary = World.LOT_BUILDINGS[building]["cost"] if not building.is_empty() and level == 0 else city.upgrade_cost(site)
 		var score := _priority(city, site, level, policy)
 		choices.append({"site": site, "build": building if level == 0 else "", "price": price, "score": score})
 	choices.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["score"] > b["score"])
@@ -253,7 +261,7 @@ static func _start_construction(city: World, choices: Array[Dictionary], stats: 
 	if city.jobs.has("construction"):
 		return
 	for choice: Dictionary in choices:
-		if not city.can_afford(choice["price"]):
+		if not city.can_afford(choice["price"], choice["site"]):
 			continue
 		var site: String = choice["site"]
 		var level := city.building_level(site) + 1
@@ -925,7 +933,11 @@ static func _probe_offline() -> Dictionary:
 	var due := 0
 	for city: World in towns:
 		Actions.advance(city, START)
-		if not Actions.perform(city, "upgrade", ["academie"])["ok"]:
+		if not Actions.perform(city, "upgrade", ["futaie"])["ok"]:
+			return {}
+		Actions.advance(city, int(city.jobs["construction"]["end"]))
+		city.assign_workers("futaie", 1)
+		if not Actions.perform(city, "upgrade", ["serre"])["ok"]:
 			return {}
 		due = city.jobs["construction"]["end"]
 	for n in range(1, 73):
