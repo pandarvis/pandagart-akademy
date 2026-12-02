@@ -859,7 +859,7 @@ static func _merge_reports(reports: Dictionary, next: Dictionary) -> void:
 		reports[player]["rivals"].append_array(next[player]["rivals"])
 
 
-func _deliver_caravan(caravan: Dictionary, reports: Dictionary) -> void:
+func _deliver_caravan(caravan: Dictionary, reports: Dictionary) -> Dictionary:
 	var from: int = caravan["from_seat"]
 	var to: int = caravan["to_seat"]
 	var destination: String = caravan["destination"]
@@ -893,6 +893,7 @@ func _deliver_caravan(caravan: Dictionary, reports: Dictionary) -> void:
 		var event: Dictionary = _worlds[player].record("commerce", title, detail, caravan["due_at"])
 		event["delivery"] = delivery
 		reports[player]["finished"].append(event)
+	return delivery
 
 
 static func _delivery_detail(world: World, cargo: Dictionary, delivery: Dictionary, origin: String,
@@ -902,14 +903,16 @@ static func _delivery_detail(world: World, cargo: Dictionary, delivery: Dictiona
 	for resource: String in cargo:
 		var stored: float = delivery["delivered"].get(resource, 0.0)
 		var returned: float = delivery["returned"].get(resource, 0.0)
+		var amount := Format.delivery_amount(stored)
+		var singular := Format.delivery_quantity(stored) == 1.0
 		if bourg:
 			var article := "au " if destination.begins_with("Bourg ") else "à "
-			lines.append("%s a livré %s %s %s%s." % [origin, Format.decimal(stored),
-				"vivre" if stored == 1.0 else "vivres", article, destination])
+			lines.append("%s a livré %s %s %s%s." % [origin, amount,
+				"vivre" if singular else "vivres", article, destination])
 		else:
-			var count := "unité" if stored == 1.0 else "unités"
-			var verb := "livrée" if stored == 1.0 else "livrées"
-			lines.append("%s %s de %s %s à %s." % [Format.decimal(stored), count,
+			var count := "unité" if singular else "unités"
+			var verb := "livrée" if singular else "livrées"
+			lines.append("%s %s de %s %s à %s." % [amount, count,
 				world.resource_name(resource).to_lower(), verb, destination])
 		if returned > 0.0:
 			var warehouse := "grenier" if bourg else "entrepôt"
@@ -920,6 +923,9 @@ static func _delivery_detail(world: World, cargo: Dictionary, delivery: Dictiona
 				lines.append("Les %s autres vous reviennent." % Format.decimal(returned))
 			else:
 				lines.append("Les %s autres reviennent à %s." % [Format.decimal(returned), origin])
+	var status := Activity.delivery_status(delivery)
+	if not status.is_empty():
+		lines.append(status)
 	return " ".join(lines)
 
 

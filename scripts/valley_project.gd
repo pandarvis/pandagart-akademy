@@ -34,5 +34,8 @@ static func contribute(worlds: Dictionary, seat: int, at: int, text: String) -> 
 	var mentions := {}
 	if contributions.size() == 2:
 		for player in [1, 2]:
-			mentions[player] = worlds[player].record("vallée", REWARD, TITLE, at)
+			var world: World = worlds[player]
+			var event := world.record("vallée", REWARD, TITLE, at)
+			event["type"] = "valley_project"
+			mentions[player] = event
 	return mentions

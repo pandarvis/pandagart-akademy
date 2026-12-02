@@ -13,6 +13,22 @@ static func decimal(value: float) -> String:
 	return ("%.3f" % value).rstrip("0").trim_suffix(".").replace(".", ",")
 
 
+static func delivery_quantity(value: float) -> float:
+	return roundf(value * 100.0) / 100.0
+
+
+static func delivery_amount(value: float) -> String:
+	var quantity := delivery_quantity(value)
+	return "< 0,01" if value > 0.0 and quantity == 0.0 else decimal(quantity)
+
+
+static func delivery_cargo(values: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for id: String in values:
+		parts.append("%s %s" % [delivery_amount(values[id]), _resource_caption(id)])
+	return " · ".join(parts)
+
+
 static func cost(values: Dictionary) -> String:
 	if values.has("expedition_reward_wait"):
 		return expedition_reward_notice(int(values["expedition_reward_wait"]))
@@ -24,8 +40,12 @@ static func cost(values: Dictionary) -> String:
 
 
 static func resource_amount(id: String, amount: float) -> String:
+	return "%s %s" % [decimal(amount), _resource_caption(id)]
+
+
+static func _resource_caption(id: String) -> String:
 	var caption: String = TechCatalog.ESSENCES.get(id, {}).get("name", World.RESOURCE_NAMES.get(id, id))
-	return "%s %s" % [decimal(amount), caption.to_lower()]
+	return caption.to_lower()
 
 
 static func missing_cost(price: Dictionary, stock: Dictionary) -> Dictionary:

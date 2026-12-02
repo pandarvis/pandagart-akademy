@@ -80,25 +80,19 @@ func _advance_goal_day(worlds: Dictionary, at: int) -> Dictionary:
 	return by_player
 
 
-func _deliver_caravan(caravan: Dictionary, reports: Dictionary) -> void:
+func _deliver_caravan(caravan: Dictionary, reports: Dictionary) -> Dictionary:
 	var from: int = caravan["from_seat"]
-	var to: int = caravan["to_seat"]
 	var destination: String = caravan["destination"]
-	var capital := destination == _capital(to)
-	var stock: Dictionary = _worlds[to].resources if capital else territory_map["cities"][destination]
-	var goods: Array = caravan["cargo"].keys() if capital else ["food"]
-	var before := {}
-	for good: String in goods:
-		before[good] = float(stock[good])
-	super._deliver_caravan(caravan, reports)
-	var accepted := 0.0
-	for good: String in goods:
-		accepted += float(stock[good]) - before[good]
-	var day := Daily.day_at(int(caravan["due_at"]), int(Time.get_time_zone_from_system()["bias"]))
-	if accepted + 0.000001 >= Daily.CARAVAN_MIN_DELIVERY and Goals.state(_worlds[from]).get("day") == day:
+	var delivery := super._deliver_caravan(caravan, reports)
+	if not Activity.meets_delivery_threshold(delivery):
+		return delivery
+	var at := int(caravan["due_at"])
+	var day := Daily.day_at(at, int(Time.get_time_zone_from_system()["bias"]))
+	if Goals.state(_worlds[from]).get("day") == day:
 		Goals.note(_worlds[from], "caravan", 1)
-	if not capital and accepted + 0.000001 >= Project.SUPPLY_MIN:
-		_contribute(reports, from, int(caravan["due_at"]), "%s ravitaillé." % territory_map["cities"][destination]["name"])
+	if delivery["bourg"]:
+		_contribute(reports, from, at, "%s ravitaillé." % territory_map["cities"][destination]["name"])
+	return delivery
 
 
 func _contribute(reports: Dictionary, seat: int, at: int, text: String) -> void:
