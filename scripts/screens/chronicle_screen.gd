@@ -116,7 +116,8 @@ func _follow_report_action(action: Dictionary) -> void:
 			context.city.visit_site("academie", "bâtiment" if target.is_empty() else target)
 		"battle_result":
 			_open_battle_result(action)
-		"expéditions":
+		"battle", "expéditions":
+			# « battle » vient des bilans enregistrés avant le lien vers le résultat.
 			if World.EXPEDITIONS.has(target):
 				context.expedition.selected_expedition = target
 			context.navigate("expéditions")

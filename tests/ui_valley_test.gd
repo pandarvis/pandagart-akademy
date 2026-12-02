@@ -321,7 +321,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {"ok": false, "message": refusal})
 	_expect(_find_label(game, refusal) != null, "Le refus reste visible lorsque la fiche est fermée avant la réponse")
 	_press(game, "Votre vallée")
-	_press(game, "Changer de vallée / se déconnecter")
+	_press(game, "Revenir en solo")
 	_press(game, "Territoires")
 	game.map.select_cell("1:0")
 	_expect(_find_button(game, "Rattacher à Pandagart") != null, "Quitter la vallée restaure les actions de la carte solo")

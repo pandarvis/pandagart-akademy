@@ -293,15 +293,16 @@ func free_workers() -> int:
 
 
 ## Les blessés sans logement attendent hors de la population active.
-func receive_wounded(count: int) -> void:
+func receive_wounded(count: int) -> int:
 	var admitted := mini(maxi(0, count), maxi(0, housing_capacity() - population))
 	population += admitted
 	if count <= admitted:
-		return
+		return admitted
 	var waiting: Dictionary = strategy_data.get("convalescence", {"count": 0, "next_at": now + SECONDS_PER_HOUR})
 	waiting["count"] = int(waiting["count"]) + count - admitted
 	strategy_data["convalescence"] = waiting
 	record("population", "Retour des blessés", "%s blessés en convalescence." % waiting["count"])
+	return admitted
 
 
 static func bourg_housing_capacity(level: int) -> int:

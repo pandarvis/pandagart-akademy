@@ -25,6 +25,7 @@ var outline: Panel
 var current_topic := "city"
 var return_focus: WeakRef
 var naming := false
+var _caravan_delivery: Dictionary = {}
 
 
 func setup(host: Control) -> void:
@@ -83,6 +84,11 @@ func clear_pending() -> void:
 	naming = false
 
 
+func leave_valley() -> void:
+	clear_pending()
+	_caravan_delivery.clear()
+
+
 func receive_reply(result: Dictionary, caravan_reply: bool) -> void:
 	if result.is_empty():
 		return
@@ -110,11 +116,6 @@ func accept_result(order: Array, result: Dictionary) -> void:
 		state["futaie_released"] = true
 		_persist(true)
 		return
-	if order == ["end_battle"] and state.erase("battle_review"):
-		if not game._remote_play:
-			state["notice"] = Text.DONE
-		_persist(true)
-		return
 	if not Route.matches(step, order, state.get("deposit_target", "")):
 		return
 	state.erase("notice")
@@ -126,21 +127,50 @@ func accept_result(order: Array, result: Dictionary) -> void:
 		"research": state["notice"] = Text.RESEARCH_STARTED
 		"battle":
 			state["battle_review"] = true
-			if not game._remote_play:
-				state["phase"] = "valley_later"
+			state["battle_review_in_valley"] = game._remote_play
+			_persist(true)
+			return
 		"caravan":
 			state["phase"] = "done"
 			var destination: String = game.caravan.city_name(game.caravan._caravan_destination)
-			state["notice"] = Text.DELIVERED % [destination, Format.duration(int(result["due_at"]) - game.world.now)]
+			_caravan_delivery = {"destination": destination, "due_at": int(result["due_at"])}
 	state["step"] = int(state["step"]) + 1
 	_persist(true)
 
 
 func step_id() -> String:
 	var i := int(state.get("step", 0))
-	if state.get("phase") == "guided" and i >= 0 and i < Text.STEPS.size():
+	if state.get("phase") == "guided" and i >= 0 and i < Text.STEPS.size() \
+			and (not state.get("battle_review", false) or _review_in_this_city()):
 		return Text.STEPS[i][0]
 	return ""
+
+
+func guides_lanterns() -> bool:
+	return step_id() in ["recruit", "battle"]
+
+
+func _review_in_this_city() -> bool:
+	# Les anciens carnets passaient à « valley_later » dès le départ en solo.
+	return state.get("battle_review_in_valley", state.get("phase") == "guided") == game._remote_play
+
+
+func _awaits_battle_result(site: String) -> bool:
+	return site == Route.ENCOUNTER and state.get("battle_review", false) \
+		and _review_in_this_city()
+
+
+func battle_result_opened(site: String) -> void:
+	if not _awaits_battle_result(site):
+		return
+	if step_id() == "battle":
+		state["step"] = int(state["step"]) + 1
+	state.erase("battle_review")
+	state.erase("battle_review_in_valley")
+	if not game._remote_play and state.get("phase") != "done":
+		state["phase"] = "valley_later"
+		state["notice"] = Text.DONE
+	_persist()
 
 
 func refresh() -> void:
@@ -149,7 +179,7 @@ func refresh() -> void:
 	if not game._remote_play and local_world != game.world:
 		local_world = game.world
 		state = local_world.strategy_data.get(KEY, {})
-	if state.get("phase") == "valley_later" and game._remote_play:
+	if state.get("phase") == "valley_later" and game._remote_play and not state.get("battle_review", false):
 		state["phase"] = "guided"
 		state.erase("notice")
 		_persist()
@@ -175,6 +205,12 @@ func refresh() -> void:
 
 
 func _update_card() -> void:
+	if step_id() == "recruit":
+		var guard := Strategy.unit_status(game.world, Route.GUARD)
+		if guard["training"] or int(guard["count"]) >= Strategy.GUIDED_GUARD_COUNT:
+			state["step"] = int(state["step"]) + 1
+			state.erase("notice")
+			_persist()
 	if step_id() == "deposit":
 		var preferred: String = state.get("claimed", Route.FIRST_CELL)
 		var target := Route.deposit_target(game.world, Route.territory(game), preferred)
@@ -217,8 +253,13 @@ func _display() -> Array:
 	var phase: String = state.get("phase", "")
 	if phase == "welcome" and current_topic == "city" and not game.city.inspecting:
 		return ["welcome"]
-	if state.get("battle_review", false) and game.battle.has_battle():
-		return ["battle_review"]
+	var battle := Strategy.battle(game.world)
+	if _awaits_battle_result(battle.get("site", "")):
+		return ["battle_review", battle.has("report")]
+	if game._remote_play and not _caravan_delivery.is_empty():
+		var remaining: int = _caravan_delivery["due_at"] - game.world.now
+		if remaining > 0:
+			return ["notice", Text.DELIVERED % [_caravan_delivery["destination"], Format.duration(remaining)]]
 	var step := step_id()
 	var visit := ""
 	var relevant := {"upgrade": "city", "assign": "population", "claim": "tile", "deposit": "tile",
@@ -230,8 +271,11 @@ func _display() -> Array:
 		var spec: Array = Text.STEPS[int(state["step"])]
 		var lesson := Route.lesson(game, spec, state)
 		return ["step", step, lesson[0], lesson[1], state.get("notice", ""), visit]
-	if state.has("notice"):
-		return ["notice", state["notice"]]
+	var notice: String = state.get("notice", "")
+	if notice == Text.DONE and current_topic == "battle" and battle.has("report"):
+		return ["idle"]
+	if not notice.is_empty() and not notice.begins_with(Text.DELIVERED.get_slice("%s", 0)):
+		return ["notice", notice]
 	if not visit.is_empty():
 		return ["visit", visit]
 	return ["idle"]
@@ -284,26 +328,22 @@ func _draw_card(display: Array) -> void:
 			body.add_child(Ui.label(display[1], 16, Ui.INK, false, true))
 			_button(body, Text.GOT_IT, _dismiss_notice)
 		"battle_review":
-			body.add_child(Ui.label(Text.BATTLE_STARTED, 16, Ui.INK, false, true))
-			_button(body, Text.REVIEW, _review_battle, true)
+			body.add_child(Ui.label(Text.BATTLE_FINISHED if display[1] else Text.BATTLE_STARTED, 16, Ui.INK, false, true))
+			_button(body, Text.SEE_RESULT if display[1] else Text.REVIEW, game.expedition.visit_lanterns, true)
 		"visit": _draw_visit(body, display[1])
 
 
 func _draw_visit(body: VBoxContainer, topic: String) -> void:
 	body.add_child(Ui.label(Text.VISIT, 13, Ui.INK, true, true))
-	var row := Ui.row(6)
-	body.add_child(row)
-	var words := Ui.label(Text.page(topic).get_slice(". ", 0).trim_suffix(".") + ".", 13, Ui.INK, false, true)
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(words)
-	_button(row, Text.READ_HELP, open_help.bind(topic), false, false)
+	body.add_child(Ui.label(Text.page(topic).get_slice(". ", 0).trim_suffix(".") + ".", 13, Ui.INK, false, true))
+	_button(body, Text.READ_HELP, open_help.bind(topic))
 
 
-func _button(parent: Container, caption: String, action: Callable, primary := false, expand := true) -> void:
+func _button(parent: Container, caption: String, action: Callable, primary := false) -> void:
 	var button := Ui.button(caption, primary)
 	button.custom_minimum_size = Vector2(49, 49)
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if expand else Control.SIZE_FILL
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(button)
 	button.pressed.connect(action)
 
@@ -326,6 +366,7 @@ func _show_name_error(message: String) -> void:
 
 
 func _dismiss_notice() -> void:
+	_caravan_delivery.clear()
 	state.erase("notice")
 	_persist()
 	refresh()
@@ -333,9 +374,10 @@ func _dismiss_notice() -> void:
 
 func guide_to_action() -> void:
 	var step := step_id()
+	var action: String = Route.lesson(game, Text.STEPS[int(state["step"])], state)[1] if step == "battle" else ""
 	if state.erase("notice"):
 		_persist()
-	Route.visit(game, step, state.get("deposit_target", ""))
+	Route.visit(game, step, state.get("deposit_target", ""), action)
 	_reveal_action()
 
 
@@ -351,16 +393,6 @@ func _reveal_action() -> void:
 		if caption != null:
 			game.shell.scroll.ensure_control_visible(caption)
 	_highlight(true)
-
-
-func _review_battle() -> void:
-	var battle := Strategy.battle(game.world)
-	if battle.has("report"):
-		state.erase("battle_review")
-		if not game._remote_play:
-			state["notice"] = Text.DONE
-		_persist()
-	game.expedition.visit_lanterns()
 
 
 func _highlight(reveal: bool) -> void:
@@ -410,7 +442,9 @@ func _action_button() -> Button:
 					return button
 				continue
 			"battle":
-				if order == ["train_hero", Route.HERO] or order == ["select_hero", Route.HERO]:
+				if last_display[3] == "Voir Maëlys" and order in [["train_hero", Route.HERO], ["select_hero", Route.HERO]]:
+					return button
+				if last_display[3] == "Voir les unités" and order == ["train_unit", Route.GUARD]:
 					return button
 				if last_display[3] != "Aller aux Lanternes":
 					continue
@@ -422,6 +456,7 @@ func _action_button() -> Button:
 
 func skip() -> void:
 	clear_pending()
+	_caravan_delivery.clear()
 	close_book()
 	state = {"phase": "done", "skipped": true, "visits": {}}
 	_persist()
@@ -430,6 +465,7 @@ func skip() -> void:
 
 func restart() -> void:
 	clear_pending()
+	_caravan_delivery.clear()
 	close_book()
 	state = {"phase": "guided", "step": 0, "visits": {}}
 	_persist()

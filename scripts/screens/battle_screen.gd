@@ -6,13 +6,42 @@ const Catalog = preload("res://scripts/army_catalog.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
 const Portraits = preload("res://scripts/hero_portraits.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const TutorialText = preload("res://scripts/tutorial/texts.gd")
 
 
 var _reinforcements_open := false
+var _last_result: Dictionary = {}
+var _result_world: World
 
 
 func has_battle() -> bool:
 	return not Strategy.battle(game_world).is_empty()
+
+
+## Destination pour la Chronique et les bilans d’absence.
+func open_last_result(site := "", finished_at := 0) -> bool:
+	var result := Strategy.last_battle_result(game_world, site, finished_at)
+	if result.is_empty():
+		return false
+	_last_result = result
+	_result_world = game_world
+	context.navigate("expéditions")
+	context._resource_open = ""
+	context.campaigns.clear_view()
+	context.render(false)
+	return true
+
+
+func close_last_result() -> void:
+	_last_result = {}
+	_result_world = null
+
+
+func show_last_result() -> bool:
+	if _result_world != game_world or _last_result.is_empty():
+		return false
+	_show_battle_report(context.shell.options, _last_result["site"], _last_result, true)
+	return true
 
 
 func refresh() -> void:
@@ -186,8 +215,10 @@ func _send_reinforcements(id: String, count: int) -> void:
 	context.submit_order(["battle_reinforce", id, count])
 
 
-func _show_battle_report(parent: Container, site: String, battle: Dictionary) -> void:
+func _show_battle_report(parent: Container, site: String, battle: Dictionary, archived := false) -> void:
 	_reinforcements_open = false
+	if not archived:
+		context.tutorial.battle_result_opened(site)
 	var report: Dictionary = battle["report"]
 	var verdict := "Bataille indécise"
 	match report["winner"]:
@@ -206,25 +237,69 @@ func _show_battle_report(parent: Container, site: String, battle: Dictionary) ->
 		summary.add_child(Ui.label("Vainqueur : votre armée", 20, Ui.INK, true, true))
 	elif report["winner"] == "defender":
 		summary.add_child(Ui.label("Vainqueur : " + rival, 20, Ui.INK, true, true))
-	_add_loss_total(summary, "Votre armée", forces["attacker"])
+	var player: Dictionary = forces["attacker"]
+	summary.add_child(Ui.label("Votre armée", 15, Ui.INK, true, true))
+	summary.add_child(Ui.label("%s · %s · %s." % [
+		_count_with_label(int(player["survivors"]), "combattant apte", "combattants aptes"),
+		_count_with_label(int(player["wounded"]), "blessé", "blessés"),
+		_count_with_label(int(player["dead"]), "mort", "morts")], 15, Ui.INK, false, true))
 	if not battle.get("legacy", false):
 		_add_loss_total(summary, rival, forces["defender"])
 	summary.add_child(Ui.label("Butin livré · " + Format.cost(battle["reward"]) if not battle["reward"].is_empty()
 		else "Aucun butin", 15, Ui.INK, false, true))
-	var wounded := int(forces["attacker"]["wounded"])
-	var returned := "%s blessés de votre armée sont rentrés." % wounded
-	if wounded == 1:
-		returned = "1 blessé de votre armée est rentré."
-	elif wounded == 0:
-		returned = "Aucun blessé à ramener."
-	summary.add_child(Ui.label(returned, 15, Ui.INK, false, true))
-	var blocker: String = context.campaigns.order_blocker()
+	_show_wounded_return(summary, parent, player, battle.get("wounded_return", {}))
+	var retry: bool = site == "foret" and report["winner"] == "defender"
+	if retry:
+		parent.add_child(Ui.label(TutorialText.RETRY_LANTERNS, 15, Ui.TEXT, false, true))
+		var train := action_button(parent, TutorialText.TRAIN_GUARDS, _train_guards.bind(archived), true)
+		train.disabled = not archived and not context.campaigns.order_blocker().is_empty()
+	var blocker: String = "" if archived else context.campaigns.order_blocker()
 	if not blocker.is_empty():
 		context.campaigns.add_order_blocker(parent, blocker)
-	var finish := Ui.button("Revenir aux expéditions", true)
+	var finish := Ui.button("Revenir aux expéditions", not retry)
 	finish.disabled = not blocker.is_empty()
-	finish.pressed.connect(context.submit_order.bind(["end_battle"]))
+	finish.pressed.connect(_leave_last_result if archived else context.submit_order.bind(["end_battle"]))
 	parent.add_child(finish)
+
+
+func _show_wounded_return(summary: Container, parent: Container, player: Dictionary, arrival: Variant) -> void:
+	var wounded := int(player["wounded"])
+	if wounded == 0:
+		return
+	if arrival is Dictionary and arrival.has("admitted") and arrival.has("waiting"):
+		var admitted := int(arrival["admitted"])
+		var waiting := int(arrival["waiting"])
+		if admitted > 0:
+			var source: Dictionary = player["sources"][player["owner"]]
+			var name := "Le garde blessé" if wounded == 1 and source["wounded"].has("garde") else "Le blessé"
+			var message := name + " a rejoint la population." if admitted == 1 \
+				else "%s blessés ont rejoint la population." % admitted
+			summary.add_child(Ui.label(message, 15, Ui.INK, false, true))
+		if waiting > 0:
+			var message := "1 blessé en convalescence. Il rejoindra la population quand une place et des vivres seront disponibles." \
+				if waiting == 1 else "%s blessés en convalescence. Ils rejoindront la population quand des places et des vivres seront disponibles." % waiting
+			summary.add_child(Ui.label(message, 15, Ui.INK, false, true))
+	else:
+		var message := "1 blessé de votre armée est rentré." if wounded == 1 else "%s blessés de votre armée sont rentrés." % wounded
+		summary.add_child(Ui.label(message, 15, Ui.INK, false, true))
+	action_button(parent, "Voir Population", context._select_resource.bind("population"))
+
+
+func _count_with_label(count: int, singular: String, plural: String) -> String:
+	return "%s %s" % [count, plural if count > 1 else singular]
+
+
+func _train_guards(archived: bool) -> void:
+	if archived:
+		close_last_result()
+	else:
+		context.submit_order(["end_battle"])
+	context.city.visit_site("academie", "unités")
+
+
+func _leave_last_result() -> void:
+	close_last_result()
+	context.render(false)
 
 
 func _add_loss_total(parent: Container, camp: String, force: Dictionary) -> void:

@@ -55,7 +55,7 @@ func _run() -> void:
 	# Give both clients time to receive the shared state.
 	await create_timer(1.2).timeout
 	_press(game, "Votre vallée")
-	_press(game, "Changer de vallée / se déconnecter")
+	_press(game, "Revenir en solo")
 	var solo = Store.new(folder).load_world(int(Time.get_unix_time_from_system()))
 	if game._remote_play or solo.jobs.has("construction"):
 		_finish("Le chantier du serveur a contaminé la partie solo.")

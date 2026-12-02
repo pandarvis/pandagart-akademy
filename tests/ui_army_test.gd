@@ -13,6 +13,7 @@ const Format = preload("res://scripts/ui_format.gd")
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
 	await _verify_expedition_requirements(screenshot_dir)
+	_verify_defeat_and_archived_result()
 	await _verify_expansion_session(_test_folder.path_join("expansion"), screenshot_dir)
 	await _verify_campaigns(_test_folder.path_join("guerres"), screenshot_dir)
 	_finish("ui_army", ["expansion", "guerres"])
@@ -178,13 +179,8 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_expect(report.get("winner") == "attacker", "La troupe remporte la bataille en temps réel")
 	_expect(report.get("forces", {}).get("attacker", {}).get("wounded") == 1, "Un éclaireur blessé revient de l’expédition")
 	_expect(_find_label(game, "Vainqueur : votre armée") != null
-		and _find_label(game, "1 blessé de votre armée est rentré.") != null,
-		"Le bilan nomme le vainqueur et indique combien de blessés sont rentrés")
-	for role: String in ["attacker", "defender"]:
-		var losses: Dictionary = report.get("forces", {}).get(role, {})
-		var camp: String = "Votre armée" if role == "attacker" else Strategy.ENCOUNTERS["foret"]["enemy"]
-		_expect(_find_label(game, "%s · %s morts · %s blessés" % [camp, losses.get("dead"), losses.get("wounded")]) != null,
-			"Le bilan indique les pertes de " + camp)
+		and _find_label(game, "Le blessé a rejoint la population.") != null,
+		"Le bilan nomme le vainqueur et explique le retour du blessé")
 	_expect(_find_label(game, "Butin livré · 7 cristaux · 24 herbes") != null
 		or _find_label(game, "Butin livré · 24 herbes · 7 cristaux") != null, "Le bilan indique le butin livré")
 	await _capture(screenshot_dir, "mobile-bilan-bataille")
@@ -435,11 +431,65 @@ func _verify_expedition_requirements(screenshot_dir: String) -> void:
 	game.world.strategy_data["heroes"]["flamme"] = true
 	game.world.strategy_data["selected_hero"] = "flamme"
 	game.world.strategy_data["units"]["eclaireur"] = 12
-	for index in World.EXPEDITION_CREDIT_LIMIT:
+	game.world.reserve_expedition_reward()
+	game.render(true)
+	var amounts := game.world.expedition_loot("foret") as Dictionary
+	var loot := "%s et %s" % [Format.resource_amount("herbes", amounts["herbes"]),
+		Format.resource_amount("cristaux", amounts["cristaux"])]
+	_expect(_find_label(game, "Départ · " + Format.cost(game.world.expedition_cost("foret"))) != null
+		and _find_label(game, "Butin si vous gagnez · %s. Crédits de butin : 7/8. Un crédit est réservé au départ et rendu si vous ne gagnez pas." % loot) != null,
+		"Le départ indique son prix, le butin calculé et les crédits réels")
+	for index in World.EXPEDITION_CREDIT_LIMIT - 1:
 		game.world.reserve_expedition_reward()
 	game.render(true)
-	var notice := Format.expedition_reward_notice(game.world.expedition_reward_wait())
+	var notice := "Départ sans butin. Votre prochain crédit arrive dans %s." % Format.duration(game.world.expedition_reward_wait())
 	launch = _find_button(game, "Engager le combat")
-	_expect(_find_label(game, "Butin · " + notice) != null and launch != null and not launch.disabled,
+	_expect(_find_label(game, notice) != null and launch != null and not launch.disabled,
 		"Le délai de recharge est visible avant un départ qui reste accessible")
+	game.world.now += World.EXPEDITION_RECHARGE
+	game.shell.refresh_live()
+	_expect(_find_label(game, "Butin si vous gagnez · %s. Crédits de butin : 1/8. Un crédit est réservé au départ et rendu si vous ne gagnez pas." % loot) != null,
+		"La réserve de butin se met à jour sur la fiche ouverte")
+	game.free()
+
+
+func _verify_defeat_and_archived_result() -> void:
+	var game = Game.instantiate()
+	game.save_folder = _test_folder
+	root.add_child(game)
+	game.set_process(false)
+	game.world.population = game.world.housing_capacity()
+	game.world.strategy_data["heroes"]["flamme"] = true
+	Strategy.select_hero(game.world, "flamme")
+	game.world.strategy_data["units"]["garde"] = 1
+	_expect(Strategy.start_battle(game.world, "foret", {"garde": 1}).get("ok", false),
+		"Une joueuse hors du guide peut toujours tenter les Lanternes avec un garde")
+	Actions.advance(game.world, game.world.now + 600)
+	var finished_at := int(Strategy.battle(game.world).get("finished_at", 0))
+	_expect(game.world._expedition_credits()["count"] == World.EXPEDITION_CREDIT_LIMIT,
+		"Une défaite rend le crédit réservé au départ")
+	game.expedition.visit_lanterns()
+	_expect(_find_label(game, "0 combattant apte · 1 blessé · 0 mort.") != null
+		and _find_label(game, "1 blessé en convalescence. Il rejoindra la population quand une place et des vivres seront disponibles.") != null,
+		"Le résultat explique l’attente du blessé quand la cité est pleine")
+	_press(game.shell.options, "Voir Population")
+	_expect(game._resource_open == "population", "Le résultat mène à Population")
+	game._select_resource("population")
+	_expect(_find_label(game, "Reformez votre troupe à l’Académie pour retenter les Lanternes.") != null,
+		"La défaite explique comment préparer une nouvelle tentative")
+	_press(game.shell.options, "Former des gardes")
+	_expect(game.city.selected_site == "academie" and game.city.academy_mode == "unités" and Strategy.battle(game.world).is_empty(),
+		"Le raccourci de défaite clôture le résultat et ouvre les Unités")
+	var restored := World.new(game.world.now)
+	_expect(restored.restore(game.world.snapshot())
+		and Strategy.last_battle_result(restored, "foret", finished_at).get("wounded_return") == {"admitted": 0, "waiting": 1},
+		"Le résultat des Lanternes conserve le sort des blessés après clôture et restauration")
+	_expect(finished_at > 0 and not game.battle.open_last_result("foret", finished_at - 1),
+		"Un autre combat aux Lanternes ne prend pas la place de celui demandé")
+	_expect(game.battle.open_last_result("foret", finished_at)
+		and _find_label(game, "0 combattant apte · 1 blessé · 0 mort.") != null,
+		"Le résultat archivé ouvre la fiche de la bataille clôturée")
+	_press(game.shell.options, "Revenir aux expéditions")
+	_expect(_find_button(game.shell.options, "Engager le combat") != null,
+		"Quitter le résultat archivé rouvre la préparation")
 	game.free()
