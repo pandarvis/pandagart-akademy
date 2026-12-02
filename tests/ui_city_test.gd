@@ -30,6 +30,7 @@ func _run() -> void:
 		await _finish("parcelles et fiches de bâtiment", ["fondation", "fiches-430", "fiches-390"])
 		return
 	await _verify_city_levels(_test_folder.path_join("niveaux"), screenshot_dir)
+	await _verify_age_passage(_test_folder.path_join("passage-age"))
 	await _verify_compact_hud(_test_folder.path_join("bandeau"))
 	await _verify_city(screenshot_dir)
 	await _verify_absence_return(_test_folder.path_join("absence-courte"), screenshot_dir, 120)
@@ -42,7 +43,7 @@ func _run() -> void:
 	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_refused_order(_test_folder.path_join("refus"))
 	await _verify_edge_to_edge(screenshot_dir)
-	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "niveaux", "niveaux-ancienne", "bandeau", "plan-complet", "refus", "conseil", "touchers",
+	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "niveaux", "niveaux-ancienne", "passage-age", "bandeau", "plan-complet", "refus", "conseil", "touchers",
 		"absence-courte", "absence-longue", "absence-trois-heures"])
 
 
@@ -170,6 +171,72 @@ func _verify_city_levels(folder: String, screenshot_dir: String) -> void:
 	stage.focus_site("belvedere")
 	_expect(_framed_on(stage, "belvedere"), "La caméra peut rejoindre l’ancien lot")
 	await _capture(screenshot_dir, "ville-ancienne-partie")
+	game.free()
+	root.size = previous_size
+	root.content_scale_size = previous_canvas
+
+
+## Âges de la ville : une sauvegarde se rouvre à l’âge de son Académie, sans passage d’âge. Quand
+## l’Académie monte en jeu, la caméra recule, le décor bascule par vagues depuis l’Académie, puis la
+## caméra revient ; en mouvement réduit, un simple fondu et une caméra immobile.
+func _verify_age_passage(folder: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(430, 932)
+	root.content_scale_size = Vector2i(430, 932)
+	var saved := CityFixture.established(int(Time.get_unix_time_from_system()))
+	saved.levels["academie"] = 3
+	_expect(Store.new(folder).save(saved), "Une cité de rang III s’enregistre")
+	var game := Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	var stage = game.city.stage
+	var loaded_without_passage: bool = stage.city_age() == 3 and not stage.age_transition_active()
+	for i in 3:
+		await process_frame
+		loaded_without_passage = loaded_without_passage and not stage.age_transition_active()
+	_expect(loaded_without_passage and stage.find_child("QuartiersSuivants", true, false) == null,
+		"Au chargement, la cité se pose à l’âge de son Académie sans passage d’âge")
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+	stage.set_camera_view(Vector3(1.0, 0, 6.0), 30.0)
+	var zoom: float = stage.camera.size
+	game.world.levels["academie"] = 4
+	game.render(true)
+	_expect(stage.age_transition_active() and stage.find_child("QuartiersSuivants", true, false) != null,
+		"Quand l’Académie monte en jeu, le passage d’âge commence")
+	var widest := zoom
+	var waves := 0
+	var started := Time.get_ticks_msec()
+	while stage.age_transition_active() and Time.get_ticks_msec() - started < 8000:
+		await process_frame
+		widest = maxf(widest, stage.camera.size)
+		if stage.age_transition_active():
+			waves = maxi(waves, (stage._shift["swapped"] as Dictionary).size())
+	var quarters: Array = stage._field.get_children().filter(func(node: Node) -> bool:
+		return String(node.name).begins_with("Quartiers"))
+	_expect(not stage.age_transition_active() and stage.city_age() == 4 and quarters.size() == 1
+		and quarters[0].name == "Quartiers", "Le passage d’âge se termine sur le décor du nouvel âge")
+	_expect(widest > zoom * 1.15 and is_equal_approx(stage.camera.size, zoom),
+		"La caméra recule pendant le passage puis revient (%.1f → %.1f → %.1f)" % [zoom, widest, stage.camera.size])
+	_expect(waves > 1 and int(stage._streets.street.get_shader_parameter("age")) == 4
+		and float(stage._streets.street.get_shader_parameter("wave_radius")) > 1000.0,
+		"Le décor bascule par vagues et la chaussée finit à l’âge IV")
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return true)
+	zoom = stage.camera.size
+	game.world.levels["academie"] = 5
+	game.render(true)
+	var veiled := false
+	var steady := true
+	started = Time.get_ticks_msec()
+	while stage.age_transition_active() and Time.get_ticks_msec() - started < 8000:
+		await process_frame
+		veiled = veiled or stage.find_child("VoilePassage", false, false) != null
+		steady = steady and is_equal_approx(stage.camera.size, zoom)
+	_expect(veiled and steady and not stage.age_transition_active() and stage.city_age() == 5,
+		"Mouvement réduit : un simple fondu, la caméra ne bouge pas")
+	Ui.Motion.set_reduce_motion_reader()
 	game.free()
 	root.size = previous_size
 	root.content_scale_size = previous_canvas

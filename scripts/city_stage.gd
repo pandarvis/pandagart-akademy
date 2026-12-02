@@ -18,6 +18,18 @@ const Streets = preload("res://scripts/city_streets.gd")
 const Quarters = preload("res://scripts/city_quarters.gd")
 const Kit = preload("res://scripts/city_kit.gd")
 const Trades = preload("res://scripts/city_trades.gd")
+const Ages = preload("res://scripts/city_ages.gd")
+## Passage d’âge (≈ 2 s) : la caméra recule, l’onde part de l’Académie, puis la caméra revient.
+const AGE_SHIFT := 2.1
+const WAVE_START := 0.3
+const WAVE_SPAN := 1.25
+const RECOIL_IN := 0.55
+const RECOIL_OUT := 1.6
+const RECOIL := 1.32
+## Construction du nouveau décor en tâche de fond : budget par image (microsecondes).
+const BUILD_BUDGET := 6000
+## Clairière des chaumières du hameau (niveaux I et II).
+const HAMLET_CLEARING := Rect2(-6.0, 2.0, 12.0, 10.0)
 ## Source chaude du perron et lanterne d’angle du parvis (seules lampes de la cité ; les vitrages luisent).
 const PERRON_LIGHT := Vector3(0.12, 1.15, -1.70)
 const LANTERN_LIGHT := Vector3(2.99, 0.80, 1.79)
@@ -70,10 +82,14 @@ var _trades: Trades
 var _academy_trades: Trades
 ## Rues, seuils et maçonnerie du réseau ouvert ; reconstruits quand le tracé ouvert change.
 var _network: Node3D
-## Façades de décor des quartiers ouverts ; reconstruites quand le rang de l’Académie change.
+## Façades de décor des quartiers ouverts, par case de cuisson ; reconstruites quand le rang de
+## l’Académie change (le rang fixe aussi l’âge de la ville, city_ages.gd).
 var _district: Node3D
 var _network_key := ""
+var _district_key := ""
 var _district_level := 0
+## Passage d’âge en cours (vide sinon) : cases à construire, cases basculées, onde, caméra.
+var _shift := {}
 ## Tronçons de rue ouverts et lots qui ont fait ouvrir une desserte ponctuelle.
 var open_streets: Array[String] = []
 var _street_stalls: Node3D
@@ -334,6 +350,9 @@ func fog_clearings() -> PackedVector4Array:
 		var rank := int(zone[0])
 		if rank <= level:
 			clearings.append(_clearing(zone[1], 1.0 if rank == 1 else _rank_reveal(rank)))
+	if level <= 2:
+		# Les chaumières du hameau, autour des parcelles de fondation (décor seulement).
+		clearings.append(_clearing(HAMLET_CLEARING, 1.0))
 	var beyond := {}
 	for id in _visible_clearings:
 		if int(lot_requirements.get(id, Layout.SITES[id]["rank"])) > level:
@@ -412,17 +431,237 @@ func _sync_network() -> void:
 	Streets.bake_sectors(paving)
 	# Bordures, seuils, réverbères et mobilier : cuits au kit partagé (une surface par matériau et par secteur).
 	_kit.bake_sectors(masonry)
-	if level == _district_level:
+	var district_key := "%d|%s" % [level, ",".join(Layout.spur_streets(level, doors))]
+	if district_key == _district_key:
 		return
+	var previous := _district_level
+	_district_key = district_key
 	_district_level = level
+	complete_age_transition()
+	# Le passage d’âge ne se joue qu’en jeu, quand l’Académie monte d’un rang sous les yeux du joueur :
+	# jamais au chargement (première pose) ni quand la cité est cachée.
+	if previous > 0 and level > previous and is_inside_tree() and is_visible_in_tree():
+		_begin_age_shift(previous, level)
+		return
+	_streets.set_ground(level)
 	if _district != null:
 		_field.remove_child(_district)
 		_district.queue_free()
 	_district = Node3D.new()
 	_district.name = "Quartiers"
 	_field.add_child(_district)
-	_quarters.populate(_district, level)
-	_kit.bake_sectors(_district)
+	var cells := _district_cells(level)
+	for cell: Vector2i in cells:
+		_bake_cell(_district, cell, cells[cell])
+
+
+## Âge affiché de la ville (1 hameau … 5 cité).
+func city_age() -> int:
+	return Ages.age_of(_district_level)
+
+
+func age_transition_active() -> bool:
+	return not _shift.is_empty()
+
+
+## Pièces du décor du niveau, rangées par case de cuisson (case de leur ancre) : {case: [Callable]}.
+func _district_cells(level: int) -> Dictionary:
+	_quarters.select(level, open_streets)
+	var cells := {}
+	for item: Dictionary in _quarters.items():
+		var at: Vector2 = item["at"]
+		var cell := Vector2i(floori(at.x / Kit.SECTOR_SIZE), floori(at.y / Kit.SECTOR_SIZE))
+		if not cells.has(cell):
+			cells[cell] = []
+		cells[cell].append(item["build"])
+	return cells
+
+
+## Pose et cuit une case : une maison, une cour ou un pan d’enceinte reste entier dans sa case, si
+## bien que la case bascule d’un bloc pendant le passage d’âge. Une instance opaque et une de vitrages.
+func _bake_cell(district: Node3D, cell: Vector2i, builders: Array) -> Node3D:
+	var group := Node3D.new()
+	group.name = "Secteur_%d_%d" % [cell.x, cell.y]
+	district.add_child(group)
+	for build: Callable in builders:
+		build.call(group)
+	_kit.bake(group)
+	return group
+
+
+static func _cell_reach(cell: Vector2i) -> float:
+	var center := (Vector2(cell) + Vector2(0.5, 0.5)) * Kit.SECTOR_SIZE
+	return center.distance_to(Vector2(Layout.ACADEMY.x, Layout.ACADEMY.z))
+
+
+## Ouvre le passage d’âge : le nouveau décor se construit par cases, hors du chemin de synchronisation,
+## pendant que la caméra recule ; puis chaque case bascule quand l’onde partie de l’Académie l’atteint.
+## Mouvement réduit : pas de caméra ni d’onde, un simple fondu quand tout est prêt.
+func _begin_age_shift(from: int, to: int) -> void:
+	var cells := _district_cells(to)
+	var order: Array = cells.keys()
+	order.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return _cell_reach(a) < _cell_reach(b))
+	var reach := 1.0
+	var old_groups := {}
+	for group: Node in _district.get_children():
+		old_groups[String(group.name)] = group
+		var parts := String(group.name).split("_")
+		if parts.size() == 3:
+			reach = maxf(reach, _cell_reach(Vector2i(int(parts[1]), int(parts[2]))))
+	for cell: Vector2i in order:
+		reach = maxf(reach, _cell_reach(cell))
+	var next_district := Node3D.new()
+	next_district.name = "QuartiersSuivants"
+	_field.add_child(next_district)
+	var moving := Ui.Motion.has_movement()
+	_shift = {"from": Ages.age_of(from), "to": Ages.age_of(to), "time": 0.0, "cells": cells, "order": order,
+		"built": {}, "swapped": {}, "old_groups": old_groups, "reach": reach + Kit.SECTOR_SIZE,
+		"next": next_district, "moving": moving, "camera": moving, "zoom": camera.size, "fading": false, "tweens": []}
+	if moving:
+		_streets.set_ground(to, from, 0.0)
+	else:
+		_streets.set_ground(from)
+
+
+func _build_shift_cell(cell: Vector2i) -> void:
+	var group := _bake_cell(_shift["next"], cell, _shift["cells"][cell])
+	group.visible = false
+	_shift["built"][cell] = group
+
+
+## Bascule une case : l’ancienne s’affaisse et disparaît, la nouvelle sort de terre.
+func _swap_cell(cell: Vector2i, animate: bool) -> void:
+	if not _shift["built"].has(cell):
+		_build_shift_cell(cell)
+	_shift["swapped"][cell] = true
+	var name := "Secteur_%d_%d" % [cell.x, cell.y]
+	var old_groups: Dictionary = _shift["old_groups"]
+	var group: Node3D = _shift["built"][cell]
+	group.visible = true
+	var replaced := old_groups.has(name)
+	if replaced:
+		var old: Node3D = old_groups[name]
+		old_groups.erase(name)
+		if animate:
+			var sink := old.create_tween()
+			sink.tween_property(old, "scale:y", 0.03, 0.2).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+			sink.tween_callback(old.hide)
+		else:
+			old.hide()
+	if animate:
+		group.scale.y = 0.03
+		var rise := group.create_tween()
+		rise.tween_property(group, "scale:y", 1.0, 0.38).set_delay(0.08 if replaced else 0.0) \
+			.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		_shift["tweens"].append(rise)
+
+
+func _advance_age_shift(delta: float) -> void:
+	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
+		complete_age_transition()
+		return
+	_shift["time"] = float(_shift["time"]) + delta
+	var time: float = _shift["time"]
+	var built: Dictionary = _shift["built"]
+	var order: Array = _shift["order"]
+	var started := Time.get_ticks_usec()
+	for cell: Vector2i in order:
+		if built.has(cell):
+			continue
+		if Time.get_ticks_usec() - started > BUILD_BUDGET:
+			break
+		_build_shift_cell(cell)
+	if not _shift["moving"]:
+		if built.size() == order.size() and not _shift["fading"]:
+			_fade_age_shift()
+		return
+	var wave := clampf((time - WAVE_START) / WAVE_SPAN, 0.0, 1.0) * float(_shift["reach"])
+	_streets.set_ground(_shift["to"], _shift["from"], wave)
+	for cell: Vector2i in order:
+		if not _shift["swapped"].has(cell) and _cell_reach(cell) <= wave:
+			_swap_cell(cell, true)
+	# Cases de l’ancien décor sans successeur (aucune aujourd’hui : la cité ne fait que grandir).
+	for name: String in (_shift["old_groups"] as Dictionary).keys():
+		var parts := name.split("_")
+		if parts.size() == 3 and _cell_reach(Vector2i(int(parts[1]), int(parts[2]))) <= wave:
+			(_shift["old_groups"][name] as Node3D).hide()
+			_shift["old_groups"].erase(name)
+	if _shift["camera"]:
+		var zoom: float = _shift["zoom"]
+		var away := minf(zoom * RECOIL, max_zoom())
+		var amount := 0.0
+		if time < RECOIL_IN:
+			amount = Tween.interpolate_value(0.0, 1.0, time, RECOIL_IN, Tween.TRANS_CUBIC, Tween.EASE_OUT)
+		elif time < RECOIL_OUT:
+			amount = 1.0
+		else:
+			amount = Tween.interpolate_value(1.0, -1.0, minf(time - RECOIL_OUT, AGE_SHIFT - RECOIL_OUT),
+				AGE_SHIFT - RECOIL_OUT, Tween.TRANS_CUBIC, Tween.EASE_IN_OUT)
+		camera.size = lerpf(zoom, away, amount)
+		_place_camera()
+	if time >= AGE_SHIFT and _shift["swapped"].size() == order.size():
+		_finish_age_shift()
+
+
+## Mouvement réduit : un voile bref couvre la bascule de tout le décor, puis se lève.
+func _fade_age_shift() -> void:
+	_shift["fading"] = true
+	var veil := ColorRect.new()
+	veil.name = "VoilePassage"
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.color = Color("#1b2236")
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	veil.modulate.a = 0.0
+	add_child(veil)
+	move_child(veil, 2)
+	_shift["veil"] = veil
+	var fade := veil.create_tween()
+	fade.tween_property(veil, "modulate:a", 0.6, 0.16)
+	fade.tween_callback(func() -> void:
+		if _shift.get("veil") != veil:
+			return
+		for cell: Vector2i in _shift["order"]:
+			_swap_cell(cell, false)
+		_streets.set_ground(_shift["to"]))
+	fade.tween_property(veil, "modulate:a", 0.0, 0.32)
+	fade.tween_callback(func() -> void:
+		if _shift.get("veil") == veil:
+			_finish_age_shift())
+
+
+## Termine sur-le-champ un passage d’âge en cours (nouveau rang, cité cachée, capture).
+func complete_age_transition() -> void:
+	if _shift.is_empty():
+		return
+	for cell: Vector2i in _shift["order"]:
+		if not _shift["swapped"].has(cell):
+			_swap_cell(cell, false)
+	_finish_age_shift()
+
+
+func _finish_age_shift() -> void:
+	for rise: Tween in _shift["tweens"]:
+		if rise.is_valid():
+			rise.kill()
+	var next_district: Node3D = _shift["next"]
+	for group: Node in next_district.get_children():
+		var cell := group as Node3D
+		cell.visible = true
+		cell.scale = Vector3.ONE
+	if _district != null:
+		_field.remove_child(_district)
+		_district.queue_free()
+	_district = next_district
+	_district.name = "Quartiers"
+	_streets.set_ground(_shift["to"])
+	if _shift["camera"]:
+		camera.size = clampf(float(_shift["zoom"]), MIN_ZOOM, max_zoom())
+		_place_camera()
+	if _shift.has("veil"):
+		var veil: ColorRect = _shift["veil"]
+		if is_instance_valid(veil):
+			veil.queue_free()
+	_shift = {}
 
 
 func _light_scene() -> void:
@@ -489,10 +728,17 @@ func camera_offset() -> Vector3:
 
 
 func set_camera_view(center: Vector3, zoom: float) -> void:
+	_release_shift_camera()
 	_offset = center
 	_limit_pan()
 	camera.size = clampf(zoom, MIN_ZOOM, max_zoom())
 	_place_camera()
+
+
+## Le joueur (ou l’écran) reprend la caméra : le passage d’âge cesse de la piloter.
+func _release_shift_camera() -> void:
+	if not _shift.is_empty():
+		_shift["camera"] = false
 
 
 func focus_site(id: String) -> void:
@@ -676,6 +922,8 @@ func _add_walker(index: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if not _shift.is_empty():
+		_advance_age_shift(delta)
 	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
 		return
 	_time += delta
@@ -818,6 +1066,7 @@ func _track_drag(event: InputEventScreenDrag) -> void:
 
 
 func _zoom_at(wanted: float, midpoint: Vector2) -> void:
+	_release_shift_camera()
 	var anchor := _ground_point(midpoint)
 	camera.size = clampf(wanted, MIN_ZOOM, max_zoom())
 	_offset += anchor - _ground_point(midpoint)
@@ -844,6 +1093,7 @@ func _pan(at: Vector2, movement: Vector2) -> void:
 		_dragging = true
 	if not _dragging:
 		return
+	_release_shift_camera()
 	# Le point de sol sous le doigt reste sous le doigt.
 	var shift := _ground_point(at - movement) - _ground_point(at)
 	_offset += Vector3(shift.x, 0, shift.z)
