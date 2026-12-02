@@ -1,0 +1,253 @@
+extends RefCounted
+## Construit un bilan à partir d’instantanés et d’événements, sans lire l’horloge ni modifier le monde.
+
+const Format = preload("res://scripts/ui_format.gd")
+const MIN_ABSENCE_SECONDS := 15 * 60
+const PREVIEW_LIMIT := 8
+const LOW_FOOD_SECONDS := 3 * 3600
+const SECTIONS := {
+	"menaces": "Menaces et pénuries",
+	"combats": "Combats et expéditions",
+	"objectifs": "Objectifs du jour",
+	"chantiers": "Chantiers terminés",
+	"recherches": "Recherches terminées",
+	"formations": "Formations terminées",
+	"caravanes": "Caravanes",
+	"alliee": "Votre alliée",
+	"ressources": "Variation des réserves",
+	"territoire": "Territoires",
+}
+
+
+static func build(before: Dictionary, after: Dictionary, elapsed: int, finished: Array = []) -> Dictionary:
+	if elapsed <= MIN_ABSENCE_SECONDS or not before.has("now") or int(after.get("now", -1)) < int(before["now"]):
+		return {}
+	var groups := {}
+	_add_threats(groups, after)
+	var events := _new_events(before, after, finished)
+	for event: Dictionary in events:
+		_add_event(groups, before, after, event)
+	_add_valley_routes(groups, before, after, events)
+	for objective: Dictionary in after.get("objectives", []):
+		_add(groups, "objectifs", objective["title"], objective.get("detail", ""), objective["action"])
+	var stocks := _add_stock_changes(groups, before.get("resources", {}), after.get("resources", {}))
+	var sections: Array[Dictionary] = []
+	var recommendation := _action("cité", "Reprendre la cité")
+	for id: String in SECTIONS:
+		if not groups.has(id):
+			continue
+		if sections.is_empty():
+			recommendation = groups[id][0]["action"]
+		sections.append({"id": id, "title": SECTIONS[id], "rows": groups[id]})
+	return {"seconds": elapsed, "simulated_seconds": int(after["now"]) - int(before["now"]),
+		"sections": sections, "recommendation": recommendation, "gains": stocks["gains"], "losses": stocks["losses"]}
+
+
+static func _new_events(before: Dictionary, after: Dictionary, finished: Array) -> Array[Dictionary]:
+	var old: Array = before.get("chronicle", []).duplicate()
+	var unmerged := finished.duplicate()
+	var events: Array[Dictionary] = []
+	for event: Dictionary in finished:
+		if _in_interval(event, before, after):
+			events.append(event)
+	for event: Dictionary in after.get("chronicle", []):
+		if old.has(event):
+			old.erase(event)
+		elif unmerged.has(event):
+			unmerged.erase(event)
+		elif _in_interval(event, before, after):
+			events.append(event)
+	return events
+
+
+static func _in_interval(event: Dictionary, before: Dictionary, after: Dictionary) -> bool:
+	var at := int(event.get("at", -1))
+	return at >= int(before["now"]) and at <= int(after["now"])
+
+
+static func _add_threats(groups: Dictionary, after: Dictionary) -> void:
+	var seat: String = after.get("seat", "1")
+	var places: Dictionary = after.get("places", {})
+	var wars: Dictionary = after.get("wars", {})
+	for status in ["besieging", "marching"]:
+		for id: String in wars:
+			var war: Dictionary = wars[id]
+			if war.get("defender") != seat or war.get("status") != status:
+				continue
+			_add(groups, "menaces", "Siège en cours" if status == "besieging" else "Une armée ennemie approche",
+				places.get(war["target"], war["target"]), _action("campaign", "Voir le siège" if status == "besieging" else "Voir la marche", id))
+	var stock: Dictionary = after.get("resources", {})
+	if stock.get("vivres", 1) <= 0.000001 and after.get("food_balance", 0) < 0:
+		_add(groups, "menaces", "Pénurie à la capitale", "Les réserves de vivres sont épuisées.",
+			_action("population", "Gérer les vivres"))
+	for id: String in after.get("cities", {}):
+		var city: Dictionary = after["cities"][id]
+		if id == after.get("capital") or city.get("seat") != seat:
+			continue
+		var reserve := int(city.get("reserve_seconds", -1))
+		if reserve < 0 or reserve > LOW_FOOD_SECONDS:
+			continue
+		var title := "Pénurie à " + String(city["name"]) if reserve == 0 else String(city["name"]) + " manque de vivres"
+		var detail := "Les réserves sont épuisées." if reserve == 0 else "Réserves pour encore %s." % Format.duration(reserve)
+		_add(groups, "menaces", title, detail, _action("bourg", "Voir le bourg", id))
+
+
+static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary, event: Dictionary) -> void:
+	var title: String = event["title"]
+	var detail: String = event["detail"]
+	var category: String = event["category"]
+	match category:
+		"cité":
+			_add(groups, "chantiers", title, detail, _action("construction", "Relancer un chantier", before.get("construction_site", "")))
+		"recherche":
+			_add(groups, "recherches", title, detail, _action("research", "Voir les recherches"))
+		"académie":
+			_add(groups, "formations", title, detail, _action("training", "Voir les formations",
+				"unités" if title.begins_with("Une troupe") else "héros" if not title.begins_with("Un mage") else ""))
+		"combat":
+			_add(groups, "combats", title, detail, _action("battle", "Voir le combat", after.get("battle_site", "")))
+		"expédition":
+			_add(groups, "combats", title, detail, _action("expéditions", "Voir les expéditions"))
+		"commerce":
+			_add_caravan(groups, after, title, detail)
+		"guerre":
+			_add_war_event(groups, after, title, detail, _place_id(after, detail))
+		"territoire":
+			var subject := title.get_slice(" · ", 1)
+			var city_id := _city_id(after, subject)
+			if title.begins_with("Pénurie · "):
+				var city: Dictionary = after.get("cities", {}).get(city_id, {})
+				if (not city.is_empty() and city.get("reserve_seconds", -1) == 0
+						and city.get("seat") == after.get("seat")):
+					return
+				_add(groups, "menaces", title, detail, _action("bourg", "Voir le bourg", city_id))
+			elif title.begins_with("Caravane arrivée · "):
+				_add(groups, "caravanes", title, detail, _action("bourg", "Voir le bourg ravitaillé", city_id))
+			elif title.begins_with("Recherche achevée"):
+				_add(groups, "recherches", title, detail, _action("survey", "Voir la cartographie"))
+			elif (title.begins_with("Construction · ") or title.begins_with("Amélioration · ")
+					or title.begins_with("Réparation · ") or title.begins_with("Bourg fondé · ")):
+				var target := _place_id(after, subject)
+				if target.is_empty():
+					target = before.get("territory_work", {}).get(subject, "")
+				_add(groups, "chantiers", title, detail, _action("tile", "Voir le chantier", target if city_id.is_empty() else city_id))
+			elif title.begins_with("Rattachement · ") or title.begins_with("Reprise · "):
+				_add(groups, "territoire", title, detail, _action("tile", "Voir sur la carte", _place_id(after, subject)))
+			elif title.begins_with("Raid repoussé") or title.begins_with("Exploitation "):
+				_add(groups, "combats", title, detail, _action("tile", "Voir sur la carte", _place_id(after, subject)))
+
+
+static func _add_war_event(groups: Dictionary, after: Dictionary, title: String, detail: String, place: String) -> void:
+	var wars: Dictionary = after.get("wars", {})
+	var id := ""
+	for key: String in wars:
+		var war: Dictionary = wars[key]
+		if place == war.get("target"):
+			id = key
+			if war.get("status") != "finished":
+				break
+	var seat: String = after.get("seat", "1")
+	var campaign: Dictionary = wars.get(id, {})
+	if title == "Invitation à une expédition commune":
+		if after.get("valley", false) and campaign.get("invited") == seat and campaign.get("lead") != seat:
+			_add(groups, "alliee", "Votre alliée a proposé une expédition", detail, _action("campaign", "Voir l’invitation", id))
+		return
+	if title == "Renforts arrivés" and after.get("valley", false):
+		for trip: Dictionary in campaign.get("reinforcements", []):
+			if trip.get("seat") != seat and trip.get("status") == "joined":
+				_add(groups, "alliee", "Renforts de votre alliée", detail, _action("campaign", "Voir la campagne", id))
+				return
+	if (campaign.get("status") in ["marching", "besieging"] and campaign.get("defender") == seat
+			and title in ["Départ d’une armée bot", "Début du siège"]):
+		return
+	_add(groups, "combats", title, detail, _action("campaign", "Voir la campagne", id))
+
+
+static func _add_caravan(groups: Dictionary, after: Dictionary, title: String, detail: String) -> void:
+	if title.begins_with("Caravane arrivée · "):
+		var destination := _city_id(after, title.get_slice(" · ", 1))
+		var recipient: Dictionary = after.get("cities", {}).get(destination, {})
+		if after.get("valley", false) and recipient.get("seat") == after.get("seat"):
+			title = "Aide reçue · " + title
+		_add(groups, "caravanes", title, detail, _action("caravan", "Ouvrir la caravane", destination))
+	elif title.begins_with("Retour de "):
+		_add(groups, "caravanes", title, detail, _action("market", "Ouvrir le marché"))
+
+
+static func _add_valley_routes(groups: Dictionary, before: Dictionary, after: Dictionary, events: Array) -> void:
+	if not after.get("valley", false):
+		return
+	var previous := {}
+	for route: Dictionary in before.get("caravans", []):
+		previous[route["request_id"]] = route
+	for route: Dictionary in after.get("caravans", []):
+		if previous.erase(route["request_id"]):
+			continue
+		if (str(int(route["to_seat"])) != after.get("seat")
+				or int(route["started_at"]) < int(before["now"])):
+			continue
+		var destination: String = route["destination"]
+		var city: Dictionary = after.get("cities", {}).get(destination, {})
+		_add(groups, "alliee", "Votre alliée a envoyé une caravane", city.get("name", destination),
+			_action("caravan", "Ouvrir la caravane", destination))
+	# Une route disparaît de la liste à la livraison. Le journal peut avoir
+	# déjà défilé si l’alliée a continué à jouer pendant l’absence.
+	var arrivals := {}
+	for event: Dictionary in events:
+		if event["category"] == "commerce" and String(event["title"]).begins_with("Caravane arrivée · "):
+			var key := "%s|%s" % [int(event["at"]), event["title"]]
+			arrivals[key] = int(arrivals.get(key, 0)) + 1
+	var cities: Dictionary = after.get("cities", {})
+	for route: Dictionary in previous.values():
+		var due := int(route["due_at"])
+		if due < int(before["now"]) or due > int(after["now"]) or not cities.has(route["destination"]):
+			continue
+		var title := "Caravane arrivée · " + String(cities[route["destination"]]["name"])
+		var key := "%s|%s" % [due, title]
+		if arrivals.get(key, 0) > 0:
+			arrivals[key] -= 1
+			continue
+		var origin: String = cities.get(route["origin"], {}).get("name", route["origin"])
+		_add_caravan(groups, after, title, "Livraison depuis %s · %s." % [origin, Format.cost(route["cargo"])])
+
+
+static func _add_stock_changes(groups: Dictionary, before: Dictionary, after: Dictionary) -> Dictionary:
+	var gains := {}
+	var losses := {}
+	for id: String in after:
+		if not before.has(id):
+			continue
+		var difference := floori(float(after[id]) + 0.000001) - floori(float(before[id]) + 0.000001)
+		if difference > 0:
+			gains[id] = difference
+		elif difference < 0:
+			losses[id] = -difference
+	if not losses.is_empty():
+		_add(groups, "ressources", "Ressources perdues", Format.cost(losses), _action("stock", "Voir les réserves", losses.keys()[0]))
+	if not gains.is_empty():
+		_add(groups, "ressources", "Ressources gagnées", Format.cost(gains), _action("stock", "Voir les réserves", gains.keys()[0]))
+	return {"gains": gains, "losses": losses}
+
+
+static func _city_id(snapshot: Dictionary, place: String) -> String:
+	var cities: Dictionary = snapshot.get("cities", {})
+	for id: String in cities:
+		if cities[id]["name"] == place:
+			return id
+	return ""
+
+
+static func _place_id(snapshot: Dictionary, place: String) -> String:
+	var places: Dictionary = snapshot.get("places", {})
+	var id: Variant = places.find_key(place)
+	return "" if id == null else id
+
+
+static func _action(route: String, label: String, target := "") -> Dictionary:
+	return {"route": route, "label": label, "target": target}
+
+
+static func _add(groups: Dictionary, section: String, title: String, detail: String, action: Dictionary) -> void:
+	if not groups.has(section):
+		groups[section] = []
+	groups[section].append({"title": title, "detail": detail, "action": action})
