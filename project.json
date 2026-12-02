@@ -5,8 +5,12 @@
   "drive": "parallel",
   "routing": [
     {
-      "scope": "Tous les tickets",
+      "scope": "Tickets graphiques",
       "provider": "codex"
+    },
+    {
+      "scope": "Tout le reste (hors graphique)",
+      "provider": "claude"
     }
   ],
   "method": null,
