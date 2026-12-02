@@ -6,6 +6,7 @@ const Store = preload("res://scripts/world_store.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Simulation = preload("res://tools/playtest/simulation.gd")
+const Robot = preload("res://tools/playtest/robot.gd")
 const START := 1_800_000_000
 
 class Solo extends "res://scripts/game.gd":
@@ -42,6 +43,7 @@ func _run() -> void:
 	_check_solo_restart()
 	_check_valley_restart()
 	_check_profiles()
+	_check_territory_preparation()
 	if failures == 0:
 		print("OK — horloge ×1000, garde-fou iPhone et règles des robots")
 	quit(failures)
@@ -154,6 +156,10 @@ func _check_profiles() -> void:
 		var city: Dictionary = journal["cities"]["1"]
 		_expect(not city["actions"].is_empty() and city["milestones"].has("academie_2"),
 			"%s progresse par des commandes légitimes." % profile)
+		_expect(city["successes"].get("goal_claim", 0) > 0 and city["successes"].get("academy_quest", 0) > 0,
+			"%s réclame un objectif du jour et joue une quête du conseil." % profile)
+		_expect(city["milestones"].get("title_0", {}).get("seconds", -1) == 0
+			and city["milestones"].has("title_1"), "%s date les titres réellement atteints." % profile)
 		if profile == "occasionnel":
 			_expect(city["visits"].size() == 9, "L’occasionnel se connecte trois fois par jour.")
 		else:
@@ -165,7 +171,8 @@ func _check_profiles() -> void:
 			_expect(sample["seconds"] > previous, "Les relevés suivent une horloge strictement croissante.")
 			previous = sample["seconds"]
 			for good: String in sample["stocks"]:
-				_expect(sample["stocks"][good] >= 0 and sample["stocks"][good] <= sample["capacity"][good] + 0.000001,
+				var limit := maxf(sample["capacity"][good], sample["reward_ceiling"].get(good, 0.0))
+				_expect(sample["stocks"][good] >= 0 and sample["stocks"][good] <= limit + 0.000001,
 					"Le relevé respecte la réserve de %s." % good)
 		_remove_files(base, ["journal.json", "resume.md"])
 	DirAccess.remove_absolute(folder)
@@ -175,6 +182,33 @@ func _remove_files(folder: String, files: Array) -> void:
 	for file: String in files:
 		DirAccess.remove_absolute(folder.path_join(file))
 	DirAccess.remove_absolute(folder)
+
+
+func _check_territory_preparation() -> void:
+	var city := World.new(START)
+	var atlas := Territory.map_state(city)
+	city.levels["academie"] = 3
+	var robot := Robot.new("24h", "1")
+	var order := robot.candidate("preparation", city, atlas, {})
+	_expect(order.get("command") == "territoire" and order.get("preparation", false),
+		"Un prolongement de chantier territorial est disponible pendant les longues études.")
+	if order.is_empty():
+		return
+	var args: Array = order["args"]
+	var result := Territory.perform(city, args)
+	_expect(result["ok"], "Le préparatif passe par le véritable ordre territorial.")
+	if not result["ok"]:
+		return
+	robot.note_success(order, city.now)
+	Territory.advance(city, START + 3600)
+	_expect(Territory.tile(city, args[1])["level"] == 2, "Le préparatif améliore une exploitation.")
+	_expect(robot.candidate("preparation", city, atlas, {}).is_empty(),
+		"Le robot espace ses préparatifs.")
+	Territory.tile(city, args[1])["level"] = 3
+	Territory.advance(city, START + 8 * 3600)
+	order = robot.candidate("preparation", city, atlas, {})
+	_expect(order.get("args", []).slice(0, 1) == ["claim"] and Territory.perform(city, order["args"])["ok"],
+		"La capitale ouvre un nouveau chantier si elle a épuisé ses améliorations.")
 
 
 func _expect(condition: bool, message: String) -> void:

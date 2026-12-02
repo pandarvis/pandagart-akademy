@@ -7,6 +7,8 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
+const Goals = preload("res://scripts/academy_goals.gd")
+const Relics = preload("res://scripts/relic_catalog.gd")
 
 const HOUR := 3600
 const DAY := 24 * HOUR
@@ -21,11 +23,14 @@ const PROFILES := {
 }
 const RESOURCES := {"vivres": "ferme", "pierre": "carriere", "bois": "scierie"}
 const ECONOMY := ["serre", "futaie", "clos", "rives", "porte", "estacade", "atelier", "coteau"]
+const TRANSFER_SITES := {"futaie": "bois", "rives": "pierre", "porte": "ecus", "atelier": "cristaux"}
 const RESEARCH_ORDER := ["economie", "militaire"]
 const AID_GOALS := {"1": {"bois": 150, "herbes": 95}, "2": {"vivres": 95, "pierre": 75}}
 const AID_RESERVES := {"bois": 55, "herbes": 40, "vivres": 35, "pierre": 30}
 const AID_REQUEST_LIFETIME := 6 * HOUR
-const CONTINUOUS_FRONTIER_PLOTS := 8
+const FRONTIER_PLOTS := 8
+const PREPARATION_INTERVAL := 8 * HOUR
+const TRADE_INTERVAL := HOUR
 
 var profile: String
 var seat: String
@@ -35,6 +40,10 @@ var _visit_index := 0
 var _hours: Array
 var _last_campaign := -DAY
 var _last_expedition := -DAY
+var _last_preparation := -DAY
+var _last_trade := -DAY
+var _claim_map_signature: Array = []
+var _claim_routes := {}
 
 
 func _init(id: String, player: String) -> void:
@@ -57,28 +66,61 @@ func schedule_next_visit() -> void:
 
 func channels() -> Array:
 	match profile:
-		"guerrier": return ["army", "construction", "territory", "research", "trade"]
-		"commercant": return ["trade", "construction", "territory", "research"]
-		"couple": return ["aid", "construction", "territory", "research", "trade"]
-		"prudent": return ["territory", "construction", "research", "trade"]
-	return ["construction", "territory", "research", "trade"]
+		"guerrier": return ["goals", "army", "construction", "territory", "research", "forge", "trade"]
+		"commercant": return ["goals", "trade", "construction", "territory", "research", "forge", "army"]
+		"couple": return ["goals", "aid", "construction", "territory", "research", "forge", "trade", "army"]
+		"prudent": return ["goals", "territory", "construction", "research", "forge", "trade", "army"]
+	return ["goals", "construction", "territory", "research", "forge", "trade", "army"]
 
 
 func candidate(channel: String, city: World, atlas: Dictionary, ally_request: Dictionary) -> Dictionary:
 	match channel:
+		"goals": return _goals(city)
 		"construction": return _construction(city)
 		"territory": return _territory(city, Territory.seat_view(atlas, seat, false))
 		"research": return _research(city)
+		"forge": return _forge(city)
 		"army": return _army(city, atlas)
 		"trade": return _trade(city)
 		"aid": return _aid(city, atlas, ally_request)
+		"preparation": return _preparation(city, Territory.seat_view(atlas, seat, false))
 	return {}
 
 
 func note_success(order: Dictionary, now: int) -> void:
+	if order.get("preparation", false):
+		_last_preparation = now
 	match order["command"]:
 		"guerre": _last_campaign = now
 		"start_battle": _last_expedition = now
+		"trade": _last_trade = now
+
+
+func _goals(city: World) -> Dictionary:
+	var saved := Goals.state(city)
+	if saved.get("attained", false) and not saved["celebrated"]:
+		return _order("academy_ceremony", [])
+	var quest := Goals.quest(city)
+	if quest.get("ready", false):
+		var order := _order("academy_quest", [quest["id"]])
+		order["reward"] = {quest["good"]: quest["amount"]}
+		return order
+	for row: Dictionary in Goals.daily_rows(city):
+		if row["ready"]:
+			var order := _order("goal_claim", [row["id"], str(int(saved["day"]))])
+			order["reward"] = {row["good"]: row["amount"]}
+			return order
+	return {}
+
+
+func _forge(city: World) -> Dictionary:
+	if city.building_level("academie") < 4:
+		return {}
+	var forged := city.forged_items()
+	for id: String in forged:
+		if Relics.ARTIFACTS.get(id, {}).get("rarity") == "legendaire":
+			return {}
+	return _priced(city, "forge", ["vitrail_des_serments"], Relics.ARTIFACTS["vitrail_des_serments"]["cost"])
 
 
 func share_needs(city: World) -> void:
@@ -98,30 +140,62 @@ func staffing_orders(city: World, atlas: Dictionary) -> Array[Dictionary]:
 	var assignments := city.worker_assignments()
 	var free := city.free_workers()
 	var orders: Array[Dictionary] = []
+	var data := Territory.seat_view(atlas, seat, false)
+	var scarce := ["givre_de_scories", "ambre_de_lisiere", "foudre_de_veine", "fer"]
+	var candidates := {}
+	for id: String in data["tiles"]:
+		var plot: Dictionary = data["tiles"][id]
+		if data["cities"][plot["city"]]["seat"] == seat and Map.deposit_assignment_blocker(plot).is_empty():
+			var good: String = Audit._deposit(id).get("resource", "")
+			if not good.is_empty() and city.resources[good] < 0.9 * city.storage_capacity(good):
+				if not candidates.has(good):
+					candidates[good] = []
+				candidates[good].append(id)
+	if free == 0:
+		return _transfer_workers(city, assignments, candidates, scarce)
+	for good: String in scarce:
+		for id: String in candidates.get(good, []):
+			var count := mini(free, city.worker_slots(id) - int(assignments.get(id, 0)))
+			if count > 0:
+				orders.append(_order("territoire", ["workers", id, str(count)]))
+				free -= count
 	for site: String in ECONOMY:
 		var count := mini(free, city.worker_slots(site) - int(assignments.get(site, 0)))
 		for index in count:
 			orders.append(_order("assign_worker", [site]))
 		free -= count
-	if free <= 0:
-		return orders
-	var data := Territory.seat_view(atlas, seat, false)
-	for id: String in data["tiles"]:
-		var plot: Dictionary = data["tiles"][id]
-		if data["cities"][plot["city"]]["seat"] != seat:
-			continue
-		var deposit := Map.deposit(id)
-		var good: String = deposit.get("resource", "")
-		if good.is_empty() or not Map.deposit_assignment_blocker(plot).is_empty():
-			continue
-		var count := mini(free, city.worker_slots(id) - int(assignments.get(id, 0)))
-		if count > 0 and city.resources[good] < 0.9 * city.storage_capacity(good):
-			orders.append(_order("territoire", ["workers", id, str(count)]))
-			free -= count
+	for good: String in ["vivres", "pierre", "bois", "cristaux", "herbes"]:
+		for id: String in candidates.get(good, []):
+			if free == 0:
+				return orders
+			var count := mini(free, city.worker_slots(id) - int(assignments.get(id, 0)))
+			if count > 0:
+				orders.append(_order("territoire", ["workers", id, str(count)]))
+				free -= count
 	return orders
 
 
+func _transfer_workers(city: World, assignments: Dictionary, sites: Dictionary, scarce: Array) -> Array[Dictionary]:
+	for good: String in scarce:
+		if city.resources[good] >= 0.5 * city.storage_capacity(good):
+			continue
+		for id: String in sites.get(good, []):
+			if city.worker_slots(id) <= int(assignments.get(id, 0)):
+				continue
+			for origin: String in assignments:
+				var output: String = Audit._deposit(origin).get("resource", "") if ":" in origin else TRANSFER_SITES.get(origin, "")
+				if output.is_empty() or output == "vivres" or output in scarce:
+					continue
+				if city.resources[output] < 0.8 * city.storage_capacity(output):
+					continue
+				var release := _order("territoire", ["workers", origin, "-1"]) if ":" in origin else _order("release_worker", [origin])
+				return [release, _order("territoire", ["workers", id, "1"])]
+	return []
+
+
 func _construction(city: World) -> Dictionary:
+	if city.jobs.has("construction"):
+		return {"blocker": "Un chantier est déjà en cours."}
 	var choices := Audit._construction_choices(city)
 	if choices.is_empty():
 		return {}
@@ -134,10 +208,6 @@ func _construction(city: World) -> Dictionary:
 		var command := "build" if choice.has("build") else "upgrade"
 		var args := [site, choice["build"]] if command == "build" else [site]
 		var order := _priced(city, command, args, choice["price"])
-		if city.jobs.has("construction"):
-			order["blocker"] = "Un chantier est déjà en cours."
-			order["missing"] = []
-			return order
 		if order["blocker"].is_empty():
 			return order
 		if preferred.is_empty():
@@ -196,7 +266,6 @@ func _territory(city: World, data: Dictionary) -> Dictionary:
 	var bourgs: Array[String] = []
 	var owned_goods := {}
 	var plots_by_city := {}
-	var founding_site := ""
 	for id: String in data["cities"]:
 		if id == capital or data["cities"][id]["seat"] != seat:
 			continue
@@ -206,6 +275,12 @@ func _territory(city: World, data: Dictionary) -> Dictionary:
 		if (not data["supplies"].has(id) and data["cities"][id]["food"] < 35
 				and city.resources["vivres"] >= Territory.SUPPLY_AMOUNT + World.GROWTH_FOOD_RESERVE):
 			return _order("territoire", ["supply", id])
+	var needs_bourgs := bourgs.size() < Goals.BOURGS_REQUIRED
+	var settlement_frontier := ""
+	if needs_bourgs and city.building_level("academie") >= 2 and not data["work"].has(capital):
+		for id: String in data["tiles"]:
+			if data["tiles"][id]["city"] == capital and "prevot" in Territory.build_options(city, id, data):
+				return _priced(city, "territoire", ["build", id, "prevot"], Territory.BUILDINGS["prevot"]["price"])
 	for id: String in data["tiles"]:
 		var plot: Dictionary = data["tiles"][id]
 		var owner: String = plot["city"]
@@ -215,36 +290,48 @@ func _territory(city: World, data: Dictionary) -> Dictionary:
 		var good: String = Audit._deposit(id).get("resource", "")
 		owned_goods[good] = true
 		var options := Territory.build_options(city, id, data)
-		if bourgs.is_empty() and "prevot" in options and owner == capital:
-			founding_site = id
-		if data["work"].has(owner) or not RESOURCES.has(good):
+		if needs_bourgs and owner == capital and city.building_level("academie") >= 2:
+			if settlement_frontier.is_empty():
+				for offset: Vector2i in Map.NEIGHBORS:
+					var cell := Map.coordinates(id) + offset
+					var neighbor := Map.key(cell)
+					if Map.terrain(cell) in Territory.BUILDINGS["prevot"]["terrains"] and Audit._open_tile(data, neighbor):
+						settlement_frontier = neighbor
+						break
+		if data["work"].has(owner):
 			continue
-		var kind: String = RESOURCES[good]
+		var kind: String = "carriere" if Tech.ESSENCES.has(good) else RESOURCES.get(good, "")
+		if kind.is_empty() or (Tech.ESSENCES.has(good) and city.resources[good] >= 0.8 * city.storage_capacity(good)):
+			continue
 		var action := "repair" if plot.get("damaged", false) else "build"
 		if action == "build" and kind not in options:
-			continue
-		if id == founding_site and action == "build":
 			continue
 		var args := [action, id, kind] if action == "build" else [action, id]
 		var project := _priced(city, "territoire", args, Territory.building_price(city, action, id, kind, data))
 		if project["blocker"].is_empty():
 			return project
-	if not founding_site.is_empty() and not data["work"].has(capital):
-		return _priced(city, "territoire", ["build", founding_site, "prevot"], Territory.BUILDINGS["prevot"]["price"])
-	var goals := ["vivres", "pierre", "bois", "fer"] + Audit.DEPOSIT_GOALS.slice(1)
+	var goals := ["vivres", "pierre", "bois", "fer"]
+	if city.building_level("academie") >= 2:
+		goals.append_array(["givre_de_scories", "ambre_de_lisiere", "foudre_de_veine"])
+	var signature := [data["tiles"].hash(), data["bot_tiles"].hash(), data["reserved_claims"].hash()]
+	if signature != _claim_map_signature:
+		_claim_map_signature = signature
+		_claim_routes.clear()
 	for owner: String in [capital] + bourgs:
 		if data["claims"].has(owner):
 			continue
 		for good: String in goals:
 			if owned_goods.has(good):
 				continue
-			var step := Audit._claim_step(data, owner, good)
+			var route := [owner, good]
+			if not _claim_routes.has(route):
+				_claim_routes[route] = Audit._claim_step(data, owner, good)
+			var step: String = _claim_routes[route]
 			if not step.is_empty() and owner in Territory.claim_sources_in(data, step):
 				return _order("territoire", ["claim", step, owner])
-		# The continuous player keeps enough ordinary plots to staff and develop.
-		# A missing deposit remains a goal beyond this footprint.
-		var needs_frontier := profile != "24h" or int(plots_by_city.get(owner, 0)) < CONTINUOUS_FRONTIER_PLOTS
-		if city.building_level("academie") >= 3 and needs_frontier:
+		if owner == capital and not settlement_frontier.is_empty() and not data["work"].has(capital):
+			return _order("territoire", ["claim", settlement_frontier, capital])
+		if city.building_level("academie") >= 3 and int(plots_by_city.get(owner, 0)) < FRONTIER_PLOTS:
 			var frontier := Audit._productive_frontier(data, owner)
 			if not frontier.is_empty():
 				return _order("territoire", ["claim", frontier, owner])
@@ -256,22 +343,65 @@ func _territory(city: World, data: Dictionary) -> Dictionary:
 	return {}
 
 
+func _preparation(city: World, data: Dictionary) -> Dictionary:
+	if city.building_level("academie") < 3 or city.now - _last_preparation < PREPARATION_INTERVAL:
+		return {}
+	# Protect developed land first, then improve existing production and watch posts.
+	for id: String in data["tiles"]:
+		var plot: Dictionary = data["tiles"][id]
+		var owner: String = plot["city"]
+		if id == owner or data["cities"][owner]["seat"] != seat or data["work"].has(owner):
+			continue
+		var action := "upgrade"
+		var kind: String = plot["building"]
+		if kind.is_empty() and "fortin" in Territory.build_options(city, id, data):
+			action = "build"
+			kind = "guet" if Territory.is_protected_in(data, id) else "fortin"
+		elif plot.get("damaged", false):
+			action = "repair"
+		elif not Territory.BUILDINGS.has(kind) or (kind in ["fortin", "guet"] and plot["level"] >= 3):
+			continue
+		if not Territory.building_blocker(city, action, id, data).is_empty():
+			continue
+		var args := [action, id, kind] if action == "build" else [action, id]
+		var order := _priced(city, "territoire", args, Territory.building_price(city, action, id, kind, data))
+		if order["blocker"].is_empty():
+			order["preparation"] = true
+			return order
+	for owner: String in data["cities"]:
+		if data["cities"][owner]["seat"] != seat or data["claims"].has(owner):
+			continue
+		var frontier := Audit._productive_frontier(data, owner)
+		if not frontier.is_empty():
+			var order := _order("territoire", ["claim", frontier, owner])
+			order["preparation"] = true
+			return order
+	return {}
+
+
 func _army(city: World, atlas: Dictionary) -> Dictionary:
+	var quest := Goals.quest(city)
+	var needs_victory: bool = quest.get("id") == "familiar" and quest["unlocked"] and not quest["ready"]
+	for row: Dictionary in Goals.daily_rows(city):
+		needs_victory = needs_victory or (row["id"] == "victory" and row["progress"] < row["target"])
+	if Strategy.battle(city).has("report"):
+		return _order("end_battle", [])
+	if profile != "guerrier" and not needs_victory:
+		return {}
 	var hero := Strategy.selected_hero(city)
 	if hero.is_empty():
 		return _order("train_hero", ["flamme"], Strategy.hero_status(city, "flamme")["message"])
-	if Strategy.battle(city).has("report"):
-		return _order("end_battle", [])
 	var troops := Strategy.garrison(city)
 	var scouts := int(troops.get("eclaireur", 0))
-	if scouts >= 6 and not Strategy.battle_active(city) and not Strategy.hero_in_war(city, hero):
-		if city.now - _last_campaign >= DAY and city.building_level("academie") >= 2:
+	if scouts >= 6 and Strategy.battle_blocker(city, "foret").is_empty():
+		if profile == "guerrier" and not needs_victory and city.now - _last_campaign >= DAY and city.building_level("academie") >= 2:
 			var target := _campaign_target(atlas)
 			if not target.is_empty():
 				return _order("guerre", ["envoyer", target, troops])
-		if city.now - _last_expedition >= 3 * HOUR and _room_for_loot(city, "foret"):
+		var enough_room := city.expedition_reward_wait() > 0 or _room_for_loot(city, "foret")
+		if enough_room and (needs_victory or city.now - _last_expedition >= 3 * HOUR):
 			return _priced(city, "start_battle", ["foret", troops], city.expedition_cost("foret"))
-	if scouts < 10:
+	if scouts < (10 if profile == "guerrier" else 6) and Strategy.army(city).get("eclaireur", 0) < 10:
 		return _order("train_unit", ["eclaireur"], Strategy.unit_status(city, "eclaireur")["message"])
 	return {}
 
@@ -292,29 +422,33 @@ func _room_for_loot(city: World, site: String) -> bool:
 	var rate := city.production_rates(true)
 	var loot := city.expedition_loot(site)
 	for good: String in loot:
-		if city.resources[good] + loot[good] + rate[good] > city.storage_capacity(good):
+		if city.resources[good] + loot[good] - city.expedition_cost(site).get(good, 0) + rate[good] / 20.0 > city.storage_capacity(good):
 			return false
 	return true
 
 
 func _trade(city: World) -> Dictionary:
 	# Entre deux visites, conserver de la place pour la cargaison et la production.
-	if not city.strategy_data["shipments"].is_empty():
+	if not city.strategy_data["shipments"].is_empty() or city.now - _last_trade < TRADE_INTERVAL:
 		return {}
-	var rate := city.production_rates(true)
 	var construction := _construction(city)
 	var wanted: Array = construction.get("missing", []).duplicate()
 	if profile == "commercant":
 		wanted.append_array(["fer", "pierre"])
+	var enough_coins: bool = city.resources["ecus"] >= city.storage_capacity("ecus") * (0.85 if profile == "commercant" else 0.40)
+	if wanted.is_empty() and enough_coins:
+		return {}
+	var rate := city.production_rates(true)
 	for good: String in wanted:
 		if good not in Strategy.MARKET_GOODS:
 			continue
 		var quote := Strategy.trade_quote(city, "aube", good)
 		var room := floori(city.storage_capacity(good) - city.resources[good] - rate[good])
-		var quantity := mini(room, int(quote.get("max_buy", 0)))
-		if quantity > 0:
+		var needed: int = construction.get("deficits", {}).get(good, 50)
+		var quantity := mini(needed, mini(room, int(quote.get("max_buy", 0))))
+		if quantity >= mini(5, needed):
 			return _order("trade", ["aube", good, "buy", quantity])
-	if city.resources["ecus"] >= city.storage_capacity("ecus") * (0.85 if profile == "commercant" else 0.40):
+	if enough_coins:
 		return {}
 	for good: String in ["bois", "herbes", "pierre"]:
 		var surplus := floori(city.resources[good] - city.storage_capacity(good) * 0.35)
@@ -324,7 +458,7 @@ func _trade(city: World) -> Dictionary:
 		var room := city.storage_capacity("ecus") - float(city.resources["ecus"]) - float(rate["ecus"])
 		var quantity := mini(surplus, mini(int(quote.get("max_sell", 0)),
 			floori(room / maxi(1, int(quote.get("sell", 0))))))
-		if quantity > 0:
+		if quantity >= 5:
 			return _order("trade", ["cendres", good, "sell", quantity])
 	return {}
 
@@ -350,9 +484,12 @@ static func _order(command: String, args: Array, blocker := "") -> Dictionary:
 
 static func _priced(city: World, command: String, args: Array, price: Dictionary) -> Dictionary:
 	var order := _order(command, args)
+	var deficits := {}
 	for good: String in price:
 		if not city.can_afford({good: price[good]}):
 			order["missing"].append(good)
+			deficits[good] = ceili(price[good] - city.resources[good])
 	if not order["missing"].is_empty():
 		order["blocker"] = "Ressources insuffisantes"
+		order["deficits"] = deficits
 	return order

@@ -4,13 +4,26 @@ const World = preload("res://scripts/world.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
+const Goals = preload("res://scripts/academy_goals.gd")
 const DAY := 86_400
+const FIRST_PASS := "## Passage 1 — 35 jours"
 
 
 static func new_city() -> Dictionary:
 	return {"visits": [], "actions": [], "milestones": {}, "samples": [], "shortages": [],
 		"refusals": {}, "combats": [], "blockages": [], "idle_since": -1, "idle_reasons": {},
-		"longest_idle_seconds": 0, "shortage_counts": {}, "successes": {}}
+		"longest_idle_seconds": 0, "shortage_counts": {}, "successes": {}, "reward_ceiling": {},
+		"title_rank": -1, "preparations": 0}
+
+
+static func titles(notes: Dictionary, city: World, atlas: Dictionary, seat: String, seconds: int) -> void:
+	if notes["title_rank"] == Goals.TITLES.size() - 1:
+		return
+	var rank: int = Goals.progression(city, atlas, seat)["rank"]
+	for index in range(notes["title_rank"] + 1, rank + 1):
+		notes["milestones"]["title_%d" % index] = {
+			"seconds": seconds, "day": float(seconds) / DAY, "title": Goals.TITLES[index]}
+	notes["title_rank"] = maxi(notes["title_rank"], rank)
 
 
 static func events(notes: Dictionary, completed: Array, start: int) -> void:
@@ -44,12 +57,14 @@ static func shortage(notes: Dictionary, seconds: int, good: String, context: Arr
 	_count(notes["shortage_counts"], good)
 
 
-static func order(notes: Dictionary, seconds: int, command: String, args: Array, result: Dictionary) -> void:
+static func order(notes: Dictionary, seconds: int, command: String, args: Array, result: Dictionary,
+		preparation: bool) -> void:
 	var message: String = result.get("message", "")
 	notes["actions"].append({"seconds": seconds, "command": command, "args": args,
-		"ok": result["ok"], "message": message})
+		"ok": result["ok"], "message": message, "preparation": preparation})
 	if result["ok"]:
 		_count(notes["successes"], command)
+		notes["preparations"] += int(preparation)
 	else:
 		_count(notes["refusals"], message)
 
@@ -59,6 +74,8 @@ static func observe(notes: Dictionary, seconds: int, available: bool, reasons: P
 	if not available:
 		if notes["idle_since"] < 0:
 			notes["idle_since"] = seconds
+		if reasons.is_empty():
+			reasons.append("Aucun ordre utile disponible.")
 		for reason: String in reasons:
 			_count(notes["idle_reasons"], reason)
 	if (available or final) and notes["idle_since"] >= 0:
@@ -74,11 +91,18 @@ static func observe(notes: Dictionary, seconds: int, available: bool, reasons: P
 
 static func check_limits(journal: Dictionary, city: World, seat: String, seconds: int, expected_time: int) -> void:
 	var violations: Array = journal["violations"]
+	var reward_ceiling: Dictionary = journal["cities"][seat]["reward_ceiling"]
 	for good: String in city.resources:
 		var stock: float = city.resources[good]
-		if not is_finite(stock) or stock < -0.000001 or stock > city.storage_capacity(good) + 0.000001:
+		var capacity := city.storage_capacity(good)
+		var limit := maxf(capacity, reward_ceiling.get(good, 0.0))
+		if not is_finite(stock) or stock < -0.000001 or stock > limit + 0.000001:
 			violations.append({"seat": seat, "seconds": seconds, "kind": "stock", "id": good,
-				"value": stock, "limit": city.storage_capacity(good)})
+				"value": stock, "limit": limit})
+		if stock <= capacity:
+			reward_ceiling.erase(good)
+		elif reward_ceiling.has(good):
+			reward_ceiling[good] = minf(stock, limit)
 	for site: String in World.BUILDINGS.keys() + World.LOTS.keys():
 		if city.building_level(site) > World.MAX_BUILDING_LEVEL:
 			violations.append({"seat": seat, "seconds": seconds, "kind": "level", "id": site})
@@ -109,7 +133,8 @@ static func sample(notes: Dictionary, city: World, atlas: Dictionary, seat: Stri
 			maximum += 1
 	notes["samples"].append({"seconds": seconds, "day": float(seconds) / DAY,
 		"academie": city.building_level("academie"), "bourgs": bourgs, "population": city.population,
-		"stocks": city.resources.duplicate(), "capacity": capacity, "production_per_hour": city.production_rates(true),
+		"stocks": city.resources.duplicate(), "capacity": capacity, "reward_ceiling": notes["reward_ceiling"].duplicate(),
+		"production_per_hour": city.production_rates(true),
 		"food_balance_per_hour": city.food_balance_per_hour(), "research": city.acquired_technologies(),
 		"max_buildings": maximum})
 	if city.resources["vivres"] <= 0.000001:
@@ -124,13 +149,15 @@ static func write_profile(folder: String, journal: Dictionary) -> bool:
 		var notes: Dictionary = journal["cities"][seat]
 		var levels := progression(notes)
 		body += "## Cité %s\n\n%s\n\n" % [seat, levels]
-		body += "- Visites : %d.\n- Blocages : %s.\n- Pénuries et coûts manquants : %s.\n- Refus : %s.\n- Combats : %s.\n- Caravanes vers l’alliée : %d.\n\n" % [
+		body += "- Visites : %d.\n- Blocages : %s.\n- Pénuries et coûts manquants : %s.\n- Refus : %s.\n- Combats : %s.\n- Caravanes vers l’alliée : %d.\n- Préparatifs territoriaux : %d.\n\n" % [
 			notes["visits"].size(), blockages(notes), _format_counts(notes["shortage_counts"]),
-			_format_counts(notes["refusals"]), fights(notes), notes["successes"].get("caravane", 0)]
+			_format_counts(notes["refusals"]), fights(notes), notes["successes"].get("caravane", 0), notes["preparations"]]
 		body += "| Palier | Jour simulé |\n|---|---:|\n"
 		for key: String in notes["milestones"]:
 			var milestone: Dictionary = notes["milestones"][key]
-			var label := "Académie " + key.trim_prefix("academie_") if key.begins_with("academie_") else key
+			var label: String = milestone["title"]
+			if key.begins_with("academie_"):
+				label = "Académie " + key.trim_prefix("academie_")
 			body += "| %s | %.3f |\n" % [label, milestone["day"]]
 		body += "\n| Jour | Acad. | Bois | Herbes | Pierre | Écus | Cristaux | Vivres | Solde vivres/h |\n|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n"
 		for snapshot: Dictionary in notes["samples"]:
@@ -149,20 +176,35 @@ static func write_results(path: String, journals: Array) -> bool:
 	var days: int = first["days"]
 	var factor: int = first["factor"]
 	var table := "# Résultats du test grandeur nature\n\n"
-	table += "%d jours simulés à ×%d. Le temps réel équivalent est de %.1f minutes par partie. Les visites sont rejouées sur une horloge déterministe. Une sonde toutes les %d min relève les périodes de plus de %.1f h sans action utile pour le profil.\n\n" % [
+	table += "## Passage 2 — %d jours\n\n" % days
+	table += "%d jours simulés à ×%d, soit %.1f minutes sur l’horloge accélérée. Le profil 24 h/24 tente ses ordres toutes les 5 min. Pour les autres profils, la simulation vérifie aussi les possibilités entre les visites toutes les %d min. Les périodes de plus de %.1f h sont détaillées dans les journaux.\n\n" % [
 		days, factor, days * DAY / (factor * 60.0), first["probe_seconds"] / 60.0, first["blocked_hours"]]
-	table += "| Profil | Cité | Progression à J%d | Blocages et manques | Combats | Caravanes alliées |\n" % days
-	table += "|---|---:|---|---|---:|---:|\n"
+	table += "| Profil | Cité | Progression à J%d | Apprenti | Compagnon | Maître | Grand Maître | Blocages et manques | Objectifs / quêtes | Préparatifs | Combats | Caravanes alliées |\n" % days
+	table += "|---|---:|---|---:|---:|---:|---:|---|---:|---:|---:|---:|\n"
 	var violations := 0
 	for journal: Dictionary in journals:
 		violations += journal["violations"].size()
 		for seat: String in journal["cities"]:
 			var notes: Dictionary = journal["cities"][seat]
-			table += "| %s | %s | %s | %s | %s | %d |\n" % [journal["name"], seat,
-				progression(notes), blockages(notes), fights(notes), notes["successes"].get("caravane", 0)]
+			var successes: Dictionary = notes["successes"]
+			table += "| %s | %s | %s | %s | %s | %d / %d | %d | %s | %d |\n" % [journal["name"], seat,
+				progression(notes), " | ".join(_title_days(notes)), blockages(notes), successes.get("goal_claim", 0),
+				successes.get("academy_quest", 0), notes["preparations"], fights(notes), successes.get("caravane", 0)]
 	table += "\n**Écarts de règles relevés** — %d. Les dates des paliers, stocks, productions et refus sont dans `build/playtest/<profil>/`.\n" % violations
-	table += "\nLe jeu actuel ne définit pas de palier « Grand Maître ». Le jour d’accès à l’Académie 5 et la progression restante figurent dans le tableau.\n"
+	table += "\n« — » indique un titre encore hors d’atteinte à la fin du passage. Les huit études longues prennent à elles seules 93 jours sur la file unique. Voir [Équilibrage](../equilibrage.md) pour les raisons des attentes et les réglages.\n"
+	var existing := FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
+	var history := existing.find(FIRST_PASS)
+	if history >= 0:
+		table += "\n" + existing.substr(history)
 	return DirAccess.make_dir_recursive_absolute(path.get_base_dir()) == OK and write(path, table)
+
+
+static func _title_days(notes: Dictionary) -> PackedStringArray:
+	var days := PackedStringArray()
+	for index in Goals.TITLES.size():
+		var milestone: Dictionary = notes["milestones"].get("title_%d" % index, {})
+		days.append("—" if milestone.is_empty() else "J%.2f" % milestone["day"])
+	return days
 
 
 static func progression(notes: Dictionary) -> String:

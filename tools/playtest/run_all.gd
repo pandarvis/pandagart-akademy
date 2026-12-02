@@ -13,7 +13,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var days := 35
+	var days := 60
 	var blocked_hours := 8.0
 	var profile := ""
 	var args := OS.get_cmdline_user_args()
@@ -48,7 +48,9 @@ func _run() -> void:
 		for seat: String in journal["cities"]:
 			var notes: Dictionary = journal["cities"][seat]
 			print("  Cité ", seat, " · ", Report.progression(notes), " · ", Report.blockages(notes))
-	if profile.is_empty() and not Report.write_results(RESULTS, journals):
-		quit(1)
-		return
+	if profile.is_empty():
+		var path := RESULTS if days == 60 and factor == 1000 and blocked_hours == 8.0 else OUTPUT.path_join("resultats.md")
+		if not Report.write_results(path, journals):
+			quit(1)
+			return
 	quit(0 if clean else 1)
