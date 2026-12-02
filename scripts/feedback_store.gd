@@ -114,7 +114,8 @@ static func _fits_wire(report: Dictionary) -> bool:
 
 
 static func _write_file(path: String, bytes: PackedByteArray) -> Error:
-	var staged := path + ".tmp"
+	# Le temporaire reste dans le même dossier pour publier le fichier d’un seul renommage.
+	var staged := "%s.%s.tmp" % [path, Crypto.new().generate_random_bytes(8).hex_encode()]
 	var file := FileAccess.open(staged, FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()

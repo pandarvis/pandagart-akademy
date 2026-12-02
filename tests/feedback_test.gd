@@ -1,17 +1,29 @@
 extends "res://tests/support/ui_test.gd"
 
+# Après l’import, depuis la racine du projet (PowerShell 7, $godot = chemin de l’exécutable console) :
+# $codes = 1..10 | ForEach-Object -Parallel {
+#     & $using:godot --headless --path . --script res://tests/feedback_test.gd | Out-Host
+#     $LASTEXITCODE
+# } -ThrottleLimit 4
+# if ($codes.Count -ne 10 -or ($codes | Where-Object { $_ -ne 0 })) { throw "Échec de feedback_test" }
+
 const World = preload("res://scripts/world.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Game = preload("res://scripts/game.gd")
 const GameScene = preload("res://main.tscn")
 const Feedback = preload("res://scripts/feedback.gd")
 const Store = preload("res://scripts/feedback_store.gd")
+const NETWORK_TIMEOUT_MS := 20000
+
+class TestHost extends Session:
+	func _timestamp() -> int:
+		return 1700000100
 
 class PreviousClient extends Session:
 	func _send_login() -> void:
 		rpc_id(1, "_login", 7, requested_seat(), _profile["device"] + ":" + _profile["code"])
 
-var _folder := "user://feedback-test-%s" % Time.get_ticks_usec()
+var _folder := "user://feedback-test-%s-%s" % [OS.get_process_id(), Time.get_ticks_usec()]
 
 
 func _run() -> void:
@@ -80,6 +92,7 @@ func _run() -> void:
 	_expect(queue.acknowledge(report["id"]), "L’accusé retire le retour de la file")
 	_expect(queue.oldest().get("report", {}).get("text") == "Retour 1", "Le retour suivant passe en tête de file")
 
+	_check_publication(report, png)
 	await _network_roundtrip(report, small)
 	await _check_interface(picture)
 	_remove_tree(_folder)
@@ -88,11 +101,22 @@ func _run() -> void:
 	quit(_failures)
 
 
+func _check_publication(report: Dictionary, png: PackedByteArray) -> void:
+	var folder := _folder.path_join("publication")
+	var staging := folder.path_join("2023-11-14T22-15-00.250000Z-cite2-" + report["id"] + ".json.tmp")
+	# Un reliquat à l’ancien emplacement temporaire ne doit pas bloquer la publication.
+	_expect(DirAccess.make_dir_recursive_absolute(staging) == OK, "L’ancien chemin temporaire est occupé")
+	_expect(Store.receive(folder, report, png, 2), "Le serveur publie le retour malgré l’ancien chemin temporaire occupé")
+	_expect(DirAccess.get_files_at(folder).size() == 2, "Seuls le JSON et le PNG publiés restent dans le dossier")
+
+
 func _network_roundtrip(report: Dictionary, png: PackedByteArray) -> void:
 	var host_folder := _folder.path_join("vallee")
 	var client_folder := _folder.path_join("client")
-	var host := Session.new()
+	var pending := client_folder.path_join("en_attente")
+	var host := TestHost.new()
 	var client := Session.new()
+	client.response_timeout_ms = NETWORK_TIMEOUT_MS
 	root.add_child(host)
 	root.add_child(client)
 	var transfer: Node = client.get_node_or_null("Retours")
@@ -102,42 +126,46 @@ func _network_roundtrip(report: Dictionary, png: PackedByteArray) -> void:
 		host.free()
 		return
 	transfer.store = Store.new(client_folder)
-	transfer.store.enqueue(report, png)
+	var queued: Error = transfer.store.enqueue(report, png)
+	_expect(queued == OK, "Le retour est mis en file avant la connexion")
 	var receipts: Array[String] = []
 	transfer.delivered.connect(receipts.append)
-	var port := 34000 + randi_range(0, 10000)
 	var codes := PackedStringArray(["retour-un", "retour-deux"])
-	var started := host.serve("127.0.0.1", port, host_folder, codes)
-	_expect(started == OK, "Le serveur ENet local démarre")
-	if started != OK:
+	var started := host.serve("127.0.0.1", 0, host_folder, codes)
+	_expect(started == OK, "Le serveur ENet local démarre (code %s)" % started)
+	if started != OK or queued != OK:
 		client.free()
 		host.free()
 		return
+	var port := host._peer.get_host().get_local_port()
 	var outdated := PreviousClient.new()
+	outdated.response_timeout_ms = NETWORK_TIMEOUT_MS
 	root.add_child(outdated)
 	outdated.join("127.0.0.1", port, 1, codes[0])
-	await _wait_for(func() -> bool: return outdated.state == "failed")
-	_expect(outdated.message == "Cette vallée utilise une autre version de Pandagart." and outdated.snapshot.is_empty(),
-		"Le client utilisant le protocole précédent reçoit le message de version")
+	if await _wait_for(func() -> bool: return outdated.state == "failed", "le refus du client au protocole précédent"):
+		_expect(outdated.message == "Cette vallée utilise une autre version de Pandagart." and outdated.snapshot.is_empty(),
+			"Le client utilisant le protocole précédent reçoit le message de version")
 	outdated.free()
 	client.join("127.0.0.1", port, 2, codes[1])
 	var received := host_folder.path_join("retours")
 	var stem := received.path_join("2023-11-14T22-15-00.250000Z-cite2-" + report["id"])
 	var save := FileAccess.get_file_as_string(host_folder.path_join(Session.SAVE_FILE))
-	await _wait_for(func() -> bool: return transfer.store.oldest().is_empty())
-	_expect(client.state == "connected" and transfer.store.oldest().is_empty(), "La connexion vide automatiquement la file après accusé")
+	var delivered := await _wait_for_delivery(receipts, pending, stem, "la première connexion")
+	client.free()
+	host.free()
+	if not delivered:
+		return
 	_expect(receipts == [report["id"]], "L’accusé permet de confirmer l’envoi du bon retour")
-	var stored: Variant = JSON.parse_string(FileAccess.get_file_as_string(stem + ".json"))
-	_expect(stored is Dictionary and stored.get("text") == report["text"] and stored.get("received_seat") == 2
+	var stored := _read_report(stem + ".json")
+	_expect(stored.get("text") == report["text"] and stored.get("received_seat") == 2
 		and stored.get("seat") == 0, "Le JSON lisible conserve le contexte solo et le siège authentifié à la réception")
 	_expect(FileAccess.get_file_as_bytes(stem + ".png") == png, "Le PNG est rangé à côté du JSON")
 	_expect(FileAccess.get_file_as_string(host_folder.path_join(Session.SAVE_FILE)) == save,
 		"Le traitement du retour laisse la sauvegarde intacte")
-	client.free()
-	host.free()
 
-	host = Session.new()
+	host = TestHost.new()
 	client = Session.new()
+	client.response_timeout_ms = NETWORK_TIMEOUT_MS
 	root.add_child(host)
 	root.add_child(client)
 	transfer = client.get_node("Retours")
@@ -145,24 +173,48 @@ func _network_roundtrip(report: Dictionary, png: PackedByteArray) -> void:
 	var retry := report.duplicate(true)
 	retry["text"] = "Une seconde copie"
 	retry["date"] = "2023-11-14T22:16:00.250000Z"
-	transfer.store.enqueue(retry, png)
-	started = host.serve("127.0.0.1", port, host_folder, codes)
-	_expect(started == OK, "Le serveur peut reprendre après redémarrage")
-	if started == OK:
+	queued = transfer.store.enqueue(retry, png)
+	_expect(queued == OK, "Le renvoi du même identifiant est mis en file")
+	started = host.serve("127.0.0.1", 0, host_folder, codes)
+	_expect(started == OK, "Le serveur peut reprendre après redémarrage (code %s)" % started)
+	if started == OK and queued == OK:
+		receipts.clear()
+		transfer.delivered.connect(receipts.append)
+		port = host._peer.get_host().get_local_port()
 		client.join("127.0.0.1", port, 1, codes[0])
-		await _wait_for(func() -> bool: return transfer.store.oldest().is_empty())
-		_expect(transfer.store.oldest().is_empty() and DirAccess.get_files_at(received).size() == 2,
-			"Le même identifiant reçoit un accusé sans doublon après redémarrage")
-		_expect(JSON.parse_string(FileAccess.get_file_as_string(stem + ".json")) == stored,
-			"Un nouvel envoi ne remplace jamais le premier retour")
+		if await _wait_for_delivery(receipts, pending, stem, "le renvoi après redémarrage"):
+			_expect(receipts == [report["id"]] and DirAccess.get_files_at(received).size() == 2,
+				"Le même identifiant reçoit un accusé sans doublon après redémarrage")
+			_expect(_read_report(stem + ".json") == stored and FileAccess.get_file_as_bytes(stem + ".png") == png,
+				"Un nouvel envoi ne remplace jamais le premier retour")
 	client.free()
 	host.free()
 
 
-func _wait_for(condition: Callable) -> void:
-	var deadline := Time.get_ticks_msec() + 4000
-	while not condition.call() and Time.get_ticks_msec() < deadline:
+func _wait_for_delivery(receipts: Array[String], pending: String, stem: String, phase: String) -> bool:
+	return await _wait_for(func() -> bool:
+		return not receipts.is_empty() and DirAccess.get_files_at(pending).is_empty() \
+			and FileAccess.file_exists(stem + ".json") and FileAccess.file_exists(stem + ".png"),
+		"l’accusé, la file vidée et les fichiers JSON/PNG publiés pour " + phase)
+
+
+func _wait_for(condition: Callable, description: String) -> bool:
+	var deadline := Time.get_ticks_msec() + NETWORK_TIMEOUT_MS
+	while not condition.call():
+		if Time.get_ticks_msec() >= deadline:
+			_expect(false, "Délai de %d ms dépassé en attendant %s" % [NETWORK_TIMEOUT_MS, description])
+			return false
 		await process_frame
+	return true
+
+
+func _read_report(path: String) -> Dictionary:
+	var json := JSON.new()
+	var error := json.parse(FileAccess.get_file_as_string(path))
+	if error != OK or not json.data is Dictionary:
+		_expect(false, "Le retour publié est illisible (%s) : %s" % [path, json.get_error_message()])
+		return {}
+	return json.data
 
 
 func _check_interface(picture: Image) -> void:
