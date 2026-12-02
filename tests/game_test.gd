@@ -90,7 +90,7 @@ func _verify_orchestration(screenshot_dir: String) -> void:
 	_expect(game.find_child("CameraVille", true, false) is Camera3D, "La cité utilise une caméra Godot 3D native")
 	var starting_mist: Variant = game.city.stage._fog_material.get_shader_parameter("density")
 	_expect(starting_mist is float and starting_mist > 0.9, "Le voile reste dense autour de la cité au premier niveau")
-	_expect(_find_button(game, "Améliorer") == null, "Les commandes du bâtiment sont masquées avant sélection")
+	_expect(_find_button(game, "Améliorer l’Académie") == null, "Les commandes du bâtiment sont masquées avant sélection")
 	_expect_touch_style(_find_button(game, "Bois"))
 	_expect_touch_style(_find_button(game, "Cité"))
 	var dock := game.find_child("NavigationRail", true, false) as PanelContainer
@@ -153,7 +153,8 @@ func _verify_absence(screenshot_dir: String) -> void:
 		"L’action conseillée ferme le bilan et ouvre la gestion des vivres")
 	_press(game, "Fermer")
 	_press_site(game, "clos")
-	_press(game, "Construire")
+	_press_worker(game.shell.options, "Batiment_jardin")
+	_press(game.shell.footer, "Construire le Jardin des simples")
 	_expect(game.world.jobs["construction"]["id"] == "clos/jardin", "La carte permet de choisir le terrain d’une nouvelle construction")
 	_press(game, "Fermer")
 	_press(game, "Chronique")

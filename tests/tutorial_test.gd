@@ -58,7 +58,8 @@ func _run() -> void:
 		and paper.get_texture_margin(SIDE_LEFT) == 24, "La fiche coulissante possède un cadre neuf tranches")
 	await _capture(captures, "direction-fiche-parchemin")
 	await _capture(captures, "tutoriel-etape")
-	_press(game.shell.footer, "Construire")
+	_press_worker(game.shell.options, "Batiment_futaie")
+	_press(game.shell.footer, "Construire la Futaie")
 	_expect(guide.step_id() == "assign", "Le chantier valide la première étape")
 	game.free()
 	await process_frame
@@ -83,7 +84,8 @@ func _run() -> void:
 	_expect(guide.step_id() == "build_serre" and game.world.worker_assignments()["futaie"] == 1,
 		"L’affectation ouvre la construction de la serre")
 	guide.guide_to_action()
-	_press(game.shell.footer, "Construire")
+	_press_worker(game.shell.options, "Batiment_serre")
+	_press(game.shell.footer, "Construire la Serre lunaire")
 	_expect(guide.step_id() == "claim", "La serre en chantier ouvre la leçon de rattachement")
 	guide.guide_to_action()
 	_press(game.shell.footer, "Rattacher à Brumeclaire")

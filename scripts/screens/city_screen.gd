@@ -3,17 +3,32 @@ extends "res://scripts/screens/screen.gd"
 const CityStage = preload("res://scripts/city_stage.gd")
 const WorldMap = preload("res://scripts/territory_map.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
-const BUILDING_ICONS := {"futaie": "bois", "serre": "herbes", "atelier": "atelier", "academie": "academie"}
 const Format = preload("res://scripts/ui_format.gd")
 const NextStep = preload("res://scripts/next_step.gd")
+const GuideText = preload("res://scripts/tutorial/texts.gd")
+const PLOT_ICON = preload("res://assets/chantier.svg")
 const SCREENS := {"technologies": "Recherches", "forge": "Forge", "armurerie": "Armurerie"}
+const WORKSHOPS := "ateliers"
+const BUILDING_ARTICLES := {
+	"academie": "l’", "atelier": "l’", "observatoire": "l’", "infirmerie": "l’", "ecurie": "l’",
+	"jardin": "le ", "marche": "le ", "mur": "le ", "grenier": "le ",
+}
 
 
 var selected_site := "futaie"
 var academy_mode := "bâtiment"
 var inspecting := false
 var _academy_history: Array[Dictionary] = []
-var _lot_choice := {}
+var _quoted_building := ""
+var _construction_site := ""
+var _new_construction := false
+var _construction_world := 0
+var _deliveries := {}
+var _shown_delivery := ""
+var _iris_in_sheet := false
+var _heading_size := 0
+var _emblem_size := Vector2.ZERO
+var _building_frame := Ui.parchment(18, 12)
 var stage: CityStage
 var camera_offset := Vector3.ZERO
 var camera_zoom := 0.0
@@ -83,6 +98,10 @@ func _open_next_step() -> void:
 
 
 func sync_stage() -> void:
+	_restore_heading()
+	_sync_construction()
+	if not inspecting or not context._resource_open.is_empty() or _iris_instruction(selected_site).is_empty():
+		_show_iris_inline(false)
 	stage.selected = selected_site if inspecting else ""
 	stage.lots = game_world.lots
 	stage.levels = game_world.levels
@@ -92,14 +111,14 @@ func sync_stage() -> void:
 		access[site] = game_world.lot_unlocked(site)
 	stage.lot_access = access
 	stage.mages = game_world.mages
-	stage.active_site = ""
-	if game_world.jobs.has("construction"):
-		stage.active_site = game_world.construction_site(game_world.jobs["construction"]["id"])
+	stage.active_site = _construction_site
 	if stage.is_node_ready():
 		stage.synchronize()
 
 
 func select_site(id: String, mode := "") -> void:
+	if not inspecting or selected_site != id:
+		_quoted_building = ""
 	var previous := academy_mode
 	var back: Dictionary = {}
 	if id != "academie" or not inspecting or selected_site != "academie" or not context._resource_open.is_empty():
@@ -129,7 +148,7 @@ func open_academy_detail(mode: String) -> void:
 
 func workshop_open() -> bool:
 	return context.view == "cité" and inspecting and context._resource_open.is_empty() and selected_site == "academie" \
-		and (SCREENS.has(academy_mode) or academy_mode in ["formation", "recherche"])
+		and (SCREENS.has(academy_mode) or academy_mode in [WORKSHOPS, "formation", "recherche"])
 
 
 func visit_site(id: String, mode := "") -> void:
@@ -141,17 +160,15 @@ func visit_site(id: String, mode := "") -> void:
 
 
 func sheet_height() -> float:
-	return 590.0 if selected_site == "academie" or World.LOTS.has(selected_site) else 450.0
+	var academy_detail := selected_site == "academie" and academy_mode not in ["bâtiment", WORKSHOPS]
+	return 590.0 if academy_detail else minf(466.0, floorf(context.size.y * 0.5))
 
 
 func refresh() -> void:
-	if World.LOTS.has(selected_site):
-		_show_lot()
-		return
 	var id := selected_site
-	var spec: Dictionary = World.BUILDINGS[id]
 	if workshop_open():
 		match academy_mode:
+			WORKSHOPS: _show_workshops()
 			"technologies": context.research.refresh()
 			"forge": context.forge.refresh()
 			"armurerie": context.armory.refresh()
@@ -160,61 +177,128 @@ func refresh() -> void:
 				context.shell.heading("Cartographie runique", "", "Académie", Fiche.ACADEMY)
 				context.research.show_territorial()
 		return
-	var level := game_world.building_level(id)
-	var icon: Texture2D = Fiche.ACADEMY if id == "academie" else (Fiche.GREENHOUSE if id == "serre" else Ui.image(BUILDING_ICONS[id]))
-	if level == 0:
-		_show_foundation_plot(id, spec, icon)
+
+	var is_lot := World.LOTS.has(id)
+	if is_lot and not game_world.lot_unlocked(id):
+		context.shell.heading(World.LOTS[id], game_world.lot_district(id) + " · Sous la brume")
+		context.shell.entry("Académie niveau %s" % World.LOT_REQUIREMENTS[id],
+			"La brume se lèvera quand l’académie atteindra ce niveau.", "lock")
+		action_button(context.shell.options, "Voir l’académie", visit_site.bind("academie"), false, true)
 		return
-	context.shell.heading(spec["name"], "", "Niveau %s" % level, icon)
+
+	var level := game_world.building_level(id)
+	var building: String = game_world.lots[id] if is_lot else id
+	var location: String = World.LOTS[id] if is_lot else ""
+	if not is_lot and level == 0:
+		location = "Parcelle de " + _building_name(id, World.BUILDINGS[id])
+	if id == "academie" and academy_mode in ["héros", "unités"]:
+		context.shell.heading("Académie", "", "Niveau %s" % level, Fiche.ACADEMY)
+		academy_tabs()
+		if academy_mode == "héros":
+			context.heroes.refresh()
+		else:
+			context.units.refresh()
+		return
+	if _construction_site == id:
+		var job: Dictionary = game_world.jobs["construction"]
+		if is_lot:
+			building = job["id"].get_slice("/", 1)
+		_show_construction(id, building, World.LOTS.get(id, ""), job, level == 0)
+		return
+	if level == 0:
+		if not _quoted_building.is_empty():
+			_show_quote(id, _quoted_building, location)
+		else:
+			var choices: Array[String] = [id]
+			if is_lot:
+				choices = game_world.available_buildings(id)
+			_show_free_plot(id, location, choices)
+		return
+
+	var spec := _building_spec(building)
+	var note := "Niveau %s" % level
+	if is_lot:
+		note += " · " + location
+	_building_heading(spec["name"], note, _building_icon(building, spec))
+	var body: VBoxContainer = context.shell.options
+	_add_iris_instruction(body, id)
+	if level == 1 and _deliveries.has(id):
+		_shown_delivery = id
+		_show_delivery(body, id, spec)
+		return
 	if id == "academie":
 		academy_tabs()
-		match academy_mode:
-			"héros":
-				context.heroes.refresh()
-				return
-			"unités":
-				context.units.refresh()
-				return
-	var body: VBoxContainer = context.shell.options
-	body.add_child(Fiche.words(spec["description"]))
-	if id == "academie":
-		var capacity := game_world.mage_capacity()
-		var value := "%s → %s" % [capacity, capacity + 2] if level < World.MAX_BUILDING_LEVEL else str(capacity)
-		body.add_child(Fiche.fact("Places de formation", value, Fiche.GREEN))
-	else:
+		_show_academy_training_access(body, level)
+	elif spec.has("resource"):
 		_show_yield(body, id, spec, level)
-	_city_upgrade_action(body, id)
-	if id == "academie":
-		action_button(body, "Former un mage", open_academy_detail.bind("formation"), false, true)
-		workshop_navigation()
-		action_button(body, "Recherche", open_academy_detail.bind("recherche"), false, true)
+		if id == "futaie" and context.tutorial.step_id() == "assign" and _iris_in_sheet:
+			_destination(body, "Ouvrir Population", context._select_resource.bind("population"))
+	else:
+		body.add_child(Fiche.words(spec["description"]))
+	if level >= World.MAX_BUILDING_LEVEL:
+		body.add_child(Fiche.words("Niveau maximum", "body", Fiche.GREEN))
+	else:
+		_building_order(body, "Améliorer " + _building_name(building, spec), game_world.upgrade_cost(id),
+			game_world.upgrade_duration(id), ["upgrade", id], id)
+	if building == "marche":
+		_destination(body, "Ouvrir le marché", context.navigate.bind("marché"))
 
 
-func _show_foundation_plot(id: String, spec: Dictionary, icon: Texture2D) -> void:
-	var title := "Construire · %s" % spec["name"]
-	context.shell.heading(title, "", "Parcelle à bâtir", icon)
+func _show_free_plot(site: String, location: String, choices: Array[String]) -> void:
+	_building_heading("Parcelle à construire", location, PLOT_ICON)
 	var body: VBoxContainer = context.shell.options
-	body.add_child(Fiche.words(spec["description"], "body"))
-	body.add_child(Fiche.fact("À effectif complet", "%s %s/h" % [Format.signed(production_rate(spec, 1, 1.0, production_factor())),
-		game_world.resource_name(spec["resource"]).to_lower()], Fiche.GREEN))
+	_add_iris_instruction(body, site)
+	if choices.is_empty():
+		body.add_child(Fiche.words("Aucun bâtiment disponible ici à ce niveau."))
+		return
+	body.add_child(Fiche.words("Choisir un bâtiment", "action", Fiche.GREEN))
+	for building in choices:
+		var spec := _building_spec(building)
+		var description: String = spec["description"]
+		if spec.has("resource"):
+			description = "Production de " + game_world.resource_name(spec["resource"]).to_lower()
+			if int(spec.get("food_per_worker", 0)) > 0:
+				description += " et de vivres"
+		var choice := action_button(body, "%s\n%s" % [spec["name"], description], _select_plot_building.bind(building), false, true)
+		choice.name = "Batiment_" + building
+		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		choice.add_theme_font_size_override("font_size", 15)
+		choice.accessibility_name = spec["name"]
+		choice.accessibility_description = description
+		if site == building:
+			choice.set_meta("guide_order", ["upgrade", site])
+
+
+func _show_quote(site: String, building: String, location: String) -> void:
+	var spec := _building_spec(building)
+	var title := "Construire " + _building_name(building, spec)
+	_building_heading(title, location, _building_icon(building, spec))
+	var body: VBoxContainer = context.shell.options
+	_add_iris_instruction(body, site)
+	if spec.has("resource"):
+		var rate := production_rate(spec, 1, 1.0, production_factor())
+		body.add_child(Fiche.fact("À effectif complet", "%s %s/h" % [Format.rate(rate),
+			game_world.resource_name(spec["resource"]).to_lower()], Fiche.GREEN))
+	else:
+		body.add_child(Fiche.words(spec["description"]))
 	var food := int(spec.get("food_per_worker", 0))
 	if food > 0:
 		body.add_child(Fiche.fact("Vivres par habitant affecté", "%s/h" % Format.signed(food), Fiche.GREEN))
-	if not _add_site_construction(id):
-		context.shell.priced_action(body, "Construire", spec["cost"], spec["duration"], ["upgrade", id],
-			_construction_blocker.bind(id), "Le chantier est lancé.")
+	var order := ["build", site, building] if World.LOTS.has(site) else ["upgrade", site]
+	_building_order(body, title, spec["cost"], spec["duration"], order, site)
+	_destination(body, "Changer de bâtiment", _select_plot_building.bind(""))
 
 
-func _show_yield(body: VBoxContainer, id: String, spec: Dictionary, level: int) -> void:
+func _show_yield(body: VBoxContainer, id: String, spec: Dictionary, level: int, delivered := false) -> void:
 	if not spec.has("resource"):
 		return
 	var resource: String = spec["resource"]
 	var resource_name := game_world.resource_name(resource).to_lower()
-	var current := Fiche.fact("Rendement actuel", "")
+	var current := Fiche.fact("Production actuelle" if delivered else "Rendement actuel", "")
 	body.add_child(current)
 	var actual := current.get_node("Valeur") as Label
 	var forecast: Label
-	if level < World.MAX_BUILDING_LEVEL:
+	if not delivered and level < World.MAX_BUILDING_LEVEL:
 		var row := Fiche.fact("À effectif complet", "", Fiche.GREEN)
 		body.add_child(row)
 		forecast = row.get_node("Valeur")
@@ -227,7 +311,7 @@ func _show_yield(body: VBoxContainer, id: String, spec: Dictionary, level: int) 
 		if forecast != null:
 			var full := production_rate(spec, level, 1.0, factor)
 			var next := production_rate(spec, level + 1, 1.0, factor)
-			forecast.text = "%s → %s/h" % [Format.rate(full), Format.rate(next)])
+			forecast.text = "%s → %s %s/h" % [Format.rate(full), Format.rate(next), resource_name])
 
 
 func production_factor() -> float:
@@ -247,85 +331,250 @@ func _show_training() -> void:
 	var body: VBoxContainer = context.shell.options
 	body.add_child(Fiche.fact("Mages formés", "%s / %s places" % [game_world.mages, game_world.mage_capacity()]))
 	if game_world.jobs.has("formation"):
-		context.shell.add_job("formation", "Formation en cours")
+		var job: Dictionary = game_world.jobs["formation"]
+		var total := maxi(1, int(job["end"]) - int(job["start"]))
+		var elapsed := game_world.now - int(job["start"])
+		var progress := Fiche.progress("Formation en cours", elapsed, total, Format.duration(total - elapsed))
+		context.shell.footer.show()
+		context.shell.footer.add_child(Fiche.rule())
+		context.shell.footer.add_child(progress)
+		_watch_job(progress.get_node("Jauge"), progress.find_child("Valeur", true, false), "Formation en cours", job["end"])
 	else:
-		context.shell.priced_action(body, "Former un mage", World.TRAINING_COST, game_world.training_duration(),
+		_timed_order(body, "Former un mage", World.TRAINING_COST, game_world.training_duration(),
 			["train_mage"], _training_blocker, "Un apprenti commence sa formation.")
 
 
-func _show_lot() -> void:
-	var lot := selected_site
-	if not game_world.lot_unlocked(lot):
-		context.shell.heading(World.LOTS[lot], game_world.lot_district(lot) + " · Sous la brume")
-		context.shell.entry("Académie niveau %s" % World.LOT_REQUIREMENTS[lot],
-			"La brume se lèvera quand l’académie atteindra ce niveau.", "lock")
-		action_button(context.shell.options, "Voir l’académie", visit_site.bind("academie"), false, true)
-		return
-	context.shell.heading(World.LOTS[lot] if game_world.lots[lot].is_empty() else World.LOT_BUILDINGS[game_world.lots[lot]]["name"],
-		game_world.lot_district(lot) if game_world.lots[lot].is_empty() else World.LOTS[lot])
-	if not game_world.lots[lot].is_empty():
-		var built: Dictionary = World.LOT_BUILDINGS[game_world.lots[lot]]
-		var level := game_world.building_level(lot)
-		var entry = context.shell.entry("Niveau %s" % level, built["description"], built.get("resource", "cité"))
-		_show_yield(entry, lot, built, level)
-		_city_upgrade_action(entry, lot)
-		if game_world.lots[lot] == "marche":
-			action_button(context.shell.options, "Ouvrir le marché", context.navigate.bind("marché"), false, true)
-		return
-	if _add_site_construction(lot):
-		return
-	var choices := game_world.available_buildings(lot)
-	var body: VBoxContainer = context.shell.options
-	if choices.is_empty():
-		body.add_child(Fiche.words("Aucun bâtiment disponible ici à ce niveau."))
-		return
-	var selected: String = _lot_choice.get(lot, "")
-	if selected not in choices:
-		selected = choices[0]
-	for id in choices:
-		context.workshop_controls.choice(body, "Batiment_" + id, World.LOT_BUILDINGS[id]["name"],
-			id == selected, _select_lot_building.bind(lot, id))
-	var spec: Dictionary = World.LOT_BUILDINGS[selected]
-	body.add_child(Fiche.words(spec["description"]))
-	if spec.has("resource"):
-		body.add_child(Fiche.fact("À effectif complet", "%s %s/h" % [Format.signed(spec["rate"]),
-			game_world.resource_name(spec["resource"]).to_lower()]))
-	context.shell.priced_action(body, "Construire", spec["cost"], spec["duration"], ["build", lot, selected],
-		_construction_blocker.bind(lot), "Le chantier est lancé sur ce terrain.")
-
-
-func _select_lot_building(lot: String, id: String) -> void:
-	_lot_choice[lot] = id
+func _select_plot_building(building: String) -> void:
+	_quoted_building = building
 	context._feedback = ""
-	context.render(true)
+	context.render(false)
 
 
-func _add_site_construction(id: String) -> bool:
-	var job: Dictionary = game_world.jobs.get("construction", {})
-	if String(job.get("id", "")).get_slice("/", 0) != id:
-		return false
-	context.shell.add_job("construction", game_world.construction_name(job["id"]) + " en chantier")
-	return true
+func _sync_construction() -> void:
+	var world_id := game_world.get_instance_id()
+	var previous := _construction_site if _construction_world == world_id else ""
+	if _construction_world != world_id:
+		_deliveries.clear()
+		_construction_world = world_id
+	var pending: String = game_world.jobs.get("construction", {}).get("id", "")
+	_construction_site = game_world.construction_site(pending)
+	if previous != _construction_site and _new_construction and not previous.is_empty() and game_world.building_level(previous) == 1:
+		_deliveries[previous] = true
+	_new_construction = not _construction_site.is_empty() and game_world.building_level(_construction_site) == 0
+	if not _shown_delivery.is_empty() and (not inspecting or selected_site != _shown_delivery):
+		_deliveries.erase(_shown_delivery)
+		_shown_delivery = ""
 
 
-func _city_upgrade_action(parent: VBoxContainer, id: String) -> void:
-	if _add_site_construction(id):
-		return
-	if game_world.building_level(id) >= World.MAX_BUILDING_LEVEL:
-		parent.add_child(Fiche.words("Niveau maximum", "body", Fiche.GREEN))
-		return
-	var price := game_world.upgrade_cost(id)
-	context.shell.priced_action(parent, "Améliorer", price, game_world.upgrade_duration(id), ["upgrade", id],
-		_construction_blocker.bind(id), "Le chantier est lancé.")
+func _show_construction(site: String, building: String, location: String, job: Dictionary, foundation: bool) -> void:
+	var spec := _building_spec(building)
+	var status := "En construction" if foundation else "En amélioration"
+	if not location.is_empty():
+		status += " · " + location
+	_building_heading(spec["name"], status, _building_icon(building, spec))
+	var body: VBoxContainer = context.shell.options
+	_add_iris_instruction(body, site)
+	if site == "academie":
+		academy_tabs()
+	body.add_child(Fiche.words("Travaux en cours", "action", Fiche.GREEN))
+	var bar := Ui.progress_bar()
+	Fiche.style_progress(bar)
+	bar.name = "Jauge"
+	var due: int = job["end"]
+	bar.max_value = maxi(1, due - int(job["start"]))
+	bar.value = bar.max_value - maxi(0, due - game_world.now)
+	body.add_child(bar)
+	if foundation and spec.has("resource") and _iris_instruction(site).is_empty():
+		body.add_child(Fiche.words("Les postes ouvriront à la fin du chantier."))
+	if site == "academie":
+		_destination(body, "Formation et ateliers", open_academy_detail.bind(WORKSHOPS))
+	var footer: VBoxContainer = context.shell.footer
+	footer.show()
+	footer.add_child(Fiche.rule())
+	var row := Ui.row(10)
+	footer.add_child(row)
+	var remaining := _duration_badge(row, "Restant", due - game_world.now)
+	var close := action_button(row, "Revenir à la cité", context.dismiss_details, false, true)
+	_fit_timed_command(close)
+	_watch_job(bar, remaining, "Travaux en cours", due)
 
 
-func _construction_blocker(id: String) -> String:
-	if not game_world.jobs.has("construction"):
+func _watch_job(bar: ProgressBar, remaining: Label, title: String, due: int) -> void:
+	var progress := {"target": bar.value, "motion": null}
+	context.live_updates.append(func() -> void:
+		var left := maxi(0, due - game_world.now)
+		remaining.text = Format.duration(left)
+		bar.accessibility_name = title + " · " + remaining.text
+		var elapsed := bar.max_value - left
+		if progress["target"] == elapsed and Ui.Motion.has_movement():
+			return
+		progress["target"] = elapsed
+		if is_instance_valid(progress["motion"]):
+			progress["motion"].kill()
+		if Ui.Motion.has_movement():
+			var motion := bar.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			motion.tween_property(bar, "value", elapsed, 0.18)
+			progress["motion"] = motion
+		else:
+			bar.value = elapsed)
+
+
+func _show_delivery(body: VBoxContainer, site: String, spec: Dictionary) -> void:
+	body.add_child(Fiche.words("Construction terminée", "action", Fiche.GREEN))
+	if spec.has("resource"):
+		_show_yield(body, site, spec, 1, true)
+		if int(game_world.worker_assignments().get(site, 0)) == 0:
+			body.add_child(Fiche.words("Affectez un habitant pour commencer la production.", "caption", Fiche.SECONDARY))
+		_destination(body, "Ouvrir Population", context._select_resource.bind("population"))
+	else:
+		body.add_child(Fiche.words(spec["description"]))
+
+
+func _building_order(body: VBoxContainer, title: String, price: Dictionary, duration: int, order: Array, site: String) -> void:
+	_timed_order(body, title, price, duration, order, _construction_blocker.bind(site, order), "")
+	var active := game_world.construction_site(game_world.jobs.get("construction", {}).get("id", ""))
+	if not active.is_empty() and active != site:
+		var location: String = World.LOTS.get(active, World.BUILDINGS.get(active, {}).get("name", ""))
+		body.add_child(Fiche.words(location, "caption", Fiche.SECONDARY))
+		_destination(body, "Voir le chantier", visit_site.bind(active))
+
+
+func _timed_order(body: VBoxContainer, title: String, price: Dictionary, duration: int,
+		order: Array, blocker: Callable, feedback: String) -> void:
+	# Raccord du lot A : folio_action fournit le coût partagé et le blocage en direct.
+	# Remplacer la pastille locale lorsque le pied commun prend en charge « Durée » et « Restant ».
+	var quote := Ui.stack(2)
+	body.add_child(quote)
+	var button: Button = context.shell.folio_action(quote, context.shell.footer, title, price, 0, order, blocker, feedback)
+	for label: Label in quote.find_children("*", "Label", true, false):
+		label.add_theme_font_size_override("font_size", maxi(13, label.get_theme_font_size("font_size") - 3))
+	_duration_badge(button.get_parent(), "Durée", duration)
+	_fit_timed_command(button)
+
+
+func _duration_badge(row: Container, caption: String, seconds: int) -> Label:
+	var badge := Ui.panel(Ui.box(Color("#ecd4a4"), Fiche.RULE, 7, 9, 3))
+	badge.custom_minimum_size.x = 112
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.name = "PastilleDuree"
+	row.add_child(badge)
+	row.move_child(badge, 0)
+	var content := Ui.row(6)
+	badge.add_child(content)
+	content.add_child(Ui.icon("clock", 17, Fiche.INK))
+	var text := Ui.stack(0)
+	content.add_child(text)
+	var label := Fiche.words(caption, "caption", Fiche.INK)
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	text.add_child(label)
+	var value := Fiche.words(Format.duration(seconds), "number")
+	value.add_theme_font_size_override("font_size", 18)
+	value.autowrap_mode = TextServer.AUTOWRAP_OFF
+	text.add_child(value)
+	return value
+
+
+func _fit_timed_command(button: Button) -> void:
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size.x = 155
+	button.add_theme_font_size_override("font_size", 16)
+
+
+func _construction_blocker(site: String, order: Array) -> String:
+	var active := game_world.construction_site(game_world.jobs.get("construction", {}).get("id", ""))
+	if active.is_empty():
+		if order[0] == "build" and order[2] not in game_world.available_buildings(site):
+			return "Ce bâtiment n’est plus disponible sur ce terrain."
 		return ""
-	var active: String = game_world.jobs["construction"]["id"]
-	if active.get_slice("/", 0) == id:
+	if active == site:
 		return "Les travaux sont en cours ici."
 	return "Un chantier est déjà en cours."
+
+
+func _building_spec(building: String) -> Dictionary:
+	return World.BUILDINGS[building] if World.BUILDINGS.has(building) else World.LOT_BUILDINGS[building]
+
+
+func _building_name(building: String, spec: Dictionary) -> String:
+	return BUILDING_ARTICLES.get(building, "la ") + spec["name"]
+
+
+func _building_icon(building: String, spec: Dictionary) -> Texture2D:
+	match building:
+		"academie": return Fiche.ACADEMY
+		"serre": return Fiche.GREENHOUSE
+	return Ui.RESOURCE_EMBLEMS.get(spec.get("resource", ""), Ui.NAV_EMBLEMS["cité"])
+
+
+func _building_heading(title: String, note: String, icon: Texture2D) -> void:
+	context.shell.heading(title, "", note, icon)
+	# La coque partage cet en-tête entre les écrans. La taille locale est rétablie au prochain rendu.
+	_heading_size = context.shell.sheet_title.get_theme_font_size("font_size")
+	_emblem_size = context.shell._paper_emblem.custom_minimum_size
+	context.shell.sheet_title.add_theme_font_size_override("font_size", 25)
+	context.shell._paper_emblem.custom_minimum_size = Vector2(32, 32)
+	context.shell.sheet.surface.add_theme_stylebox_override("panel", _building_frame)
+	context.shell.options.add_theme_constant_override("separation", 4)
+
+
+func _restore_heading() -> void:
+	if _heading_size != 0:
+		context.shell._paper_title.add_theme_font_size_override("font_size", _heading_size)
+		context.shell._paper_emblem.custom_minimum_size = _emblem_size
+		_heading_size = 0
+
+
+func _iris_instruction(site: String) -> String:
+	var guide = context.tutorial
+	if not String(guide.state.get("minimized_step", "")).is_empty():
+		return ""
+	var step: String = guide.step_id()
+	if site == "serre" and step == "build_serre":
+		return "Construisez la serre lunaire pour nourrir la cité."
+	if site != "futaie":
+		return ""
+	match step:
+		"build_futaie": return "Construisez la futaie."
+		"upgrade": return "Ouvrez %s postes de bûcherons." % World.WORKER_SLOTS_PER_LEVEL
+		"assign":
+			if _construction_site == site:
+				return "Les postes de bûcherons ouvriront à la fin du chantier."
+			if game_world.building_level(site) > 0:
+				if game_world.worker_assignments().get(site, 0) >= game_world.worker_slots(site):
+					return "Libérez un poste, puis réaffectez un habitant."
+				return "Affectez un habitant à la futaie dans Population."
+			return "Construisez la futaie pour ouvrir des postes."
+	return ""
+
+
+func _add_iris_instruction(body: VBoxContainer, site: String) -> void:
+	var instruction := _iris_instruction(site)
+	if instruction.is_empty():
+		return
+	var guide = context.tutorial
+	var count := GuideText.STEPS.size() - 1 if guide.state.get("opening", false) else GuideText.LEGACY_STEPS.size()
+	var iris := Ui.stack(0)
+	iris.name = "ConsigneIris"
+	body.add_child(iris)
+	iris.add_child(Fiche.words("Iris · Étape %s sur %s" % [int(guide.state.get("step", 0)) + 1, count], "caption", Fiche.GREEN))
+	iris.add_child(Fiche.words(instruction))
+	_show_iris_inline(true)
+
+
+func _show_iris_inline(inline: bool) -> void:
+	var guide = context.tutorial
+	if not is_instance_valid(guide.card) or inline == _iris_in_sheet:
+		return
+	_iris_in_sheet = inline
+	# Le guide conserve son contenu et sa destination pendant le transfert vers la fiche.
+	guide.card.visible = not inline and not guide.last_display.is_empty() and guide.last_display[0] != "idle"
+
+
+func _keep_iris_inline() -> void:
+	if _iris_in_sheet and is_instance_valid(context) and context.tutorial.card.visible:
+		context.tutorial.card.hide()
+		context.tutorial._place_help()
 
 
 func _training_blocker() -> String:
@@ -337,8 +586,12 @@ func _training_blocker() -> String:
 
 
 func academy_tabs() -> void:
-	context.workshop_controls.tabs(context.shell.options, {"bâtiment": "Bâtiment", "héros": "Héros", "unités": "Unités"},
-		academy_mode, _select_academy_tab)
+	var modes := ["bâtiment", "héros", "unités"]
+	var tabs := Fiche.tabs(PackedStringArray(["Bâtiment", "Héros", "Unités"]), modes.find(academy_mode),
+		func(index: int) -> void: _select_academy_tab(modes[index]))
+	for button: Button in tabs.get_children():
+		button.add_theme_font_size_override("font_size", 16)
+	context.shell.options.add_child(tabs)
 
 
 func _select_academy_tab(tab: String) -> void:
@@ -347,16 +600,42 @@ func _select_academy_tab(tab: String) -> void:
 	context.render(false)
 
 
-func workshop_navigation() -> void:
-	var links := Ui.row(3)
-	context.shell.options.add_child(links)
+func _show_workshops() -> void:
+	_building_heading("Formation et ateliers", "Académie", Fiche.ACADEMY)
+	var body: VBoxContainer = context.shell.options
+	_destination(body, "Former un mage", open_academy_detail.bind("formation"))
 	for id in SCREENS:
-		var link := action_button(links, SCREENS[id], open_academy_detail.bind(id), false, true)
-		link.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		Ui.button_surfaces(link, Ui.box(Fiche.SOFT, Fiche.RULE, 7, 4, 3), Ui.box(Fiche.PAPER, Fiche.RULE, 7, 4, 3))
+		_destination(body, SCREENS[id], open_academy_detail.bind(id))
+	_destination(body, "Cartographie runique", open_academy_detail.bind("recherche"))
+
+
+func _show_academy_training_access(body: VBoxContainer, level: int) -> void:
+	var row := Ui.row(8)
+	body.add_child(row)
+	var capacity := game_world.mage_capacity()
+	var value := "%s → %s" % [capacity, capacity + 2] if level < World.MAX_BUILDING_LEVEL else str(capacity)
+	var places := Fiche.fact("Places de formation", value, Fiche.GREEN)
+	places.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	places.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(places)
+	for label: Label in places.get_children():
+		label.add_theme_font_size_override("font_size", 17)
+	var link := _destination(row, "Formation et ateliers", open_academy_detail.bind(WORKSHOPS))
+	link.custom_minimum_size.x = 143
+	link.add_theme_font_size_override("font_size", 14)
+
+
+func _destination(parent: Container, caption: String, visit: Callable) -> Button:
+	var link := action_button(parent, caption, visit, false, true)
+	link.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	link.add_theme_font_size_override("font_size", 16)
+	return link
 
 
 func mount_stage(parent: Control) -> void:
+	var iris_card: PanelContainer = context.tutorial.card
+	if is_instance_valid(iris_card) and not iris_card.visibility_changed.is_connected(_keep_iris_inline):
+		iris_card.visibility_changed.connect(_keep_iris_inline, CONNECT_DEFERRED)
 	stage = CityStage.new()
 	stage.safe_insets = context.safe_insets
 	if context.demo_city:
@@ -379,6 +658,8 @@ func mount_stage(parent: Control) -> void:
 
 
 func remember_camera() -> void:
+	_restore_heading()
+	_show_iris_inline(false)
 	if is_instance_valid(stage):
 		camera_offset = stage.camera_offset()
 		camera_zoom = stage.camera.size
