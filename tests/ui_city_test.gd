@@ -27,7 +27,7 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 	game.set_process(false)
 	await process_frame
 	_expect(_find_label(game, "Prochaine étape") == null, "Iris a la priorité sur la carte de conseil")
-	_press(game, "Passer")
+	_press(game, "Jouer sans le guide")
 	game.world.release_workers("serre", 1)
 	game.world.population = 15
 	game.world.resources["vivres"] = 18.0
@@ -263,7 +263,7 @@ func _verify_city(screenshot_dir: String) -> void:
 	game.save_folder = _test_folder
 	root.add_child(game)
 	await process_frame
-	_press(game, "Passer")
+	_press(game, "Jouer sans le guide")
 	_press(game, "Bois")
 	_expect(_find_label(game.shell.options, "+78/h") != null, "La production de bois est consultable au toucher")
 	_expect(_find_label(game.shell.options, "+58/h") == null, "Le détail concerne le compteur choisi")

@@ -14,6 +14,8 @@ static func decimal(value: float) -> String:
 
 
 static func cost(values: Dictionary) -> String:
+	if values.has("expedition_reward_wait"):
+		return expedition_reward_notice(int(values["expedition_reward_wait"]))
 	var parts := PackedStringArray()
 	for id: String in values:
 		if float(values[id]) > 0.0:
@@ -51,6 +53,10 @@ static func population(habitants: int, housing: int) -> String:
 
 static func residents(count: int) -> String:
 	return "%s %s" % [number(count), "habitant" if count == 1 else "habitants"]
+
+
+static func expedition_reward_notice(wait: int) -> String:
+	return "Les repaires se sont vidés. Prochain butin dans %s." % duration(wait)
 
 
 static func number(value: float, round_up := false) -> String:

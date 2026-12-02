@@ -2,6 +2,8 @@ extends "res://scripts/screens/screen.gd"
 
 const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const Route = preload("res://scripts/tutorial/route.gd")
+const Text = preload("res://scripts/tutorial/texts.gd")
 
 
 func refresh(id: String) -> void:
@@ -100,14 +102,22 @@ func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
 			var progress := Ui.progress_bar()
 			progress.max_value = Territory.claim_effort(id)
 			var caption := Ui.label("", 14, Ui.MOSS, false, true)
+			var guided: bool = context.tutorial.step_id() == "deposit" and context.tutorial.state.get("claimed") == id
+			if guided:
+				caption.name = "SuiviDuRattachement"
 			context.shell.options.add_child(progress)
 			context.shell.options.add_child(caption)
 			context.live_updates.append(func() -> void:
 				var current := territory_data()
+				if current["claims"].get(settlement, {}).get("tile") != id:
+					return
 				var remaining: float = float(current["claims"][settlement]["remaining"])
 				progress.value = progress.max_value - remaining
-				caption.text = "Rattachement à %s · %s" % [city_name,
-					Format.duration(ceili(remaining / Territory.pressure(world, settlement, id, 0, current)))])
+				if guided:
+					caption.text = Route.claim_message(world, current, id, settlement)
+				else:
+					caption.text = "Rattachement à %s · %s" % [city_name,
+						Format.duration(ceili(remaining / Territory.pressure(world, settlement, id, 0, current)))])
 			return
 	var choices := Territory.claim_sources_in(data, id)
 	if choices.is_empty():
@@ -123,7 +133,7 @@ func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
 		option.disabled = busy
 		context.shell.options.add_child(option)
 		context.shell.options.add_child(Ui.label("Une autre case est en cours de rattachement." if busy
-			else "Influence nécessaire · env. " + Format.duration(seconds), 14, Ui.MUTED, false, true))
+			else Text.CLAIM_HINT % Format.duration(seconds), 14, Ui.MUTED, false, true))
 
 
 func _structure(id: String, owned: Dictionary, data: Dictionary) -> void:

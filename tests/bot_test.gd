@@ -62,7 +62,8 @@ func _check_specialty_and_market() -> void:
 	var original := World.new(START)
 	Strategy.ensure(original)
 	var other := Strategy.trade_quote(original, "aube", "bois")
-	_expect(int(wood.get("buy", 0)) < int(other.get("buy", 0)), "Un fort surplus rend le bois moins cher")
+	_expect(wood["buy"] == Bots.PRICES["bois"] and wood["buy"] <= other["buy"],
+		"Un fort surplus peut ramener le bois au prix de référence")
 	Actions.advance(world, START + DAY)
 	_expect(bot.get("specialty") == "bois", "La cité conserve une spécialité rentable")
 

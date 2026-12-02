@@ -75,7 +75,12 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 		"L’affectation utilise le même chemin serveur")
 	var assign_result := Actions.perform(seat_world, "assign_worker", ["serre"])
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, assign_result)
-	_press_worker(game, "Ajouter_serre")
+	# Tous les postes sont occupés : le bouton est grisé avec son motif. On envoie quand même l'ordre,
+	# comme le ferait une fiche restée à l'ancien état, pour vérifier que le refus du serveur s'affiche.
+	var full_button := game.find_child("Ajouter_serre", true, false) as Button
+	_expect(full_button != null and full_button.disabled, "Le bouton Ajouter est grisé quand tous les postes sont occupés")
+	if full_button != null:
+		full_button.pressed.emit()
 	var refusal_result := Actions.perform(seat_world, "assign_worker", ["serre"])
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, refusal_result)
 	_expect(not refusal_result.get("ok", true) and _find_label(game, "Tous les postes sont occupés.") != null,

@@ -16,6 +16,12 @@ const NEEDS := {"bois": 16.0, "herbes": 12.0, "cristaux": 4.0, "pierre": 16.0, "
 const PRICES := {"bois": 7, "herbes": 4, "cristaux": 9, "pierre": 6, "vivres": 2, "fer": 8}
 
 
+## Toutes les cotations d'un bien partagent le même écart minimal.
+static func trade_prices(good: String, raw_buy: int, raw_sell: int) -> Vector2i:
+	var reference: int = PRICES[good]
+	return Vector2i(maxi(raw_buy, reference), clampi(raw_sell, 1, reference - 1))
+
+
 static func ensure(atlas: Dictionary) -> void:
 	if not atlas.has("bots_at"):
 		var start := INF

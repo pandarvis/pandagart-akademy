@@ -39,6 +39,7 @@ var _stock_labels: Dictionary = {}
 var _stock_flows: Dictionary = {}
 var _stock_autonomy: Dictionary = {}
 var _essence_row: HBoxContainer
+var _secondary_counters: HBoxContainer
 
 
 func mount() -> void:
@@ -185,10 +186,10 @@ func _build_resource_bar(parent: Container) -> void:
 	rows.add_child(counters)
 	for id in ["bois", "herbes", "cristaux", "pierre"]:
 		_add_resource_counter(counters, id)
-	var other_counters := Ui.row(2)
-	rows.add_child(other_counters)
+	_secondary_counters = Ui.row(2)
+	rows.add_child(_secondary_counters)
 	for id in ["ecus", "fer", "vivres", "population"]:
-		_add_resource_counter(other_counters, id)
+		_add_resource_counter(_secondary_counters, id)
 	_essence_row = Ui.row(4)
 	_essence_row.hide()
 	rows.add_child(_essence_row)
@@ -652,6 +653,13 @@ func refresh_live() -> void:
 		_stock_buttons[id].accessibility_name = "%s, %s, %s par heure%s" % [
 			_stock_buttons[id].text, stock, signed_rate, ", " + autonomy if not autonomy.is_empty() else ""]
 	_essence_row.visible = has_essences
+	# Une bataille ouverte a besoin de toute la hauteur de la fiche : la deuxième rangée de compteurs
+	# (écus, fer, vivres, population) se range le temps de l'affrontement et revient ensuite.
+	var battle_open: bool = sheet.visible and context.view == "expéditions" and context._resource_open.is_empty() \
+			and not context.campaigns.opened and context.battle.has_battle()
+	if _secondary_counters.visible == battle_open:
+		_secondary_counters.visible = not battle_open
+		queue_sheet_fit()
 	context.city.update_next_step(context.resource.net["vivres"])
 	_sheet_feedback.visible = _uses_sheet_feedback() and not context._feedback.is_empty()
 	if _sheet_feedback.visible:

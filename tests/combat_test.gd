@@ -112,11 +112,13 @@ func _check_casualties() -> void:
 		return
 	var force: Dictionary = report["forces"]["attacker"]
 	_expect(force["dead"] > 0 and force["wounded"] > 0, "L’affrontement occasionne des morts et des blessés")
-	_expect(city.population == people + force["wounded"], "Les blessés rejoignent la population même si les logements sont pleins")
+	_expect(city.population == people and city.strategy_data.get("convalescence", {}).get("count") == force["wounded"],
+		"Les blessés attendent en convalescence quand les logements sont pleins")
 	_expect(Strategy.army(city)["eclaireur"] == force["survivors"], "Seuls les survivants rejoignent l’armée")
 	var reopened := World.new(START)
-	_expect(reopened.restore(JSON.parse_string(JSON.stringify(city.snapshot()))) and reopened.population == city.population,
-		"Le retour des blessés au-delà de la capacité se sauvegarde")
+	_expect(reopened.restore(JSON.parse_string(JSON.stringify(city.snapshot()))) and reopened.population == city.population
+		and reopened.strategy_data.get("convalescence") == city.strategy_data.get("convalescence"),
+		"La convalescence des blessés se sauvegarde")
 
 	var winner := _city({"eclaireur": 6})
 	var control := _city({})

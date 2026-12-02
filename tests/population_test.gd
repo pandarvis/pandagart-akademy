@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_check_hunger()
 	_check_workers()
 	_check_offline()
+	_check_fractional_food()
 	_check_legacy_save()
 	_check_demo_city()
 	if failures == 0:
@@ -101,6 +102,23 @@ func _check_workers() -> void:
 	crowded.advance_to(crowded.jobs["construction"]["end"])
 	_expect(crowded.worker_assignments()["futaie"] == 2 and crowded.production_rates()["bois"] > wood_per_hour,
 		"Grâce au niveau supérieur, les mêmes ouvriers produisent davantage")
+
+
+func _check_fractional_food() -> void:
+	var city := World.new(START)
+	city.population = city.housing_capacity()
+	var saved := city.snapshot()
+	# Le bonus de 6 % s'applique aux 18 vivres produits par la serre.
+	saved["acquired_technologies"] = ["sylviculture", "greffes_lunaires", "taille_de_carriere",
+		"distillation_des_prismes", "registres_de_foire", "chartes_des_bourgs", "ateliers_de_la_vallee",
+		"greniers_de_relais"]
+	_expect(city.restore(saved), "I05 · la cité possède le bonus de vivres des greniers")
+	var initial: float = city.resources["vivres"]
+	var advertised := city.food_balance_per_hour()
+	_expect(is_equal_approx(advertised, 19.08 - city.population), "I05 · le rendement affiché contient la fraction")
+	city.advance_to(START + HOUR)
+	_expect(is_equal_approx(city.resources["vivres"] - initial, advertised),
+		"I05 · le stock gagne le rendement décimal annoncé")
 
 
 func _check_offline() -> void:
