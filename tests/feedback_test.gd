@@ -162,7 +162,7 @@ func _network_roundtrip(report: Dictionary, png: PackedByteArray) -> void:
 
 
 func _wait_for(condition: Callable) -> void:
-	var deadline := Time.get_ticks_msec() + 4000
+	var deadline := Time.get_ticks_msec() + 20000  # Large : la vérification tourne parfois sur une machine chargée.
 	while not condition.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 

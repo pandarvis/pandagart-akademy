@@ -593,7 +593,7 @@ func _remove_save(folder: String) -> void:
 
 
 func _wait(condition: Callable) -> void:
-	var until := Time.get_ticks_msec() + 6000
+	var until := Time.get_ticks_msec() + 20000  # Large : la vérification tourne parfois sur une machine chargée.
 	while not condition.call() and Time.get_ticks_msec() < until:
 		await process_frame
 

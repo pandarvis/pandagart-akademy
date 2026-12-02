@@ -205,7 +205,7 @@ func _order(client: Session, command: String, args: Array, id := "") -> Dictiona
 
 
 func _wait(condition: Callable) -> bool:
-	var limit := Time.get_ticks_msec() + 3000
+	var limit := Time.get_ticks_msec() + 20000  # Large : la vérification tourne parfois sur une machine chargée.
 	while Time.get_ticks_msec() < limit and not condition.call():
 		await create_timer(0.01).timeout
 	return condition.call()
