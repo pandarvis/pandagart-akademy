@@ -7,7 +7,10 @@ var valley_renames: Array[Dictionary] = []
 
 
 func refresh() -> void:
+	if context.goals.refresh():
+		return
 	context.shell.heading("Chronique", "%s · %s" % [context.capital_name(), game_world.city_stage()])
+	context.goals.add_chronicle_links(context.shell.options)
 	context.audio.add_settings_button(context.shell.options)
 	if not context.absence.is_empty():
 		var recap := Ui.panel(Ui.box(Color("#213934"), Color("#577a65"), 9, 12, 10))

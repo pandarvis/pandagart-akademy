@@ -59,6 +59,7 @@ var map := preload("res://scripts/screens/map_screen.gd").new()
 var bot_city := preload("res://scripts/screens/bot_city_sheet.gd").new()
 var expedition := preload("res://scripts/screens/expedition_screen.gd").new()
 var chronicle := preload("res://scripts/screens/chronicle_screen.gd").new()
+var goals := preload("res://scripts/screens/goals_screen.gd").new()
 var valley_screen := preload("res://scripts/screens/valley_screen.gd").new()
 var caravan := preload("res://scripts/screens/caravan_screen.gd").new()
 var campaigns := preload("res://scripts/screens/campaigns_screen.gd").new()
@@ -99,7 +100,7 @@ func _ready() -> void:
 	Strategy.ensure(world)
 	Territory.prepare(world, world.now)
 	for component in [shell, city, map, resource, population, heroes, units, market, expedition, battle,
-			campaigns, valley_screen, caravan, chronicle, research, forge, armory, workshop_controls,
+			campaigns, valley_screen, caravan, chronicle, goals, research, forge, armory, workshop_controls,
 			settlement, tile, bot_city, deposit]:
 		component.setup(self)
 	_catch_up()
@@ -107,6 +108,7 @@ func _ready() -> void:
 	tutorial.setup(self)
 	_save()
 	shell.mount()
+	goals.mount()
 	tutorial.mount()
 	_built = true
 	get_viewport().size_changed.connect(_resize)
@@ -126,6 +128,7 @@ func _process(delta: float) -> void:
 		return
 	_clock = 0.0
 	if _remote_play:
+		goals.update_display()
 		caravan.update_time()
 		campaigns.update_notices()
 		if campaigns.opened:
@@ -144,6 +147,7 @@ func _process(delta: float) -> void:
 			or _monotonic_msec() - _last_save_msec >= AUTOSAVE_INTERVAL_MSEC):
 		_save()
 	shell.refresh_live()
+	goals.update_display()
 
 
 func _note_completion(report: Dictionary) -> void:
@@ -197,7 +201,7 @@ func _catch_up() -> void:
 
 func _advance_world(timestamp: int, audible := true) -> Dictionary:
 	var population_before := world.population
-	var report: Dictionary = BotChronicle.advance(Territory.map_state(world), {"1": world}, timestamp)["1"]
+	var report: Dictionary = goals.advance_daily(timestamp, _wall_timestamp())
 	if audible and world.population > population_before:
 		audio.play_effect("habitant")
 	return report

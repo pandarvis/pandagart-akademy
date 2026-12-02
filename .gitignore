@@ -1,4 +1,6 @@
 .godot/
 build/*
 !build/hero_sheet.png
+!build/mobile-objectifs.png
+!build/mobile-grand-maitre.png
 *.tmp
