@@ -6,8 +6,8 @@ signal ground_selected
 signal camera_changed(moved: bool)
 
 const Ui = preload("res://scripts/ui.gd")
-const FRONTIER_LOCK = preload("res://assets/cadenas.svg")
-const CONSTRUCTION_SIGN = preload("res://assets/chantier.svg")
+const FRONTIER_LOCK := "res://assets/cadenas.svg"
+const CONSTRUCTION_SIGN := "res://assets/chantier.svg"
 const VALLEY_FOG = preload("res://scripts/valley_fog.gdshader")
 const VALLEY_GROUND = preload("res://scripts/valley_ground.gdshader")
 const Palette = preload("res://scripts/city_palette.gd")
@@ -96,6 +96,7 @@ func _ready() -> void:
 		site.position = SITES[id]["position"]
 		_field.add_child(site)
 		_settlement[id] = site
+		site.set_meta("building", lots.get(id, ""))
 		_build_site(site, id)
 		_create_marker(id)
 	for index in 4:
@@ -121,6 +122,7 @@ func synchronize() -> void:
 		var point: Node3D = _settlement[id]
 		if lots.has(id) and point.get_meta("building", "") != lots[id]:
 			for part in point.get_children():
+				_magic.erase(part)
 				point.remove_child(part)
 				part.queue_free()
 			point.set_meta("building", lots[id])
@@ -130,13 +132,15 @@ func synchronize() -> void:
 		var locked := not _site_accessible(id)
 		point.visible = not locked
 		var icon: Texture2D
+		var in_relief := false
 		if id == active_site:
 			icon = Ui.image("clock")
 		elif locked and _next_frontier(id):
-			icon = FRONTIER_LOCK
+			icon = load(FRONTIER_LOCK)
+			in_relief = true
 		elif is_empty_lot and not locked:
-			icon = CONSTRUCTION_SIGN
-		var in_relief := icon == FRONTIER_LOCK or icon == CONSTRUCTION_SIGN
+			icon = load(CONSTRUCTION_SIGN)
+			in_relief = true
 		marker.icon = icon
 		marker.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if in_relief else HORIZONTAL_ALIGNMENT_LEFT
 		marker.add_theme_constant_override("icon_max_width", 42 if in_relief else 17)
@@ -153,6 +157,8 @@ func synchronize() -> void:
 	_sync_palette()
 	_sync_fog()
 	_place_markers()
+	for i in _walkers.size():
+		_walkers[i].visible = i < mages + 1
 
 
 func _site_accessible(id: String) -> bool:
@@ -334,6 +340,21 @@ func _make_terrain() -> void:
 			Vector3(-3.83, -0.08, 1.69), Vector3(3.04, -0.10, 5.05), Vector3(5.91, -0.09, 5.26)]:
 		_lantern(lantern * Layout.SPACING)
 	_landscape()
+	_bake_landscape()
+
+
+func _bake_landscape() -> void:
+	# Keep local bounds for frustum culling and nearby lights.
+	var sectors := {}
+	for part in _field.get_children():
+		if not part is MeshInstance3D or not part.material_override is StandardMaterial3D:
+			continue
+		var sector := Vector2i(floori(part.position.x / 5.0), floori(part.position.z / 5.0))
+		if not sectors.has(sector):
+			sectors[sector] = []
+		sectors[sector].append(part)
+	for parts: Array in sectors.values():
+		_architecture.bake_parts(_field, parts)
 
 
 func _landscape() -> void:
@@ -444,6 +465,11 @@ func _build_site(root: Node3D, id: String) -> void:
 					_crystal(root, Vector3(0, 1.29, 0), "#9be2e7", 0.22)
 				"": _foundation(root, Vector3(1.45, 0.12, 1.05), "#807d74")
 				var building: _district_building(root, building)
+	var parts := []
+	for part in root.get_children():
+		if part is MeshInstance3D and part.material_override != null and not part.has_meta("height"):
+			parts.append(part)
+	_architecture.bake_parts(root, parts)
 
 
 func _district_building(root: Node3D, building: String) -> void:
@@ -615,19 +641,23 @@ func _add_walker(index: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
+		return
 	_time += delta
+	var length := PATH.size() - 1
 	for i in _walkers.size():
 		var walker := _walkers[i]
-		walker.visible = i < mages + 1
-		var length := PATH.size() - 1
+		if not walker.visible:
+			continue
 		var step := length - absf(length - fposmod(_time * 0.31 + i * 2.1, length * 2.0))
 		var segment := mini(floori(step), length - 1)
 		walker.position = PATH[segment].lerp(PATH[segment + 1], step - segment) * Layout.SPACING \
 			+ Vector3(i * 0.16 - 0.18, absf(sin(_time * 8.0 + i)) * 0.065, 0)
+	var float_height := sin(_time * 1.9) * 0.09
 	for gem in _magic:
-		if is_instance_valid(gem):
+		if gem.is_visible_in_tree():
 			gem.rotation.y += delta
-			gem.position.y = gem.get_meta("height") + sin(_time * 1.9) * 0.09
+			gem.position.y = gem.get_meta("height") + float_height
 
 
 func _create_marker(id: String) -> void:

@@ -11,6 +11,7 @@ var _atlas_valley: Button
 var _atlas_legend: PanelContainer
 var _own_legend: Label
 var _ally_legend: Label
+var _map_sheet_body: Control
 var camera_state := Vector3.ZERO
 
 
@@ -48,6 +49,7 @@ func focus_cell_details(id: String) -> void:
 
 
 func refresh() -> void:
+	_map_sheet_body = context.shell.options
 	if context.caravan.opened:
 		context.caravan.refresh()
 		return
@@ -87,6 +89,12 @@ func territory_changed(atlas: Dictionary) -> bool:
 
 
 func mount_stage(parent: Control) -> void:
+	var surface: Control = context.shell.sheet.surface
+	if not surface.visibility_changed.is_connected(_release_closed_sheet):
+		surface.visibility_changed.connect(_release_closed_sheet)
+	var settlement: Control = context.settlement._settlement_view
+	if not settlement.visibility_changed.is_connected(_release_closed_settlement):
+		settlement.visibility_changed.connect(_release_closed_settlement)
 	atlas = HexAtlas.new()
 	atlas.sync(context.territory_map(), context.territory_seat(), selected_cell)
 	atlas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -96,6 +104,28 @@ func mount_stage(parent: Control) -> void:
 		context.shell.reset_map_button.visible = context.view == "territoires" and not context.shell.sheet.visible)
 	parent.add_child(atlas)
 	atlas.restore_camera(camera_state)
+
+
+func _release_closed_sheet() -> void:
+	var shell = context.shell
+	# Wait for the outgoing animation to hide its surface.
+	if shell.sheet.surface.visible or shell.sheet.visible or not is_instance_valid(_map_sheet_body):
+		return
+	if shell.options == _map_sheet_body:
+		shell.options = null
+		shell.scroll.remove_child(_map_sheet_body)
+		_map_sheet_body.queue_free()
+	_map_sheet_body = null
+
+
+func _release_closed_settlement() -> void:
+	var settlement = context.settlement
+	if settlement.is_open() or not is_instance_valid(settlement._settlement_body):
+		return
+	var body: Control = settlement._settlement_body
+	settlement._settlement_body = null
+	settlement._settlement_scroll.remove_child(body)
+	body.queue_free()
 
 
 func remember_camera() -> void:

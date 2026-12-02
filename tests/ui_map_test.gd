@@ -21,10 +21,95 @@ class BotValleyHost extends GameValley:
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
 	await _verify_map(screenshot_dir)
+	await _verify_render_cache()
+	await _verify_render_power()
+	await _verify_closed_map_views()
 	await _verify_territory_game(_test_folder.path_join("territoires"), screenshot_dir)
 	await _verify_bourg_sheet(_test_folder.path_join("bourg"), screenshot_dir)
 	await _verify_bot_cities(_test_folder.path_join("bots"), screenshot_dir)
 	_finish("ui_map", ["territoires", "bourg", "bots"])
+
+
+func _verify_render_cache() -> void:
+	var map := HexAtlas.new()
+	map.size = Vector2(390, 844)
+	map.sync(Territory.new_map(1_800_000_000), "1", "")
+	root.add_child(map)
+	await process_frame
+	await process_frame
+	var first := map.render_cache_stats()
+	_expect(first["terrain_cells"] > 0 and first["terrain_cells"] < 300
+		and not map._flat_cells.has(Vector2i(16, -14)),
+		"À 0,80, seules les cases proches du portrait sont soumises au rendu")
+	_expect(first["landform_draws"] > 0 and first["deposit_draws"] > 0,
+		"Le relief et les gisements visibles ont été dessinés")
+	await process_frame
+	_expect(map.render_cache_stats() == first, "Le relief et les gisements sont conservés à l’image suivante")
+	map.sync_wars({"siège": {"attacked_tiles": ["0:0"], "zone": {"tiles": ["0:0"]}}})
+	await process_frame
+	await process_frame
+	_expect(map.render_cache_stats() == first, "Un siège ne reconstruit ni le terrain ni les gisements")
+	var former := map.camera_state()
+	var deposit := map._deposit_markers["0:0"].get_center()
+	map.restore_camera(former + Vector3(20, 0, 0))
+	await process_frame
+	await process_frame
+	_expect(map.render_cache_stats()["deposit_draws"] == first["deposit_draws"]
+		and map._deposit_markers["0:0"].get_center().x < deposit.x,
+		"Un petit glissement déplace le dessin et la cible du gisement sans les reconstruire")
+	map.show_overview()
+	await process_frame
+	await process_frame
+	_expect(map.render_cache_stats()["terrain_cells"] == 5419 and map._deposit_markers.size() == 12,
+		"La vue d’ensemble couvre les 5 419 cases et ne garde que les gisements d’essence")
+	map.free()
+
+
+func _verify_render_power() -> void:
+	var former := OS.low_processor_usage_mode
+	var game = Game.instantiate()
+	game.save_folder = _test_folder
+	root.add_child(game)
+	_press(game, "Territoires")
+	await create_timer(0.85).timeout
+	_expect(OS.low_processor_usage_mode, "Une carte immobile passe en mode basse consommation")
+	var point: Vector2 = game.map.atlas.get_global_transform_with_canvas() * game.map.atlas.screen_for_cell("1:0")
+	_atlas_finger(0, true, point)
+	_expect(not OS.low_processor_usage_mode, "Le premier geste réveille le rendu dès l’appui")
+	_atlas_finger(0, false, point)
+	var was_rendering := RenderingServer.render_loop_enabled
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_expect(not RenderingServer.render_loop_enabled, "Le passage en arrière-plan suspend le rendu")
+	game.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	_expect(RenderingServer.render_loop_enabled == was_rendering and not OS.low_processor_usage_mode,
+		"Le retour au premier plan restaure le rendu à pleine vitesse")
+	game.free()
+	_expect(OS.low_processor_usage_mode == former, "La fermeture de la partie restitue le mode précédent")
+
+
+func _verify_closed_map_views() -> void:
+	var game = Game.instantiate()
+	game.save_folder = _test_folder
+	root.add_child(game)
+	_press(game, "Territoires")
+	game.map.select_cell("1:0")
+	var panel: WeakRef = weakref(game.shell.options)
+	game.dismiss_details()
+	await create_timer(0.25).timeout
+	await process_frame
+	_expect(panel.get_ref() == null, "La fermeture libère le contenu de la fiche de case")
+	game.map.select_cell("0:0")
+	var city_sheet: WeakRef = weakref(game.settlement._settlement_body)
+	game.dismiss_details()
+	await process_frame
+	await process_frame
+	_expect(city_sheet.get_ref() == null, "La fermeture libère le contenu de la fiche de cité")
+	var map_stage: WeakRef = weakref(game.map.atlas)
+	_press(game, "Cité")
+	await process_frame
+	await process_frame
+	_expect(map_stage.get_ref() == null, "Quitter la carte libère sa scène et ses couches")
+	game.free()
 
 
 func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
