@@ -17,13 +17,12 @@ var _valley_key := ""
 var _saved_at := 0
 
 
-func solo(world: World, before: Dictionary, after: Dictionary, elapsed: int, finished: Array) -> bool:
+func solo(world: World, before: Dictionary, after: Dictionary, elapsed: int, finished: Array) -> void:
 	var fresh := Report.build(before, after, elapsed, finished)
 	pending = not fresh.is_empty()
 	if pending:
 		world.strategy_data[SAVE_KEY] = fresh
 	last_report = _saved_report(world.strategy_data.get(SAVE_KEY))
-	return pending
 
 
 func valley(folder: String, key: String, after: Dictionary, wall: int, finished: Array) -> void:

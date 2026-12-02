@@ -31,8 +31,6 @@ var _status: Label
 var _order_status: Label
 var scroll: ScrollContainer
 var options: VBoxContainer
-var _summary: PanelContainer
-var _summary_text: Label
 var _tab_buttons: Dictionary = {}
 var _stock_buttons: Dictionary = {}
 var _stock_labels: Dictionary = {}
@@ -80,21 +78,6 @@ func mount() -> void:
 	context.caravan.mount_notice(shell)
 	context.campaigns.mount_notices(shell)
 	context.city.mount_next_step(shell)
-
-	_summary = Ui.panel(Ui.parchment(24, 12))
-	_summary.visible = false
-	shell.add_child(_summary)
-	var summary_row := Ui.row(7)
-	_summary.add_child(summary_row)
-	summary_row.add_child(Ui.icon("clock", 17, Ui.INK))
-	_summary_text = Ui.label("La vallée a évolué", 14, Ui.INK, false, true)
-	_summary_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_summary_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	summary_row.add_child(_summary_text)
-	var summary_button := Ui.button("Voir le bilan")
-	summary_button.custom_minimum_size.y = 49
-	summary_row.add_child(summary_button)
-	summary_button.pressed.connect(context.navigate.bind("chronique"))
 
 	var clear_space := Control.new()
 	clear_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -504,8 +487,6 @@ func add_job(category: String, title: String) -> void:
 
 
 func sync_navigation() -> void:
-	if context.view == "chronique" and context._resource_open.is_empty() and not context.absence.is_empty():
-		_style_absence_report()
 	var animate_tabs := _nav_cursor.visible and Ui.Motion.has_movement()
 	for id in _tab_buttons:
 		var button: Ui.Motion.NavigationButton = _tab_buttons[id]
@@ -521,27 +502,6 @@ func sync_navigation() -> void:
 	var has_hex := is_instance_valid(context.map.atlas)
 	reset_map_button.visible = not sheet.visible and ((is_instance_valid(context.city.stage) and context.city.stage.is_camera_offset()) or has_hex)
 	reset_map_button.text = "Vue d’ensemble" if has_hex and not context.map.atlas.is_camera_offset() else "Recentrer"
-	_summary.visible = not context.absence.is_empty() and not context._recap_read and context.view == "cité" and not sheet.visible
-	if _summary.visible:
-		var events: int = context.absence["finished"].size() + context.absence["rivals"].size()
-		_summary_text.text = "Après %s d’absence" % Format.duration(context.absence["seconds"])
-		if events > 0:
-			_summary_text.text += " · %s événement%s" % [events, "s" if events > 1 else ""]
-
-
-func _style_absence_report() -> void:
-	# La Chronique reconstruit son bilan à chaque ouverture et en conserve le contenu.
-	for child in options.get_children():
-		if not child is PanelContainer or child.get_child_count() == 0:
-			continue
-		var receipt := child.get_child(0)
-		var heading := receipt.get_child(0) as Label if receipt.get_child_count() > 0 else null
-		if heading == null or not heading.text in ["Depuis votre dernière visite", "Pendant votre absence"]:
-			continue
-		child.add_theme_stylebox_override("panel", Ui.parchment(24, 15))
-		for line: Label in receipt.find_children("*", "Label", true, false):
-			line.add_theme_color_override("font_color", Ui.INK)
-		break
 
 
 func _sync_nav_cursor() -> void:
@@ -720,8 +680,7 @@ func _update_chronicle_badge() -> void:
 	if source != _chronicle_world_id or reading:
 		_chronicle_world_id = source
 		_chronicle_seen = latest
-	var absence_unread: bool = not context._recap_read and not context.absence.is_empty()
-	_chronicle_badge.visible = not reading and (latest != _chronicle_seen or absence_unread)
+	_chronicle_badge.visible = not reading and latest != _chronicle_seen
 	context.goals._sync_badge()
 
 

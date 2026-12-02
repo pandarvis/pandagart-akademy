@@ -9,12 +9,48 @@ const Ui = preload("res://scripts/ui.gd")
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
 	await _verify_city(screenshot_dir)
+	await _verify_absence_return(_test_folder.path_join("absence-courte"), screenshot_dir, 120)
+	await _verify_absence_return(_test_folder.path_join("absence-longue"), screenshot_dir, 1200)
 	await _verify_projected_touches(_test_folder.path_join("touchers"))
 	await _verify_next_step_and_reserves(_test_folder.path_join("conseil"), screenshot_dir)
 	await _verify_finished_city(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_refused_order(_test_folder.path_join("refus"))
-	_finish("ui_city", ["plan-complet", "refus", "conseil", "touchers"])
+	_finish("ui_city", ["plan-complet", "refus", "conseil", "touchers", "absence-courte", "absence-longue"])
+
+
+func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
+	var start := int(Time.get_unix_time_from_system()) - seconds
+	var seeded := World.new(start)
+	seeded.start_upgrade("futaie")
+	seeded.jobs["construction"]["end"] = start + 60
+	_expect(Store.new(folder).save(seeded), "Le chantier est sauvegardé avant l’absence")
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	_expect(game.world.levels["futaie"] == 2, "Le chantier se termine pendant l’absence")
+	_expect(_find_button(game.shell.frame, "Voir le bilan") == null,
+		"La Cité ne montre pas de bandeau de bilan derrière le panneau de reprise")
+	if seconds == 1200:
+		_expect(game.chronicle.report_view.visible, "Après vingt minutes, le bilan s’ouvre sur la Cité")
+		await _capture(screenshot_dir, "mobile-cite-absence-20-min")
+		_press(game.chronicle.report_view, "Fermer")
+		await _capture(screenshot_dir, "mobile-cite-apres-fermeture-du-bilan")
+	else:
+		_expect(not game.chronicle.report_view.visible, "Une absence courte laisse la Cité accessible")
+		await _capture(screenshot_dir, "mobile-cite-absence-courte")
+		_press(game, "Chronique")
+		_expect(_find_label(game.shell.options, "Pendant votre absence") == null
+			and _find_label(game.shell.options, "Amélioration · Futaie") != null,
+			"Après une absence courte, le chantier terminé rejoint les événements de la Chronique")
+	game.free()
+	root.content_scale_size = previous_canvas
+	root.size = previous_size
 
 
 func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> void:

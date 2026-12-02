@@ -174,7 +174,8 @@ func _verify_absence(screenshot_dir: String) -> void:
 	game.world.jobs["construction"]["end"] = game.world.now + 1
 	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	game.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
-	_expect(game.absence["finished"].size() == 1, "Une pause courte rattrape le chantier")
+	_expect(not game.world.jobs.has("construction") and game.world.lots.get("clos") == "jardin",
+		"Une pause courte rattrape le chantier")
 	_expect(not game.chronicle.report_view.visible and game.resume_report.last_report == latest,
 		"Une pause courte ne remplace ni ne rouvre le bilan")
 	game._save()

@@ -1,7 +1,6 @@
 extends Control
 
 signal action_requested(action: Dictionary)
-signal dismissed
 
 const Ui = preload("res://scripts/ui.gd")
 const Format = preload("res://scripts/ui_format.gd")
@@ -95,7 +94,6 @@ func close() -> void:
 		focused.release_focus()
 	hide()
 	set_process(false)
-	dismissed.emit()
 
 
 func _process(_delta: float) -> void:
