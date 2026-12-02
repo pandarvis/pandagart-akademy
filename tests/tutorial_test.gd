@@ -105,7 +105,11 @@ func _run() -> void:
 	guide.guide_to_action()
 	_press(game.shell.options.find_child("Recherche_sylviculture", true, false), "Rechercher")
 	_expect(guide.step_id() == "recruit", "La recherche a commencé")
+	await _verify_first_visit(game, captures)
 	guide.guide_to_action()
+	_expect(_find_label(guide.card, "Formez 3 gardes. Vous pouvez préparer Maëlys pendant leur formation.") != null,
+		"Iris enseigne la formation de trois gardes")
+	await _capture(captures, "tutoriel-etape-6-gardes")
 	_press(game.shell.options, "Recruter un garde")
 	_expect(guide.step_id() == "battle", "L’unité est en formation")
 	_press(guide.card, "Voir Maëlys")
@@ -120,24 +124,47 @@ func _run() -> void:
 	var guard := Strategy.unit_status(game.world, "garde")
 	game._advance_world(maxi(hero["due_at"], guard["due_at"]))
 	game.render(true)
+	for count in [1, 2]:
+		_expect(Strategy.army(game.world)["garde"] == count and _find_button(guide.card, "Aller aux Lanternes") == null,
+			"Le départ guidé attend trois gardes formés")
+		_press(guide.card, "Voir les unités")
+		_press(game.shell.options, "Recruter un garde")
+		guard = Strategy.unit_status(game.world, "garde")
+		game._advance_world(guard["due_at"])
+		game.render(true)
 	_press(guide.card, "Aller aux Lanternes")
 	await _settle_layout()
 	var engage := _find_button(game.shell.options, "Engager le combat")
 	_expect(engage != null and game.shell.scroll.get_global_rect().encloses(engage.get_global_rect()),
 		"Le défilement montre le bouton Engager le combat en entier")
+	var fewer := game.find_child("Retirer_garde", true, false) as Button
+	if fewer != null and engage != null:
+		fewer.pressed.emit()
+		_expect(engage.disabled and not engage.has_node("CibleDuGuide"),
+			"Iris attend que les trois gardes soient effectivement choisis")
+		_press(fewer.get_parent(), "+")
+		_expect(not engage.disabled and engage.has_node("CibleDuGuide"), "Choisir les trois gardes rend le départ disponible")
 	await _capture(captures, "tutoriel-etape-7-lanternes")
 	_press(game.shell.options, "Engager le combat")
-	_expect(guide.state["phase"] == "valley_later", "La fin solo laisse la caravane pour une future connexion")
+	_expect(guide.step_id() == "battle", "Le départ laisse la leçon ouverte jusqu’à la lecture du résultat")
 	game.navigate("cité")
 	_press(guide.card, "Voir le bilan du combat")
 	_expect(_find_button(guide.card, "Voir le bilan du combat") != null, "Le lien reste présent pendant le combat")
 	_check_page(game, "battle")
+	game.navigate("cité")
 	game._advance_world(game.world.now + Strategy.BATTLE_LIMIT_SECONDS)
-	_expect(Strategy.battle(game.world).has("report"), "Le résultat du combat est disponible")
+	var battle := Strategy.battle(game.world)
+	_expect(battle.get("report", {}).get("winner") == "attacker", "Maëlys et les trois gardes gagnent aux Lanternes dans le moteur")
 	game.render(true)
-	_press(guide.card, "Voir le bilan du combat")
-	_expect(_find_button(guide.card, "Voir le bilan du combat") == null, "La consultation du bilan retire son lien")
-	_verify_valley(game)
+	_expect(_find_label(guide.card, "Votre combat est terminé.") != null and _find_button(guide.card, "Voir le résultat") != null,
+		"Iris annonce la fin avant l’ouverture du résultat")
+	game.chronicle._follow_report_action({"route": "battle", "target": "foret"})
+	_expect(not guide.state.get("battle_review", false) and guide.state["phase"] == "valley_later",
+		"L’ouverture depuis le bilan d’absence valide la leçon et laisse la caravane pour une future connexion")
+	_expect(_find_label(game.shell.options, "Le garde blessé a rejoint la population.") != null,
+		"Le résultat explique l’admission du garde")
+	await _capture(captures, "tutoriel-lanternes-resultat")
+	await _verify_valley(game, captures)
 	game.free()
 	await process_frame
 	await _verify_legacy(captures)
@@ -226,7 +253,44 @@ func _check_page(game: Control, topic: String) -> void:
 	_press(book, Text.CLOSE)
 
 
-func _verify_valley(game: Control) -> void:
+func _verify_first_visit(game: Control, captures: String) -> void:
+	game.navigate("cité")
+	for topic in ["city", "chronicle", "population", "valley"]:
+		match topic:
+			"chronicle": game.navigate("chronique")
+			"population": game._select_resource("population")
+			"valley":
+				game.navigate("territoires")
+				game.valley_screen.open()
+		await _settle_layout()
+		var card: Control = game.tutorial.card
+		var help := _find_button(card, "Aide sur cet écran")
+		var title := _find_label(card, "Première visite")
+		_expect(help != null and title != null and _find_button(card, "Voir les unités") != null,
+			"La première visite et la leçon sont affichées ensemble · " + topic)
+		if help == null or title == null:
+			continue
+		var font := help.get_theme_font("font")
+		var width := font.get_string_size(help.text, HORIZONTAL_ALIGNMENT_LEFT, -1, help.get_theme_font_size("font_size")).x
+		var inner_width := help.size.x - help.get_theme_stylebox("normal").get_minimum_size().x
+		_expect(absf(help.size.x - title.size.x) < 1 and inner_width >= width and help.size.y >= 44
+			and game.get_global_rect().encloses(help.get_global_rect()), "L’aide tient sur une ligne à 390 × 844 · " + topic)
+		if topic == "city":
+			await _capture(captures, "tutoriel-etape-6-aide")
+
+
+func _verify_valley(game: Control, captures: String) -> void:
+	game.navigate("territoires")
+	game.valley_screen.open()
+	var explanation := _find_label(game.shell.options,
+		"En vallée, vous jouez la cité enregistrée sur le serveur. Votre cité solo est gardée sur cet appareil. Pour y revenir, ouvrez Votre vallée, puis touchez Revenir en solo.")
+	var join := _find_button(game.shell.options, "Rejoindre la vallée")
+	_expect(explanation != null and join != null and explanation.get_index() + 1 == join.get_index(),
+		"Le formulaire explique la séparation des sauvegardes avant de rejoindre")
+	if join != null:
+		await _settle_layout()
+		game.shell.scroll.ensure_control_visible(join)
+	await _capture(captures, "tutoriel-entree-vallee")
 	game._valley.free()
 	var valley := RecordingValley.new()
 	game.add_child(valley)
@@ -265,6 +329,13 @@ func _verify_valley(game: Control) -> void:
 		destination) != null, "Iris indique la destination et le délai confirmé par la vallée")
 	var saved = Store.new(game.save_folder).load_world(game.world.now)
 	_expect(saved.strategy_data[game.tutorial.KEY]["phase"] == "done", "La confirmation est aussi sauvegardée sur l’appareil")
+	game.valley_screen.open()
+	var solo := _find_button(game.shell.options, "Revenir en solo")
+	_expect(solo != null and solo.get_index() < 5, "Votre vallée offre le retour en solo en haut de la fiche")
+	_press(game.shell.options, "Revenir en solo")
+	_expect(not game._remote_play and game.capital_name() == "Brumeclaire"
+		and _find_label(game.tutorial.card, "La caravane est en route vers %s. Livraison dans 1 min 30 s. Suivez-la dans Votre vallée." % destination) == null,
+		"Le retour restaure la cité solo sans confirmation de la vallée")
 
 
 func _verify_legacy(captures: String) -> void:
@@ -341,11 +412,11 @@ func _verify_legacy(captures: String) -> void:
 	_expect(game.tutorial.step_id() == "upgrade" and game.tutorial.book == null, "Le réglage relance la visite guidée")
 	game.navigate("marché")
 	_expect(_find_button(game.tutorial.card, "Voir la futaie") != null, "La première visite laisse la consigne accessible")
-	_press(game.tutorial.card, "Lire l’aide")
+	_press(game.tutorial.card, "Aide sur cet écran")
 	_press(game.tutorial.book, Text.CLOSE)
 	game.navigate("cité")
 	game.navigate("marché")
-	_expect(_find_button(game.tutorial.card, "Lire l’aide") == null, "Une page lue ne recommence pas")
+	_expect(_find_button(game.tutorial.card, "Aide sur cet écran") == null, "Une page lue ne recommence pas")
 	game.tutorial.help_button.pressed.emit()
 	_press(game.tutorial.book, Text.SETTINGS)
 	_press(game.tutorial.book, "Jouer sans le guide")

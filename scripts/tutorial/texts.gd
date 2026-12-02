@@ -13,7 +13,7 @@ const NAME_LABEL := "Nom de votre cité"
 const FOUND := "Fonder ma cité"
 const SKIP := "Jouer sans le guide"
 const HELP := "Aide"
-const READ_HELP := "Lire l’aide"
+const READ_HELP := "Aide sur cet écran"
 const BOOK := "Grimoire"
 const BACK := "Retour"
 const CLOSE := "Revenir au jeu"
@@ -24,12 +24,18 @@ const GOT_IT := "Compris"
 const UPGRADE_STARTED := "Futaie en chantier. Iris vous attend dans Population."
 const RESEARCH_STARTED := "Étude lancée. Vous pouvez recruter pendant qu’elle avance."
 const DONE := "Un dernier exercice vous attend si vous rejoignez la vallée à deux. Vous y enverrez une caravane à votre alliée."
+const VALLEY_SWITCH := "En vallée, vous jouez la cité enregistrée sur le serveur. Votre cité solo est gardée sur cet appareil. Pour y revenir, ouvrez Votre vallée, puis touchez Revenir en solo."
 const DELIVERED := "La caravane est en route vers %s. Livraison dans %s. Suivez-la dans Votre vallée."
 const REVIEW := "Voir le bilan du combat"
 const BATTLE_STARTED := "Le combat est lancé. Retrouvez son résultat ici avec le bouton Voir le bilan du combat."
+const BATTLE_FINISHED := "Votre combat est terminé."
+const SEE_RESULT := "Voir le résultat"
+const FORM_GUARDS := "Formez %s gardes. Vous pouvez préparer Maëlys pendant leur formation."
+const RETRY_LANTERNS := "Reformez votre troupe à l’Académie pour retenter les Lanternes."
+const TRAIN_GUARDS := "Former des gardes"
 const HERO_TIP := "Maëlys mènera votre troupe. Touchez Former Maëlys."
 const WAIT_HERO := "Maëlys se prépare. Encore %s. Vous pouvez fermer le jeu et revenir."
-const WAIT_GUARD := "Votre garde se prépare. Encore %s. Vous pouvez fermer le jeu et revenir."
+const WAIT_GUARD := "Formation des gardes en cours · %s/%s prêts. Encore %s."
 const RETURN_WORKER := "Touchez + à la futaie pour remettre l’habitant au travail."
 const WAIT_WORK := "À la futaie, touchez − pour libérer un poste, puis + pour y remettre l’habitant. Vous pourrez répartir le travail de la même façon dans les autres bâtiments."
 const CLAIM_PENDING := "%s rejoint votre cité. Encore %s."
@@ -50,8 +56,8 @@ const STEPS := [
 	["claim", "Voir la frontière", "Les points dorés signalent les terrains que votre cité peut gagner. Touchez Rattacher à %s pour ajouter celui-ci à vos terres."],
 	["deposit", "Voir le gisement", "Ce terrain fournit %s. C’est son gisement. Touchez + pour y faire travailler un habitant et récolter %s."],
 	["research", "Voir les recherches", "Sous %s, touchez Rechercher. Dans %s, vos lieux de production de bois rapporteront %s %% de plus."],
-	["recruit", "Voir les unités", "Touchez Recruter un garde. Il protège la troupe en première ligne et sera prêt dans %s. Pendant sa formation, vous pouvez préparer son chef."],
-	["battle", "Aller aux Lanternes", "Maëlys et votre garde sont prêts. Aux Lanternes, touchez Engager le combat. Les deux camps frappent automatiquement."],
+	["recruit", "Voir les unités", FORM_GUARDS],
+	["battle", "Aller aux Lanternes", "Maëlys et %s gardes sont prêts. Choisissez les %s gardes et engagez le combat. Les frappes sont automatiques. Vous pouvez revenir voir le résultat plus tard."],
 	["caravan", "Voir la caravane", "Votre alliée recevra ce bois. Touchez + à côté de Bois, puis Envoyer. Le bois quitte votre réserve au départ."],
 ]
 
@@ -71,7 +77,7 @@ const PAGES := {
 	"armory": ["L’armurerie", "Choisissez un type de troupe pour voir ses armes compatibles. Équiper une arme donne le bonus aux combattants de ce type."],
 	"heroes": ["Les héros", "Un héros mène votre troupe et utilise son pouvoir pendant le combat. Touchez son portrait pour voir son pouvoir et lancer sa formation. Votre premier héros formé devient chef."],
 	"units": ["Les unités", "Les unités sont vos combattants. Le garde protège la troupe. L’éclaireur frappe vite. Retrouvez vos recrues sous Votre armée à la fin de leur formation."],
-	"expedition": ["Les expéditions", "Le butin d’un repaire exige une victoire et 1 crédit de butin réservé au départ. Vous pouvez stocker jusqu’à %s crédits par capitale. Vous récupérez 1 crédit toutes les %s. Sans crédit, la victoire compte quand même, sans butin.\n\nChoisissez un repaire, un chef et vos combattants. Les troupes laissées en réserve peuvent entrer plus tard en renfort."],
+	"expedition": ["Les expéditions", "Le butin d’un repaire exige une victoire et 1 crédit de butin réservé au départ. Vous pouvez stocker jusqu’à %s crédits par capitale. Vous récupérez 1 crédit toutes les %s. Sans crédit, la victoire compte quand même, sans butin. Le crédit réservé est rendu en cas de défaite ou de bataille indécise.\n\nChoisissez un repaire, un chef et vos combattants. Les troupes laissées en réserve peuvent entrer plus tard en renfort."],
 	"battle": ["La bataille", "Les victoires contre un repaire et les victoires communes sur l’Atlas comptent pour le Conseil. Elles font avancer les objectifs du jour et les quêtes qui demandent une victoire.\n\nChaque camp frappe quand sa jauge de prochaine frappe se remplit. Quand sa jauge est pleine, le pouvoir du héros se déclenche à la prochaine frappe. Vous pouvez envoyer vos troupes en réserve en renfort."],
 	"campaigns": ["Marches et sièges", "Votre alliée peut envoyer un renfort préventif pendant la marche ennemie, même si le site est sans garnison. Le jeu vous avertit si le renfort arrivera après l’assaut. Reprendre une case à un bot ne coûte aucun crédit de butin.\n\nUne marche est le trajet d’une armée. En vallée, votre alliée a %s pour accepter une invitation. Un siège arrête la production de la case attaquée. Évacuer protège les habitants et fait perdre les bâtiments de la case."],
 	"market": ["Le marché", "Achetez avec des écus ou gagnez des écus en vendant vos surplus. Le total indiqué pour le lot est fixé au départ. Les ressources achetées ou les écus d’une vente arrivent avec la caravane."],

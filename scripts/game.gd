@@ -338,7 +338,7 @@ func _start_valley_server() -> void:
 
 func _leave_valley() -> void:
 	var cold := valley_screen.cold_reconnect_visible()
-	tutorial.clear_pending()
+	tutorial.leave_valley()
 	_valley.leave()
 	_remote_audio_order.clear()
 	_valley_reconnecting = false
