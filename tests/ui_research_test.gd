@@ -65,8 +65,9 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Forge")
 	var seal := game.find_child("Forge_sceau_des_lanternes", true, false) as Control
 	var seal_cost: Dictionary = Relics.ARTIFACTS["sceau_des_lanternes"]["cost"]
-	_expect(seal != null and _find_label(seal, "Ambre de lisière ×%s · Givre de scories ×%s" % [
-		seal_cost["ambre_de_lisiere"], seal_cost["givre_de_scories"]]) != null, "La forge affiche le coût en essences")
+	_expect(seal != null and _find_label(seal, "%s ambre de lisière" % seal_cost["ambre_de_lisiere"]) != null
+		and _find_label(seal, "%s givre de scories" % seal_cost["givre_de_scories"]) != null,
+		"La forge affiche le coût en essences")
 	var banner := game.find_child("Forge_etendard_des_compagnies", true, false) as Control
 	_expect(banner != null and _find_label(banner, "Recherche requise · Serment des compagnies") != null,
 		"La forge affiche l’artefact avancé et son prérequis")

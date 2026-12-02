@@ -36,6 +36,8 @@ var _summary_text: Label
 var _tab_buttons: Dictionary = {}
 var _stock_buttons: Dictionary = {}
 var _stock_labels: Dictionary = {}
+var _stock_flows: Dictionary = {}
+var _stock_autonomy: Dictionary = {}
 var _essence_row: HBoxContainer
 
 
@@ -73,6 +75,7 @@ func mount() -> void:
 
 	context.caravan.mount_notice(shell)
 	context.campaigns.mount_notices(shell)
+	context.city.mount_next_step(shell)
 
 	_summary = Ui.panel(Ui.box(Color("#233b38f6"), Color("#648771"), 11, 9, 4))
 	_summary.visible = false
@@ -180,43 +183,55 @@ func _build_resource_bar(parent: Container) -> void:
 	bar.add_child(rows)
 	var counters := Ui.row(2)
 	rows.add_child(counters)
-	for id in World.RESOURCE_NAMES.keys() + ["fer", "vivres", "population"]:
+	for id in ["bois", "herbes", "cristaux", "pierre"]:
 		_add_resource_counter(counters, id)
+	var other_counters := Ui.row(2)
+	rows.add_child(other_counters)
+	for id in ["ecus", "fer", "vivres", "population"]:
+		_add_resource_counter(other_counters, id)
 	_essence_row = Ui.row(4)
-	_essence_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_essence_row.hide()
 	rows.add_child(_essence_row)
 	for id in TechCatalog.ESSENCES:
-		_add_resource_counter(_essence_row, id, true)
+		_add_resource_counter(_essence_row, id)
 
 
-func _add_resource_counter(parent: HBoxContainer, id: String, essence := false) -> void:
+func _add_resource_counter(parent: HBoxContainer, id: String) -> void:
 	var resource := Ui.button("Population" if id == "population" else game_world.resource_name(id))
 	resource.clip_text = true
-	resource.custom_minimum_size = Vector2(86, 44) if essence else Vector2(38, 49)
-	if not essence:
-		resource.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	resource.clip_contents = true
+	resource.custom_minimum_size = Vector2(135 if id == "population" else 48, 60)
+	resource.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if id == "population":
+		resource.size_flags_stretch_ratio = 2.0
 	resource.add_theme_font_size_override("font_size", 12)
 	for state in Ui.BUTTON_TEXT_STATES:
 		resource.add_theme_color_override(state, Color.TRANSPARENT)
 	parent.add_child(resource)
 	resource.pressed.connect(context._select_resource.bind(id))
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	resource.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var face: BoxContainer = Ui.row(3) if essence else Ui.stack(0)
+	var face := Ui.stack(0)
+	face.alignment = BoxContainer.ALIGNMENT_CENTER
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.add_child(face)
-	var emblem := Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 23)
+	resource.add_child(face)
+	face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var emblem := Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 20)
 	emblem.name = "ResourceEmblem"
 	face.add_child(emblem)
-	var stock := Ui.label("0", 14 if essence else 13)
+	var stock := Ui.label("", 12 if id == "population" else 13, Ui.TEXT, false, id == "population")
 	stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	stock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	face.add_child(stock)
 	_stock_labels[id] = stock
 	_stock_buttons[id] = resource
+	if id != "population":
+		var flow := Ui.label("", 12, Ui.MOSS)
+		flow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		face.add_child(flow)
+		_stock_flows[id] = flow
+		var autonomy := Ui.label("", 11, Ui.ALERT, false, true)
+		autonomy.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		autonomy.hide()
+		face.add_child(autonomy)
+		_stock_autonomy[id] = autonomy
 
 
 func _add_scrim() -> void:
@@ -396,56 +411,49 @@ func entry(title: String, note: String, symbol: String, parent: VBoxContainer = 
 
 
 func priced_action(parent: VBoxContainer, title: String, price: Dictionary, duration: int, order: Array, blocker: Callable, feedback: String) -> void:
-	var quote := Ui.row(9)
-	parent.add_child(quote)
-	var totals: Dictionary = {}
-	for id in World.RESOURCE_NAMES:
-		if not price.has(id):
-			continue
-		var chip := Ui.row(4)
-		quote.add_child(chip)
-		chip.add_child(Ui.icon(id, 16, _resource_color(id)))
-		var amount := Ui.label(str(int(price[id])), 15)
-		amount.accessibility_name = "%s %s" % [int(price[id]), World.RESOURCE_NAMES[id]]
-		amount.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		chip.add_child(amount)
-		totals[id] = amount
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	quote.add_child(spacer)
-	if duration > 0:
-		quote.add_child(Ui.icon("clock", 15, Ui.MUTED))
-		quote.add_child(Ui.label(Format.duration(duration), 14, Ui.MUTED))
-
-	var button := Ui.button(title, true)
+	var button := action_button(parent, title, context.submit_order.bind(order, feedback), true)
 	button.set_meta("guide_order", order)
 	button.custom_minimum_size.y = 51
-	parent.add_child(button)
-	button.pressed.connect(context.submit_order.bind(order, feedback))
+	gate_priced_button(parent, button, price, blocker, duration)
+
+
+func gate_priced_button(parent: VBoxContainer, button: Button, price: Dictionary, blocker: Callable, duration := 0) -> void:
+	var totals := {}
+	if not price.is_empty() or duration > 0:
+		var quote := HFlowContainer.new()
+		quote.add_theme_constant_override("h_separation", 12)
+		quote.add_theme_constant_override("v_separation", 3)
+		parent.add_child(quote)
+		parent.move_child(quote, button.get_index())
+		for id: String in price:
+			if float(price[id]) <= 0.0:
+				continue
+			var amount := Ui.label(Format.resource_amount(id, price[id]), 14)
+			quote.add_child(amount)
+			totals[id] = amount
+		if duration > 0:
+			var clock := Ui.row(4)
+			quote.add_child(clock)
+			clock.add_child(Ui.icon("clock", 15, Ui.MUTED))
+			clock.add_child(Ui.label(Format.duration(duration), 14, Ui.MUTED))
+		if options != null and (parent == options or options.is_ancestor_of(parent)):
+			quote.minimum_size_changed.connect(queue_sheet_fit)
 	var warning := Ui.label("", 14, Ui.ALERT, false, true)
+	var shortage := Ui.label("", 14, Ui.ALERT, false, true)
 	parent.add_child(warning)
-	context.live_updates.append(func() -> void:
-		var missing := {}
+	parent.add_child(shortage)
+	var update := func() -> void:
+		var missing := Format.missing_cost(price, game_world.resources)
 		for id in totals:
-			var remaining := maxi(0, ceili(float(price[id]) - float(game_world.resources[id]) - 0.000001))
-			totals[id].add_theme_color_override("font_color", Ui.ALERT if remaining > 0 else Ui.TEXT)
-			if remaining > 0:
-				missing[id] = remaining
+			totals[id].add_theme_color_override("font_color", Ui.ALERT if missing.has(id) else Ui.TEXT)
 		var reason: String = blocker.call() if blocker.is_valid() else ""
-		if reason.is_empty() and not missing.is_empty():
-			reason = "À réunir · " + Format.cost(missing)
-		button.disabled = not reason.is_empty()
-		warning.visible = button.disabled
-		warning.text = reason)
-
-
-func _resource_color(id: String) -> Color:
-	match id:
-		"bois": return Color("#e6ba80")
-		"herbes": return Color("#a9d4a6")
-		"pierre": return Color("#c4c1d5")
-		"ecus": return Color("#efca88")
-		_: return Color("#a9d8e5")
+		button.disabled = not reason.is_empty() or not missing.is_empty()
+		warning.text = reason
+		warning.visible = not reason.is_empty() and (missing.is_empty() or reason != "Ressources insuffisantes.")
+		shortage.text = "Il manque " + Format.cost(missing)
+		shortage.visible = not missing.is_empty()
+	update.call()
+	context.live_updates.append(update)
 
 
 func add_job(category: String, title: String) -> void:
@@ -487,7 +495,6 @@ func sync_navigation() -> void:
 		var counter: Button = _stock_buttons[id]
 		var selected_counter_now: bool = id == context._resource_open
 		Ui.button_surfaces(counter, selected_counter if selected_counter_now else idle_counter, selected_counter)
-		_stock_labels[id].add_theme_color_override("font_color", Ui.GOLD if selected_counter_now else Ui.TEXT)
 	_sync_nav_cursor.call_deferred()
 	context.map.sync_header()
 	var has_hex := is_instance_valid(context.map.atlas)
@@ -620,21 +627,32 @@ func refresh_live() -> void:
 		context.map.atlas.sync_caravans(context.caravan.routes)
 		context.map.atlas.sync_wars(context.campaigns.wars)
 	var has_essences := false
+	context.resource.update_rates()
 	for id in _stock_labels:
 		if id == "population":
-			var housing := game_world.housing_capacity()
-			_stock_labels[id].text = "%s / %s" % [game_world.population, housing]
-			_stock_buttons[id].accessibility_name = "Population, %s habitants, %s places de logement" % [game_world.population, housing]
+			var census := Format.population(game_world.population, game_world.housing_capacity())
+			_stock_labels[id].text = census
+			_stock_buttons[id].accessibility_name = "Population, " + census
 			continue
 		var amount: float = game_world.resources[id]
-		var essence := TechCatalog.ESSENCES.has(id)
-		if essence:
-			_stock_buttons[id].visible = amount > 0.0
-			has_essences = has_essences or amount > 0.0
-		var stock := Format.decimal(amount) if essence else Format.number(amount)
+		var rate: float = context.resource.net[id]
+		if TechCatalog.ESSENCES.has(id):
+			_stock_buttons[id].visible = amount > 0.0 or rate != 0.0 or context._resource_open == id
+			has_essences = has_essences or _stock_buttons[id].visible
+		var stock: String = context.resource.stock_text(id)
+		var signed_rate := Format.signed(rate)
+		var autonomy := Format.depletion(amount, rate)
 		_stock_labels[id].text = stock
-		_stock_buttons[id].accessibility_name = "%s, %s en réserve" % [_stock_buttons[id].text, stock]
+		_stock_labels[id].add_theme_color_override("font_color", Ui.ALERT if rate < 0.0 else Ui.TEXT)
+		_stock_flows[id].text = "%s/h" % signed_rate
+		_stock_flows[id].add_theme_color_override("font_color", Ui.ALERT if rate < 0.0 else (Ui.MOSS if rate > 0.0 else Ui.MUTED))
+		_stock_autonomy[id].text = autonomy
+		_stock_autonomy[id].visible = not autonomy.is_empty()
+		_stock_buttons[id].custom_minimum_size.y = 84 if rate < 0.0 else 60
+		_stock_buttons[id].accessibility_name = "%s, %s, %s par heure%s" % [
+			_stock_buttons[id].text, stock, signed_rate, ", " + autonomy if not autonomy.is_empty() else ""]
 	_essence_row.visible = has_essences
+	context.city.update_next_step(context.resource.net["vivres"])
 	_sheet_feedback.visible = _uses_sheet_feedback() and not context._feedback.is_empty()
 	if _sheet_feedback.visible:
 		_sheet_feedback.text = context._feedback

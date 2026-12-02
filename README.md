@@ -102,6 +102,7 @@ godot --headless --path . --script res://tests/strategy_test.gd
 godot --headless --path . --script res://tests/combat_test.gd
 godot --headless --path . --script res://tests/game_test.gd
 godot --headless --path . --script res://tests/ui_city_test.gd
+godot --headless --path . --script res://tests/next_step_test.gd
 godot --headless --path . --script res://tests/ui_population_test.gd
 godot --headless --path . --script res://tests/ui_map_test.gd
 godot --headless --path . --script res://tests/ui_valley_test.gd

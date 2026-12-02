@@ -52,11 +52,11 @@ func refresh() -> void:
 		state.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(state)
 		row.add_child(Ui.label(Format.duration(spec["duration"]), 14, Ui.MUTED))
-		card.add_child(Ui.label(context.workshop_controls.cost(world, spec["cost"]), 15, Ui.TEXT, false, true))
 		var acquired := id in world.acquired_technologies()
 		var running: bool = current.get("id") == id
 		if acquired or running:
 			state.text = "Acquise" if acquired else "En cours"
+			card.add_child(Ui.label(Format.cost(spec["cost"]), 15, Ui.MUTED, false, true))
 			continue
 		var button = context.workshop_controls.action(card, "Rechercher", ["research", id], world.research_blocker.bind(id), spec["cost"])
 		context.live_updates.append(func() -> void:
