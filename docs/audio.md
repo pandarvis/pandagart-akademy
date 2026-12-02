@@ -1,6 +1,6 @@
 # Son de Pandagart Akademy
 
-Dans **Chronique → Son**, les deux curseurs règlent la musique et les effets. L’ambiance suit le curseur des effets avec un gain de 55 %. **Tout couper** garde les positions des curseurs. Les préférences sont locales à l’appareil, dans `user://son.cfg`, et sont communes au solo et à la vallée.
+Dans **Chronique → Son**, les curseurs **Musique** et **Bruitages** règlent deux bus indépendants. **Couper les bruitages** met le bus Effets en sourdine et conserve le volume choisi. La musique et l’ambiance continuent. L’ambiance suit le curseur **Bruitages** avec un gain de 55 %. Les deux volumes et la coupure sont mémorisés dans `user://son.cfg` sur l’appareil, pour le solo et la vallée. Si l’ancienne option **Tout couper** était cochée, **Couper les bruitages** est cochée au premier chargement.
 
 ## Musiques
 
@@ -27,16 +27,18 @@ Les quatre boucles de `assets/audio/ambiance/` sont `ville` (rumeur de la place 
 | Appui sur un bouton, ouverture et fermeture de fiche | `bouton`, `ouverture`, `fermeture` |
 | Chantier accepté, puis bâtiment achevé | `chantier_lance`, `chantier_termine` |
 | Réception d’un chargement ou d’un butin, arrivée d’un habitant | `ressources`, `habitant` |
-| Recherche achevée, objet forgé | `recherche_terminee`, `forge` (marteau et étincelles) |
+| Recherche achevée, objet forgé | `recherche_terminee`, `forge` |
 | Arrivée d’une caravane, marche d’une armée bot | `caravane`, `alerte` |
 | Frappe, activation d’une capacité | `frappe`, `sort` |
 | Résultat d’une expédition ou d’un siège | `victoire`, `defaite` (signaux courts du bus Effets) |
 
+Les 15 bruitages utilisent des timbres de bois, de cloche douce et de corde pincée feutrée, avec des attaques de 8 à 14 ms et un passe-bas à un pôle autour de 3,8 kHz. Les WAV visent −24 LUFS et une crête maximale de −12 dBFS avant mixage. `bouton`, `ouverture` et `fermeture` durent respectivement 64, 107 et 102 ms, et visent −30 LUFS avec une crête maximale de −18 dBFS. La mesure utilise la pondération K sur le fichier entier pour ces sons de moins de 3 s, sans ajouter de silence.
+
 ## Mixage et lecture
 
-L’autoload `scripts/audio/audio_director.gd` distribue les lecteurs sur **Musique**, **Ambiance** et **Effets**, reliés au bus Master dans `assets/audio/bus_layout.tres`. Les thèmes et les ambiances entrent et sortent en 850 ms. Revenir sur une piste pendant son fondu réutilise le lecteur à sa position courante. Six voix d’effets à −6 dB permettent de superposer un clic et une action. Le serveur de vallée démarre sans lecteurs.
+L’autoload `scripts/audio/audio_director.gd` distribue les lecteurs sur **Musique**, **Ambiance** et **Effets**, reliés au bus Master dans `assets/audio/bus_layout.tres`. Les thèmes et les ambiances entrent et sortent en 850 ms. Revenir sur une piste pendant son fondu réutilise le lecteur à sa position courante. Six voix d’effets à −6 dB permettent de superposer un clic et une action. Deux lectures d’un même bruitage sont espacées d’au moins 80 ms. La hauteur varie aléatoirement de ±3 % à chaque lecture. Le serveur de vallée démarre sans lecteurs.
 
-Le Master et le lecteur musical en fin de fondu sont à 0 dB. Les gains par défaut sont de 0,64 (−3,88 dB) pour **Musique**, 0,74 (−2,62 dB) pour **Effets** et 0,74 × 0,55 (−7,81 dB) pour **Ambiance**.
+Le Master et le lecteur musical en fin de fondu sont à 0 dB. Les gains par défaut sont de 0,64 (−3,88 dB) pour **Musique**, 0,60 (−4,44 dB) pour **Effets** et 0,60 × 0,55 (−9,63 dB) pour **Ambiance**.
 
 À la notification iOS de mise en arrière-plan, le gestionnaire coupe les bus, suspend les pistes et arrête les effets ponctuels. Au retour, il reprend les pistes à leur position avec une remontée de 220 ms, en respectant les préférences enregistrées.
 
@@ -52,9 +54,10 @@ node tools/musique/verifier.mjs
 
 Les fichiers générés se trouvent dans `.godot/audio-composition/`. Pour régénérer une sélection, passer les identifiants à `compose.mjs` et à `encode.mjs`. L’encodeur utilise FFmpeg avec libvorbis s’il est disponible, ou VLC 3, utilisé pour la livraison. Les exécutables peuvent être désignés par `FFMPEG` ou `VLC`. Le vérificateur utilise FFmpeg ou Playwright avec Chromium (`PLAYWRIGHT_PATH` et `CHROME_BIN` pour une installation locale).
 
-Copier les OGG validés dans `assets/audio/musique/` en conservant leurs réglages d’import. Le script `node tools/generate_audio.mjs` régénère les deux cadences, les ambiances et les effets en WAV mono à 22 050 Hz. Réimporter puis lancer la suite audio.
+Copier les OGG validés dans `assets/audio/musique/` en conservant leurs réglages d’import. Le script `node tools/generate_audio.mjs` régénère les deux cadences, les ambiances et les effets en WAV mono à 22 050 Hz. Pour régénérer uniquement les effets, passer `--effets`, puis réimporter et lancer la suite audio.
 
 ```sh
+node tools/generate_audio.mjs --effets
 godot --headless --path . --import
 godot --headless --path . --script res://tests/audio_test.gd
 ```
@@ -64,7 +67,7 @@ godot --headless --path . --script res://tests/audio_test.gd
 | Thèmes OGG | 7 | 8 337 868 |
 | Cadences WAV | 2 | 405 808 |
 | Ambiances WAV | 4 | 1 720 348 |
-| Effets WAV | 15 | 852 850 |
-| **Total** | **28** | **11 316 874** |
+| Effets WAV | 15 | 208 506 |
+| **Total** | **28** | **10 672 530** |
 
 Le profil **iOS** exporte toutes les ressources importées avec `all_resources` et exclut `tests/`, `tools/`, `docs/` et `build/`. Les thèmes sont empaquetés sous forme de flux Vorbis importés. La musique et les cadences occupent 8,74 Mo dans le dépôt, pour un budget de 15 Mo.

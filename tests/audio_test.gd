@@ -23,10 +23,12 @@ func _run() -> void:
 	audio.settings_path = _test_folder.path_join("son.cfg")
 	_verify_assets()
 	if _failures == 0:
+		_verify_effect_assets()
 		_verify_settings()
 		await _verify_routes_and_pause()
 		await _verify_verdict()
 		await _verify_button_and_events()
+		await _verify_effect_repetition()
 	audio.end_session()
 	DirAccess.remove_absolute(audio.settings_path)
 	audio.settings_path = original_path
@@ -78,21 +80,90 @@ func _verify_assets() -> void:
 				_expect(sample.loop_mode == AudioStreamWAV.LOOP_DISABLED, "Jeu unique · " + path)
 
 
+func _verify_effect_assets() -> void:
+	for id: String in Director.EFFECTS:
+		var path := audio.asset_path("Effets", id)
+		var frequent := id in ["bouton", "ouverture", "fermeture"]
+		var stream := load(path) as AudioStreamWAV
+		if frequent:
+			_expect(stream.get_length() < 0.12, "Bruitages fréquents sous 120 ms · " + id)
+		# En-tête PCM mono 16 bits des WAV du générateur. Mesure avant import et gains.
+		var wav := FileAccess.open(path, FileAccess.READ)
+		_expect(wav != null, "Fichier WAV source lisible · " + id)
+		if wav == null:
+			continue
+		wav.seek(24)
+		var rate := wav.get_32()
+		_expect(rate == 22_050, "Fréquence du filtre de mesure · " + id)
+		wav.seek(40)
+		var byte_count := wav.get_32()
+		var data := wav.get_buffer(byte_count)
+		var frames := data.size() >> 1
+		_expect(frames > 0 and data.size() == byte_count, "Trames PCM complètes · " + id)
+		if frames == 0:
+			continue
+		var pcm := PackedFloat64Array()
+		pcm.resize(frames)
+		var peak := 0.0
+		var onset := 0.0
+		for i in frames:
+			var sample := data.decode_s16(i * 2) / 32768.0
+			pcm[i] = sample
+			peak = maxf(peak, absf(sample))
+			if i < 0.002 * rate:
+				onset = maxf(onset, absf(sample))
+		_expect(peak > 0.0 and peak <= db_to_linear(-18.0 if frequent else -12.0),
+			"Crête sous le seuil · %s (%.2f dBFS)" % [id, linear_to_db(peak)])
+		_expect(onset <= peak * 0.25, "Attaque progressive · " + id)
+		var lufs := _effect_loudness(pcm)
+		_expect(lufs <= (-29.9 if frequent else -23.9) and lufs >= (-33.0 if frequent else -27.0),
+			"Sonie dans la plage cible · %s (%.2f LUFS)" % [id, lufs])
+
+
+func _effect_loudness(pcm: PackedFloat64Array) -> float:
+	# Pondération K à 22 050 Hz sur la durée du signal (échantillons < 3 s).
+	for coeffs: Array in [
+		[1.48120671, -2.18362681, 0.86826221, -1.34719967, 0.51304179],
+		[0.99460674, -1.98921348, 0.99460674, -1.97839774, 0.97851458],
+	]:
+		var z1 := 0.0
+		var z2 := 0.0
+		for i in pcm.size():
+			var sample := pcm[i]
+			var filtered: float = coeffs[0] * sample + z1
+			z1 = coeffs[1] * sample - coeffs[3] * filtered + z2
+			z2 = coeffs[2] * sample - coeffs[4] * filtered
+			pcm[i] = filtered
+	var energy := 0.0
+	for sample in pcm:
+		energy += sample * sample
+	return -0.691 + linear_to_db(sqrt(energy / pcm.size()))
+
+
 func _verify_settings() -> void:
 	audio.load_settings()
-	for pair: Array in [["Master", 1.0], ["Musique", 0.64], ["Effets", 0.74], ["Ambiance", 0.74 * 0.55]]:
+	for pair: Array in [["Master", 1.0], ["Musique", 0.64], ["Effets", 0.6], ["Ambiance", 0.6 * 0.55]]:
 		var index := AudioServer.get_bus_index(pair[0])
 		_expect(not AudioServer.is_bus_mute(index) and is_equal_approx(
 			db_to_linear(AudioServer.get_bus_volume_db(index)), pair[1]), "Volume par défaut · " + str(pair[0]))
-	audio.set_levels(0.25, 0.81, true)
-	audio.music_volume = 0.9
-	audio.effects_volume = 0.1
-	audio.muted = false
+	var legacy := ConfigFile.new()
+	legacy.set_value("son", "muet", true)
+	_expect(legacy.save(audio.settings_path) == OK, "Ancien réglage écrit dans le fichier de test")
 	audio.load_settings()
-	_expect(is_equal_approx(audio.music_volume, 0.25) and is_equal_approx(audio.effects_volume, 0.81)
-		and audio.muted, "Les deux volumes et la coupure reviennent du fichier de test")
-	for bus: String in ["Musique", "Ambiance", "Effets"]:
-		_expect(AudioServer.is_bus_mute(AudioServer.get_bus_index(bus)), "Tout couper · " + bus)
+	_expect(AudioServer.is_bus_mute(AudioServer.get_bus_index("Effets")) and
+		not AudioServer.is_bus_mute(AudioServer.get_bus_index("Musique")), "L’ancienne coupure est reprise pour les bruitages")
+	audio.set_levels(0.25, 0.81, true)
+	var reloaded := Director.new()
+	reloaded.settings_path = audio.settings_path
+	reloaded.load_settings()
+	_expect(is_equal_approx(reloaded.music_volume, 0.25) and is_equal_approx(reloaded.effects_volume, 0.81),
+		"Les deux volumes reviennent du fichier de test")
+	reloaded.free()
+	for bus: String in ["Master", "Musique", "Ambiance", "Effets"]:
+		_expect(AudioServer.is_bus_mute(AudioServer.get_bus_index(bus)) == (bus == "Effets"),
+			"La coupure mémorisée agit uniquement sur les bruitages · " + bus)
+	audio.play_effect("bouton")
+	_expect(_playing("bouton") == 0, "Aucun bruitage ne démarre lorsque la case est cochée")
 	audio.set_levels(0.25, 0.81, false)
 	for pair: Array in [["Musique", 0.25], ["Effets", 0.81], ["Ambiance", 0.81 * 0.55]]:
 		var index := AudioServer.get_bus_index(pair[0])
@@ -168,8 +239,21 @@ func _verify_routes_and_pause() -> void:
 		var sliders := dialog.find_children("*", "HSlider", true, false)
 		_expect(sliders.size() == 2, "Les deux réglages de volume sont accessibles")
 		if sliders.size() == 2:
+			_expect(sliders[0].accessibility_name == "Musique" and sliders[1].accessibility_name == "Bruitages",
+				"Les deux curseurs portent leur libellé accessible")
 			sliders[0].value = 37
-			_expect(is_equal_approx(audio.music_volume, 0.37), "Le curseur règle le mixage")
+			_expect(is_equal_approx(audio.music_volume, 0.37) and is_equal_approx(audio.effects_volume, 0.81),
+				"Le curseur Musique laisse le niveau des bruitages en place")
+			sliders[1].value = 44
+			_expect(is_equal_approx(audio.music_volume, 0.37) and is_equal_approx(audio.effects_volume, 0.44),
+				"Le curseur Bruitages laisse le niveau de la musique en place")
+		var switches := dialog.find_children("*", "CheckButton", true, false)
+		_expect(switches.size() == 1 and switches[0].text == "Couper les bruitages", "La coupure est accessible")
+		if switches.size() == 1:
+			switches[0].button_pressed = true
+			_expect(AudioServer.is_bus_mute(AudioServer.get_bus_index("Effets")) and
+				not AudioServer.is_bus_mute(AudioServer.get_bus_index("Musique")), "La case coupe le bus Effets")
+			switches[0].button_pressed = false
 		dialog.hide()
 		dialog.queue_free()
 	game.free()
@@ -228,3 +312,23 @@ func _verify_button_and_events() -> void:
 	force["hero_activations"] = 1
 	audio.battle_tick(state)
 	_expect(_playing("sort") == 1, "Une activation joue son sort")
+
+
+func _verify_effect_repetition() -> void:
+	audio.end_session()
+	var pitches := {}
+	for i in 4:
+		audio.play_effect("ouverture")
+		audio.play_effect("fermeture")
+		audio.play_effect("ouverture")
+		_expect(_playing("ouverture") == 1, "Une répétition immédiate du même bruitage est ignorée")
+		_expect(_playing("fermeture") == 1, "Un autre bruitage peut démarrer dans les 80 ms")
+		for voice in audio._effects:
+			if voice.playing:
+				_expect(voice.pitch_scale >= 0.97 - 0.00001 and voice.pitch_scale <= 1.03 + 0.00001,
+					"La hauteur varie dans une plage de ±3 %")
+				if voice.stream.resource_path == audio.asset_path("Effets", "ouverture"):
+					pitches[voice.pitch_scale] = true
+				voice.stop()
+		await create_timer(0.09).timeout
+	_expect(pitches.size() > 1, "Le même bruitage peut rejouer après 80 ms avec une autre hauteur")

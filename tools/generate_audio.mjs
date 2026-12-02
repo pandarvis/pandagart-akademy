@@ -62,11 +62,6 @@ function note(track, voice, pitch, start, hold, gain) {
   });
 }
 
-function drum(track, start, hz, gain, length = .35) {
-  paint(track, start, length, t => gain * (1-exp(-t*450)) * exp(-7*t/length) *
-    (sin(tau*(hz*t + 1.4*(1-exp(-33*t)))) + .3*sin(tau*hz*1.56*t) + .22*noise()*exp(-70*t)));
-}
-
 function room(track, wet) {
   const dry = track.pcm.slice();
   for (const [seconds, gain] of [[.031,.54],[.053,.42],[.079,.32],[.113,.26],[.157,.19],[.217,.13],[.293,.085],[.377,.046]]) {
@@ -130,34 +125,82 @@ function atmosphere(id) {
   return bed;
 }
 
-// notes: [delay in seconds, MIDI pitch]. Each gesture has its own contour.
+// Motifs de bruitage : [départ en secondes, note MIDI], puis durée d'une note.
 const gestures = {
-  bouton: ['harp', [[0,79]], .07],
-  ouverture: ['box', [[0,67],[.075,74]], .18],
-  fermeture: ['harp', [[0,72],[.064,65]], .13],
-  chantier_lance: ['wood', [[0,55],[.13,62]], .12],
-  chantier_termine: ['celesta', [[0,62],[.11,69],[.24,73]], .29],
-  ressources: ['harp', [[0,71],[.08,76],[.17,78]], .19],
-  habitant: ['wood', [[0,67],[.14,71],[.26,69]], .21],
-  recherche_terminee: ['box', [[0,66],[.12,73],[.31,78],[.49,76]], .32],
-  forge: ['bell', [[.014,54],[.16,83],[.24,88],[.31,90]], .14],
-  caravane: ['bell', [[0,69],[.13,76],[.37,73]], .22],
-  frappe: ['harp', [[.015,47]], .09],
-  sort: ['celesta', [[0,62],[.053,69],[.11,78],[.19,83]], .19],
-  alerte: ['wood', [[0,61],[.22,61],[.49,55]], .20],
-  victoire: ['harp', [[0,62],[.10,69],[.21,78]], .24],
-  defaite: ['wood', [[0,65],[.15,59]], .22],
+  bouton: ['wood', [[0, 64]], .064],
+  ouverture: ['pluck', [[0, 60], [.034, 67]], .073],
+  fermeture: ['pluck', [[0, 64], [.032, 57]], .070],
+  chantier_lance: ['wood', [[0, 48], [.11, 55]], .13],
+  chantier_termine: ['bell', [[0, 57], [.095, 64], [.20, 69]], .20],
+  ressources: ['pluck', [[0, 62], [.062, 67], [.13, 69]], .13],
+  habitant: ['wood', [[0, 60], [.11, 64], [.21, 62]], .15],
+  recherche_terminee: ['bell', [[0, 60], [.10, 67], [.23, 72], [.36, 71]], .23],
+  forge: ['wood', [[0, 47], [.080, 54], [.16, 59]], .14],
+  caravane: ['bell', [[0, 55], [.12, 62], [.29, 59]], .19],
+  frappe: ['wood', [[0, 45]], .12],
+  sort: ['bell', [[0, 57], [.055, 64], [.12, 69], [.19, 72]], .17],
+  alerte: ['wood', [[0, 57], [.18, 57], [.38, 50]], .17],
+  victoire: ['pluck', [[0, 57], [.10, 64], [.20, 69]], .21],
+  defaite: ['wood', [[0, 59], [.15, 53]], .22],
 };
-function gesture(id, [voice, notes, hold]) {
-  const piece = track(notes.at(-1)[0]+hold+.89);
-  for (const [start, pitch] of notes) note(piece, voice, pitch, start, hold, .3);
-  if (id === 'forge' || id === 'frappe') drum(piece, 0, id === 'forge' ? 480 : 149, .62, .16);
-  room(piece, .16);
+
+const timbres = {
+  wood: { attack: .009, decay: 2.8, second: .08, third: .16 },
+  bell: { attack: .014, decay: 1.7, second: .19, third: .055 },
+  pluck: { attack: .008, decay: 2.2, second: .24, third: .04 },
+};
+
+function gesture([voice, notes, duration]) {
+  const piece = track(notes.at(-1)[0] + duration);
+  const { attack, decay, second, third } = timbres[voice];
+  for (const [start, pitch] of notes) {
+    const hz = 440 * 2 ** ((pitch - 69) / 12);
+    paint(piece, start, duration, t => {
+      const phase = tau * hz * t;
+      const progress = t / duration;
+      const rise = sin(Math.PI / 2 * Math.min(1, t / attack)) ** 2;
+      const tail = sin(Math.PI / 2 * Math.min(1, (1 - progress) / .32)) ** 2;
+      const wave = sin(phase) + second * exp(-2 * progress) * sin(2 * phase)
+        + third * exp(-4 * progress) * sin(3 * phase);
+      return rise * tail * exp(-decay * progress) * wave;
+    });
+  }
   return piece;
 }
 
+function biquad([b0, b1, b2, a1, a2]) {
+  let z1 = 0, z2 = 0;
+  return x => {
+    const y = b0 * x + z1;
+    z1 = b1 * x - a1 * y + z2;
+    z2 = b2 * x - a2 * y;
+    return y;
+  };
+}
+
+function masterEffect(piece, frequent) {
+  // Passe-bas à un pôle, environ 3,8 kHz à -3 dB à cette fréquence d'échantillonnage.
+  const alpha = 1 - exp(-tau * 3500 / rate);
+  // Pondération K BS.1770 adaptée à 22 050 Hz.
+  const shelf = biquad([1.48120671, -2.18362681, .86826221, -1.34719967, .51304179]);
+  const lowCut = biquad([.99460674, -1.98921348, .99460674, -1.97839774, .97851458]);
+  let low = 0, peak = 0, energy = 0;
+  for (let i = 0; i < piece.pcm.length; i++) {
+    low += alpha * (piece.pcm[i] - low);
+    piece.pcm[i] = low;
+    peak = Math.max(peak, Math.abs(low));
+    energy += lowCut(shelf(low)) ** 2;
+  }
+  // Les signaux isolés durent moins de 3 s. Mesurer leur durée utile sans silence ajouté.
+  const lufs = -.691 + 10 * Math.log10(energy / piece.pcm.length);
+  const target = frequent ? -30.05 : -24.05;
+  const ceiling = 10 ** ((frequent ? -18.1 : -12.1) / 20);
+  const gain = Math.min(10 ** ((target - lufs) / 20), ceiling / peak);
+  for (let i = 0; i < piece.pcm.length; i++) piece.pcm[i] *= gain;
+}
+
 let total = 0;
-function write(folder, id, piece, peak) {
+function write(folder, id, piece, peak = null) {
   const dir = join(output, folder);
   mkdirSync(dir, {recursive:true});
   const samples = piece.pcm;
@@ -168,10 +211,13 @@ function write(folder, id, piece, peak) {
   buffer.writeUInt16LE(2,32); buffer.writeUInt16LE(16,34);
   buffer.write('data',36); buffer.writeUInt32LE(samples.length*2,40);
   let max = 0;
-  for (const x of samples) max = Math.max(max, Math.abs(x));
+  if (peak !== null) {
+    for (const x of samples) max = Math.max(max, Math.abs(x));
+  }
   for (let i=0; i<samples.length; i++) {
     const fade = piece.loop ? 1 : Math.min(1, (samples.length-1-i)/(.035*rate));
-    buffer.writeInt16LE(Math.round(32767 * samples[i]/max * peak * fade), 44+2*i);
+    const pcm = peak === null ? 32767 * samples[i] : 32767 * samples[i]/max * peak * fade;
+    buffer.writeInt16LE(Math.round(pcm), 44+2*i);
   }
   if (piece.loop) {
     const pos = 44+samples.length*2;
@@ -183,8 +229,15 @@ function write(folder, id, piece, peak) {
   writeFileSync(join(dir,id+'.wav'),buffer);
   total += buffer.length;
 }
-write('musique','victoire',cadence(true),.65);
-write('musique','defaite',cadence(false),.60);
-for (const id of ['ville','vent','oiseaux','feu']) write('ambiance',id,atmosphere(id),.29);
-for (const [id,patch] of Object.entries(gestures)) write('effets',id,gesture(id,patch),id==='bouton' ? .22 : .44);
-console.log(`21 WAV · ${total} octets`);
+const effectsOnly = process.argv.includes('--effets');
+if (!effectsOnly) {
+  write('musique','victoire',cadence(true),.65);
+  write('musique','defaite',cadence(false),.60);
+  for (const id of ['ville','vent','oiseaux','feu']) write('ambiance',id,atmosphere(id),.29);
+}
+for (const [id, patch] of Object.entries(gestures)) {
+  const piece = gesture(patch);
+  masterEffect(piece, ['bouton', 'ouverture', 'fermeture'].includes(id));
+  write('effets', id, piece);
+}
+console.log(`${Object.keys(gestures).length + (effectsOnly ? 0 : 6)} WAV · ${total} octets`);
