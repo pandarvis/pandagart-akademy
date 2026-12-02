@@ -1,6 +1,7 @@
 extends Control
 
 const World = preload("res://scripts/world.gd")
+const GameClock = preload("res://scripts/game_clock.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Ui = preload("res://scripts/ui.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
@@ -28,6 +29,7 @@ var resume_report := AbsenceTracker.new()
 # The scene owns callbacks so a screen cannot retain itself.
 var live_updates: Array[Callable] = []
 var _clock := 0.0
+var _clock_speed := GameClock.configured_factor()
 var _simulation_anchor := 0
 var _wall_anchor := 0
 var _clock_started_msec := 0
@@ -271,9 +273,9 @@ func _save() -> void:
 	if _remote_play or demo_city:
 		return
 	# Enregistre le repère mural correspondant à la dernière seconde simulée.
-	var elapsed := _clock_elapsed_seconds()
-	var unsimulated := maxi(0, _simulation_anchor + elapsed - world.now)
-	_save_ok = store.save(world, _wall_anchor + elapsed - unsimulated)
+	var real_elapsed := GameClock.seconds(_monotonic_msec() - _clock_started_msec, 1)
+	var simulated_elapsed := floori(float(world.now - _simulation_anchor) / _clock_speed)
+	_save_ok = store.save(world, _wall_anchor + mini(real_elapsed, simulated_elapsed))
 	if _save_ok:
 		_last_save_msec = _monotonic_msec()
 
@@ -281,7 +283,7 @@ func _save() -> void:
 func _load_solo_clock() -> void:
 	var wall := _wall_timestamp()
 	world = store.load_world(wall)
-	_start_clock(world.now + store.offline_seconds(wall), wall)
+	_start_clock(world.now + store.offline_seconds(wall) * _clock_speed, wall)
 
 
 func _start_clock(simulation_time: int, wall_time: int) -> void:
@@ -297,8 +299,9 @@ func _resume_clock() -> void:
 	@warning_ignore("integer_division")
 	var paused_seconds := (_monotonic_msec() - _paused_at_msec) / 1000
 	if paused_seconds > Store.MAX_OFFLINE_SECONDS:
-		var elapsed := _clock_elapsed_seconds()
-		_start_clock(_simulation_anchor + elapsed - paused_seconds + Store.MAX_OFFLINE_SECONDS, _wall_anchor + elapsed)
+		var real_elapsed := GameClock.seconds(_monotonic_msec() - _clock_started_msec, 1)
+		var catch_up := (paused_seconds - Store.MAX_OFFLINE_SECONDS) * _clock_speed
+		_start_clock(_timestamp() - catch_up, _wall_anchor + real_elapsed)
 	_paused_at_msec = -1
 
 
@@ -307,8 +310,7 @@ func _timestamp() -> int:
 
 
 func _clock_elapsed_seconds() -> int:
-	@warning_ignore("integer_division")
-	return (_monotonic_msec() - _clock_started_msec) / 1000
+	return GameClock.seconds(_monotonic_msec() - _clock_started_msec, _clock_speed)
 
 
 func _monotonic_msec() -> int:
