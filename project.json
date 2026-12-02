@@ -5,11 +5,7 @@
   "drive": "parallel",
   "routing": [
     {
-      "scope": "Tickets graphiques",
-      "provider": "codex"
-    },
-    {
-      "scope": "Tout le reste (hors graphique)",
+      "scope": "Tous les tickets, graphique compris (Codex à court de tokens)",
       "provider": "claude"
     }
   ],
