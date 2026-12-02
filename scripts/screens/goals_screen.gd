@@ -101,7 +101,12 @@ func _show(page: String) -> void:
 func _sync_badge() -> void:
 	if is_instance_valid(_badge):
 		_badge.visible = Goals.has_reward(game_world)
-		_badge.get_parent().accessibility_name = "Chronique, objectif à réclamer" if _badge.visible else "Chronique"
+		var notices := PackedStringArray(["Chronique"])
+		if _badge.visible:
+			notices.append("objectif à réclamer")
+		if context.shell._chronicle_badge.visible:
+			notices.append("nouvelles entrées")
+		_badge.get_parent().accessibility_name = ", ".join(notices)
 
 
 func _layout_state() -> Array:

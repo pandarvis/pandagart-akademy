@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <title>Cire · Alliée</title>
+  <g transform="translate(0 3)">
+<path d="M45 8Q53 5 62 12Q76 12 78 25Q90 32 86 45Q93 56 82 66Q81 80 67 81Q58 92 45 85Q30 92 22 80Q7 77 10 63Q1 52 10 39Q8 25 21 21Q26 8 39 11Z" fill="#244842"/>
+</g>
+  <path d="M45 8Q53 5 62 12Q76 12 78 25Q90 32 86 45Q93 56 82 66Q81 80 67 81Q58 92 45 85Q30 92 22 80Q7 77 10 63Q1 52 10 39Q8 25 21 21Q26 8 39 11Z" fill="#306359"/>
+  <path d="M14 39Q13 27 26 24Q30 12 41 15Q52 10 60 16L63 19Q50 16 42 20Q30 18 28 28Q18 31 16 39Z" fill="#478273"/>
+  <circle cx="48" cy="47" r="30" fill="#244842"/>
+  <circle cx="48" cy="45" r="28" fill="#306359"/>
+  <path d="M24 50A24 24 0 0 1 54 21" fill="none" stroke="#478273" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M63 66Q73 59 74 48" fill="none" stroke="#BDE9CF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M28 52Q37 34 48 48Q58 60 68 42M29 60Q40 44 48 56Q59 68 67 53" fill="none" stroke="#E1F7D9" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

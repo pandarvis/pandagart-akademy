@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Ménisque · escargot d’essai</title>
+  <ellipse cx="64" cy="106" rx="38" ry="4" fill="#38464B"/>
+  <g id="compagnon">
+  <path d="M15 94Q33 86 41 75L68 77Q78 81 83 63Q84 47 93 47Q106 46 106 64Q107 79 94 91Q78 105 54 102L27 101 13 99Z" fill="#A5AE82" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M92 52 88 34m14 19 9-22" fill="none" stroke="#263537" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="88" cy="33" r="3.8" fill="#E7B974"/>
+  <circle cx="112" cy="30" r="3.8" fill="#E7B974"/>
+  <circle cx="88" cy="33" r="2" fill="#263537"/>
+  <circle cx="87.3" cy="32.1" r="0.85" fill="#FFF4D9"/>
+  <circle cx="112" cy="30" r="2" fill="#263537"/>
+  <circle cx="111.3" cy="29.1" r="0.85" fill="#FFF4D9"/>
+  <path d="M30 80Q17 62 28 44Q39 25 61 30Q83 34 83 56Q86 75 68 83Q46 94 30 80Z" fill="#87738B" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 66Q37 58 48 62Q61 69 78 58Q76 77 63 81Q37 88 28 66Z" fill="#B5C687"/>
+  <path d="M34 70Q28 51 46 42Q65 34 73 51Q81 69 61 74Q48 78 44 66Q41 55 54 52Q64 50 65 59Q66 65 58 66" fill="none" stroke="#4D4759" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M33 53q3-10 14-13" fill="none" stroke="#E2DAD0" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M90 69q5 3 10-1" fill="none" stroke="#263537" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

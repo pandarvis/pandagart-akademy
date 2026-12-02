@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Marge · hibou des ardoises</title>
+  <ellipse cx="64" cy="106" rx="38" ry="4" fill="#38464B"/>
+  <g id="compagnon">
+  <path d="M44 84 40 104 59 97 70 106 75 89Z" fill="#758997" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M36 28 51 39Q64 32 78 39L94 26 90 55Q103 72 88 92Q72 109 49 98Q29 88 30 65Q30 49 37 44Z" fill="#74848C" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M37 50Q47 41 61 52L67 60 76 49 88 45Q91 62 75 70L66 74 53 68Q39 66 37 50Z" fill="#D8D2B7"/>
+  <path d="M80 68Q101 56 94 78Q92 90 75 98Q73 83 80 68Z" fill="#566874" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="m61 59 8-2-3 10Z" fill="#E7B974"/>
+  <path d="M49 56q4 4 8 0m16-2q4 4 8 0" fill="none" stroke="#263537" stroke-width="2" stroke-linecap="round"/>
+  <path d="m42 78 7 4 5-4m-9 10 7 4 5-4m23-1 8-12" fill="none" stroke="#D3CFB6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M47 103h11m7 1h9" fill="none" stroke="#E7B974" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m83 71 8-4-3 10-7 4Z" fill="#E7B974"/>
+  </g>
+</svg>

@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">
-  <path fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"
-    d="M12 3c1 4-2 6-1 9 2-1 3-3 4-5 3 3 4 5 4 8a7 7 0 0 1-14 0c0-3 2-5 3-6 0 2 0 3 1 4M10 19l2-4 2 4"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Pacte des Cendres · empreinte</title>
+  <desc>Sous la scorie, la veille.</desc>
+  <path d="M53 39 104 39 128 23 152 39 203 39 220 65 212 154 173 198 128 232 83 198 44 154 36 65Z" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M128 54 150 86 135 107 118 107 108 88Z M64 95 92 103 107 136 148 136 165 103 193 95 177 145 148 167 141 183 115 183 108 167 78 145Z" fill="#FFFFFF"/>
 </svg>

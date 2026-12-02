@@ -381,6 +381,8 @@ func mount_footer(sheet_content: VBoxContainer) -> void:
 	_caravan_total.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	caravan_actions.add_child(_caravan_total)
 	_caravan_submit = Ui.button("Envoyer", true)
+	Ui.seal(_caravan_submit, "alliee")
+	_caravan_submit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_caravan_submit.set_meta("guide_order", ["caravane"])
 	_caravan_submit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_caravan_submit.pressed.connect(_send_caravan)

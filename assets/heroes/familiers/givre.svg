@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Ourlet · renard des neiges</title>
+  <ellipse cx="64" cy="106" rx="38" ry="4" fill="#38464B"/>
+  <g id="compagnon">
+  <path d="M40 89Q43 69 63 66Q79 55 88 53L100 68Q100 89 81 99L48 102Z" fill="#A0B4BA" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M65 70Q44 50 53 30L68 38 75 18 84 40Q93 43 96 52L112 60 100 69Q88 74 78 74L72 84Z" fill="#E1E3D8" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="m56 34 10 9-8 4Zm19-7 5 14-8-4Z" fill="#8396A4"/>
+  <path d="M78 54Q86 61 101 61L106 62Q94 72 81 71L72 81Z" fill="#F7EFDB"/>
+  <path d="m106 58 7 2-5 5Z" fill="#263537"/>
+  <circle cx="90" cy="54" r="2.8" fill="#263537"/>
+  <circle cx="89.3" cy="53.1" r="0.85" fill="#FFF4D9"/>
+  <path d="M79 90Q64 80 56 58Q41 29 15 38Q32 46 26 66Q22 93 42 102Q62 113 87 99Z" fill="#D5DDD8" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16 38Q37 33 47 47L44 65 39 56 34 68 30 57 26 62Q29 47 16 38Z" fill="#F6E8CA"/>
+  <path d="M39 78q10 20 32 18" fill="none" stroke="#9EAFB2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m82 74 6-2 1 4-5 3Z" fill="#E7B974"/>
+  </g>
+</svg>

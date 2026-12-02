@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Double-Coup · chouette de la malle</title>
+  <ellipse cx="64" cy="106" rx="38" ry="4" fill="#38464B"/>
+  <g id="compagnon">
+  <path d="m41 77-8 28 21-7 8 6 6-16Z" fill="#775E50" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 56Q27 35 44 26Q61 16 80 27Q94 38 90 55Q101 73 87 91Q71 107 52 97Q35 89 32 71Z" fill="#AE815E" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="rotate(7 63 58)">
+  <path d="M35 49Q32 31 47 29Q57 28 62 36Q72 23 84 35Q95 48 79 60L63 70Q43 62 35 49Z" fill="#F3DEB3"/>
+  <path d="M61 49 68 48 64 59Z" fill="#926846"/>
+  <circle cx="49" cy="45" r="3.9" fill="#263537"/>
+  <circle cx="48.3" cy="44.1" r="0.85" fill="#FFF4D9"/>
+  <circle cx="75" cy="42" r="3.9" fill="#263537"/>
+  <circle cx="74.3" cy="41.1" r="0.85" fill="#FFF4D9"/>
+  </g>
+  <path d="M84 63Q97 55 91 76Q86 92 73 98Q74 73 84 63Z" fill="#775F56" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="m40 68 18 18 23-19" fill="none" stroke="#263537" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="rotate(14 56 83)">
+<path d="M44 79H68V87H44Z" fill="#E7B974" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M48 80v6m16-6v6" fill="none" stroke="#927453" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+  <path d="M45 102h12m5 1h11" fill="none" stroke="#CCAA70" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m81 85 6-11" fill="none" stroke="#C7A17A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

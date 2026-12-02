@@ -36,9 +36,9 @@ func _ready() -> void:
 	add_theme_stylebox_override("panel", Ui.box(Color(Ui.SHEET, 1.0), Ui.LINE, 14, 16, 12))
 	layout = Ui.stack(8)
 	add_child(layout)
-	title = Ui.label("", 30, Ui.TEXT, true, true)
+	title = Ui.ribbon_title(30)
 	layout.add_child(title)
-	layout.add_child(Ui.Motion.StemRule.new())
+	layout.add_child(Ui.separator())
 	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -132,7 +132,7 @@ func index() -> void:
 	_section("Les premiers gestes")
 	for caption: String in GESTURES:
 		_button(body, caption, help.bind(GESTURES[caption], index, caption))
-	body.add_child(Ui.rule())
+	body.add_child(Ui.separator())
 	_button(body, Text.RULES, rules)
 	for section: String in [Text.ORDERS, Text.HEROES, Text.UNITS, Text.RESOURCES]:
 		_button(body, section, catalogue.bind(section))
@@ -159,8 +159,8 @@ func catalogue(section: String) -> void:
 			for id: String in Tech.ESSENCES:
 				_entry(Tech.ESSENCES[id]["name"], Text.ESSENCES[id])
 		Text.ORDERS:
-			for spec: Dictionary in Catalog.FACTIONS.values():
-				_entry(spec["name"], spec["description"])
+			for id: String in Catalog.FACTIONS:
+				_order_entry(id)
 		Text.HEROES:
 			for spec: Dictionary in Catalog.HEROES.values():
 				_entry(spec["name"], "%s · %s\n%s" % [Catalog.FACTIONS[spec["faction"]]["name"], spec["role"], spec["active"]["description"]])
@@ -172,7 +172,22 @@ func catalogue(section: String) -> void:
 func _entry(heading: String, description: String) -> void:
 	_section(heading)
 	_paragraph(description)
-	body.add_child(Ui.rule())
+	body.add_child(Ui.separator())
+
+
+func _order_entry(id: String) -> void:
+	var spec: Dictionary = Catalog.FACTIONS[id]
+	var heading := Ui.row(12)
+	body.add_child(heading)
+	heading.add_child(Ui.crest(id, 74))
+	var identity := Ui.stack(2)
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	heading.add_child(identity)
+	identity.add_child(Ui.label(spec["name"], 26, Ui.GOLD, true, true))
+	identity.add_child(Ui.label(Ui.BOT_FACTIONS[id]["motto"], 22, Ui.TEXT, true, true))
+	_paragraph(spec["description"])
+	body.add_child(Ui.separator())
 
 
 func _section(heading: String) -> void:

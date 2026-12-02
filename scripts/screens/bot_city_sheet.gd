@@ -16,6 +16,7 @@ func show_allegiance(id: String) -> void:
 	context.shell.options.add_child(selector)
 	for other: String in World.FACTIONS:
 		var button := Ui.button(World.FACTIONS[other]["city"], other == id, other)
+		button.custom_minimum_size.y = 49
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		selector.add_child(button)
 		button.pressed.connect(context.map._choose_faction.bind(other))
@@ -31,6 +32,7 @@ func show_allegiance(id: String) -> void:
 	context.shell.entry(faction["hero"], "Émissaire · " + faction["gift"], "academie")
 	if game_world.allegiance.is_empty():
 		var pledge := Ui.button("Prêter allégeance", true)
+		pledge.custom_minimum_size.y = 49
 		context.shell.options.add_child(pledge)
 		pledge.pressed.connect(_confirm_pledge.bind(id))
 	elif game_world.allegiance == id:
@@ -46,6 +48,8 @@ func _confirm_pledge(id: String) -> void:
 	dialog.ok_button_text = "Confirmer"
 	dialog.cancel_button_text = "Revenir"
 	dialog.theme = context.theme
+	Ui.seal(dialog.get_ok_button(), "action")
+	dialog.get_cancel_button().custom_minimum_size.y = 49
 	dialog.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	context.add_child(dialog)
 	dialog.confirmed.connect(func() -> void:
@@ -58,15 +62,24 @@ func _confirm_pledge(id: String) -> void:
 func refresh(capital: String, bot: Dictionary, data: Dictionary) -> void:
 	var world: World = game_world
 	var parent: VBoxContainer = context.shell.options
-	var faction: Dictionary = Ui.BOT_FACTIONS[bot["faction"]]
+	var faction_id: String = bot["faction"]
+	var faction: Dictionary = Ui.BOT_FACTIONS[faction_id]
 	context.shell.heading(bot["name"], "")
-	var identity := Ui.row(8)
+	var identity := Ui.row(11)
 	parent.add_child(identity)
 	var tint: Color = faction["tint"].lightened(0.35)
-	identity.add_child(Ui.texture_icon(faction["emblem"], 24, tint))
-	var faction_name := Ui.label(faction["name"], 17, tint, false, true)
+	identity.add_child(Ui.crest(faction_id, 64))
+	var words := Ui.stack(2)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	identity.add_child(words)
+	var caption := Ui.row(6)
+	words.add_child(caption)
+	caption.add_child(Ui.texture_icon(faction["emblem"], 24, tint))
+	var faction_name := Ui.label(faction["name"], 19, tint, false, true)
 	faction_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	identity.add_child(faction_name)
+	caption.add_child(faction_name)
+	words.add_child(Ui.label(faction["motto"], 22, Ui.TEXT, true, true))
 	parent.add_child(Ui.label(faction["lore"], 14, Ui.MUTED, false, true))
 	var lands: int = 1 + data["bot_tiles"].values().count(capital)
 	var specialty := world.resource_name(bot["specialty"])

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Rondelle · taupe d’atelier</title>
+  <ellipse cx="64" cy="106" rx="38" ry="4" fill="#38464B"/>
+  <g id="compagnon">
+  <path d="M17 88Q19 67 31 54Q46 40 68 47Q85 49 91 62L114 73 114 80 91 87Q83 105 57 104Q32 109 17 95Z" fill="#655B57" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M71 56Q84 57 92 68L112 74 108 80 82 84 65 74Z" fill="#A88972"/>
+  <path d="m107 71 8 2 2 5-8 3Z" fill="#C77A53"/>
+  <path d="M45 77Q56 75 60 83L54 94 47 100 46 95 39 100 39 95 32 98 36 83Z" fill="#CEB393" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="m44 86-5 9m11-8-4 8" fill="none" stroke="#263537" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M62 50 74 48 88 58 85 64 68 56Z" fill="#71888C" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="79" cy="60" r="8" fill="#263537"/>
+  <circle cx="79" cy="60" r="5.8" fill="#E7B974"/>
+  <circle cx="79" cy="60" r="3.7" fill="#507581"/>
+  <path d="m80 61 2-1" fill="none" stroke="#F6E8CA" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M20 84q4-13 13-21m-9 25 7-10" fill="none" stroke="#9A8779" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m97 81 12 4m-13-1 9 6" fill="none" stroke="#263537" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

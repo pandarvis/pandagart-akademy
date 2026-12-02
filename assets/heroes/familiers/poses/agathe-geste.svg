@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Pannette · chatte du seuil</title>
+  <ellipse cx="64" cy="106" rx="38" ry="4" fill="#38464B"/>
+  <g id="compagnon">
+  <path d="M62 88Q88 104 93 86Q94 77 86 69Q72 55 79 46Q86 38 76 33Q94 31 92 49Q88 58 100 68Q120 96 94 105Q75 113 55 100Z" fill="#638178" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 105Q25 87 36 72Q44 63 42 58L36 54Q25 50 25 39L24 22 40 31Q48 26 54 29L67 16 68 38Q75 47 64 56L60 65Q83 78 78 102L65 105H50L49 99 44 105Z" fill="#526E65" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M30 43Q38 52 51 46L61 41Q59 55 52 56L48 76 41 63 45 54Q33 54 30 43Z" fill="#D2C7A1"/>
+  <circle cx="40" cy="39" r="2.4" fill="#263537"/>
+  <circle cx="39.3" cy="38.1" r="0.85" fill="#FFF4D9"/>
+  <circle cx="58" cy="36" r="2.4" fill="#263537"/>
+  <circle cx="57.3" cy="35.1" r="0.85" fill="#FFF4D9"/>
+  <path d="m45 43 6-1-2 4Z" fill="#263537"/>
+  <path d="m38 59 22 3" fill="none" stroke="#E7B974" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m51 61 5 1-3 13-5-1 1-4-3-1 1-3 3 1Z" fill="#E7B974"/>
+  <path d="M39 92 36 102m25-10-2 10" fill="none" stroke="#95A08C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

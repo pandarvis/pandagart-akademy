@@ -16,6 +16,7 @@ func _run() -> void:
 	root.size = Vector2i(390, 844)
 	await process_frame
 	var captures := _screenshot_dir()
+	await _verify_title(captures)
 	var game = _load_city("fondation")
 	var guide = game.tutorial
 	_expect(guide.state.get("phase") == "welcome", "La première ouverture présente Iris")
@@ -35,6 +36,10 @@ func _run() -> void:
 	guide.guide_to_action()
 	await process_frame
 	_expect(game.find_child("CibleDuGuide", true, false) != null, "L’action à toucher porte un contour")
+	var paper := game.shell.sheet.surface.get_theme_stylebox("panel") as StyleBoxTexture
+	_expect(paper != null and paper.texture.resource_path.ends_with("/cadre-parchemin.svg")
+		and paper.get_texture_margin(SIDE_LEFT) == 24, "La fiche coulissante possède un cadre neuf tranches")
+	await _capture(captures, "direction-fiche-parchemin")
 	await _capture(captures, "tutoriel-etape")
 	_press(game.shell.options, "Améliorer")
 	_expect(guide.step_id() == "assign", "Le chantier valide la première étape")
@@ -124,7 +129,44 @@ func _run() -> void:
 	game.free()
 	await process_frame
 	await _verify_legacy(captures)
-	_finish("accueil, actions, reprise, vallée, aides et Grimoire", ["fondation", "ancienne"])
+	_finish("titre, accueil, actions, reprise, vallée, aides et Grimoire", ["titre", "fondation", "ancienne"])
+
+
+func _verify_title(captures: String) -> void:
+	var previous_canvas := root.content_scale_size
+	root.content_scale_size = Vector2i(430, 932)
+	var launch := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var title := launch.instantiate()
+	if title.find_child("IllustrationTitre", true, false) == null and title.name != "EcranTitre":
+		_expect(false, "Le projet lance l’écran de titre")
+		title.free()
+		root.content_scale_size = previous_canvas
+		return
+	root.add_child(title)
+	await _settle_layout()
+	var art := title.find_child("IllustrationTitre", true, false) as TextureRect
+	var enter := _find_button(title, "Entrer à l’Académie")
+	_expect(art != null and art.texture.resource_path.ends_with("/academie-crepuscule.svg")
+		and art.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED, "Le titre cadre l’illustration originale")
+	var to_phone := root.get_final_transform()
+	_expect(enter != null and (to_phone * enter.get_global_rect()).size.y >= 44
+		and Rect2(44, 550, 302, 210).encloses(to_phone * enter.get_global_rect()), "La commande tient dans la zone libre du titre")
+	root.content_scale_size = previous_canvas
+	await _capture(captures, "direction-titre")
+	if enter != null:
+		current_scene = title
+		var use_test_folder := func(node: Node) -> void:
+			if node.scene_file_path == "res://main.tscn":
+				node.set("save_folder", _test_folder.path_join("titre"))
+		node_added.connect(use_test_folder)
+		enter.pressed.emit()
+		await scene_changed
+		node_added.disconnect(use_test_folder)
+		_expect(current_scene.scene_file_path == "res://main.tscn"
+			and current_scene.get("tutorial").state.get("phase") == "welcome", "Entrer ouvre l’accueil d’Iris")
+		current_scene.free()
+	else:
+		title.free()
 
 
 func _load_city(folder: String) -> Control:
@@ -264,6 +306,15 @@ func _verify_legacy(captures: String) -> void:
 			Text.UNITS: Catalog.UNITS, Text.RESOURCES: Tech.ESSENCES}[section]
 		for spec: Dictionary in entries.values():
 			_expect(_find_label(book, spec["name"]) != null, "Entrée du Grimoire · " + String(spec["name"]))
+		if section == Text.ORDERS:
+			var mottos := {"aube": "Gardons la mèche verte.", "cendres": "Sous la scorie, la veille.",
+				"humains": "D’une arche à l’autre."}
+			for id in mottos:
+				var crest := book.find_child("Blason_" + id, true, false) as TextureRect
+				_expect(crest != null and crest.texture.resource_path.ends_with("/" + id + "-blason.svg")
+					and crest.modulate == Color.WHITE and _find_label(book, "« %s »" % mottos[id]) != null,
+					"Le Grimoire présente le blason en couleurs et la devise · " + id)
+			await _capture(captures, "direction-grimoire-ordres")
 		if section == Text.RESOURCES:
 			for id in World.STARTING_RESOURCES:
 				_expect(_find_label(book, game.world.resource_name(id)) != null, "Ressource ordinaire · " + id)

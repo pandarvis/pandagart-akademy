@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Entaille · phalène des jointures</title>
+  <ellipse cx="64" cy="106" rx="38" ry="4" fill="#38464B"/>
+  <g id="compagnon">
+  <g transform="translate(10 0) scale(.84 1)">
+  <path d="M60 63Q44 39 13 27Q11 56 25 71L16 78Q40 88 58 76Q35 90 36 101Q54 104 66 76Z" fill="#706376" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M68 61Q80 37 112 22Q117 48 108 62L113 69Q99 84 74 77Q93 87 98 98Q79 105 66 76Z" fill="#806A7E" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M17 33 46 57 30 55Z M109 29 88 55 104 48Z" fill="#B8B8AD"/>
+  <path d="M23 70 48 63 54 67 34 71Z M77 66 103 57 106 61 84 69Z" fill="#D19D80"/>
+  <path d="m42 92 12-12m29 11-8-10" fill="none" stroke="#D1B89B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <path d="M61 58Q63 50 68 53Q75 56 71 73L65 86Q61 77 61 58Z" fill="#473F50" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M64 54Q62 45 56 41M68 54Q70 43 76 40" fill="none" stroke="#263537" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m64 58 5-1-2 8Z" fill="#E7B974"/>
+  </g>
+</svg>

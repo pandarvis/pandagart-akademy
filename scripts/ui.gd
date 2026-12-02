@@ -20,15 +20,27 @@ const DOCK_SELECTED := Color("#36504b")
 const SERIF = preload("res://assets/CormorantGaramond.ttf")
 const SANS = preload("res://assets/InstrumentSans.ttf")
 const BUTTON_TEXT_STATES := ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]
+const PARCHMENT = preload("res://assets/interface/cadre-parchemin.svg")
+const RIBBON = preload("res://assets/interface/bandeau.svg")
+const DIVIDER = preload("res://assets/interface/separateur.svg")
+const NOTIFICATION = preload("res://assets/interface/pastille.svg")
+const SEALS := {
+	"action": preload("res://assets/interface/sceau-action.svg"),
+	"danger": preload("res://assets/interface/sceau-danger.svg"),
+	"alliee": preload("res://assets/interface/sceau-alliee.svg"),
+}
 const BOT_FACTIONS := {
 	"aube": {"name": "Cercle de l’Aube", "tint": Color("#9fa9d8"),
 		"emblem": preload("res://assets/factions/aube.svg"),
+		"crest": preload("res://assets/factions/aube-blason.svg"), "motto": "« Gardons la mèche verte. »",
 		"lore": "Les mages de l’Aube veillent sur les chemins et partagent leurs récoltes."},
 	"cendres": {"name": "Pacte des Cendres", "tint": Color("#bd8998"),
 		"emblem": preload("res://assets/factions/cendres.svg"),
+		"crest": preload("res://assets/factions/cendres-blason.svg"), "motto": "« Sous la scorie, la veille. »",
 		"lore": "Les sorciers des Cendres gardent leurs fourneaux et convoitent les essences du Val."},
 	"humains": {"name": "Royaumes humains", "tint": Color("#a79785"),
 		"emblem": preload("res://assets/factions/humains.svg"),
+		"crest": preload("res://assets/factions/humains-blason.svg"), "motto": "« D’une arche à l’autre. »",
 		"lore": "Les Royaumes humains bâtissent leurs halles et leurs forges au rythme de la vapeur."},
 }
 const NAV_EMBLEMS := {
@@ -65,8 +77,6 @@ const ICONS := {
 	"academie": '<path d="m3 9 9-5 9 5-9 5zm4 2v5c3 3 7 3 10 0v-5M21 9v5"/>',
 	"atelier": '<path d="M9 3h6m-5 0v7L5 18a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8"/>',
 	"clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-	"aube": '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2m0-14-2 2M7 17l-2 2"/>',
-	"cendres": '<path d="M12 2c1 4-2 6 0 9 2-1 3-3 4-5 3 4 4 7 3 10a7 7 0 0 1-14-1c0-3 2-6 4-8-1 3 0 4 1 5"/>',
 	"check": '<path d="m5 12 4 4 10-10"/>',
 	"production": '<path d="M4 19h16M6 16v-4m6 4V8m6 8V4M4 9l5-4 4 1 5-4"/>',
 	"focus": '<path d="M9 4H4v5m11-5h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="3"/>',
@@ -155,6 +165,8 @@ static func texture_icon(texture: Texture2D, size_px: int, color := Color.WHITE)
 
 
 static func image(id: String) -> Texture2D:
+	if BOT_FACTIONS.has(id):
+		return BOT_FACTIONS[id]["emblem"]
 	if not _icons.has(id):
 		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24"><g fill="none" stroke="#ffffff" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">%s</g></svg>' % ICONS[id]
 		var img := Image.new()
@@ -166,7 +178,7 @@ static func image(id: String) -> Texture2D:
 static func button(value: String, hero := false, symbol := "") -> Button:
 	var result := Motion.SoftButton.new()
 	result.text = value
-	result.custom_minimum_size.y = 46
+	result.custom_minimum_size.y = 49
 	result.wash_style = box(Color("#ddfff9"), Color("#f0f5df"), 12)
 	if not symbol.is_empty():
 		result.icon = image(symbol)
@@ -292,10 +304,73 @@ static func row(gap: int) -> HBoxContainer:
 	return result
 
 
-static func panel(style: StyleBoxFlat) -> PanelContainer:
+static func panel(style: StyleBox) -> PanelContainer:
 	var result := PanelContainer.new()
 	result.add_theme_stylebox_override("panel", style)
 	return result
+
+
+static func parchment(horizontal := 24, vertical := 24) -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = PARCHMENT
+	style.draw_center = true
+	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		style.set_texture_margin(side, 24)
+		style.set_content_margin(side, horizontal if side in [SIDE_LEFT, SIDE_RIGHT] else vertical)
+	return style
+
+
+static func seal(button: Button, kind: String) -> void:
+	button.icon = SEALS[kind]
+	button.add_theme_constant_override("icon_max_width", 49)
+	button.custom_minimum_size.y = maxf(button.custom_minimum_size.y, 49)
+
+
+static func crest(id: String, diameter: int) -> TextureRect:
+	var result := texture_icon(BOT_FACTIONS[id]["crest"], diameter)
+	result.name = "Blason_" + id
+	return result
+
+
+static func separator() -> TextureRect:
+	var result := texture_icon(DIVIDER, 0)
+	result.custom_minimum_size.y = 24
+	result.size_flags_horizontal = Control.SIZE_FILL
+	return result
+
+
+static func ribbon_title(font_size: int, fallback := TEXT) -> Label:
+	var title := label("", font_size, fallback, true, true)
+	title.custom_minimum_size.y = 49
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var ribbon := texture_icon(RIBBON, 0)
+	ribbon.name = "Bandeau"
+	ribbon.show_behind_parent = true
+	title.add_child(ribbon)
+	ribbon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var settings := LabelSettings.new()
+	settings.font = SERIF
+	settings.font_color = fallback
+	settings.font_size = font_size
+	title.label_settings = settings
+	var fit := func() -> void:
+		var width := minf(title.size.x, title.size.y * (320.0 / 56.0))
+		var text_width := SERIF.get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var fitted := mini(font_size, floori(font_size * width * (220.0 / 320.0) / maxf(1, text_width)))
+		var use_ribbon := fitted >= 19
+		var target_size := fitted if use_ribbon else font_size
+		var target_color := GOLD if use_ribbon else fallback
+		ribbon.visible = use_ribbon
+		if settings.font_size != target_size:
+			settings.font_size = target_size
+		if settings.font_color != target_color:
+			settings.font_color = target_color
+		var vertical_lift := -width * 7.0 / 320.0 if use_ribbon else 0.0
+		ribbon.offset_top = -vertical_lift
+		ribbon.offset_bottom = -vertical_lift
+	title.draw.connect(func() -> void: fit.call_deferred())
+	return title
 
 
 static func rule() -> HSeparator:
