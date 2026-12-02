@@ -175,7 +175,11 @@ func _ally_activity() -> Array:
 	for entry: Dictionary in game_world.chronicle:
 		var title: String = entry["title"]
 		var detail: String = entry["detail"]
-		if context.caravan.is_arrival(entry):
+		var payload: Dictionary = entry.get("delivery", {})
+		if not payload.is_empty():
+			if str(int(payload["to_seat"])) == seat:
+				activity.append({"entry": entry, "text": detail})
+		elif context.caravan.is_arrival(entry):
 			var delivery := detail.rsplit(" · ", true, 1)
 			var destination := title.trim_prefix(context.caravan.CARAVAN_ARRIVAL_TITLE)
 			var owner: String = city_seats.get(destination, "")

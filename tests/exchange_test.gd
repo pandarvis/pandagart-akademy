@@ -3,6 +3,8 @@ extends SceneTree
 const World = preload("res://scripts/world.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Territory = preload("res://scripts/territory.gd")
+const AbsenceReport = preload("res://scripts/absence_report.gd")
+const AbsenceTracker = preload("res://scripts/absence_tracker.gd")
 const CODES := ["forme-une", "forme-deux"]
 const START := 1_800_000_000
 
@@ -85,6 +87,8 @@ func _check_exchange() -> void:
 		"Répéter l’ordre après livraison préserve les deux stocks")
 	await _check_bourg()
 	await _check_bourg_overflow()
+	await _check_bourg_balance()
+	await _check_capital_overflow()
 
 
 func _check_refusals() -> void:
@@ -119,6 +123,7 @@ func _check_refusals() -> void:
 
 
 func _check_bourg() -> void:
+	var checkpoint := AbsenceTracker.snapshot(host._worlds[2], host.territory_map, "2", [], {}, true)
 	var due := host.clock + 68 + 3 * 9
 	var accepted := await _order(first, "caravane", ["2:1", {"vivres": 12}, "vivres"])
 	if not _expect(accepted.get("ok") == true and accepted.get("due_at") == due,
@@ -144,6 +149,21 @@ func _check_bourg() -> void:
 		"Les vivres de la caravane sont ajoutés une fois au stock local du bourg")
 	_expect(absf(float(second.snapshot["resources"]["vivres"]) - capital) < 0.02,
 		"Le grenier de la capitale alliée suit son évolution ordinaire")
+	var event: Dictionary = second.snapshot["chronicle"][0]
+	var delivery: Dictionary = event.get("delivery", {})
+	_expect(delivery.get("origin") == "0:0" and delivery.get("destination") == "2:1"
+		and delivery.get("delivered") == {"vivres": 12.0} and delivery.get("returned") == {}
+		and event["detail"] == "Pandagart a livré 12 vivres au Bourg Lunaire.",
+		"C08 · la livraison identifie les deux cités et les quantités réellement livrées ou rendues")
+	var returned_to_game := AbsenceTracker.snapshot(host._worlds[2], second.territory_map, "2", [], {}, true)
+	var report := AbsenceReport.build(checkpoint, returned_to_game, 8 * 3600)
+	var rows: Array = []
+	for section: Dictionary in report.get("sections", []):
+		if section["id"] == "caravanes":
+			rows = section["rows"]
+	_expect(rows.any(func(row: Dictionary) -> bool:
+		return (row["detail"] == event["detail"] and row["action"].get("route") == "bourg"
+			and row["action"].get("target") == "2:1")), "C08 · le bilan d’absence ouvre le bourg ravitaillé")
 	await _refresh(second)
 	_expect(second.territory_map["cities"]["2:1"]["food"] == after, "Une actualisation ne redélivre pas les vivres")
 
@@ -167,8 +187,68 @@ func _check_bourg_overflow() -> void:
 		"I03 · le grenier allié est plafonné dès l’arrivée et le surplus revient à l’expéditeur")
 	for client in [first, second]:
 		_expect(client.snapshot["chronicle"].any(func(event: Dictionary) -> bool:
-			return event["at"] == due and "1 vivre livré" in event["detail"] and "29 rapportés à Pandagart" in event["detail"]),
+			return (event["at"] == due and "Pandagart a livré 1 vivre au Bourg Lunaire." in event["detail"]
+				and event.get("delivery", {}).get("returned") == {"vivres": 29.0})),
 			"I03 · les deux chroniques indiquent les vivres livrés et rendus")
+
+
+func _check_bourg_balance() -> void:
+	var bourg: Dictionary = host.territory_map["cities"]["2:1"]
+	bourg.merge({"population": 12, "food": 12.0, "specialty": "recherche"}, true)
+	host.territory_map["tiles"]["1:1"] = {"city": "2:1", "building": "ferme", "level": 1}
+	var owner: World = host._worlds[2]
+	_expect(owner.assign_workers("1:1", 2), "C04 · deux travailleurs de la propriétaire à la ferme")
+	var data := Territory.seat_view(host.territory_map, "2")
+	_expect(is_equal_approx(Territory.food(owner, "2:1", data)["balance"], 16.16)
+		and is_equal_approx(Territory.food(host._worlds[1], "2:1", data)["balance"], -7.84),
+		"C04 · calculer avec les travailleurs de l’expéditrice inverse le solde horaire")
+	for client in [first, second]:
+		await _refresh(client)
+		var estimate: Dictionary = client.territory_map.get("bourg_food", {}).get("2:1", {})
+		_expect(estimate.get("stock") == 12.0 and is_equal_approx(estimate.get("balance", 0.0), 16.16)
+			and estimate.get("at") == host.clock, "C04 · les deux sièges reçoivent le solde de la propriétaire daté")
+
+
+func _check_capital_overflow() -> void:
+	var sender: World = host._worlds[1]
+	sender.levels["academie"] = 3
+	sender.resources["fer"] = 200.0
+	host._worlds[2].resources["fer"] = 60.0
+	var one := await _order(first, "caravane", ["2:2", {"fer": 100}, "fer-un"])
+	var two := await _order(first, "caravane", ["2:2", {"fer": 100}, "fer-deux"])
+	if not _expect(one.get("ok", false) and two.get("ok", false) and one.get("due_at") == two.get("due_at"),
+			"C03 · deux caravanes de fer arrivent à la même seconde"):
+		return
+	sender.resources["fer"] = float(sender.storage_capacity("fer"))
+	var capacity := float(sender.storage_capacity("fer"))
+	var due: int = one["due_at"]
+	host.clock = due
+	await _refresh(second)
+	await _refresh(first)
+	_expect(second.snapshot["resources"]["fer"] == 100.0 and first.snapshot["resources"]["fer"] == capacity,
+		"C03 · les deux arrivées respectent la place chez l’alliée et le retour attend quand l’expéditrice a rempli son stock")
+	for client in [first, second]:
+		var detail := ("40 unités de fer livrées à Lunargent. Son entrepôt est plein. Les 60 autres vous reviennent."
+			if client == first else "40 unités de fer livrées à Lunargent. Votre entrepôt est plein. Les 60 autres reviennent à Pandagart.")
+		_expect(_arrival_count(client, due) == 2 and client.snapshot["chronicle"].any(func(event: Dictionary) -> bool:
+			return event["at"] == due and event["detail"] == detail),
+			"C03 · chaque chronique indique le reçu partiel et le surplus")
+	first.free()
+	second.free()
+	host.free()
+	if not _start_host(due):
+		return
+	first = _client(1)
+	if not _expect(await _wait(func() -> bool: return first.state == "connected"), "C03 · reconnexion après le retour bloqué"):
+		return
+	sender = host._worlds[1]
+	sender.resources["fer"] -= 70.0
+	await _refresh(first)
+	_expect(first.snapshot["resources"]["fer"] == capacity, "C03 · le retour utilise la place libérée après rechargement")
+	sender.resources["fer"] = 0.0
+	await _refresh(first)
+	_expect(first.snapshot["resources"]["fer"] == 90.0 and first.snapshot["caravans"].is_empty()
+		and _arrival_count(first, due) == 2, "C03 · les 160 unités reviennent une fois, même en plusieurs crédits")
 
 
 func _seed_valley() -> bool:

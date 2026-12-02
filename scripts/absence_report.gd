@@ -109,7 +109,7 @@ static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary
 		"expédition":
 			_add(groups, "combats", title, detail, _action("expéditions", "Voir les expéditions"))
 		"commerce":
-			_add_caravan(groups, after, title, detail)
+			_add_caravan(groups, after, title, detail, event.get("delivery", {}))
 		"guerre":
 			_add_war_event(groups, after, title, detail, _place_id(after, detail))
 		"territoire":
@@ -163,13 +163,18 @@ static func _add_war_event(groups: Dictionary, after: Dictionary, title: String,
 	_add(groups, "combats", title, detail, _action("campaign", "Voir la campagne", id))
 
 
-static func _add_caravan(groups: Dictionary, after: Dictionary, title: String, detail: String) -> void:
+static func _add_caravan(groups: Dictionary, after: Dictionary, title: String, detail: String, delivery := {}) -> void:
 	if title.begins_with("Caravane arrivée · "):
-		var destination := _city_id(after, title.get_slice(" · ", 1))
+		var destination: String = delivery.get("destination", "")
+		if destination.is_empty():
+			destination = _city_id(after, title.get_slice(" · ", 1))
 		var recipient: Dictionary = after.get("cities", {}).get(destination, {})
-		if after.get("valley", false) and recipient.get("seat") == after.get("seat"):
+		var to_seat: String = str(int(delivery["to_seat"])) if not delivery.is_empty() else recipient.get("seat", "")
+		if after.get("valley", false) and to_seat == after.get("seat"):
 			title = "Aide reçue · " + title
-		_add(groups, "caravanes", title, detail, _action("caravan", "Ouvrir la caravane", destination))
+		var action := _action("bourg", "Ouvrir le bourg", destination) if delivery.get("bourg", false) \
+			else _action("caravan", "Ouvrir la caravane", destination)
+		_add(groups, "caravanes", title, detail, action)
 	elif title.begins_with("Retour de "):
 		_add(groups, "caravanes", title, detail, _action("market", "Ouvrir le marché"))
 
@@ -179,9 +184,11 @@ static func _add_valley_routes(groups: Dictionary, before: Dictionary, after: Di
 		return
 	var previous := {}
 	for route: Dictionary in before.get("caravans", []):
-		previous[route["request_id"]] = route
+		if not route.get("returning", false):
+			previous[_caravan_key(route)] = route
 	for route: Dictionary in after.get("caravans", []):
-		if previous.erase(route["request_id"]):
+		var known := previous.erase(_caravan_key(route))
+		if known or route.get("returning", false):
 			continue
 		if (str(int(route["to_seat"])) != after.get("seat")
 				or int(route["started_at"]) < int(before["now"])):
@@ -193,12 +200,19 @@ static func _add_valley_routes(groups: Dictionary, before: Dictionary, after: Di
 	# Une route disparaît de la liste à la livraison. Le journal peut avoir
 	# déjà défilé si l’alliée a continué à jouer pendant l’absence.
 	var arrivals := {}
+	var delivered := {}
 	for event: Dictionary in events:
 		if event["category"] == "commerce" and String(event["title"]).begins_with("Caravane arrivée · "):
+			if event.has("delivery"):
+				delivered[_caravan_key(event["delivery"])] = true
+				continue
 			var key := "%s|%s" % [int(event["at"]), event["title"]]
 			arrivals[key] = int(arrivals.get(key, 0)) + 1
 	var cities: Dictionary = after.get("cities", {})
-	for route: Dictionary in previous.values():
+	for route_key: String in previous:
+		if delivered.has(route_key):
+			continue
+		var route: Dictionary = previous[route_key]
 		var due := int(route["due_at"])
 		if due < int(before["now"]) or due > int(after["now"]) or not cities.has(route["destination"]):
 			continue
@@ -208,7 +222,11 @@ static func _add_valley_routes(groups: Dictionary, before: Dictionary, after: Di
 			arrivals[key] -= 1
 			continue
 		var origin: String = cities.get(route["origin"], {}).get("name", route["origin"])
-		_add_caravan(groups, after, title, "Livraison depuis %s · %s." % [origin, Format.cost(route["cargo"])])
+		_add_caravan(groups, after, title, "Caravane partie de %s avec %s." % [origin, Format.cost(route["cargo"])])
+
+
+static func _caravan_key(route: Dictionary) -> String:
+	return "%s|%s" % [int(route.get("from_seat", 0)), route.get("request_id", "")]
 
 
 static func _add_stock_changes(groups: Dictionary, before: Dictionary, after: Dictionary) -> Dictionary:

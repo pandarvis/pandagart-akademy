@@ -1134,6 +1134,15 @@ static func _economy(world: World, data: Dictionary) -> Dictionary:
 	return economy
 
 
+static func bourg_food_estimates(world: World, atlas: Dictionary, seat: String) -> Dictionary:
+	var data := seat_view(atlas, seat, false)
+	var estimates := _economy(world, data)
+	for id: String in estimates:
+		estimates[id] = {"stock": data["cities"][id]["food"], "balance": estimates[id]["balance"],
+			"capacity": estimates[id]["capacity"], "housing": estimates[id]["housing"], "at": world.now}
+	return estimates
+
+
 static func _forecast_bourg_food(world: World, data: Dictionary, id: String, specialty: String) -> Dictionary:
 	var deposit_food := 0.0
 	for site: Dictionary in _worked_deposits(world, data, id, specialty).values():
@@ -1157,18 +1166,21 @@ static func _food_capacity(rank: int) -> float:
 
 
 static func deliver_bourg_food(sender: World, data: Dictionary, origin: String, destination: String, amount: float) -> String:
-	var bourg: Dictionary = data["cities"][destination]
-	var capacity := _food_capacity(int(data["tiles"][destination]["level"]))
-	var stored := minf(amount, maxf(0.0, capacity - float(bourg["food"])))
+	var stored := store_bourg_food(data, destination, amount)
 	var returned := amount - stored
-	bourg["food"] += stored
-	var detail := "%s %s à %s" % [Format.decimal(stored), "vivre livré" if stored == 1.0 else "vivres livrés", bourg["name"]]
+	var detail := "%s %s à %s" % [Format.decimal(stored), "vivre livré" if stored == 1.0 else "vivres livrés",
+		data["cities"][destination]["name"]]
 	if returned > 0.0:
 		sender.resources["vivres"] += returned
 		data["cities"][origin]["food"] = sender.resources["vivres"]
 		detail += ", %s %s à %s" % [Format.decimal(returned), "rapporté" if returned == 1.0 else "rapportés",
 			data["cities"][origin]["name"]]
 	return detail + "."
+
+
+static func store_bourg_food(data: Dictionary, destination: String, amount: float) -> float:
+	return World.store_cargo(data["cities"][destination], "food",
+		_food_capacity(int(data["tiles"][destination]["level"])), amount)
 
 
 static func _owns_city(data: Dictionary, id: String) -> bool:

@@ -97,9 +97,12 @@ static func snapshot(world: World, atlas: Dictionary, seat: String, routes := []
 		var city: Dictionary = territory["cities"][id]
 		var entry := {"name": city["name"], "seat": city["seat"]}
 		if city["seat"] == seat and id != territory["capital"]:
-			var balance: float = Territory.food(world, id, territory).get("balance", 0.0)
+			var food: Dictionary = atlas.get("bourg_food", {}).get(id, {})
+			if food.is_empty():
+				food = Territory.food(world, id, territory)
+			var balance: float = food.get("balance", 0.0)
 			if balance < 0.0:
-				entry["reserve_seconds"] = ceili(float(city["food"]) / -balance * World.SECONDS_PER_HOUR)
+				entry["reserve_seconds"] = ceili(float(food.get("stock", city["food"])) / -balance * World.SECONDS_PER_HOUR)
 		cities[id] = entry
 	result["cities"] = cities
 	var places := {}

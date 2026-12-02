@@ -478,6 +478,12 @@ func storage_capacity(id: String) -> int:
 	return ceili(BASE_STORAGE.get(id, ESSENCE_STORAGE) * pow(STORAGE_GROWTH, rank - 1))
 
 
+static func store_cargo(stock: Dictionary, key: String, capacity: float, amount: float) -> float:
+	var stored := minf(amount, maxf(0.0, capacity - float(stock[key])))
+	stock[key] += stored
+	return stored
+
+
 func can_afford(price: Dictionary) -> bool:
 	for resource in price:
 		if not resources.has(resource) or not valid_number(price[resource]) or price[resource] < 0:

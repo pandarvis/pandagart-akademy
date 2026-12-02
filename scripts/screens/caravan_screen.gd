@@ -100,7 +100,7 @@ func refresh() -> void:
 		context.shell.options.add_child(reserve)
 		var bourg := _caravan_destination
 		context.live_updates.append(func() -> void:
-			reserve.text = _caravan_food_reserve(bourg)
+			reserve.text = _caravan_food_reserve(bourg, duration)
 			reserve.visible = not reserve.text.is_empty())
 		_add_caravan_resource("vivres")
 	else:
@@ -124,22 +124,38 @@ func _choose_caravan_destination(destination: String) -> void:
 	context.render(false)
 
 
-func _caravan_food_reserve(id: String) -> String:
-	var city: Dictionary = context._remote_territory["cities"].get(id, {})
-	if not city.has("food"):
+func _caravan_food_reserve(id: String, travel_seconds: int) -> String:
+	var food: Dictionary = context._remote_territory.get("bourg_food", {}).get(id, {})
+	if food.is_empty():
 		return ""
-	var data = Territory.seat_view(context._remote_territory, str(3 - context._valley_seat))
-	var food := Territory.food(game_world, id, data)
-	if not food.has("balance"):
-		return ""
-	var stock := float(city["food"])
+	var stock := float(food["stock"])
 	var balance := float(food["balance"])
-	if balance >= 0.0:
-		return "Les réserves de %s se maintiennent" % city["name"]
-	var hours := Format.decimal(snappedf(stock / -balance, 0.1))
-	var caption: String = city["name"]
-	var subject := "Le " + caption if caption.begins_with("Bourg ") else caption
-	return "%s a %s h de vivres" % [subject, hours]
+	var caption := city_name(id)
+	var text: String
+	if balance > 0.0:
+		text = "Les réserves se reconstituent : %s vivres/h." % Format.signed(snappedf(balance, 0.1))
+	elif balance == 0.0:
+		text = "Les réserves de %s se maintiennent" % caption
+	else:
+		var hours := Format.decimal(snappedf(stock / -balance, 0.1))
+		var subject := "Le " + caption if caption.begins_with("Bourg ") else caption
+		text = "%s a %s h de vivres" % [subject, hours]
+		var cargo := int(_caravan_cargo.get("vivres", 0))
+		if cargo > 0:
+			var on_arrival := maxf(0.0, stock + balance * travel_seconds / World.SECONDS_PER_HOUR)
+			var after := minf(food["capacity"], on_arrival + cargo)
+			text += "\nAprès livraison, environ %s de réserve." % Format.duration(ceili(after / -balance * World.SECONDS_PER_HOUR))
+	return text + food_estimate_note(food)
+
+
+func food_estimate_note(estimate: Dictionary) -> String:
+	if estimate.is_empty() or session.state == "connected":
+		return ""
+	var time: String = session.last_received_time
+	if time.is_empty():
+		var local_at := int(estimate["at"]) + int(Time.get_time_zone_from_system()["bias"]) * 60
+		time = Time.get_time_string_from_unix_time(local_at)
+	return "\nDernière estimation reçue à %s h %s." % [time.get_slice(":", 0), time.get_slice(":", 1)]
 
 
 func _add_caravan_resource(resource: String) -> void:
@@ -280,16 +296,19 @@ func _show_caravans() -> void:
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(words)
 		var direction = "Reçue" if int(route["to_seat"]) == context._valley_seat else "Envoyée"
+		if route.get("returning", false):
+			direction = "Retour en attente de place"
 		words.add_child(Ui.label("%s · %s" % [direction, city_name(route["destination"])], 16, Ui.TEXT, false, true))
 		var goods := PackedStringArray()
 		var cargo: Dictionary = route["cargo"]
 		for resource: String in cargo:
-			goods.append("%s %s" % [int(cargo[resource]), game_world.resource_name(resource).to_lower()])
+			goods.append("%s %s" % [Format.decimal(cargo[resource]), game_world.resource_name(resource).to_lower()])
 		words.add_child(Ui.label(", ".join(goods), 14, Ui.MUTED, false, true))
 		var clock := Ui.label("", 14, Ui.GOLD)
 		clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		row.add_child(clock)
-		_caravan_countdowns[clock] = int(route["due_at"])
+		if not route.get("returning", false):
+			_caravan_countdowns[clock] = int(route["due_at"])
 
 
 func note_arrivals(previous: Array) -> void:
@@ -300,6 +319,12 @@ func note_arrivals(previous: Array) -> void:
 	for entry: Dictionary in game_world.chronicle:
 		if previous.has(entry):
 			previous.erase(entry)
+			continue
+		var delivery: Dictionary = entry.get("delivery", {})
+		if not delivery.is_empty():
+			if int(delivery["to_seat"]) == context._valley_seat:
+				context.audio.play_effect("ressources")
+				_caravan_arrivals.append(entry["detail"])
 			continue
 		if not received_titles.has(entry["title"]) or not is_arrival(entry):
 			continue
@@ -320,7 +345,7 @@ func note_arrivals(previous: Array) -> void:
 
 func is_arrival(event: Dictionary) -> bool:
 	return event.get("category") == "commerce" and String(event.get("title", "")).begins_with(CARAVAN_ARRIVAL_TITLE) \
-		and String(event.get("detail", "")).begins_with(CARAVAN_DELIVERY_PREFIX)
+		and (event.get("delivery") is Dictionary or String(event.get("detail", "")).begins_with(CARAVAN_DELIVERY_PREFIX))
 
 
 func update_time() -> void:

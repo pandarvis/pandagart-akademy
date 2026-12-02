@@ -315,6 +315,8 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	atlas["cities"]["1:1"] = atlas["cities"]["2:2"].duplicate()
 	atlas["cities"]["1:1"].merge({"name": "Bourg du Gué", "population": 10, "food": 19.6}, true)
 	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
+	atlas["bourg_food"] = {"1:1": {"stock": 19.6, "balance": -6.5333333, "at": city.now, "capacity": 180.0,
+		"housing": 24}}
 	var neighbor := {"seat": 2, "online": true, "level": 1}
 	var report := {"finished": [], "rivals": []}
 	valley.state = "connecting"
@@ -436,6 +438,10 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		"La fiche du bourg présélectionne sa destination, son autonomie et sa durée")
 	_expect(game.find_child("Caravane_bois", true, false) == null
 		and game.find_child("Caravane_vivres", true, false) != null, "Un bourg reçoit uniquement les vivres")
+	game.caravan._adjust_caravan_cargo("vivres", 100)
+	_expect(_find_label(game, "Le Bourg du Gué a 3 h de vivres\nAprès livraison, environ 18 h 16 min de réserve.") != null,
+		"C08 · le chargement annonce le sursis estimé après le trajet")
+	game.caravan._adjust_caravan_cargo("vivres", -100)
 	await _capture(screenshot_dir, "mobile-caravane-bourg")
 	var incoming := {"request_id": "arrivee", "from_seat": 2, "to_seat": 1,
 		"origin": "2:2", "destination": "0:0", "cargo": {"bois": 30, "vivres": 20},
@@ -535,6 +541,36 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Votre vallée")
 	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de votre alliée.") != null,
 		"La visite suivante retrouve les nouvelles déjà lues dans le profil")
+	city.now += 1
+	atlas["cities"]["0:1"] = atlas["cities"]["0:0"].duplicate()
+	atlas["cities"]["0:1"]["name"] = "Bourg de la Rive"
+	atlas["tiles"]["0:1"] = {"city": "0:1", "building": "prevot", "level": 1}
+	var bourg_delivery := city.record("commerce", "Caravane arrivée · Bourg de la Rive",
+		"Lunargent a livré 100 vivres au Bourg de la Rive.")
+	bourg_delivery["delivery"] = {"from_seat": 2, "to_seat": 1, "origin": "2:2", "destination": "0:1",
+		"delivered": {"vivres": 100.0}, "returned": {}}
+	game.caravan._caravan_arrival_until = 0
+	valley._deliver(city.snapshot(), neighbor, atlas, {"finished": [bourg_delivery], "rivals": []}, {})
+	_expect(_find_label(game.caravan.arrival_notice, bourg_delivery["detail"]) != null
+		and _find_label(game.shell.options, "• " + bourg_delivery["detail"]) != null,
+		"C08 · la livraison du bourg figure dans l’annonce et sur la fiche de vallée")
+	atlas["bourg_food"]["1:1"].merge({"stock": 12.0, "balance": 16.16, "at": city.now}, true)
+	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
+	_press(game, "Retour aux territoires")
+	game.map.select_cell("1:1")
+	_expect(_find_label(game, "Vivres : 12 · +16,16/h") != null,
+		"C04 · la fiche alliée prend à la fois le stock et le solde de l’instantané")
+	_press(game, "Envoyer une caravane")
+	_expect(_find_label(game, "Les réserves se reconstituent : +16,2 vivres/h.") != null,
+		"C04 · le formulaire ne calcule pas avec les travailleurs de l’expéditrice")
+	valley.last_received_time = "21:14:00"
+	valley.state = "retrying"
+	_expect("Dernière estimation reçue à 21 h 14." in game.caravan._caravan_food_reserve("1:1", 86),
+		"C04 · le formulaire conserve une estimation datée hors ligne")
+	_press(game, "Fermer")
+	game.map.select_cell("1:1")
+	_expect(_find_label(game, "Vivres : 12 · +16,16/h\nDernière estimation reçue à 21 h 14.") != null,
+		"C04 · la fiche du bourg affiche la même estimation hors ligne")
 	DirAccess.remove_absolute(valley.connection_path + ".activity")
 	DirAccess.remove_absolute(valley.connection_path)
 	game.free()

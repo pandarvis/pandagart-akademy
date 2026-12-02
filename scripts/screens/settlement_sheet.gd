@@ -235,16 +235,26 @@ func _settlement_overview(id: String, capital: bool, report: Dictionary, seat: S
 	context.live_updates.append(func() -> void:
 		var data := Territory.seat_view(context.territory_map(), seat, false)
 		var city: Dictionary = data["cities"][id]
-		var rates := Territory.food(game_world, id, data)
-		var balance: float = rates["balance"]
-		var stock: float = game_world.resources["vivres"] if capital else city["food"]
+		var remote_bourg: bool = context._remote_play and not capital
+		var estimate: Dictionary = context._remote_territory.get("bourg_food", {}).get(id, {}) if remote_bourg else {}
+		var rates := estimate
+		if not remote_bourg or (estimate.is_empty() and seat == context.territory_seat()):
+			rates = Territory.food(game_world, id, data)
+		var balance: float = rates.get("balance", 0.0)
+		var stock: float = game_world.resources["vivres"] if capital else rates.get("stock", city["food"])
 		var residents: int = game_world.population if capital else city["population"]
-		census.text = Format.population(residents, rates["housing"]) if seat == context.territory_seat() else Format.residents(residents)
+		census.text = Format.residents(residents)
+		if seat == context.territory_seat() and rates.has("housing"):
+			census.text = Format.population(residents, rates["housing"])
 		if not report.is_empty():
 			census.text += " · %s postes occupés" % report["workers"]
-		granary.text = "Vivres : %s · %s/h" % [Format.decimal(stock), Format.signed(balance)]
+		granary.text = "Vivres : %s" % Format.decimal(stock)
+		if rates.has("balance"):
+			granary.text += " · %s/h" % Format.signed(balance)
 		if balance < 0.0:
 			granary.text += " · " + Format.depletion(stock, balance).to_lower()
+		if remote_bourg:
+			granary.text += context.caravan.food_estimate_note(estimate)
 		granary.add_theme_color_override("font_color", Ui.ALERT if balance < 0.0 else Ui.MOSS))
 
 
