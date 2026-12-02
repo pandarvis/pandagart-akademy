@@ -153,7 +153,7 @@ func _check_bourg() -> void:
 	var delivery: Dictionary = event.get("delivery", {})
 	_expect(delivery.get("origin") == "0:0" and delivery.get("destination") == "2:1"
 		and delivery.get("delivered") == {"vivres": 12.0} and delivery.get("returned") == {}
-		and event["detail"] == "Pandagart a livré 12 vivres au Bourg Lunaire.",
+		and event["detail"] == "Pandagart a livré 12 vivres au Bourg Lunaire. Livraison sous le seuil de 20.",
 		"C08 · la livraison identifie les deux cités et les quantités réellement livrées ou rendues")
 	var returned_to_game := AbsenceTracker.snapshot(host._worlds[2], second.territory_map, "2", [], {}, true)
 	var report := AbsenceReport.build(checkpoint, returned_to_game, 8 * 3600)

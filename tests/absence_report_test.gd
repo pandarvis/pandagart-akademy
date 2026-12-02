@@ -6,11 +6,28 @@ const Report = preload("res://scripts/absence_report.gd")
 const Tracker = preload("res://scripts/absence_tracker.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const World = preload("res://scripts/world.gd")
+const Game = preload("res://main.tscn")
+const GameValley = preload("res://scripts/game_valley.gd")
+const Goals = preload("res://scripts/academy_goals.gd")
+const Daily = preload("res://scripts/daily_goals.gd")
+const Project = preload("res://scripts/valley_project.gd")
+const Store = preload("res://scripts/world_store.gd")
+const Territory = preload("res://scripts/territory.gd")
+
+class TestGame extends "res://scripts/game.gd":
+	var wall: int
+
+	func _wall_timestamp() -> int:
+		return wall
 
 var failures := 0
 
 
 func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
 	_check_duration()
 	_check_solo_report()
 	_check_completed_projects_and_shortage()
@@ -20,9 +37,94 @@ func _initialize() -> void:
 	_check_bourg_delivery()
 	_check_sections()
 	_check_valley_checkpoint()
+	for carried in [false, true]:
+		_check_goal_reward(false, carried)
+		_check_goal_reward(true, carried)
+	_check_council_and_project()
+	await create_timer(0.25).timeout
 	if failures == 0:
 		print("OK — durée réelle, chantiers, pénuries, combats, alliée et priorités du bilan d’absence")
 	quit(failures)
+
+
+func _check_goal_reward(in_valley: bool, carried: bool) -> void:
+	var zone := int(Time.get_time_zone_from_system()["bias"])
+	var midnight := Daily.day_at(START, zone) * Daily.DAY - zone * 60
+	var start := midnight - 600 if carried else midnight + 3600
+	var end := start + 1200
+	var day := Daily.day_at(start, zone)
+	var city := World.new(start)
+	Daily.open_day(city.academy_goals, day, 1, [])
+	Goals.note(city, "bois", 199)
+	Goals.note(city, "herbes", 120)
+	var folder := "res://.godot/qa7-absence-%s" % Time.get_ticks_usec()
+	var game = Game.instantiate()
+	game.set_script(TestGame)
+	game.save_folder = folder
+	game.wall = start if in_valley else end
+	if not in_valley:
+		_expect(Store.new(folder).save(city, start), "P2-04 · La cité est sauvegardée avant l’absence")
+	root.add_child(game)
+	game.set_process(false)
+	if in_valley:
+		var host := GameValley.new()
+		host.territory_map = Territory.new_map(start, true)
+		host._worlds = {1: city, 2: World.new(start)}
+		game._valley.set_process(false)
+		game._valley.connection_path = ""
+		game._valley._profile = {"address": "vallee.local", "port": 18910, "seat": 1}
+		game._valley.state = "connecting"
+		var neighbor := {"seat": 2, "online": false, "level": 1}
+		game._valley._deliver(city.snapshot(), neighbor, host.territory_map, host._empty_report(), {})
+		game.wall = end
+		var reports := host._advance_cities(end)
+		game._valley._deliver(city.snapshot(), neighbor, host.territory_map, reports[1], {})
+		host.free()
+	var label := "%s, prime %s" % ["vallée" if in_valley else "solo", "reportée" if carried else "du jour"]
+	var objective_id := "%s/bois" % day if carried else "bois"
+	var rows := Goals.daily_rows(game.world)
+	_expect(rows.any(func(row: Dictionary) -> bool: return row["id"] == objective_id and row["ready"]),
+		"P2-04 · La progression rend la bonne prime réclamable · " + label)
+	var report_rows := _rows(game.resume_report.last_report, "objectifs")
+	var button: Button = game.chronicle.report_view._primary
+	var ready: bool = (game.chronicle.report_view.visible and report_rows.size() == 1
+		and report_rows[0]["title"] == "Une récompense gagnée pendant votre absence est à récupérer."
+		and report_rows[0]["detail"].begins_with("Produisez 200 bois") and button.text == "Ouvrir le Conseil")
+	_expect(ready, "P2-04 · Le bilan présente la nouvelle prime et un accès au Conseil · " + label)
+	if ready:
+		button.pressed.emit()
+		var claimable := false
+		for claim: Button in game.shell.options.find_children("*", "Button", true, false):
+			if claim.text == "Réclamer" and claim.accessibility_name.begins_with("Produisez 200 bois"):
+				claimable = true
+		_expect(game.view == "chronique" and game.goals._page == "daily" and claimable
+			and not game.chronicle.report_view.visible, "P2-04 · Le bouton ouvre la page qui permet de réclamer · " + label)
+	game.free()
+	for file in ["a.json", "b.json", Tracker.VALLEY_FILE]:
+		DirAccess.remove_absolute(folder.path_join(file))
+	DirAccess.remove_absolute(folder)
+
+
+func _check_council_and_project() -> void:
+	var city := World.new(START)
+	var ally := World.new(START)
+	var before := {"now": START, "chronicle": city.chronicle.duplicate()}
+	Daily.open_day(city.academy_goals, 1, 1, [])
+	city.now = START + 1
+	_expect(Goals.perform(city, "academy_quest", ["visitor"])["ok"], "P3-01 · La quête de la visiteuse est terminée")
+	var worlds := {1: city, 2: ally}
+	Project.contribute(worlds, 1, START + 2, "Premier bourg ravitaillé.")
+	var mentions := Project.contribute(worlds, 2, START + 3, "Second bourg ravitaillé.")
+	var after := {"now": RETURN, "chronicle": city.chronicle, "valley": true}
+	var result := Report.build(before, after, RETURN - START, [mentions[1]])
+	var council := _rows(result, "conseil")
+	var project := _rows(result, "projet")
+	_expect(_rows(result, "formations").is_empty() and council.size() == 1
+		and council[0]["title"] == "La visiteuse du soir" and council[0]["action"]["route"] == "objective",
+		"P3-01 · La quête apparaît une fois et mène au Conseil")
+	_expect(project.size() == 1 and project[0]["title"] == Project.REWARD
+		and project[0]["action"]["route"] == "caravan",
+		"P3-01 · La réussite du projet apparaît une fois et mène à la page de vallée")
 
 
 func _check_duration() -> void:

@@ -7,6 +7,9 @@ const Relics = preload("res://scripts/relic_catalog.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Project = preload("res://scripts/valley_project.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Goals = preload("res://scripts/academy_goals.gd")
+const Daily = preload("res://scripts/daily_goals.gd")
+const Activity = preload("res://scripts/valley_activity.gd")
 
 class TestHost extends Session:
 	var clock := 1_800_000_000
@@ -36,6 +39,7 @@ func _run() -> void:
 	await _check_legacy_save("external")
 	await _check_hex_map()
 	_check_weekly_project()
+	_check_delivery_threshold()
 	var folder := "user://valley-test-%s" % Time.get_ticks_usec()
 	var port := 32000 + randi_range(0, 9000)
 	var host := TestHost.new()
@@ -172,6 +176,80 @@ func _check_weekly_project() -> void:
 	_check_expedition_contribution(host, deadline)
 	host.free()
 	_remove_save(folder)
+
+
+func _check_delivery_threshold() -> void:
+	for version in [4, 5]:
+		for bourg in [false, true]:
+			_check_partial_delivery(version, bourg, 19.9996, true)
+			_check_partial_delivery(version, bourg, 19.994, false)
+
+
+func _check_partial_delivery(version: int, bourg: bool, space: float, qualifies: bool) -> void:
+	var host := ProjectHost.new()
+	var start := host.clock
+	var atlas := Territory.new_map(start, true)
+	var sender := World.new(start)
+	var receiver := World.new(start)
+	host.territory_map = atlas
+	host._worlds = {1: sender, 2: receiver}
+	var day := Daily.day_at(start, int(Time.get_time_zone_from_system()["bias"]))
+	Daily.open_day(sender.academy_goals, day, 1, ["caravan"])
+	var destination := "2:1" if bourg else "2:2"
+	var good := "vivres" if bourg else "fer"
+	var capacity := 180.0 if bourg else float(receiver.storage_capacity(good))
+	if bourg:
+		atlas["cities"][destination] = Territory._settlement("Bourg Lunaire", 0, capacity - space, "2")
+		atlas["tiles"][destination] = Territory._plot(destination, "prevot", 1)
+	else:
+		receiver.resources[good] = capacity - space
+	sender.resources[good] = 20.0
+	var order := host._exchange_order(1, [destination, {good: 20}, "seuil"], "seuil")
+	_expect(order.get("ok", false), "P2-03 · La livraison de 20 unités part")
+	if not order.get("ok", false):
+		host.free()
+		return
+	var due: int = order["due_at"]
+	host._order_requests["1"]["seuil"] = order.merged({"request_id": "seuil"})
+	var exchange := {"caravans": host._caravans}
+	var data := {"version": version, "map": atlas, "exchange": exchange,
+		"worlds": {"1": sender.snapshot(), "2": receiver.snapshot()}}
+	if version == 4:
+		exchange["requests"] = host._order_requests
+	else:
+		data["requests"] = host._order_requests
+	data = JSON.parse_string(JSON.stringify(data))
+	host.free()
+	var restored := ProjectHost.new()
+	var loaded := restored._restore_save(data, "res://.godot", start)
+	_expect(loaded and restored._caravans.size() == 1, "P2-03 · Le trajet est repris en v%d" % version)
+	if not loaded or restored._caravans.is_empty():
+		restored.free()
+		return
+	var route: Dictionary = restored._caravans[0]
+	restored._advance_cities(due)
+	if bourg:
+		restored.territory_map["cities"][destination]["food"] = capacity - space
+	else:
+		restored._worlds[2].resources[good] = capacity - space
+	var reports := restored._advance_arrivals(due, [route])
+	restored._settle_caravan_returns()
+	var event: Dictionary = reports[1]["finished"][0]
+	var delivery: Dictionary = event["delivery"]
+	var status := "Livraison sous le seuil de 20"
+	var amount := "20" if qualifies else "19,99"
+	var detail: String = event["detail"]
+	var shared := Activity.delivery_text(event, restored.territory_map["cities"])
+	_expect(Goals.has_reward(restored._worlds[1]) == qualifies
+		and (not bourg or Project.view(restored._worlds[1], due)["contributions"].has("1") == qualifies),
+		"P2-03 · %.4f unités donnent le même résultat au Conseil et au projet en v%d" % [space, version])
+	_expect(("a livré " + amount + " " in detail if bourg else detail.begins_with(amount + " unités"))
+		and ("a livré " + amount + " ") in shared and (status in detail) != qualifies and (status in shared) != qualifies,
+		"P2-03 · La chronique et le bilan affichent la quantité et le résultat du seuil de façon cohérente")
+	_expect(is_equal_approx(float(delivery["delivered"][good]), space)
+		and is_equal_approx(float(delivery["returned"][good]), 20.0 - space) and restored._caravans.is_empty(),
+		"P2-03 · Le calcul du seuil préserve la livraison réelle et le retour du surplus")
+	restored.free()
 
 
 func _check_expedition_contribution(host: ProjectHost, start: int) -> void:

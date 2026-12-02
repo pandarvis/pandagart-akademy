@@ -90,6 +90,16 @@ func refresh() -> bool:
 	return true
 
 
+func open_daily() -> void:
+	_page = "daily"
+	if context.view == "chronique":
+		context._resource_open = ""
+		context._feedback = ""
+		context.render(false)
+	else:
+		context.navigate("chronique")
+
+
 func _show(page: String) -> void:
 	if context.view != "chronique" or _page == page:
 		return

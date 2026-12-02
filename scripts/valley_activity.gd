@@ -3,6 +3,7 @@ extends RefCounted
 
 const Format = preload("res://scripts/ui_format.gd")
 const Map = preload("res://scripts/territory_map.gd")
+const Daily = preload("res://scripts/daily_goals.gd")
 
 
 static func published(chronicle: Array, seat: int) -> Array:
@@ -23,6 +24,26 @@ static func is_bourg(delivery: Dictionary) -> bool:
 	return delivery.get("bourg", delivery.get("destination") not in [Map.CAPITALS["1"][0], Map.CAPITALS["2"][0]])
 
 
+static func _delivery_total(delivery: Dictionary) -> float:
+	var total := 0.0
+	for quantity: float in delivery.get("delivered", {}).values():
+		total += quantity
+	return total
+
+
+static func meets_delivery_threshold(delivery: Dictionary) -> bool:
+	return Format.delivery_quantity(_delivery_total(delivery)) >= Daily.CARAVAN_MIN_DELIVERY
+
+
+static func delivery_status(delivery: Dictionary) -> String:
+	var lines := PackedStringArray()
+	if delivery.get("delivered", {}).size() > 1:
+		lines.append("Total livré · %s unités." % Format.delivery_amount(_delivery_total(delivery)))
+	if not meets_delivery_threshold(delivery):
+		lines.append("Livraison sous le seuil de %d." % Daily.CARAVAN_MIN_DELIVERY)
+	return " ".join(lines)
+
+
 static func delivery_text(event: Dictionary, cities: Dictionary) -> String:
 	var delivery: Dictionary = event["delivery"]
 	var delivered: Dictionary = delivery.get("delivered", {})
@@ -33,8 +54,11 @@ static func delivery_text(event: Dictionary, cities: Dictionary) -> String:
 	var sender: String = cities.get(origin, {}).get("name", Map.CAPITALS[from][1])
 	var destination: String = delivery.get("destination", "")
 	var place: String = cities.get(destination, {}).get("name", String(event["title"]).get_slice(" · ", 1))
-	var text := "%s a livré %s %s %s." % [sender, Format.cost(delivered), "au" if is_bourg(delivery) else "à", place]
+	var text := "%s a livré %s %s %s." % [sender, Format.delivery_cargo(delivered), "au" if is_bourg(delivery) else "à", place]
 	var returned: Dictionary = delivery.get("returned", {})
 	if not returned.is_empty():
 		text += " Retour à l’expéditrice · %s." % Format.cost(returned)
+	var status := delivery_status(delivery)
+	if not status.is_empty():
+		text += " " + status
 	return text

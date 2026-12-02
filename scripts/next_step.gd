@@ -7,6 +7,8 @@ const Territory = preload("res://scripts/territory.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const Goals = preload("res://scripts/academy_goals.gd")
+const Daily = preload("res://scripts/daily_goals.gd")
 
 
 static func recommend(world: World, data: Dictionary, tutorial_active: bool, food_balance: float, workers: Dictionary) -> Dictionary:
@@ -23,9 +25,17 @@ static func recommend(world: World, data: Dictionary, tutorial_active: bool, foo
 		return _advice("population", "Ouvrir Population",
 			"Vos vivres baissent de %s par heure. %s" % [Format.decimal(-food_balance), instruction])
 
-	for site: String in World.EXPEDITIONS:
-		if Strategy.battle_blocker(world, site).is_empty() and world.can_afford(world.expedition_cost(site)):
-			return _advice("expedition", "Voir le repaire", "Votre troupe est prête. Lancez une expédition.", site)
+	var wait := world.expedition_reward_wait()
+	var purpose := _victory_purpose(world) if wait > 0 else ""
+	if wait == 0 or not purpose.is_empty():
+		for site: String in World.EXPEDITIONS:
+			var price := world.expedition_cost(site)
+			if Strategy.battle_blocker(world, site).is_empty() and world.can_afford(price):
+				var text := "Votre troupe est prête. Lancez une expédition."
+				if wait > 0:
+					text = "Départ sans butin pour %s. Coût du départ · %s. Prochain butin dans %s." % [
+						purpose, Format.cost(price), Format.duration(wait)]
+				return _advice("expedition", "Voir le repaire", text, site)
 
 	if not world.jobs.has("construction"):
 		var site := _cheapest_upgrade(world)
@@ -46,6 +56,17 @@ static func recommend(world: World, data: Dictionary, tutorial_active: bool, foo
 	if not tile.is_empty():
 		return _advice("claim", "Ouvrir l’Atlas", "Un terrain doré vous attend sur l’Atlas.", tile)
 	return {}
+
+
+static func _victory_purpose(world: World) -> String:
+	var goals := PackedStringArray()
+	for card: Dictionary in Goals.state(world).get("cards", []):
+		if card["id"] == "victory" and not card["claimed"] and not Daily.completed(card):
+			goals.append("valider l’objectif du jour")
+	var quest := Goals.quest(world)
+	if quest.get("id") == "familiar" and quest["unlocked"] and not quest["ready"]:
+		goals.append("débloquer la quête « %s »" % quest["name"])
+	return " et ".join(goals)
 
 
 static func _cheapest_upgrade(world: World) -> String:

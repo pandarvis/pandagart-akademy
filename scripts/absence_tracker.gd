@@ -6,6 +6,7 @@ const World = preload("res://scripts/world.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Goals = preload("res://scripts/academy_goals.gd")
 const SAVE_KEY := "last_absence_report"
 const VALLEY_FILE := "absence_vallee.cfg"
 const CHECKPOINT_INTERVAL := 15
@@ -74,21 +75,32 @@ static func valley_key(profile: Dictionary) -> String:
 	return ("%s|%s|%s" % [address.to_lower(), profile["port"], profile["seat"]]).sha256_text()
 
 
-## Le fournisseur facultatif retourne des lignes {title, detail, action}.
-## L’action {label, route = "objective", target} ouvre l’objectif indiqué.
 static func objectives(context: Node) -> Array:
-	if context.has_method("claimable_daily_objectives") and context.has_method("open_daily_objective"):
-		return context.call("claimable_daily_objectives")
-	return []
+	return _claimable_objectives(context.world)
+
+
+static func _claimable_objectives(world: World) -> Array:
+	var rows: Array[Dictionary] = []
+	var day: int = Goals.state(world).get("day", -1)
+	for objective: Dictionary in Goals.daily_rows(world):
+		if not objective["ready"]:
+			continue
+		var id: String = objective["id"]
+		# La même prime garde son identité lorsqu’elle passe dans les primes reportées.
+		var earned_id := id if "/" in id else "%d/%s" % [day, id]
+		rows.append({"earned_id": earned_id,
+			"title": "Une récompense gagnée pendant votre absence est à récupérer.",
+			"detail": objective["label"], "action": {"label": "Ouvrir le Conseil", "route": "objective", "target": id}})
+	return rows
 
 
 static func snapshot(world: World, atlas: Dictionary, seat: String, routes := [], wars := {},
-		in_valley := false, objectives := []) -> Dictionary:
+		in_valley := false, objectives: Variant = null) -> Dictionary:
 	var result := world.absence_snapshot()
 	result["seat"] = seat
 	result["valley"] = in_valley
 	result["caravans"] = routes.duplicate(true)
-	result["objectives"] = objectives
+	result["objectives"] = _claimable_objectives(world) if objectives == null else objectives
 	var territory := Territory.seat_view(atlas, seat, false)
 	result["capital"] = territory["capital"]
 	var cities := {}

@@ -181,13 +181,15 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 				if current.get("ready", false) and current["id"] == args[0]:
 					saved["chapter"] = int(saved["chapter"]) + 1
 					var result := _reward(world, current)
-					world.record("académie", current["name"], current["ending"])
+					var event := world.record("académie", current["name"], current["ending"])
+					event["type"] = "council"
 					result["message"] = current["ending"] + "\n" + result["message"]
 					return result
 			"academy_ceremony":
 				if saved["attained"] and not saved["celebrated"]:
 					saved["celebrated"] = true
-					world.record("académie", "Grand Maître de l’Académie", "Le conseil a remis les insignes de Grand Maître.")
+					var event := world.record("académie", "Grand Maître de l’Académie", "Le conseil a remis les insignes de Grand Maître.")
+					event["type"] = "council"
 					return {"ok": true}
 	return {"ok": false, "message": "Cette action de l’Académie n’est plus disponible."}
 

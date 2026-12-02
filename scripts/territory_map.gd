@@ -35,8 +35,9 @@ const LANDMARKS := {
 	"-1:-3": ["Source des Veilleurs", "colline", 3], "1:-4": ["Cloche du Nord", "lande", 2],
 	"2:4": ["Ressac d’Argent", "lande", 2], "3:4": ["Cairn du Bout du Val", "montagne", 3],
 	"3:-1": ["Affleurement des Silex", "colline", 2],
-	"0:-6": ["Éboulis du Givre", "montagne", 2],
-	"2:8": ["Croupe des Scories", "montagne", 2],
+	# Deux anciennes cases d’eau pour préserver les gisements déjà exploitables.
+	"-1:-7": ["Éboulis du Givre", "montagne", 2],
+	"9:3": ["Croupe des Scories", "montagne", 2],
 }
 const RAID_SITES := ["2:0", "-3:1"]
 # Deux ou trois paires terrestres par essence. Chaque paire a la même qualité et la
@@ -44,7 +45,7 @@ const RAID_SITES := ["2:0", "-3:1"]
 # Les coordonnées fixes gardent les gisements visibles stables entre parties.
 const ESSENCE_SITES := {
 	"ambre_de_lisiere": ["8:-7", "-6:9", "-10:2", "12:-8"], # 8 et 10 cases, forêts
-	"givre_de_scories": ["0:-6", "2:8", "-5:-10", "17:-13", "-18:0", "20:-14"], # 6, 15 et 18 cases
+	"givre_de_scories": ["-1:-7", "9:3", "-5:-10", "17:-13", "-18:0", "20:-14"], # 8, 15 et 18 cases
 	"foudre_de_veine": ["-14:12", "16:-10", "-7:-9", "18:-9"], # 14 et 16 cases, collines
 }
 # Une unité par jour et par poste sur un filon de qualité 1.

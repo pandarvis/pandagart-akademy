@@ -13,6 +13,8 @@ const SECTIONS := {
 	"menaces": "Menaces et pénuries",
 	"combats": "Combats et expéditions",
 	"objectifs": "Objectifs du jour",
+	"conseil": "Conseil de l’Académie",
+	"projet": "Projet de la semaine",
 	"chantiers": "Chantiers terminés",
 	"recherches": "Recherches terminées",
 	"formations": "Formations terminées",
@@ -32,8 +34,13 @@ static func build(before: Dictionary, after: Dictionary, elapsed: int, finished:
 	for event: Dictionary in events:
 		_add_event(groups, before, after, event)
 	_add_valley_routes(groups, before, after, events)
+	var already_earned := {}
+	for objective: Dictionary in before.get("objectives", []):
+		if objective.has("earned_id"):
+			already_earned[objective["earned_id"]] = true
 	for objective: Dictionary in after.get("objectives", []):
-		_add(groups, "objectifs", objective["title"], objective.get("detail", ""), objective["action"])
+		if not already_earned.has(objective.get("earned_id")):
+			_add(groups, "objectifs", objective["title"], objective.get("detail", ""), objective["action"])
 	var stocks := _add_stock_changes(groups, before.get("resources", {}), after.get("resources", {}))
 	var sections: Array[Dictionary] = []
 	var recommendation := _action("cité", "Reprendre la cité")
@@ -151,6 +158,13 @@ static func ally_threats(wars: Dictionary, places: Dictionary, seat: String, now
 static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary, event: Dictionary) -> void:
 	var title: String = event["title"]
 	var detail: String = event["detail"]
+	match event.get("type"):
+		"council":
+			_add(groups, "conseil", title, detail, _action("objective", "Ouvrir le Conseil"))
+			return
+		"valley_project":
+			_add(groups, "projet", title, detail, _action("caravan", "Voir le projet"))
+			return
 	var category: String = event["category"]
 	match category:
 		"cité":

@@ -30,6 +30,7 @@ func _run() -> void:
 	_check_damaged_assignment()
 	_check_offline()
 	_check_legacy_save()
+	_check_legacy_frost_sites()
 	await _check_valley()
 	if failures == 0:
 		print("OK — gisements, essences, main-d’œuvre, reprise et contrôle des sièges")
@@ -73,8 +74,8 @@ func _check_distribution() -> void:
 		_expect(pairs[0].size() == expected and pairs[0] == pairs[1],
 			"Les filons de %s sont répartis à distances et richesses égales." % essence)
 		if essence == "givre_de_scories":
-			_expect(pairs[0].has(6) and is_equal_approx(pairs[0].get(6, 0.0), 0.08),
-				"Chaque capitale a un filon de givre lent à six cases.")
+			_expect(pairs[0].has(8) and is_equal_approx(pairs[0].get(8, 0.0), 0.08),
+				"Chaque capitale a un filon de givre lent à huit cases.")
 	_expect(Map.essence_deposits() == rare and Map.deposit("0:1") == {"resource": "vivres", "richness": 10.0},
 		"Le gisement est stable et sa richesse dépend de la qualité")
 
@@ -215,6 +216,42 @@ func _check_legacy_save() -> void:
 	for slot in ["a.json", "b.json"]:
 		DirAccess.remove_absolute(folder.path_join(slot))
 	DirAccess.remove_absolute(folder)
+
+
+func _check_legacy_frost_sites() -> void:
+	var atlas := Territory.new_map(START, true)
+	var sites := {1: "0:-6", 2: "2:8"}
+	var worlds := {}
+	for seat: int in sites:
+		var city := World.new(START)
+		var id: String = sites[seat]
+		atlas["tiles"][id] = Territory._plot(atlas["seats"][str(seat)]["capital"])
+		city.bind_deposit_map(atlas, str(seat))
+		_expect(city.assign_workers(id, 1), "P2-06 · Un habitant exploite " + id)
+		worlds[str(seat)] = city.snapshot()
+	for version in [4, 5]:
+		var requests := {"1": {}, "2": {}}
+		var data := {"version": version, "map": atlas, "worlds": worlds, "exchange": {"caravans": []}}
+		if version == 4:
+			data["exchange"]["requests"] = requests
+		else:
+			data["requests"] = requests
+		var host := Session.new()
+		var restored := host._restore_save(JSON.parse_string(JSON.stringify(data)), "res://.godot", START)
+		_expect(restored, "P2-06 · La vallée v%d reprend les postes sauvegardés" % version)
+		if restored:
+			host._advance_cities(START + HOUR)
+			for seat: int in sites:
+				var city: World = host._worlds[seat]
+				var id: String = sites[seat]
+				var view := Territory.seat_view(host.territory_map, str(seat), false)
+				var deposit := Territory.deposit(city, id, view)
+				var resource := "pierre" if seat == 1 else "herbes"
+				var rate := 6.0 if seat == 1 else 5.0
+				_expect(deposit.get("workers") == 1 and deposit.get("resource") == resource and deposit.get("production") == rate
+					and city.resources["givre_de_scories"] == 0.0,
+					"P2-06 · La case %s garde son gisement et son débit en v%d" % [id, version])
+		host.free()
 
 
 func _check_valley() -> void:

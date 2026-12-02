@@ -110,8 +110,7 @@ func _follow_report_action(action: Dictionary) -> void:
 		"market":
 			context.navigate("marché")
 		"objective":
-			if context.has_method("open_daily_objective"):
-				context.call("open_daily_objective", target)
+			context.goals.open_daily()
 		"cité":
 			context.navigate("cité")
 
