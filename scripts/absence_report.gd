@@ -2,6 +2,10 @@ extends RefCounted
 ## Construit un bilan à partir d’instantanés et d’événements, sans lire l’horloge ni modifier le monde.
 
 const Format = preload("res://scripts/ui_format.gd")
+const Activity = preload("res://scripts/valley_activity.gd")
+const Map = preload("res://scripts/territory_map.gd")
+const WarMap = preload("res://scripts/war_map.gd")
+const EXPIRED_INVITATION := "L'invitation a expiré. Les troupes ont retrouvé leur cité."
 const MIN_ABSENCE_SECONDS := 15 * 60
 const PREVIEW_LIMIT := 8
 const LOW_FOOD_SECONDS := 3 * 3600
@@ -43,6 +47,31 @@ static func build(before: Dictionary, after: Dictionary, elapsed: int, finished:
 		"sections": sections, "recommendation": recommendation, "gains": stocks["gains"], "losses": stocks["losses"]}
 
 
+static func refresh_invitations(report: Dictionary, wars: Dictionary, seat: String, now: int) -> Dictionary:
+	var current := report.duplicate(true)
+	for section: Dictionary in current["sections"]:
+		for row: Dictionary in section["rows"]:
+			var action: Dictionary = row["action"]
+			if action["label"] != "Voir l’invitation":
+				continue
+			var war: Dictionary = wars.get(action["target"], {})
+			if _invitation_active(war, seat, now):
+				continue
+			if war.get("result", {}).get("outcome") == "expired" \
+					or (war.get("status") == "invited" and int(war.get("expires_at", 0)) <= now):
+				row["title"] = EXPIRED_INVITATION
+			var fallback := _action("campaign", "Voir la campagne", action["target"])
+			if action == current["recommendation"]:
+				current["recommendation"] = fallback
+			row["action"] = fallback
+	return current
+
+
+static func _invitation_active(war: Dictionary, seat: String, now: int) -> bool:
+	return war.get("status") == "invited" and int(war.get("expires_at", 0)) > now \
+		and war.get("invited") == seat and war.get("lead") != seat
+
+
 static func _new_events(before: Dictionary, after: Dictionary, finished: Array) -> Array[Dictionary]:
 	var old: Array = before.get("chronicle", []).duplicate()
 	var unmerged := finished.duplicate()
@@ -69,6 +98,7 @@ static func _add_threats(groups: Dictionary, after: Dictionary) -> void:
 	var seat: String = after.get("seat", "1")
 	var places: Dictionary = after.get("places", {})
 	var wars: Dictionary = after.get("wars", {})
+	var allied := ally_threats(wars, places, seat, int(after["now"])) if after.get("valley", false) else []
 	for status in ["besieging", "marching"]:
 		for id: String in wars:
 			var war: Dictionary = wars[id]
@@ -76,6 +106,9 @@ static func _add_threats(groups: Dictionary, after: Dictionary) -> void:
 				continue
 			_add(groups, "menaces", "Siège en cours" if status == "besieging" else "Une armée ennemie approche",
 				places.get(war["target"], war["target"]), _action("campaign", "Voir le siège" if status == "besieging" else "Voir la marche", id))
+		for row: Dictionary in allied:
+			if wars[row["action"]["target"]]["status"] == status:
+				_add(groups, "menaces", row["title"], row["detail"], row["action"])
 	var stock: Dictionary = after.get("resources", {})
 	if stock.get("vivres", 1) <= 0.000001 and after.get("food_balance", 0) < 0:
 		_add(groups, "menaces", "Pénurie à la capitale", "Les réserves de vivres sont épuisées.",
@@ -90,6 +123,29 @@ static func _add_threats(groups: Dictionary, after: Dictionary) -> void:
 		var title := "Pénurie à " + String(city["name"]) if reserve == 0 else String(city["name"]) + " manque de vivres"
 		var detail := "Les réserves sont épuisées." if reserve == 0 else "Réserves pour encore %s." % Format.duration(reserve)
 		_add(groups, "menaces", title, detail, _action("bourg", "Voir le bourg", id))
+
+
+static func ally_threats(wars: Dictionary, places: Dictionary, seat: String, now: int) -> Array:
+	var ally := "2" if seat == "1" else "1"
+	var rows: Array = []
+	for status in ["besieging", "marching"]:
+		for id: String in wars:
+			var war: Dictionary = wars[id]
+			if war.get("defender") != ally or war.get("status") != status:
+				continue
+			var place: String = places.get(war["target"], war["target"])
+			if status == "besieging":
+				rows.append({"title": "Le siège a commencé. Envoyer des renforts.",
+					"detail": place + " · Chez votre alliée", "action": _action("campaign", "Voir le siège", id)})
+			else:
+				var arrival := 0
+				for trip: Dictionary in war.get("marches", []):
+					arrival = maxi(arrival, int(trip.get("arrival_at", 0)))
+				var title := "Une armée marche vers %s de votre alliée." % place
+				if arrival > 0:
+					title += " Arrivée dans %s." % Format.duration(arrival - now)
+				rows.append({"title": title, "detail": "", "action": _action("campaign", "Voir la marche", id)})
+	return rows
 
 
 static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary, event: Dictionary) -> void:
@@ -111,7 +167,7 @@ static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary
 		"commerce":
 			_add_caravan(groups, after, title, detail, event.get("delivery", {}))
 		"guerre":
-			_add_war_event(groups, after, title, detail, _place_id(after, detail))
+			_add_war_event(groups, after, event)
 		"territoire":
 			var subject := title.get_slice(" · ", 1)
 			var city_id := _city_id(after, subject)
@@ -137,27 +193,39 @@ static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary
 				_add(groups, "combats", title, detail, _action("tile", "Voir sur la carte", _place_id(after, subject)))
 
 
-static func _add_war_event(groups: Dictionary, after: Dictionary, title: String, detail: String, place: String) -> void:
+static func _add_war_event(groups: Dictionary, after: Dictionary, event: Dictionary) -> void:
 	var wars: Dictionary = after.get("wars", {})
-	var id := ""
-	for key: String in wars:
-		var war: Dictionary = wars[key]
-		if place == war.get("target"):
-			id = key
-			if war.get("status") != "finished":
-				break
+	var title: String = event["title"]
+	var detail: String = event["detail"]
+	var id: String = event.get("war_id", "")
+	if id.is_empty():
+		# Les anciennes chroniques n’ont pas d’identifiant de campagne.
+		var place := _place_id(after, detail)
+		for key: String in wars:
+			var war: Dictionary = wars[key]
+			if place == war.get("target") or detail == Map.title(war["target"]):
+				if title == "Invitation à une expédition commune" \
+						and int(war.get("expires_at", 0)) - WarMap.INVITATION_SECONDS != int(event["at"]):
+					continue
+				id = key
+				if war.get("status") != "finished":
+					break
 	var seat: String = after.get("seat", "1")
 	var campaign: Dictionary = wars.get(id, {})
 	if title == "Invitation à une expédition commune":
-		if after.get("valley", false) and campaign.get("invited") == seat and campaign.get("lead") != seat:
+		if after.get("valley", false) and _invitation_active(campaign, seat, int(after["now"])):
 			_add(groups, "alliee", "Votre alliée a proposé une expédition", detail, _action("campaign", "Voir l’invitation", id))
+		return
+	if title == "Invitation expirée" and after.get("valley", false):
+		_add(groups, "alliee", EXPIRED_INVITATION, detail, _action("campaign", "Voir la campagne", id))
 		return
 	if title == "Renforts arrivés" and after.get("valley", false):
 		for trip: Dictionary in campaign.get("reinforcements", []):
 			if trip.get("seat") != seat and trip.get("status") == "joined":
 				_add(groups, "alliee", "Renforts de votre alliée", detail, _action("campaign", "Voir la campagne", id))
 				return
-	if (campaign.get("status") in ["marching", "besieging"] and campaign.get("defender") == seat
+	if (campaign.get("status") in ["marching", "besieging"]
+			and (campaign.get("defender") == seat or (after.get("valley", false) and campaign.get("defender") in ["1", "2"]))
 			and title in ["Départ d’une armée bot", "Début du siège"]):
 		return
 	_add(groups, "combats", title, detail, _action("campaign", "Voir la campagne", id))
@@ -172,7 +240,11 @@ static func _add_caravan(groups: Dictionary, after: Dictionary, title: String, d
 		var to_seat: String = str(int(delivery["to_seat"])) if not delivery.is_empty() else recipient.get("seat", "")
 		if after.get("valley", false) and to_seat == after.get("seat"):
 			title = "Aide reçue · " + title
-		var action := _action("bourg", "Ouvrir le bourg", destination) if delivery.get("bourg", false) \
+		if not delivery.is_empty():
+			detail = Activity.delivery_text({"title": title.trim_prefix("Aide reçue · "), "detail": detail, "delivery": delivery},
+				after.get("cities", {}))
+		var bourg := not destination.is_empty() and Activity.is_bourg(delivery if not delivery.is_empty() else {"destination": destination})
+		var action := _action("bourg", "Ouvrir le bourg", destination) if bourg \
 			else _action("caravan", "Ouvrir la caravane", destination)
 		_add(groups, "caravanes", title, detail, action)
 	elif title.begins_with("Retour de "):

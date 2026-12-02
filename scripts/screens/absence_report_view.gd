@@ -7,6 +7,7 @@ const Ui = preload("res://scripts/ui.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Report = preload("res://scripts/absence_report.gd")
 
+var refresh_invitations: Callable
 var _report: Dictionary
 var _close: Button
 var _duration: Label
@@ -15,6 +16,7 @@ var _rows: VBoxContainer
 var _toggle: Button
 var _primary: Button
 var _expanded := false
+var _next_invitation_check := 0
 
 
 func _ready() -> void:
@@ -67,6 +69,7 @@ func _ready() -> void:
 	content.add_child(_primary)
 	_primary.pressed.connect(func() -> void: _follow(_report["recommendation"]))
 	hide()
+	set_process(false)
 
 
 func present(report: Dictionary) -> void:
@@ -78,6 +81,8 @@ func present(report: Dictionary) -> void:
 	_primary.text = report["recommendation"]["label"]
 	_fill_rows()
 	show()
+	_next_invitation_check = 0
+	set_process(refresh_invitations.is_valid())
 	_scroll.set_deferred("scroll_vertical", 0)
 	_close.grab_focus()
 
@@ -89,7 +94,27 @@ func close() -> void:
 	if is_instance_valid(focused) and is_ancestor_of(focused):
 		focused.release_focus()
 	hide()
+	set_process(false)
 	dismissed.emit()
+
+
+func _process(_delta: float) -> void:
+	var now := Time.get_ticks_msec()
+	if now >= _next_invitation_check:
+		_next_invitation_check = now + 500
+		_refresh_invitation_rows()
+
+
+func _refresh_invitation_rows() -> bool:
+	if not refresh_invitations.is_valid():
+		return false
+	var current: Dictionary = refresh_invitations.call(_report)
+	if current == _report:
+		return false
+	_report = current
+	_primary.text = _report["recommendation"]["label"]
+	_fill_rows()
+	return true
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -156,5 +181,7 @@ func _add_row(entry: Dictionary) -> Button:
 
 
 func _follow(action: Dictionary) -> void:
+	if action["label"] == "Voir l’invitation" and _refresh_invitation_rows():
+		return
 	close()
 	action_requested.emit(action)

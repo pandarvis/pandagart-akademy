@@ -88,6 +88,8 @@ const EXPEDITIONS := {
 const TRAINING_COST := {"bois": 20, "herbes": 25}
 const TRADE_COST := {"bois": 25, "herbes": 12}
 const MAX_LOG := 36
+const FOUNDATION_ID := "foundation"
+const FOUNDATION_SAVE_TITLE := "Fondation de Pandagart"
 
 var now: int
 var resources := STARTING_RESOURCES.duplicate()
@@ -123,7 +125,14 @@ func _init(timestamp: int) -> void:
 	_worker_assignments = _worker_positions(levels, lots, lot_levels)
 	for id in FACTIONS:
 		rivals[id] = {"level": 1, "next": now + FACTIONS[id]["first"]}
-	_log("cité", "Fondation de Pandagart", "Les premiers apprentis arrivent dans la vallée.", now)
+	var foundation := _log("cité", FOUNDATION_SAVE_TITLE, "Les premiers apprentis arrivent dans la vallée.", now)
+	foundation["id"] = FOUNDATION_ID
+
+
+static func is_foundation(event: Dictionary) -> bool:
+	# Les sauvegardes antérieures identifient la fondation par le titre qui sert à la graine du Conseil.
+	return event.get("category") == "cité" and (event.get("id") == FOUNDATION_ID
+		or (not event.has("id") and event.get("title") == FOUNDATION_SAVE_TITLE))
 
 
 func production_rates(include_deposits := false, ignore_war := false) -> Dictionary:
@@ -936,6 +945,11 @@ func restore(data: Dictionary) -> bool:
 	jobs = data["jobs"].duplicate(true)
 	rivals = data["rivals"].duplicate(true)
 	chronicle = data["chronicle"].duplicate(true)
+	for event: Dictionary in chronicle:
+		if is_foundation(event):
+			# Le Conseil des anciennes sauvegardes attend encore ce titre pour sa graine.
+			event["id"] = FOUNDATION_ID
+			event["title"] = FOUNDATION_SAVE_TITLE
 	strategy_data = saved_strategy.duplicate(true)
 	academy_goals = saved_goals.duplicate(true)
 	for key in ["convalescence", "expedition_credits"]:

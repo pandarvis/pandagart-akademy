@@ -8,13 +8,57 @@ const Territory = preload("res://scripts/territory.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
 const HexMap = preload("res://scripts/territory_map.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Session = preload("res://scripts/valley_session.gd")
 
 
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
+	await _verify_cold_reconnect(_test_folder.path_join("reconnexion"), screenshot_dir)
 	await _verify_valley_territory_game(_test_folder.path_join("vallee"), screenshot_dir)
 	await _verify_valley_caravans(_test_folder.path_join("vallee"), screenshot_dir)
-	_finish("ui_valley", ["vallee"])
+	_finish("ui_valley", ["vallee", "reconnexion"])
+
+
+func _verify_cold_reconnect(folder: String, screenshot_dir: String) -> void:
+	var window := root.size
+	var canvas := root.content_scale_size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = root.size
+	DirAccess.make_dir_recursive_absolute(folder)
+	var profile := ConfigFile.new()
+	var settings := {"address": "127.0.0.1", "port": 1, "seat": 2, "code": "ville-deux",
+		"device": "0123456789abcdef0123456789abcdef"}
+	for field in settings:
+		profile.set_value("vallee", field, settings[field])
+	_expect(profile.save(folder.path_join(Session.CONNECTION_FILE)) == OK, "Le profil mémorisé est disponible au démarrage")
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game._valley.set_process(false)
+	_expect(_find_label(game, "Reconnexion à Lunargent · Cité 2. Votre partie est enregistrée sur le Mac mini.") != null,
+		"Le profil du siège 2 s’affiche avant le premier état du Mac")
+	for caption in ["Réessayer", "Corriger la connexion", "Jouer en solo"]:
+		_expect(_find_button(game, caption) != null, "Le retour à froid offre " + caption)
+	game._valley._schedule_retry()
+	_expect(_find_label(game, "Vérifiez que le Mac mini est éveillé et que Pandagart est autorisé à accéder au réseau local.") != null,
+		"Le délai sans réponse indique comment vérifier le Mac et le réseau local")
+	await _capture(screenshot_dir, "couple-retour-a-froid")
+	_press(game, "Réessayer")
+	_expect(game._valley.state == "connecting", "Réessayer relance la connexion avec le profil mémorisé")
+	game._valley.fail("Cette vallée utilise une autre version de Pandagart.")
+	_expect(_find_label(game, "Mettez à jour le Mac mini et les deux iPhone avec la même version de Pandagart Akademy.") != null,
+		"Le refus de version indique les trois appareils à mettre à jour")
+	game._valley.fail("Le code ne correspond pas à cette cité.")
+	_expect(_find_label(game, "Le code ne correspond pas à cette cité.") != null, "Le refus est visible au retour à froid")
+	_press(game, "Corriger la connexion")
+	_expect(_find_label(game, "Adresse IP du Mac mini") != null, "La correction ouvre les réglages")
+	_press(game, "Jouer en solo")
+	_expect(game._valley.state == "idle" and not game._remote_play, "Jouer en solo quitte explicitement la reconnexion")
+	_expect(FileAccess.file_exists(folder.path_join(Session.CONNECTION_FILE)), "Jouer en solo garde les réglages de la vallée")
+	DirAccess.remove_absolute(folder.path_join(Session.CONNECTION_FILE))
+	game.free()
+	root.size = window
+	root.content_scale_size = canvas
 
 
 func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> void:
@@ -60,6 +104,9 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	var report := {"finished": [], "rivals": []}
 	seat_world.population = 11
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
+	_press(game, "Chronique")
+	_expect(_find_label(game, "Fondation de Lunargent") != null, "La chronique du siège 2 nomme sa cité")
+	_press(game, "Cité")
 	_press(game, "Population")
 	_expect(_find_label(game, "11 habitants") != null and _find_label(game, "20 places de logement") != null,
 		"La fiche Population affiche la cité du joueur connecté")
@@ -112,7 +159,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 		"Les capitales et les bourgs héritent de la couleur fixe de leur siège")
 	var mine := _find_label(game, "Mes terres")
 	var ally := _find_label(game, "Terres de l’alliée")
-	var bots := _find_label(game, "Cités bots")
+	var bots := _find_label(game, "Cités du jeu")
 	_expect(mine != null and mine.get_theme_color("font_color") == jade and ally != null
 		and ally.get_theme_color("font_color") == gold and bots != null,
 		"La légende présente les deux sièges du point de vue du siège 2 et les cités bots")
@@ -214,7 +261,8 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	game.map.select_cell("1:1")
 	var advice := game.find_child("ConseilsBourg", true, false)
 	if advice != null:
-		_expect(_find_label(game, "Frontière alliée · Pandagart") != null,
+		_expect(_find_label(game, "Frontière avec Pandagart, votre alliée") != null
+			and _find_label(game, "Territoire voisin") != null,
 			"Le rapport du siège 2 voit la frontière avec les terres de l’alliée")
 		_press(advice, "Ravitailler")
 		_expect(valley.orders.back() == ["territoire", ["supply", "1:1"]]
@@ -318,13 +366,32 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	atlas["bourg_food"] = {"1:1": {"stock": 19.6, "balance": -6.5333333, "at": city.now, "capacity": 180.0,
 		"housing": 24}}
 	var neighbor := {"seat": 2, "online": true, "level": 1}
+	neighbor["project"] = {"ends_at": city.now + 86400, "contributions": {
+		"2": {"at": city.now - 3600, "text": "Bourg du Gué ravitaillé."}}}
 	var report := {"finished": [], "rivals": []}
 	valley.state = "connecting"
-	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
+	var threatened := city.snapshot()
+	threatened["wars"] = {"attaque-alliee": {"status": "marching", "lead": "2:-2", "defender": "2",
+		"target": "1:1", "marches": [{"seat": "2:-2", "origin": "2:-2", "destination": "1:1",
+			"position": "2:0", "status": "marching", "arrival_at": city.now + 7200}]}}
+	valley._deliver(threatened, neighbor, atlas, report, {})
 	_press(game, "Territoires")
 	_press(game, "Votre vallée")
 	var options: Control = game.shell.options
 	_expect(_find_label(options, "En ligne") != null, "La fiche Vallée affiche son propre état En ligne")
+	_expect(_find_label(options, "Une armée marche vers Bourg du Gué de votre alliée. Arrivée dans 2 h.") != null,
+		"La marche ennemie chez l’alliée est visible dans Votre vallée")
+	_expect(_find_label(options, "Projet de la semaine") != null and _find_label(options, "Bourg du Gué ravitaillé.") != null,
+		"Le projet de la semaine affiche le geste déjà accompli par l’alliée")
+	await _capture(screenshot_dir, "couple-votre-vallee")
+	_press(game, "Voir la marche")
+	_expect(game.campaigns.selected_campaign == "attaque-alliee", "L’alerte ouvre la campagne exacte")
+	game.navigate("territoires")
+	_press(game, "Votre vallée")
+	threatened["wars"]["attaque-alliee"]["status"] = "besieging"
+	valley._deliver(threatened, neighbor, atlas, report, {})
+	_expect(_find_label(game.shell.options, "Le siège a commencé. Envoyer des renforts.") != null,
+		"Le siège chez l’alliée remplace la marche sans rouvrir Votre vallée")
 	game.submit_order(["upgrade", "academie"])
 	valley.state = "retrying"
 	valley.status_changed.emit()
@@ -338,6 +405,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
 	_expect(_find_label(game.shell.options, "En ligne") != null
 		and _find_label(game.shell.options, "Hors ligne") == null, "Le premier instantané rétablit l’état En ligne")
+	_verify_invitation_controls(game, valley, city, neighbor, atlas)
 	valley.orders.clear()
 	var compose := _find_button(game, "Envoyer une caravane")
 	_expect(compose != null, "Votre vallée ouvre l’envoi à l’alliée")
@@ -469,9 +537,9 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		_press(game, "Votre vallée")
 		valley._deliver(data, neighbor, atlas, report, {})
 	_expect(_find_label(game, "Caravanes en route") != null
-		and _find_label(game, "Reçue · Pandagart") != null
+		and _find_label(game, "En route vers votre capitale") != null
 		and _find_label(game, "30 bois, 20 vivres") != null
-		and _find_label(game, "45 s") != null
+		and _find_label(game, "Arrivée dans 45 s") != null
 		and _find_label(game, "Envoyée · Bourg du Gué") != null,
 		"Le suivi montre les trajets reçus et envoyés, leur destination, leur contenu et leur échéance")
 	_expect(game.map.atlas._caravan_destinations == {"0:0": true, "1:1": true},
@@ -484,7 +552,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	data = city.snapshot()
 	data["caravans"] = [incoming, outgoing]
 	valley._deliver(data, neighbor, atlas, report, {})
-	_expect(_find_label(game, "44 s") != null, "Le compte à rebours suit l’horloge du serveur")
+	_expect(_find_label(game, "Arrivée dans 44 s") != null, "Le compte à rebours suit l’horloge du serveur")
 	city.now += 44
 	var arrival := city.record("commerce", "Caravane arrivée · Pandagart",
 		"Livraison depuis Lunargent · 30 × Bois, 20 × Vivres.")
@@ -492,7 +560,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	data["caravans"] = [outgoing]
 	valley._deliver(data, neighbor, atlas, {"finished": [arrival], "rivals": []}, {})
 	_expect(_find_label(game, "Caravane de Lunargent arrivée : 30 bois, 20 vivres") != null
-		and _find_label(game, "Reçue · Pandagart") == null,
+		and _find_label(game, "En route vers votre capitale") == null,
 		"L’arrivée retire le trajet et prévient le destinataire")
 	await _capture(screenshot_dir, "mobile-caravane-arrivee")
 	city.now += 17
@@ -546,14 +614,19 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	atlas["cities"]["0:1"]["name"] = "Bourg de la Rive"
 	atlas["tiles"]["0:1"] = {"city": "0:1", "building": "prevot", "level": 1}
 	var bourg_delivery := city.record("commerce", "Caravane arrivée · Bourg de la Rive",
-		"Lunargent a livré 100 vivres au Bourg de la Rive.")
+		"Ancien libellé de livraison")
 	bourg_delivery["delivery"] = {"from_seat": 2, "to_seat": 1, "origin": "2:2", "destination": "0:1",
-		"delivered": {"vivres": 100.0}, "returned": {}}
+		"request_id": "bourg-rive", "bourg": true, "delivered": {"vivres": 100.0}, "returned": {}}
 	game.caravan._caravan_arrival_until = 0
 	valley._deliver(city.snapshot(), neighbor, atlas, {"finished": [bourg_delivery], "rivals": []}, {})
-	_expect(_find_label(game.caravan.arrival_notice, bourg_delivery["detail"]) != null
-		and _find_label(game.shell.options, "• " + bourg_delivery["detail"]) != null,
-		"C08 · la livraison du bourg figure dans l’annonce et sur la fiche de vallée")
+	var delivery_text := "Lunargent a livré 100 vivres au Bourg de la Rive."
+	_expect(_find_label(game.caravan.arrival_notice, delivery_text) != null
+		and _find_label(game.shell.options, "• " + delivery_text) != null,
+		"C08 · la livraison du bourg utilise les quantités structurées dans l’annonce et la fiche")
+	_press(game.caravan.arrival_notice, "Ouvrir le bourg")
+	_expect(game.map.selected_cell == "0:1" and game.settlement.is_open(), "L’annonce ouvre le bourg ravitaillé")
+	_press(game, "Fermer")
+	_verify_activity_pages(game, valley, city, neighbor, atlas)
 	atlas["bourg_food"]["1:1"].merge({"stock": 12.0, "balance": 16.16, "at": city.now}, true)
 	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
 	_press(game, "Retour aux territoires")
@@ -578,11 +651,59 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	root.size = window
 
 
+func _verify_activity_pages(game: Control, valley: RecordingValley, city: World, neighbor: Dictionary, atlas: Dictionary) -> void:
+	var activity: Array = []
+	for i in range(1, 6):
+		activity.push_front({"category": "recherche", "title": "Recherche achevée · Essai %s" % i,
+			"at": city.now + i, "detail": "Terminée."})
+	city.now += 5
+	neighbor["activity"] = activity
+	valley._deliver(city.snapshot(), neighbor, atlas, {"finished": [], "rivals": []}, {})
+	_press(game, "Votre vallée")
+	var fifth := "Lunargent a terminé une recherche · Essai 1."
+	_expect(_find_label(game.shell.options, "• Lunargent a terminé une recherche · Essai 5.\n"
+		+ "• Lunargent a terminé une recherche · Essai 4.\n• Lunargent a terminé une recherche · Essai 3.\n"
+		+ "• Lunargent a terminé une recherche · Essai 2.\n… et 1 de plus.") != null,
+		"L’aperçu n’affiche que les quatre premières nouvelles")
+	_press(game, "Retour aux territoires")
+	_press(game, "Votre vallée")
+	_expect(_find_label(game.shell.options, "• " + fifth) != null, "La cinquième nouvelle est restée non lue")
+	_press(game, "Voir l’activité de la vallée")
+	_press(game, "Activité plus ancienne")
+	_expect(_find_label(game.shell.options, fifth) != null, "Toute l’activité publiée reste accessible, y compris les nouvelles lues")
+	_press(game, "Cité")
+	_press(game, "Territoires")
+	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de votre alliée.") != null,
+		"Le retour par la cité ouvre une nouvelle visite après avoir lu l’activité")
+
+
+func _verify_invitation_controls(game: Control, valley: RecordingValley, city: World, neighbor: Dictionary, atlas: Dictionary) -> void:
+	var snapshot := city.snapshot()
+	var war := {"status": "invited", "lead": "1", "invited": "2", "target": "2:-2", "defender": "2:-2",
+		"expires_at": city.now + WarMap.INVITATION_SECONDS, "conquest_recipient": {"seat": "1", "city": "0:0"}}
+	snapshot["wars"] = {"envoyee": war, "recue": war.merged({"lead": "2", "invited": "1",
+		"conquest_recipient": {"seat": "2", "city": "2:2"}}, true)}
+	var report := {"finished": [], "rivals": []}
+	valley._deliver(snapshot, neighbor, atlas, report, {})
+	game.campaigns._open_campaigns("envoyee")
+	_expect(_find_button(game.shell.options, "Retirer l'invitation") != null, "L’expéditrice peut retirer son invitation")
+	game.campaigns._open_campaigns("recue")
+	_expect(_find_button(game.shell.options, "Décliner") != null
+		and _find_label(game.shell.options, "En cas de victoire, Cendrecime rejoint Lunargent. Les deux cités participent au combat.") != null,
+		"L’invitée peut décliner et connaît la bénéficiaire avant de s’engager")
+	game.campaigns._compose_war("envoyer", "2:-2")
+	_expect(_find_label(game.shell.options, "Votre alliée a 24 h pour répondre. Votre héros et vos unités restent en réserve pour cette expédition.") != null,
+		"La composition annonce l’engagement des réserves avant l’envoi")
+	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
+	game.navigate("territoires")
+	_press(game, "Votre vallée")
+
+
 func _verify_valley_form(game: Control) -> void:
 	var options: VBoxContainer = game.shell.options
-	var instruction := _find_label(options, "Choisissez la cité indiquée avec votre code")
-	var first := _find_button(options, "Cité 1")
-	var second := _find_button(options, "Cité 2")
+	var instruction := _find_label(options, "Sur le Wi-Fi de la maison, demandez à la personne qui héberge la vallée l'adresse du Mac mini et le code de votre cité.")
+	var first := _find_button(options, "Cité 1 · Pandagart")
+	var second := _find_button(options, "Cité 2 · Lunargent")
 	var address_label := _find_label(options, "Adresse IP du Mac mini")
 	var code_label := _find_label(options, "Code de votre cité")
 	var fields := options.find_children("*", "LineEdit", true, false)

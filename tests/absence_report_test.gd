@@ -4,6 +4,7 @@ const START := 1_800_000_000
 const RETURN := START + 8 * 3600
 const Report = preload("res://scripts/absence_report.gd")
 const Tracker = preload("res://scripts/absence_tracker.gd")
+const WarMap = preload("res://scripts/war_map.gd")
 
 var failures := 0
 
@@ -13,6 +14,8 @@ func _initialize() -> void:
 	_check_completed_projects_and_shortage()
 	_check_defeat()
 	_check_ally()
+	_check_ally_raid_and_expiration()
+	_check_bourg_delivery()
 	_check_sections()
 	_check_valley_checkpoint()
 	if failures == 0:
@@ -69,7 +72,8 @@ func _check_ally() -> void:
 		"places": {"4:0": "Col d’Aube"},
 		"caravans": [{"request_id": "incoming", "from_seat": 2, "to_seat": 1, "destination": "0:0",
 			"started_at": START + 1200, "due_at": RETURN + 900}],
-		"wars": {"war": {"status": "invited", "lead": "2", "invited": "1", "target": "4:0"}},
+		"wars": {"war": {"status": "invited", "lead": "2", "invited": "1", "target": "4:0",
+			"expires_at": int(invitation["at"]) + WarMap.INVITATION_SECONDS}},
 		"chronicle": [arrival, invitation, old]}
 	var before := {"now": START, "valley": true, "caravans": [
 		{"request_id": "known", "origin": "4:4", "destination": "0:0", "due_at": START + 1800, "cargo": {"bois": 8}},
@@ -82,6 +86,59 @@ func _check_ally() -> void:
 	var arrivals := _rows(result, "caravanes")
 	_expect(arrivals.size() == 2 and arrivals.all(func(row: Dictionary) -> bool: return "Aide reçue" in row["title"]),
 		"Une livraison connue reste visible si elle a quitté le journal, sans répéter la livraison encore enregistrée")
+	var refreshed := Report.refresh_invitations(result, after["wars"], "1", after["wars"]["war"]["expires_at"])
+	_expect(_rows(refreshed, "alliee")[0]["title"] == Report.EXPIRED_INVITATION
+		and _rows(refreshed, "alliee")[0]["action"]["label"] == "Voir la campagne",
+		"Une invitation peut expirer entre l’enregistrement du bilan et sa consultation")
+
+
+func _check_ally_raid_and_expiration() -> void:
+	var invitation := _event("guerre", "Invitation à une expédition commune", "Col d’Aube")
+	invitation["war_id"] = "expiree"
+	var expired := _event("guerre", "Invitation expirée", "Col d’Aube", RETURN)
+	expired["war_id"] = "expiree"
+	var after := {"now": RETURN, "seat": "1", "valley": true, "places": {"4:0": "Col d’Aube"},
+		"wars": {
+			"expiree": {"status": "finished", "lead": "2", "invited": "1", "target": "4:0"},
+			"raid": {"status": "marching", "lead": "bot", "defender": "2", "target": "4:0",
+				"marches": [{"arrival_at": RETURN + 7200}]},
+		}}
+	var result := Report.build({"now": START}, after, RETURN - START, [invitation, expired])
+	var threats := _rows(result, "menaces")
+	_expect(threats.size() == 1 and threats[0]["title"] ==
+		"Une armée marche vers Col d’Aube de votre alliée. Arrivée dans 2 h."
+		and result["recommendation"]["target"] == "raid", "La marche chez l’alliée arrive en tête du bilan")
+	var ally := _rows(result, "alliee")
+	_expect(ally.size() == 1 and ally[0]["title"] == "L'invitation a expiré. Les troupes ont retrouvé leur cité."
+		and ally[0]["action"]["label"] != "Voir l’invitation", "Une invitation expirée explique le retour des troupes")
+	invitation.erase("war_id")
+	after["wars"]["nouvelle"] = {"status": "invited", "lead": "2", "invited": "1", "target": "4:0",
+		"expires_at": RETURN + WarMap.INVITATION_SECONDS}
+	result = Report.build({"now": START}, after, RETURN - START, [invitation, expired])
+	_expect(_rows(result, "alliee").size() == 1, "Une ancienne entrée sans identifiant ne renvoie pas à une nouvelle invitation")
+	after["wars"]["siege"] = {"status": "besieging", "defender": "1", "target": "4:0"}
+	result = Report.build({"now": START}, after, RETURN - START)
+	_expect(result["recommendation"]["target"] == "siege" and _rows(result, "menaces").size() == 2,
+		"Un siège en cours passe avant une marche, même lorsque l’alliée est menacée")
+
+
+func _check_bourg_delivery() -> void:
+	var event := _event("commerce", "Caravane arrivée · Bourg du Gué", "Ancien libellé.")
+	event["delivery"] = {"request_id": "bourg-gue", "from_seat": 1, "to_seat": 2, "origin": "0:0",
+		"destination": "1:1", "bourg": true, "delivered": {"vivres": 100}, "returned": {}}
+	var after := {"now": RETURN, "valley": true, "seat": "2",
+		"cities": {"0:0": {"name": "Pandagart", "seat": "1"}, "1:1": {"name": "Bourg du Gué", "seat": "2"}}}
+	var result := Report.build({"now": START}, after, RETURN - START, [event])
+	var rows := _rows(result, "caravanes")
+	_expect(rows.size() == 1 and rows[0]["detail"] == "Pandagart a livré 100 vivres au Bourg du Gué."
+		and rows[0]["action"] == {"route": "bourg", "label": "Ouvrir le bourg", "target": "1:1"},
+		"Le bilan ouvre le bourg reçu dans l’événement de livraison")
+	var known := {"request_id": "bourg-gue", "from_seat": 1, "to_seat": 2, "origin": "0:0",
+		"destination": "1:1", "due_at": START + 1800, "cargo": {"vivres": 100}}
+	result = Report.build({"now": START, "caravans": [known]}, after, RETURN - START)
+	rows = _rows(result, "caravanes")
+	_expect(rows.size() == 1 and rows[0]["action"]["target"] == "1:1" and rows[0]["action"]["route"] == "bourg",
+		"Le bilan garde le lien du bourg si l’événement de livraison a quitté le journal")
 
 
 func _check_sections() -> void:

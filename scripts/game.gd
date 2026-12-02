@@ -129,7 +129,9 @@ func _ready() -> void:
 	if not demo_city and not OS.has_feature("web"):
 		_valley.connection_path = save_folder.path_join(Valley.CONNECTION_FILE)
 		_valley.restore_connection()
-	if _valley.state != "connecting":
+		if _valley.requested_seat() in [1, 2]:
+			valley_screen.show_cold_reconnect()
+	if not valley_screen.cold_reconnect_visible() and _valley.state != "connecting":
 		chronicle.present_pending_report()
 
 
@@ -340,6 +342,7 @@ func _start_valley_server() -> void:
 
 
 func _leave_valley() -> void:
+	var cold := valley_screen.cold_reconnect_visible()
 	tutorial.clear_pending()
 	_valley.leave()
 	_remote_audio_order.clear()
@@ -370,13 +373,18 @@ func _leave_valley() -> void:
 		tutorial.refresh()
 		map.camera_state = Vector3.ZERO
 		chronicle.present_pending_report()
+	elif cold:
+		navigate("cité")
+		render(false)
+		chronicle.present_pending_report()
 	else:
 		render(false)
 
 
 func _valley_status_changed() -> void:
 	if _built:
-		if not _remote_play and _valley.state != "connecting":
+		valley_screen.note_connection_status()
+		if not _remote_play and _valley.state != "connecting" and not valley_screen.cold_reconnect_visible():
 			chronicle.present_pending_report()
 		if _valley.state != "connected":
 			if _valley.message == Valley.INVALID_SEAT:
@@ -469,6 +477,7 @@ func _receive_valley(response: Dictionary) -> void:
 		_order_failed = false
 	_valley_reconnecting = false
 	if first:
+		valley_screen.close_cold_reconnect()
 		_save()
 		chronicle.report_view.close()
 		_remote_play = true
@@ -711,7 +720,7 @@ func submit_order(order: Array, feedback := "") -> void:
 	var war_order: bool = order[0] == "guerre"
 	if war_order and campaigns.order_pending:
 		return
-	if _remote_play or _valley.state in ["connecting", "retrying", "paused"]:
+	if _remote_play or valley_screen.cold_reconnect_visible() or _valley.state in ["connecting", "retrying", "paused"]:
 		if _valley.send_order(order[0], order.slice(1)):
 			tutorial.pending = order.duplicate(true)
 			_remote_order_pending = true

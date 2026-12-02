@@ -12,6 +12,8 @@ var _settlement_title: Label
 var _settlement_kind: Label
 var _settlement_feedback: Label
 var _caravan_notice: Label
+var _caravan_notice_link: Button
+var _caravan_notice_target := ""
 var _settlement_cell: Button
 var _rename: Button
 var _rename_row: HBoxContainer
@@ -70,6 +72,9 @@ func mount() -> void:
 	_caravan_notice = Ui.label("", 14, Ui.MOSS, false, true)
 	_caravan_notice.hide()
 	layout.add_child(_caravan_notice)
+	_caravan_notice_link = action_button(layout, "Ouvrir le bourg", func() -> void:
+		context.caravan.open_bourg(_caravan_notice_target))
+	_caravan_notice_link.hide()
 
 	_settlement_scroll = ScrollContainer.new()
 	_settlement_scroll.name = "ContenuBourg"
@@ -83,9 +88,11 @@ func is_open() -> bool:
 	return _settlement_view.visible
 
 
-func show_caravan_notice(message: String) -> void:
+func show_caravan_notice(message: String, bourg: String) -> void:
 	_caravan_notice.text = message
 	_caravan_notice.visible = not message.is_empty()
+	_caravan_notice_target = bourg
+	_caravan_notice_link.visible = not bourg.is_empty() and bourg != _settlement_id
 
 
 func place_war_notice(notice: Control, home_anchor: Control) -> void:
@@ -323,10 +330,20 @@ func _show_zone_report(report: Dictionary, data: Dictionary) -> void:
 	var threats := Ui.stack(5)
 	_settlement_body.add_child(threats)
 	threats.add_child(Ui.label("Menaces connues", 18))
-	if report["threats"].is_empty():
-		threats.add_child(Ui.label("Aucune menace repérée.", 14, Ui.MUTED))
+	var has_hostile := false
+	var has_ally_border := false
 	for threat: Dictionary in report["threats"]:
+		if threat["kind"] == "border":
+			has_ally_border = true
+			continue
+		has_hostile = true
 		_show_threat(threats, threat)
+	if has_ally_border and context._remote_play:
+		_settlement_body.add_child(Ui.label("Territoire voisin", 18, Ui.MOSS))
+		var ally: String = context.caravan.city_name(context.caravan.ally_capital())
+		_settlement_body.add_child(Ui.label("Frontière avec %s, votre alliée" % ally, 14, Ui.TEXT, false, true))
+	if not has_hostile:
+		threats.add_child(Ui.label("Aucune menace repérée.", 14, Ui.MUTED))
 
 	var essences := Ui.stack(5)
 	_settlement_body.add_child(essences)
@@ -379,10 +396,6 @@ func _show_threat(parent: VBoxContainer, threat: Dictionary) -> void:
 	var kind := "Cité bot"
 	var color := Ui.GOLD
 	match threat["kind"]:
-		"border":
-			level = "Faible"
-			kind = "Frontière alliée"
-			color = Ui.MOSS
 		"raid":
 			kind = "Site de raid"
 			if threat.get("protected", false):

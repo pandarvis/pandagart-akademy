@@ -5,8 +5,16 @@ const Session = preload("res://scripts/valley_session.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
 const Strategy = preload("res://scripts/strategy.gd")
+const Project = preload("res://scripts/valley_project.gd")
+const WarMap = preload("res://scripts/war_map.gd")
 
 class TestHost extends Session:
+	var clock := 1_800_000_000
+
+	func _timestamp() -> int:
+		return clock
+
+class ProjectHost extends "res://scripts/game_valley.gd":
 	var clock := 1_800_000_000
 
 	func _timestamp() -> int:
@@ -27,6 +35,7 @@ func _run() -> void:
 	await _check_legacy_save("standalone")
 	await _check_legacy_save("external")
 	await _check_hex_map()
+	_check_weekly_project()
 	var folder := "user://valley-test-%s" % Time.get_ticks_usec()
 	var port := 32000 + randi_range(0, 9000)
 	var host := TestHost.new()
@@ -106,6 +115,89 @@ func _run() -> void:
 	if failures == 0:
 		print("OK — deux clients, deux cités, contrôle des accès et reprise côté serveur")
 	quit(failures)
+
+
+func _check_weekly_project() -> void:
+	var folder := "user://project-test-%s" % Time.get_ticks_usec()
+	var port := 32000 + randi_range(0, 9000)
+	var host := ProjectHost.new()
+	root.add_child(host)
+	var started := host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"])
+	_expect(started == OK, "Le serveur du projet démarre")
+	if started != OK:
+		host.free()
+		return
+	var atlas := host.territory_map
+	for placement in [["-1:1", "0:0"], ["1:1", "2:2"]]:
+		atlas["cities"][placement[0]] = atlas["cities"][placement[1]].duplicate()
+		atlas["cities"][placement[0]].merge({"name": "Bourg " + placement[0], "food": 0.0}, true)
+		atlas["tiles"][placement[0]] = {"city": placement[0], "building": "prevot", "level": 1}
+	var reports := {1: host._empty_report(), 2: host._empty_report()}
+	var first := host._caravan("petit", 1, "1:1", {"vivres": 1}, host.clock, host.clock)
+	host._deliver_caravan(first, reports)
+	_expect(Project.view(host._worlds[1], host.clock)["contributions"].is_empty(),
+		"Une livraison symbolique ne valide aucun geste")
+	first.merge({"request_id": "premier", "cargo": {"vivres": 25}}, true)
+	host._deliver_caravan(first, reports)
+	_expect(Project.view(host._worlds[1], host.clock)["contributions"].size() == 1,
+		"Le premier bourg ravitaillé valide seulement la contribution de l’expéditrice")
+	_expect(host._save_state(host.clock), "Le premier geste est enregistré avec la vallée")
+	var timestamp := host.clock
+	host.free()
+	host = ProjectHost.new()
+	host.clock = timestamp
+	root.add_child(host)
+	started = host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"])
+	_expect(started == OK, "Le serveur reprend le projet après redémarrage")
+	if started != OK:
+		host.free()
+		_remove_save(folder)
+		return
+	host.clock += 7200
+	var second := host._caravan("second", 2, "-1:1", {"vivres": 25}, host.clock, host.clock)
+	host._deliver_caravan(second, reports)
+	_expect(Project.view(host._worlds[1], host.clock)["contributions"].size() == 2,
+		"Les contributions se rejoignent même à deux heures d’intervalle")
+	for seat in [1, 2]:
+		_expect(_project_rewards(host._worlds[seat]) == 1, "La chronique du siège %s reçoit une mention commune" % seat)
+	second["request_id"] = "second-encore"
+	host._deliver_caravan(second, reports)
+	_expect(_project_rewards(host._worlds[1]) == 1 and _project_rewards(host._worlds[2]) == 1,
+		"De nouveaux gestes ne répètent pas la récompense")
+	var deadline: int = Project.view(host._worlds[1], host.clock)["ends_at"]
+	_expect(Project.view(host._worlds[1], deadline - 1)["contributions"].size() == 2
+		and Project.view(host._worlds[1], deadline)["contributions"].is_empty()
+		and Project.view(host._worlds[1], deadline)["ends_at"] == deadline + Project.WEEK,
+		"Le lundi suivant ouvre un nouveau projet de sept jours")
+	_check_expedition_contribution(host, deadline)
+	host.free()
+	_remove_save(folder)
+
+
+func _check_expedition_contribution(host: ProjectHost, start: int) -> void:
+	host.clock = start
+	host._advance_valley(start)
+	for city: World in host._worlds.values():
+		city.strategy_data["units"]["garde"] = 40
+		city.strategy_data["heroes"]["runes"] = true
+		Strategy.select_hero(city, "runes")
+	var atlas := host.territory_map
+	var worlds := host._war_worlds()
+	var invitation := WarMap.perform(atlas, worlds, "2", ["inviter", "2:0", {"garde": 35}])
+	var joined := WarMap.perform(atlas, worlds, "1", ["rejoindre", invitation.get("war_id", ""), {"garde": 35}])
+	_expect(joined.get("ok", false), "Les deux cités lancent une expédition commune")
+	if not joined.get("ok", false):
+		return
+	host.clock = int(joined["arrival_at"]) + 24 * 3600
+	host._advance_valley(host.clock)
+	var contributions: Dictionary = Project.view(host._worlds[1], host.clock)["contributions"]
+	_expect(contributions.size() == 1 and contributions.has("2")
+		and String(contributions["2"]["text"]).begins_with("Expédition commune gagnée"),
+		"La victoire commune compte comme le geste de la cité de tête")
+
+
+func _project_rewards(world: World) -> int:
+	return world.chronicle.filter(func(event: Dictionary) -> bool: return event["title"] == Project.REWARD).size()
 
 
 func _check_save_generations() -> void:

@@ -7,6 +7,37 @@ const Daily = preload("res://scripts/daily_goals.gd")
 var _visit_at := 0
 
 
+func _ready() -> void:
+	super._ready()
+	updated.connect(func(_response: Dictionary) -> void:
+		if _profile_saved:
+			_remember_connection())
+
+
+func restore_connection() -> void:
+	super.restore_connection()
+	if _profile_saved:
+		var saved := ConfigFile.new()
+		if saved.load(connection_path) == OK:
+			_profile["city_name"] = String(saved.get_value("vallee", "city_name", ""))
+
+
+func _remember_connection() -> void:
+	if not _profile.is_empty():
+		var capital := _capital(requested_seat()) if territory_map.has("seats") else ""
+		var city: String = territory_map.get("cities", {}).get(capital, {}).get("name", "")
+		if not city.is_empty() and city != _profile.get("city_name", ""):
+			_profile["city_name"] = city
+			_profile_saved = false
+	super._remember_connection()
+
+
+func fail(note: String) -> void:
+	if note == "Cette vallée utilise une autre version de Pandagart.":
+		note = "Mettez à jour le Mac mini et les deux iPhone avec la même version de Pandagart Akademy."
+	super.fail(note)
+
+
 func _advance_valley(now: int, starting := false) -> Dictionary:
 	_visit_at = now
 	return super._advance_valley(now, starting)
@@ -38,7 +69,15 @@ func _advance_cities(at: int) -> Dictionary:
 
 func _advance_goal_day(worlds: Dictionary, at: int) -> Dictionary:
 	var reports := GoalClock.advance(territory_map, worlds, at, at)
-	return {1: reports["1"], 2: reports["2"]}
+	var by_player := {1: reports["1"], 2: reports["2"]}
+	for event: Dictionary in reports["1"]["finished"].duplicate():
+		if event["title"] != WarMap.JOINT_VICTORY:
+			continue
+		var campaign: Dictionary = territory_map.get("wars", {}).get(event.get("war_id", ""), {})
+		var lead := int(campaign.get("lead", "0"))
+		if lead in [1, 2]:
+			_contribute(by_player, lead, int(event["at"]), "Expédition commune gagnée · " + Map.title(campaign["target"]))
+	return by_player
 
 
 func _deliver_caravan(caravan: Dictionary, reports: Dictionary) -> void:
@@ -58,3 +97,11 @@ func _deliver_caravan(caravan: Dictionary, reports: Dictionary) -> void:
 	var day := Daily.day_at(int(caravan["due_at"]), int(Time.get_time_zone_from_system()["bias"]))
 	if accepted + 0.000001 >= Daily.CARAVAN_MIN_DELIVERY and Goals.state(_worlds[from]).get("day") == day:
 		Goals.note(_worlds[from], "caravan", 1)
+	if not capital and accepted + 0.000001 >= Project.SUPPLY_MIN:
+		_contribute(reports, from, int(caravan["due_at"]), "%s ravitaillé." % territory_map["cities"][destination]["name"])
+
+
+func _contribute(reports: Dictionary, seat: int, at: int, text: String) -> void:
+	var mentions := Project.contribute(_worlds, seat, at, text)
+	for player: int in mentions:
+		reports[player]["finished"].append(mentions[player])

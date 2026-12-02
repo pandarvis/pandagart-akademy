@@ -15,6 +15,8 @@ const Bots = preload("res://scripts/bot_cities.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const TerritoryMigration = preload("res://scripts/territory_migration.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const Activity = preload("res://scripts/valley_activity.gd")
+const Project = preload("res://scripts/valley_project.gd")
 const PORT := 24422
 const PROTOCOL := 7
 const HANDSHAKE_MS := 7500
@@ -951,6 +953,8 @@ func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void
 	var world: World = _worlds[seat]
 	var neighbor_world: World = _worlds[other]
 	var summary := {"seat": other, "level": neighbor_world.building_level("academie"), "online": other in _seats.values()}
+	summary["activity"] = Activity.published(neighbor_world.chronicle, other)
+	summary["project"] = Project.view(_worlds[1], world.now)
 	var data := world.snapshot()
 	data["caravans"] = _caravans.filter(func(caravan: Dictionary) -> bool:
 		return seat == caravan["from_seat"] or (seat == caravan["to_seat"] and not caravan.get("returning", false)))
