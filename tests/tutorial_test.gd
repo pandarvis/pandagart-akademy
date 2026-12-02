@@ -61,7 +61,8 @@ func _run() -> void:
 		and paper.get_texture_margin(SIDE_LEFT) == 24, "La fiche coulissante possède un cadre neuf tranches")
 	await _capture(captures, "direction-fiche-parchemin")
 	await _capture(captures, "tutoriel-etape")
-	_press(game.shell.footer, "Construire")
+	_press_worker(game.shell.options, "Batiment_futaie")
+	_press(game.shell.footer, "Construire la Futaie")
 	_expect(guide.step_id() == "assign", "Le chantier valide la première étape")
 	game.free()
 	await process_frame
@@ -86,7 +87,8 @@ func _run() -> void:
 	_expect(guide.step_id() == "build_serre" and game.world.worker_assignments()["futaie"] == 1,
 		"L’affectation ouvre la construction de la serre")
 	guide.guide_to_action()
-	_press(game.shell.footer, "Construire")
+	_press_worker(game.shell.options, "Batiment_serre")
+	_press(game.shell.footer, "Construire la Serre lunaire")
 	_expect(guide.step_id() == "claim", "La serre en chantier ouvre la leçon de rattachement")
 	guide.guide_to_action()
 	_press(game.shell.footer, "Rattacher à Brumeclaire")
@@ -335,9 +337,14 @@ func _verify_iris_city(captures: String) -> void:
 		_expect(is_zero_approx(surface.position.y), "Le fondu en mouvement réduit garde la bulle en place")
 		Ui.Motion.set_reduce_motion_reader()
 		_press(guide.card, Text.SEE_FREE_PLOT)
+		# La parcelle libre propose d’abord ses bâtiments ; le devis nominatif porte la commande.
+		var futaie_choice := game.shell.options.find_child("Batiment_futaie", true, false) as Button
+		if futaie_choice != null:
+			futaie_choice.pressed.emit()
+		var build_futaie := _find_button(game.shell.footer, "Construire la Futaie")
 		_expect(game.city.selected_site == "futaie" and not guide.card.visible
 			and guide.consigne_pour("futaie") == Text.CONFIRM_BUILD and guide.consigne_pour("academie").is_empty()
-			and not _find_button(game.shell.footer, "Construire").disabled,
+			and build_futaie != null and not build_futaie.disabled,
 			"Le raccourci ouvre une parcelle libre finançable qui reçoit seule la consigne")
 		game.dismiss_details()
 		_expect(guide.card.visible, "Fermer la fiche rétablit le raccourci d’Iris")
@@ -356,8 +363,8 @@ func _verify_iris_city(captures: String) -> void:
 				"Un chantier refusé ne change pas la leçon")
 			game.world.resources["bois"] += 45.0
 			game.world.resources["herbes"] += 25.0
-			_press(game.shell.options, "Scierie du Val")
-			_press(game.shell.footer, "Construire")
+			_press_worker(game.shell.options, "Batiment_scierie")
+			_press(game.shell.footer, "Construire la Scierie du Val")
 		_expect(guide.step_id() == "assign" and guide.consigne_pour(chosen) == Text.WATCH_WORK_HINT
 			and guide.consigne_pour("futaie").is_empty(), "La consigne suit le chantier accepté sur le site choisi")
 		game.free()
