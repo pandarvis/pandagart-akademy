@@ -1,15 +1,11 @@
 extends Node
-## Les transitions suivent les lecteurs, y compris si l’on revient sur un écran en plein fondu.
+## Le lecteur musical de l’autoload accompagne toute la navigation.
 
-const MUSIC_LOOPS := ["cite", "carte", "academie", "recherche", "vallee", "bataille", "siege"]
-const MUSIC := MUSIC_LOOPS + ["victoire", "defaite"]
-const AMBIENCE := ["ville", "vent", "oiseaux", "feu"]
+const THEME_PATH := "res://assets/audio/musique/theme.ogg"
 const EFFECTS := ["bouton", "ouverture", "fermeture", "chantier_lance", "chantier_termine", "ressources",
 	"habitant", "recherche_terminee", "forge", "caravane", "frappe", "sort", "alerte", "victoire", "defaite"]
-const FADE_SECONDS := 0.85
 const DEFAULT_MUSIC_VOLUME := 0.64
 const DEFAULT_EFFECTS_VOLUME := 0.60
-const AMBIENCE_GAIN := 0.55
 const EFFECT_COOLDOWN_MS := 80
 const EFFECT_PITCH_VARIATION := 0.03
 
@@ -18,10 +14,7 @@ var music_volume := DEFAULT_MUSIC_VOLUME
 var effects_volume := DEFAULT_EFFECTS_VOLUME
 var effects_muted := false
 var suspended := false
-var current_music := ""
-var current_ambience := ""
-var _targets := {"Musique": "", "Ambiance": ""}
-var _layers: Dictionary = {}
+var _music_player: AudioStreamPlayer
 var _effects: Array[AudioStreamPlayer] = []
 var _samples: Dictionary = {}
 var _last_effect_ms: Dictionary = {}
@@ -39,8 +32,13 @@ func _ready() -> void:
 		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	load_settings()
+	_music_player = AudioStreamPlayer.new()
+	_music_player.stream = load(THEME_PATH)
+	_music_player.bus = &"Musique"
+	add_child(_music_player)
+	_music_player.play()
 	for id: String in EFFECTS:
-		_samples[id] = load(asset_path("Effets", id))
+		_samples[id] = load(effect_path(id))
 	for i in 6:
 		var voice := AudioStreamPlayer.new()
 		voice.bus = &"Effets"
@@ -50,9 +48,8 @@ func _ready() -> void:
 	get_tree().node_added.connect(_attach_button)
 
 
-func asset_path(bus: String, id: String) -> String:
-	var extension := "ogg" if bus == "Musique" and id in MUSIC_LOOPS else "wav"
-	return "res://assets/audio/%s/%s.%s" % [bus.to_lower(), id, extension]
+func effect_path(id: String) -> String:
+	return "res://assets/audio/effets/%s.wav" % id
 
 
 func _attach_button(node: Node) -> void:
@@ -78,75 +75,27 @@ func play_effect(id: String) -> void:
 			return
 
 
-func set_scene(music: String, ambience := "") -> void:
-	if music != current_music:
-		current_music = music
-		_target("Musique", music)
-	if ambience != current_ambience:
-		current_ambience = ambience
-		_target("Ambiance", ambience)
-	if music != "bataille":
+func set_scene(scene: String, _ambience := "") -> void:
+	# Les appels de navigation servent encore à réinitialiser le suivi des frappes.
+	if scene != "bataille":
 		_battle_start = -1
 
 
 func end_session() -> void:
-	set_scene("")
+	_battle_start = -1
 	_last_raid = ""
 	for voice in _effects:
 		voice.stop()
-	for voice: AudioStreamPlayer in _layers.values():
-		voice.stop()
-		voice.queue_free()
-	_layers.clear()
-
-
-func _target(bus: String, id: String) -> void:
-	var path := "" if id.is_empty() else asset_path(bus, id)
-	_targets[bus] = path
-	if not path.is_empty() and not _layers.has(path):
-		var voice := AudioStreamPlayer.new()
-		voice.stream = load(path)
-		voice.bus = bus
-		voice.volume_linear = 0.0
-		add_child(voice)
-		_layers[path] = voice
-		voice.finished.connect(_music_finished.bind(path))
-		voice.play()
-		voice.stream_paused = suspended
-	set_process(not suspended)
-
-
-func _music_finished(path: String) -> void:
-	var voice: AudioStreamPlayer = _layers[path]
-	_layers.erase(path)
-	voice.queue_free()
-	if path == _targets["Musique"]:
-		_target("Musique", "carte")
 
 
 func _process(delta: float) -> void:
-	if suspended:
-		return
-	if _resume_gain < 1.0:
-		_resume_gain = move_toward(_resume_gain, 1.0, delta / 0.22)
-		_apply_mix()
-	var fading := false
-	for path: String in _layers.keys():
-		var voice: AudioStreamPlayer = _layers[path]
-		var target := 1.0 if _targets[voice.bus] == path else 0.0
-		var gain := move_toward(voice.volume_linear, target, delta / FADE_SECONDS)
-		voice.volume_linear = gain
-		if target == 0.0 and gain == 0.0:
-			voice.stop()
-			voice.queue_free()
-			_layers.erase(path)
-		elif not is_equal_approx(gain, target):
-			fading = true
-	set_process(fading or _resume_gain < 1.0)
+	_resume_gain = move_toward(_resume_gain, 1.0, delta / 0.22)
+	_apply_mix()
+	set_process(_resume_gain < 1.0)
 
 
 func _notification(what: int) -> void:
-	if not is_node_ready() or _effects.is_empty():
+	if not is_node_ready() or not is_instance_valid(_music_player):
 		return
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED:
@@ -155,14 +104,12 @@ func _notification(what: int) -> void:
 			_apply_mix()
 			for voice in _effects:
 				voice.stop()
-			for voice: AudioStreamPlayer in _layers.values():
-				voice.stream_paused = true
+			_music_player.stream_paused = true
 			set_process(false)
 		NOTIFICATION_APPLICATION_RESUMED:
 			if suspended:
 				suspended = false
-				for voice: AudioStreamPlayer in _layers.values():
-					voice.stream_paused = false
+				_music_player.stream_paused = false
 				set_process(true)
 
 
@@ -200,7 +147,6 @@ func set_levels(music: float, effects: float, mute_effects: bool) -> void:
 
 func _apply_mix() -> void:
 	_bus_gain("Musique", music_volume)
-	_bus_gain("Ambiance", effects_volume * AMBIENCE_GAIN)
 	_bus_gain("Effets", effects_volume, effects_muted)
 
 
