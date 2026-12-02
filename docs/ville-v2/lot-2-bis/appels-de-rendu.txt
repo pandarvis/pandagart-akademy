@@ -1,0 +1,3 @@
+grande-cite : 974 appels de rendu, 974 objets
+place-marchande : 421 appels de rendu, 421 objets
+rue-de-la-futaie : 471 appels de rendu, 471 objets

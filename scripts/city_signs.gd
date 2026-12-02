@@ -80,8 +80,8 @@ func mount(root: Node3D, kind: String, at: Vector3, size: float, yaw: float, ran
 	sign.position = at
 	sign.rotation.y = yaw
 	sign.scale = Vector3.ONE * size * 0.76 * (1.0 + 0.045 * (clampi(rank, 1, 5) - 1))
-	m._cylinder(sign, Vector3.UP * 0.04, 0.12, 0.19, 0.12, IRON, 8)
-	m._cylinder(sign, Vector3.UP * 0.13, 0.071, 0.089, 0.21, GOLD, 8)
+	m._cylinder(sign, Vector3.UP * 0.04, 0.05, 0.08, 0.10, IRON, 8)
+	m._cylinder(sign, Vector3.UP * 0.13, 0.045, 0.06, 0.18, GOLD, 8)
 	if rank >= 2:
 		m._cylinder(sign, Vector3.UP * 0.20, 0.105, 0.105, 0.045, IVORY, 8)
 	if rank >= 4:

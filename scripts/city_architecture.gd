@@ -20,10 +20,11 @@ const ACADEMY_OUTLINE := [
 	AABB(Vector3(0.65, 0.60, -1.47), Vector3(1.40, 4.78, 1.43)),
 	AABB(Vector3(-0.94, 0.65, 0.78), Vector3(1.88, 1.52, 0.95)),
 ]
-## Atelier d’alchimie (abri à un pan et alambic, modèle du lot 2 au plus grand rang) et son enseigne.
+## Atelier d’alchimie (modèle du lot 2 bis : atelier, alambic et annexes, puis tour à bulbe au rang V) et
+## la colonne de son symbole de métier, dans le repère tourné de la parcelle.
 const SHOP_OUTLINE := [
-	AABB(Vector3(-1.20, 0, -0.85), Vector3(2.40, 2.30, 1.70)),
-	AABB(Vector3(-0.75, 1.6, -0.25), Vector3(0.65, 1.30, 0.70)),
+	AABB(Vector3(-1.15, 0, -0.95), Vector3(2.30, 2.00, 1.95)),
+	AABB(Vector3(-0.95, 1.6, -0.75), Vector3(1.20, 2.70, 0.95)),
 ]
 const TRADER_POSITION := Layout.TRADER
 ## Halle rayée du comptoir (halle du marché du prototype, réduite) : deux étals dos à dos.
