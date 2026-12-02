@@ -41,6 +41,8 @@ const GROWTH_FOOD_RESERVE := 12
 const POPULATION_STEP := SECONDS_PER_HOUR
 const SHORTAGE_STEP := 6 * SECONDS_PER_HOUR
 const DEPARTURE_RATIO := 0.07
+const EXPEDITION_CREDIT_LIMIT := 8
+const EXPEDITION_RECHARGE := 3 * SECONDS_PER_HOUR
 const LOTS := {
 	"clos": "Le Clos des Lanternes",
 	"belvedere": "Le Belvédère",
@@ -276,10 +278,31 @@ func free_workers() -> int:
 	return population - _worker_total(_worker_assignments)
 
 
-## Les blessés rentrent même si la cité est pleine. La croissance naturelle
-## attend que la population soit de nouveau en dessous du nombre de logements.
+## Les blessés sans logement attendent hors de la population active.
 func receive_wounded(count: int) -> void:
-	population += maxi(0, count)
+	var admitted := mini(maxi(0, count), maxi(0, housing_capacity() - population))
+	population += admitted
+	if count <= admitted:
+		return
+	var waiting: Dictionary = strategy_data.get("convalescence", {"count": 0, "next_at": now + SECONDS_PER_HOUR})
+	waiting["count"] = int(waiting["count"]) + count - admitted
+	strategy_data["convalescence"] = waiting
+	record("population", "Retour des blessés", "%s blessés en convalescence." % waiting["count"])
+
+
+func _admit_convalescents(waiting: Dictionary, report: Dictionary) -> void:
+	var admitted := mini(int(waiting["count"]), maxi(0, housing_capacity() - population))
+	admitted = mini(admitted, floori(resources["vivres"]))
+	if admitted > 0:
+		resources["vivres"] -= admitted
+		population += admitted
+		waiting["count"] = int(waiting["count"]) - admitted
+		report["finished"].append(record("population", "Accueil de blessés",
+			"%s blessés ont rejoint la cité · %s blessés en convalescence." % [admitted, waiting["count"]]))
+	if waiting["count"] == 0:
+		strategy_data.erase("convalescence")
+	else:
+		waiting["next_at"] = now + SECONDS_PER_HOUR
 
 
 func worker_assignments() -> Dictionary:
@@ -573,7 +596,10 @@ func expedition_requirement(id: String) -> int:
 func start_expedition(id: String) -> bool:
 	if not EXPEDITIONS.has(id) or mages < expedition_requirement(id):
 		return false
-	return _schedule("expédition", id, expedition_cost(id), expedition_duration(id))
+	if not _schedule("expédition", id, expedition_cost(id), expedition_duration(id)):
+		return false
+	jobs["expédition"]["reward_reserved"] = reserve_expedition_reward()
+	return true
 
 
 func expedition_cost(id: String) -> Dictionary:
@@ -587,9 +613,51 @@ func expedition_duration(id: String) -> int:
 
 
 func expedition_reward(id: String) -> Dictionary:
+	# Aperçu du départ. Le règlement utilise le crédit réservé et expedition_loot().
+	var wait := expedition_reward_wait()
+	return {"expedition_reward_wait": wait} if wait > 0 else expedition_loot(id)
+
+
+func expedition_loot(id: String) -> Dictionary:
 	var reward: Dictionary = EXPEDITIONS[id]["reward"].duplicate()
 	reward["cristaux"] += building_level("mur") + (2 if allegiance == "cendres" else 0)
 	return reward
+
+
+func _expedition_credits() -> Dictionary:
+	var saved: Dictionary = strategy_data.get("expedition_credits", {})
+	var count := int(saved.get("count", EXPEDITION_CREDIT_LIMIT))
+	var next_at := int(saved.get("next_at", 0))
+	if count < EXPEDITION_CREDIT_LIMIT and next_at <= now:
+		@warning_ignore("integer_division")
+		var elapsed_credits := 1 + (now - next_at) / EXPEDITION_RECHARGE
+		count = mini(EXPEDITION_CREDIT_LIMIT, count + elapsed_credits)
+		next_at += elapsed_credits * EXPEDITION_RECHARGE
+	return {"count": count, "next_at": 0 if count == EXPEDITION_CREDIT_LIMIT else next_at}
+
+
+func expedition_reward_wait() -> int:
+	var credits := _expedition_credits()
+	return int(credits["next_at"]) - now if credits["count"] == 0 else 0
+
+
+func reserve_expedition_reward() -> bool:
+	var credits := _expedition_credits()
+	if credits["count"] == 0:
+		return false
+	if credits["count"] == EXPEDITION_CREDIT_LIMIT:
+		credits["next_at"] = now + EXPEDITION_RECHARGE
+	credits["count"] = int(credits["count"]) - 1
+	strategy_data["expedition_credits"] = credits
+	return true
+
+
+func refund_expedition_reward() -> void:
+	var credits := _expedition_credits()
+	credits["count"] = mini(EXPEDITION_CREDIT_LIMIT, int(credits["count"]) + 1)
+	if credits["count"] == EXPEDITION_CREDIT_LIMIT:
+		credits["next_at"] = 0
+	strategy_data["expedition_credits"] = credits
 
 
 func _time_multiplier(id: String, reduction: float) -> float:
@@ -649,12 +717,15 @@ func advance_to(timestamp: int, advance_territory: Callable = Callable()) -> Dic
 
 
 func _advance_production(timestamp: int, report: Dictionary) -> void:
-	while not jobs.is_empty() or not _research.is_empty():
+	while true:
 		var next: int = timestamp + 1
 		for job in jobs.values():
 			next = mini(next, int(job["end"]))
 		if not _research.is_empty():
 			next = mini(next, _research["end"])
+		var waiting: Dictionary = strategy_data.get("convalescence", {})
+		if not waiting.is_empty():
+			next = mini(next, int(waiting["next_at"]))
 		if next > timestamp:
 			break
 		_produce_until(maxi(next, now))
@@ -667,7 +738,16 @@ func _advance_production(timestamp: int, report: Dictionary) -> void:
 			_acquired_technologies.append(id)
 			_research.clear()
 			report["finished"].append(_log("recherche", "Recherche achevée · " + TechCatalog.TECHNOLOGIES[id]["name"], "La cité maîtrise cette technologie.", now))
+		if not waiting.is_empty() and waiting["next_at"] <= now:
+			_admit_convalescents(waiting, report)
 	_produce_until(timestamp)
+	if strategy_data.has("expedition_credits"):
+		var previous: Dictionary = strategy_data["expedition_credits"]
+		var credits := _expedition_credits()
+		strategy_data["expedition_credits"] = credits
+		if previous["count"] == 0 and credits["count"] > 0:
+			report["finished"].append(record("expédition", "Butin disponible",
+				"Les repaires contiennent à nouveau du butin.", int(previous["next_at"])))
 
 
 func snapshot() -> Dictionary:
@@ -692,6 +772,8 @@ func restore(data: Dictionary) -> bool:
 	if not valid_number(data.get("now")) or not valid_number(data.get("mages")):
 		return false
 	if int(data["now"]) <= 0 or int(data["mages"]) < 1:
+		return false
+	if not _valid_saved_expedition_state(saved_strategy, int(data["now"])):
 		return false
 	if not data["allegiance"].is_empty() and not FACTIONS.has(data["allegiance"]):
 		return false
@@ -775,6 +857,8 @@ func restore(data: Dictionary) -> bool:
 			return false
 		if float(job["end"]) <= float(job["start"]) or not _valid_job(category, job["id"]):
 			return false
+		if category == "expédition" and job.has("reward_reserved") and not job["reward_reserved"] is bool:
+			return false
 		if category == "construction" and LOTS.has(construction_site(job["id"])):
 			var site := construction_site(job["id"])
 			var built: String = restored_lots[site]
@@ -833,8 +917,29 @@ func restore(data: Dictionary) -> bool:
 	rivals = data["rivals"].duplicate(true)
 	chronicle = data["chronicle"].duplicate(true)
 	strategy_data = saved_strategy.duplicate(true)
+	for key in ["convalescence", "expedition_credits"]:
+		if strategy_data.has(key):
+			var state: Dictionary = strategy_data[key]
+			state["count"] = int(state["count"])
+			state["next_at"] = int(state["next_at"])
 	_valley_deposit_map = {}
 	_deposit_seat = "1"
+	return true
+
+
+static func _valid_saved_expedition_state(data: Dictionary, at: int) -> bool:
+	if data.has("convalescence"):
+		var waiting: Variant = data["convalescence"]
+		if not waiting is Dictionary or not _integer_in_range(waiting.get("count"), 1, 9_007_199_254_740_991) \
+				or not _integer_in_range(waiting.get("next_at"), at + 1, at + SECONDS_PER_HOUR):
+			return false
+	if data.has("expedition_credits"):
+		var credits: Variant = data["expedition_credits"]
+		if not credits is Dictionary or not _integer_in_range(credits.get("count"), 0, EXPEDITION_CREDIT_LIMIT):
+			return false
+		if credits["count"] == EXPEDITION_CREDIT_LIMIT:
+			return _integer_in_range(credits.get("next_at"), 0, 0)
+		return _integer_in_range(credits.get("next_at"), at + 1, at + EXPEDITION_RECHARGE)
 	return true
 
 
@@ -996,7 +1101,9 @@ func _finish(category: String, id: String) -> Dictionary:
 			mages += 1
 			return _log("académie", "Un mage a terminé sa formation", "%s mages sont prêts à partir." % mages, now)
 		"expédition":
-			var reward := expedition_reward(id)
+			if not jobs[category].get("reward_reserved", true):
+				return _log("expédition", "Retour des mages · " + EXPEDITIONS[id]["name"], "Expédition sans butin.", now)
+			var reward := expedition_loot(id)
 			for resource in reward:
 				resources[resource] += reward[resource]
 			return _log("expédition", "Retour des mages · " + EXPEDITIONS[id]["name"], "%s cristaux rapportés à la cité." % reward["cristaux"], now)

@@ -13,12 +13,18 @@ static func decimal(value: float) -> String:
 
 
 static func cost(values: Dictionary) -> String:
+	if values.has("expedition_reward_wait"):
+		return expedition_reward_notice(int(values["expedition_reward_wait"]))
 	var parts := PackedStringArray()
 	for resource in World.RESOURCE_NAMES:
 		var amount := int(values.get(resource, 0))
 		if amount > 0:
 			parts.append("%s %s" % [number(amount), World.RESOURCE_NAMES[resource].to_lower()])
 	return " · ".join(parts)
+
+
+static func expedition_reward_notice(wait: int) -> String:
+	return "Les repaires se sont vidés. Prochain butin dans %s." % duration(wait)
 
 
 static func number(value: float, round_up := false) -> String:
