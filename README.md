@@ -143,19 +143,21 @@ de test, par exemple un dossier distinct via `PANDAGART_VALLEY_DIR` sur le serve
 La vitesse par défaut est ×1. Les exports release et iOS ignorent ce réglage.
 
 ```text
-godot --headless --path . --script res://tools/playtest/run_all.gd -- --days=35 --time-scale=1000
+godot --headless --path . --script res://tools/playtest/run_all.gd -- --days=60 --time-scale=1000
 ```
 
 Le rejeu déterministe produit `journal.json` et `resume.md` dans
-`build/playtest/<profil>/` et régénère `docs/playtest/resultats.md`. Utilisez
-`--profile=occasionnel` pour une seule partie et `--blocked-hours=8` pour
-régler le seuil des périodes sans action utile.
+`build/playtest/<profil>/`. Le passage complet de 60 jours à ×1000 avec le
+seuil de 8 h actualise `docs/playtest/resultats.md`. Les autres passages
+complets écrivent leur tableau dans `build/playtest/resultats.md`.
+Utilisez `--profile=occasionnel` pour une seule partie ou `--blocked-hours=12`
+pour changer le seuil de signalement des périodes sans action utile.
 
 Les deux robots du couple partagent leurs demandes au moment de leurs visites.
 La vallée traite ensuite leurs envois comme les autres caravanes. Le profil
-24 h/24 agit toutes les cinq minutes simulées et limite ses rattachements
-ordinaires à huit parcelles par implantation. Il continue à chercher les
-gisements manquants.
+24 h/24 agit toutes les cinq minutes simulées. Les profils limitent leurs
+rattachements ordinaires à huit parcelles par implantation et continuent de
+chercher les gisements manquants et les terrains pour les bourgs.
 
 ```text
 godot --path . --resolution 390x844 --script res://tests/ui_city_test.gd -- build/captures

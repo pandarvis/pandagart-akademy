@@ -66,10 +66,15 @@ func _check_distribution() -> void:
 			else:
 				_expect(resource in types[terrain], "Le gisement correspond au terrain " + id)
 				observed[resource] = true
-	_expect(observed.size() == 6 and rare.size() == 12, "La carte contient six ressources communes et douze essences")
+	_expect(observed.size() == 6 and rare.size() == 14, "La carte garde ses anciens filons et propose une paire de givres proche")
 	for essence in Tech.ESSENCES:
 		var pairs: Array = distances.get(essence, [{}, {}])
-		_expect(pairs[0].size() == 2 and pairs[0] == pairs[1], "Deux gisements d’essence de mêmes distances et richesses par siège")
+		var expected := 3 if essence == "givre_de_scories" else 2
+		_expect(pairs[0].size() == expected and pairs[0] == pairs[1],
+			"Les filons de %s sont répartis à distances et richesses égales." % essence)
+		if essence == "givre_de_scories":
+			_expect(pairs[0].has(6) and is_equal_approx(pairs[0].get(6, 0.0), 0.08),
+				"Chaque capitale a un filon de givre lent à six cases.")
 	_expect(Map.essence_deposits() == rare and Map.deposit("0:1") == {"resource": "vivres", "richness": 10.0},
 		"Le gisement est stable et sa richesse dépend de la qualité")
 

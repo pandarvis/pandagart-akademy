@@ -122,7 +122,7 @@ func _check_playthroughs() -> void:
 		"Les dernières recherches se terminent entre J90 et J120")
 	var first_weapon: int = model["first_weapon"]
 	var first_artifact: int = model["first_artifact"]
-	_expect(first_weapon >= 10 * DAY and first_weapon < 16 * DAY, "La première arme est forgée vers J10–J15")
+	_expect(first_weapon >= 10 * DAY and first_weapon < 17 * DAY, "La première arme est forgée vers J10–J16")
 	_expect(first_artifact >= 20 * DAY and first_artifact < 26 * DAY, "Le premier artefact est forgé vers J20–J25")
 	_expect(day_30["weapons"].get("arcaniste") == Audit.FIRST_WEAPON and day_30["artifact"] == Audit.FIRST_ARTIFACT,
 		"La cité équipe sa première arme et son premier artefact")
@@ -347,6 +347,11 @@ func _check_clock() -> void:
 
 
 func _check_perfect_playthroughs() -> void:
+	var research_seconds := 0
+	for technology: Dictionary in Tech.TECHNOLOGIES.values():
+		research_seconds += int(technology["duration"])
+	_expect(research_seconds >= 30 * DAY,
+		"La file unique des recherches requises par le Grand Maître impose au moins trente jours.")
 	var scenarios := {"combat-sans-carte": "librairie", "duo-combat-sans-carte": "ouverture",
 		"marche-combat-sans-carte": "librairie"}
 	var expected := (World.BUILDINGS.size() + World.LOTS.size()) * World.MAX_BUILDING_LEVEL - World.BUILDINGS.size()

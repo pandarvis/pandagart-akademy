@@ -5,7 +5,7 @@ const World = preload("res://scripts/world.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
-const Chronicle = preload("res://scripts/bot_chronicle.gd")
+const GoalClock = preload("res://scripts/academy_goal_clock.gd")
 const Robot = preload("res://tools/playtest/robot.gd")
 const Report = preload("res://tools/playtest/report.gd")
 const START := 1_800_000_000
@@ -85,7 +85,7 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, worlds: 
 		var now := clock.timestamp(real_msec)
 		var reports: Dictionary
 		if host == null:
-			reports = Chronicle.advance(atlas, worlds, now)
+			reports = GoalClock.advance(atlas, worlds, now, now)
 		else:
 			host.replay_msec = real_msec
 			reports = host._advance_valley(host._timestamp())
@@ -96,17 +96,22 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, worlds: 
 			var city: World = worlds[seat]
 			var notes: Dictionary = journal["cities"][seat]
 			Report.events(notes, reports[seat if host == null else int(seat)]["finished"], START)
+			Report.titles(notes, city, atlas, seat, seconds)
 			Report.check_limits(journal, city, seat, seconds, now)
 			if target % Robot.DAY == 0:
 				Report.sample(notes, city, atlas, seat, seconds)
 			var robot: Robot = robots[seat]
 			var ally: Robot = robots.get("2" if seat == "1" else "1")
 			var acted := false
-			if target == robot.next_visit and target < horizon:
-				acted = _visit(robot, journal, city, atlas, ally, host, seconds)
+			var visited := target == robot.next_visit and target < horizon
+			var reasons := PackedStringArray()
+			if visited:
+				acted = _visit(robot, journal, city, atlas, ally, host, seconds, reasons)
 				robot.schedule_next_visit()
-			if acted:
-				Report.observe(notes, seconds, true, [], journal["blocked_hours"] * Robot.HOUR, false)
+			if visited:
+				Report.observe(notes, seconds, acted, reasons, journal["blocked_hours"] * Robot.HOUR, false)
+			elif robot.profile == "24h" and target == horizon:
+				Report.observe(notes, seconds, false, [], journal["blocked_hours"] * Robot.HOUR, true)
 			elif target == probe or target == horizon:
 				_observe(robot, journal, city, atlas, ally, seconds, target == horizon)
 		if target == horizon:
@@ -122,7 +127,7 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, worlds: 
 
 
 static func _visit(robot: Robot, journal: Dictionary, city: World, atlas: Dictionary, ally: Robot,
-		host: Host, seconds: int) -> bool:
+		host: Host, seconds: int, reasons: PackedStringArray) -> bool:
 	var notes: Dictionary = journal["cities"][robot.seat]
 	notes["visits"].append(seconds)
 	var acted := false
@@ -131,15 +136,23 @@ static func _visit(robot: Robot, journal: Dictionary, city: World, atlas: Dictio
 	var request: Dictionary = ally.aid_request if ally != null else {}
 	for channel: String in robot.channels():
 		var order := robot.candidate(channel, city, atlas, request)
-		if not order.has("command"):
+		if order.is_empty():
 			continue
-		for good: String in order["missing"]:
+		var missing: Array = order.get("missing", [])
+		for good: String in missing:
 			Report.shortage(notes, seconds, good, order["args"])
+		if not order["blocker"].is_empty():
+			reasons.append(order["blocker"] if missing.is_empty() else "Manque de " + ", ".join(missing))
+			continue
 		var accepted := _submit(robot, journal, city, host, seconds, order)
 		acted = acted or accepted
 		if accepted and order["command"] == "caravane":
 			for good: String in order["args"][1]:
 				request["goods"].erase(good)
+	if not acted:
+		var preparation := robot.candidate("preparation", city, atlas, request)
+		if not preparation.is_empty():
+			acted = _submit(robot, journal, city, host, seconds, preparation)
 	if ally != null:
 		robot.share_needs(city)
 	return acted
@@ -149,6 +162,10 @@ static func _submit(robot: Robot, journal: Dictionary, city: World, host: Host,
 		seconds: int, order: Dictionary) -> bool:
 	var command: String = order["command"]
 	var args: Array = order["args"]
+	var reward: Dictionary = order.get("reward", {})
+	var ceilings := {}
+	for good: String in reward:
+		ceilings[good] = minf(World.MAX_SAVED_STOCK, city.resources[good] + reward[good])
 	var result: Dictionary
 	if host != null:
 		result = host.submit(int(robot.seat), command, args)
@@ -156,9 +173,11 @@ static func _submit(robot: Robot, journal: Dictionary, city: World, host: Host,
 		result = Territory.perform(city, args)
 	else:
 		result = Actions.perform(city, command, args)
-	Report.order(journal["cities"][robot.seat], seconds, command, args, result)
+	var notes: Dictionary = journal["cities"][robot.seat]
+	Report.order(notes, seconds, command, args, result, order.get("preparation", false))
 	if result["ok"]:
 		robot.note_success(order, city.now)
+		notes["reward_ceiling"].merge(ceilings, true)
 	Report.check_limits(journal, city, robot.seat, seconds, START + seconds)
 	return result["ok"]
 
@@ -180,5 +199,7 @@ static func _observe(robot: Robot, journal: Dictionary, city: World, atlas: Dict
 				if not missing.is_empty():
 					reason = "Manque de " + ", ".join(missing)
 				reasons.append(reason)
+		if not available:
+			available = not robot.candidate("preparation", city, atlas, request).is_empty()
 	var notes: Dictionary = journal["cities"][robot.seat]
 	Report.observe(notes, seconds, available, reasons, journal["blocked_hours"] * Robot.HOUR, final)

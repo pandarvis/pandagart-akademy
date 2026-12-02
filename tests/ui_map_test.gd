@@ -60,7 +60,8 @@ func _verify_render_cache() -> void:
 	map.show_overview()
 	await process_frame
 	await process_frame
-	_expect(map.render_cache_stats()["terrain_cells"] == 5419 and map._deposit_markers.size() == 12,
+	_expect(map.render_cache_stats()["terrain_cells"] == 5419
+		and map._deposit_markers.size() == HexMap.essence_deposits().size(),
 		"La vue d’ensemble couvre les 5 419 cases et ne garde que les gisements d’essence")
 	map.free()
 
