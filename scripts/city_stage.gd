@@ -3,8 +3,11 @@ extends Control
 signal site_selected(id: String)
 signal market_selected
 signal ground_selected
+## Le cadrage a changé (geste, trajet, plan) : le bandeau de la cité met à jour son titre.
+signal framing_changed
 
 const Ui = preload("res://scripts/ui.gd")
+const CityCamera = preload("res://scripts/city_camera.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const FRONTIER_LOCK := "res://assets/cadenas.svg"
 const CONSTRUCTION_SIGN := "res://assets/chantier.svg"
@@ -43,6 +46,28 @@ const MIN_ZOOM := 9.5
 const MAX_ZOOM := 126.0
 ## Recul possible à chaque niveau de l’Académie : le territoire ouvert reste lisible.
 const LEVEL_ZOOM := [32.0, 62.0, 80.0, 110.0, MAX_ZOOM]
+## Lot 4 · raccourcis du plan : quartiers ouverts par le rang de l’Académie, point visé et largeur de
+## sol cadrée (ville/plan.gd, DISTRICT_VIEWS, recalés sur le tracé du jeu).
+const QUARTERS := {
+	"marche": {"name": "Place du marché", "rank": 2, "center": Vector3(14.0, 0, 5.0), "width": 10.8},
+	"forges": {"name": "Les Forges", "rank": 3, "center": Vector3(-16.0, 0, 10.0), "width": 11.0},
+	"cultures": {"name": "Les Cultures", "rank": 4, "center": Vector3(-14.55, 0, -24.8), "width": 14.4},
+	"hauts": {"name": "Hauts-du-Val", "rank": 5, "center": Vector3(0.67, 0, 35.0), "width": 16.0},
+}
+const PARVIS_NAME := "Parvis des Veilleurs"
+const PLAN_TITLE := "Plan de la cité"
+## La vue est « le plan » au-delà de 90 % du recul permis au rang de l’Académie.
+const PLAN_SHARE := 0.9
+## Trajets de caméra (Plan, quartier, Académie) et recentrage au cran du feuillet, en secondes.
+## Mouvement réduit : Ui.Motion.FADE_REDUCED.
+const GLIDE := 0.42
+const RECENTER := 0.26
+## Un toucher retient les sites à moins de TAP_RANGE (canvas) ; deux sites dont l’écart au point
+## touché diffère de moins d’AMBIGUITY restent ambigus : la liste de leurs noms s’ouvre.
+const TAP_RANGE := 47.0
+const AMBIGUITY := 16.0
+## Zone visible plus basse que ceci : pas de recentrage (feuillet déployé presque plein écran).
+const MIN_VIEW_HEIGHT := 96.0
 const CAMERA_BEARING := Vector3(0.38, 1.04, 1.0)
 const MAP_BEARING := Vector3(0.10, 2.75, 1.0)
 const FOG_CAPACITY := 32 # Matches MAX_CLEARINGS in valley_fog.gdshader.
@@ -80,8 +105,10 @@ var levels: Dictionary = {}
 var lot_levels: Dictionary = {}
 var active_site := ""
 var mages := 1
-var home_center := Vector3.ZERO
-var home_zoom := DEFAULT_ZOOM
+## Cadrage de départ (bouton Académie) : le perron, la place et les quatre emprises de la fondation,
+## au centre de la zone visible, à tout rang (lot 4).
+var home_center := FOUNDATION_CENTER
+var home_zoom := FOUNDATION_ZOOM
 var zoom_limit := MAX_ZOOM
 var camera: Camera3D
 var _viewport: SubViewport
@@ -129,8 +156,31 @@ var _dragging := false
 var _pressed := false
 var _double_tap := false
 var _finger := -1
+## Doigts posés sur la cité : {index: dernière position (repère local)}.
 var _touch_points: Dictionary = {}
-var _pinch_distance := 0.0
+## Lot 4 · physique du geste (city_camera.gd) et centre « brut » qui suit exactement le doigt ;
+## _offset en est la version freinée aux limites (dépassement < 2 unités).
+var _motion := CityCamera.new()
+var _raw_offset := Vector3.ZERO
+## Zone de la cité dégagée du HUD (repère global), fournie par la coque : entre le bandeau et le
+## feuillet (à son cran) ou les onglets. Le cadrage vise son centre.
+var view_area_source: Callable
+var _view_area := Rect2()
+var _area_known := false
+## Zone de la cité sans le feuillet, et son changement depuis le dernier cadrage voulu.
+var _city_area := Rect2()
+var _city_changed := false
+var _area_pending := false
+## Cadrage voulu, rejoué quand la zone visible change : {"kind", "point", "zoom"} (vide : cadrage manuel).
+var _intent: Dictionary = {}
+## Cadrage d’avant le plan, retrouvé en touchant de nouveau Plan.
+var _before_plan: Dictionary = {}
+## Arrivée du trajet de caméra en cours : [centre, zoom].
+var _glide_target: Array = []
+var _limits_key := ""
+var _limits := Rect2()
+var _quarter_buttons: Dictionary = {}
+var _chooser: PanelContainer
 ## Cartouche guidé de la fondation : un seul, sur le site que désigne le guide (vide : aucun).
 var guide_site := ""
 var guide_caption := ""
@@ -188,6 +238,7 @@ func _ready() -> void:
 		_sync_site(site, id)
 		_create_marker(id)
 	_create_guide()
+	_create_quarter_shortcuts()
 	for index in 4:
 		_add_walker(index)
 	var ring := TorusMesh.new()
@@ -234,6 +285,11 @@ func synchronize() -> void:
 		Ui.button_surfaces(marker, face, face)
 		marker.accessibility_name = World.LOTS[id] if World.LOTS.has(id) else World.BUILDINGS[id]["name"]
 	_selection_ring.visible = SITES.has(selected)
+	if not selected.is_empty():
+		close_choices()
+	# Un site cadré ne le reste que tant qu’il est choisi.
+	if _intent.get("kind", "") == "site" and _intent.get("site", "") != selected:
+		_intent = {}
 	if _selection_ring.visible:
 		var center: Vector3 = SITES[selected]["position"]
 		var broadness: float = maxf(0.91, float(SITES[selected]["size"]) * 0.52)
@@ -1009,48 +1065,79 @@ func _light_scene() -> void:
 
 
 func _place_camera() -> void:
-	# Plongée d’environ 44° près des rues ; en reculant, la vue se redresse vers le plan.
+	var distance := _orient_camera(_offset, camera.size)
 	var width := visible_width()
-	var map_weight := smoothstep(20.0, Layout.OVERVIEW_WIDTH, width)
-	var axis := CAMERA_BEARING.normalized().lerp(MAP_BEARING.normalized(), map_weight).normalized()
-	var distance := maxf(38.0, width * 2.35)
-	camera.position = _offset + axis * distance
-	camera.look_at(_offset)
-	camera.far = distance + 110.0
 	_sun.shadow_enabled = width < 26.0
 	_sun.directional_shadow_max_distance = distance + width
 	# Les vitrages lointains gagnent en éclat quand la vue recule vers le plan.
 	Kit.MATERIALS[Kit.VITRAGE].set_shader_parameter("far_glow", smoothstep(14.0, 60.0, width))
 	_place_markers()
 	_refresh_fog()
+	framing_changed.emit()
+
+
+## Oriente la caméra sur un centre et un zoom ; renvoie sa distance au sol visé.
+func _orient_camera(center: Vector3, zoom: float) -> float:
+	camera.size = zoom
+	# Plongée d’environ 44° près des rues ; en reculant, la vue se redresse vers le plan.
+	var width := visible_width()
+	var map_weight := smoothstep(20.0, Layout.OVERVIEW_WIDTH, width)
+	var axis := CAMERA_BEARING.normalized().lerp(MAP_BEARING.normalized(), map_weight).normalized()
+	var distance := maxf(38.0, width * 2.35)
+	camera.position = center + axis * distance
+	camera.look_at(center)
+	camera.far = distance + 110.0
+	return distance
 
 
 ## Largeur de sol visible au centre de l’écran, en unités du château.
 func visible_width() -> float:
+	return camera.size * _frame_ratio()
+
+
+## Zoom (hauteur visible) qui montre la largeur de sol demandée.
+func zoom_for_width(width: float) -> float:
+	return width / _frame_ratio()
+
+
+func _frame_ratio() -> float:
 	var frame := Vector2(_viewport.size) if _viewport != null and _viewport.size.y > 1 else Vector2(430, 932)
-	return camera.size * frame.x / frame.y
+	return frame.x / frame.y
 
 
 func max_zoom() -> float:
 	return minf(zoom_limit, LEVEL_ZOOM[academy_level() - 1])
 
+
 func is_camera_offset() -> bool:
-	return camera != null and (_offset.distance_squared_to(home_center) > 0.001 or not is_equal_approx(camera.size, home_zoom))
+	if camera == null:
+		return false
+	var home := _target(_home_intent())
+	return _offset.distance_squared_to(home[0]) > 0.001 or not is_equal_approx(camera.size, home[1])
 
 
+## Cadrage d’accueil immédiat (ouverture de la cité, double toucher, contrôles).
 func reset_camera() -> void:
-	set_camera_view(home_center, home_zoom)
+	_frame(_home_intent(), false)
+
+
+## Bouton « Académie » du bandeau : retour au parvis par un trajet doux.
+func go_home() -> void:
+	_before_plan = {}
+	_frame(_home_intent(), true)
 
 
 func camera_offset() -> Vector3:
 	return _offset
 
 
+## Cadrage manuel immédiat (retour d’un autre écran, contrôles) : le centre reste dans ses limites.
 func set_camera_view(center: Vector3, zoom: float) -> void:
-	_release_shift_camera()
-	_offset = center
-	_limit_pan()
+	_take_camera()
+	_motion.stop()
 	camera.size = clampf(zoom, MIN_ZOOM, max_zoom())
+	_offset = Vector3(center.x, 0, center.z)
+	_limit_pan()
 	_place_camera()
 
 
@@ -1060,9 +1147,421 @@ func _release_shift_camera() -> void:
 		_shift["camera"] = false
 
 
+## Le geste ou l’écran reprend la main : le trajet s’arrête et le cadrage devient manuel.
+func _take_camera() -> void:
+	_release_shift_camera()
+	Ui.Motion.cancel(self, &"_city_glide")
+	_glide_target = []
+	_intent = {}
+
+
+## Cadre un site au centre de la zone visible ; il y reste quand le feuillet change de cran.
 func focus_site(id: String) -> void:
-	var center: Vector3 = SITES[id]["position"]
-	set_camera_view(center + Vector3(0, 0, 1.32), minf(camera.size, DEFAULT_ZOOM))
+	var zoom := minf(camera.size, DEFAULT_ZOOM)
+	_frame({"kind": "site", "site": id, "point": SITES[id]["position"], "zoom": zoom}, false)
+
+
+## Cadrage voulu en cours (parvis, plan, quartier ; vide pour un cadrage manuel).
+func camera_intent() -> Dictionary:
+	return {} if _intent.get("kind", "") == "site" else _intent.duplicate()
+
+
+## Retour sur la cité : un cadrage voulu est rejoué dans la zone visible du moment, un cadrage manuel
+## retrouve exactement son centre et son zoom.
+func restore_camera(center: Vector3, zoom: float, intent: Dictionary) -> void:
+	if intent.has("point") and intent.get("kind", "") != "site":
+		_frame(intent, false)
+	else:
+		set_camera_view(center, zoom)
+
+
+## Fige la caméra là où elle doit s’arrêter (trajet achevé, inertie coupée, centre dans ses limites),
+## avant de quitter l’écran de la cité.
+func settle_camera() -> void:
+	if camera == null:
+		return
+	var target := _glide_target
+	var intent := _intent
+	Ui.Motion.cancel(self, &"_city_glide")
+	_glide_target = []
+	_motion.stop()
+	if not target.is_empty():
+		_offset = target[0]
+		camera.size = target[1]
+	_limit_pan()
+	_place_camera()
+	_intent = intent
+
+
+# --- Lot 4 · zone visible, trajets, plan et quartiers -------------------------------------------------
+
+
+## Zone de la cité dégagée du HUD, dans le repère de la scène : sous le bandeau, au-dessus du feuillet
+## (à son cran) ou des onglets, dans les marges sûres. Sans le feuillet (with_sheet faux) : la cité telle
+## qu’elle se cadre quand aucune fiche n’est ouverte.
+func view_area(with_sheet := true) -> Rect2:
+	var safe := SafeArea.bounds(size, safe_insets)
+	if not view_area_source.is_valid():
+		return safe
+	var global: Rect2 = view_area_source.call(with_sheet)
+	if global.size.x <= 0.0:
+		return safe
+	# Feuillet déployé presque plein écran : la zone peut se réduire à une bande, voire à son bord.
+	var local := get_global_transform().affine_inverse() * global
+	var top := clampf(local.position.y, safe.position.y, safe.end.y)
+	var bottom := clampf(local.end.y, top, safe.end.y)
+	var left := maxf(local.position.x, safe.position.x)
+	return Rect2(left, top, maxf(0.0, minf(local.end.x, safe.end.x) - left), bottom - top)
+
+
+## Zone visible retenue au dernier relevé (feuillet compris) : le site choisi s’y centre ; repères,
+## étiquettes et liste de noms y restent.
+func framing_area() -> Rect2:
+	return _view_area if _area_known else SafeArea.bounds(size, safe_insets)
+
+
+## Zone de la cité sans le feuillet : le parvis, le plan et les quartiers s’y centrent.
+func city_area() -> Rect2:
+	return _city_area if _area_known else SafeArea.bounds(size, safe_insets)
+
+
+## Centre de la zone visible, feuillet compris.
+func visible_center() -> Vector2:
+	return framing_area().get_center()
+
+
+## Position à l’écran (repère de la scène) d’un point de la cité.
+func screen_point(point: Vector3) -> Vector2:
+	if not _measurable():
+		return size * 0.5
+	return camera.unproject_position(point) * size / Vector2(_viewport.size).maxf(1.0)
+
+
+## La scène a une taille : les projections de la caméra ont un sens.
+func _measurable() -> bool:
+	return camera != null and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2 \
+		and size.x >= 2.0 and size.y >= 2.0
+
+
+## Centre de caméra qui place un point du sol en un point de l’écran (repère de la scène), au zoom donné.
+func _offset_for(point: Vector3, zoom: float, screen: Vector2) -> Vector3:
+	var ground := Vector3(point.x, 0, point.z)
+	if not _measurable():
+		return ground
+	var saved_center := _offset
+	var saved_zoom := camera.size
+	_orient_camera(ground, zoom)
+	var seen := _ground_point(screen)
+	_orient_camera(saved_center, saved_zoom)
+	return Vector3(ground.x * 2.0 - seen.x, 0, ground.z * 2.0 - seen.z)
+
+
+func _home_intent() -> Dictionary:
+	return {"kind": "home", "point": home_center, "zoom": home_zoom}
+
+
+## Centre et zoom d’arrivée d’un cadrage voulu, dans les limites de la cité. Un site choisi se centre
+## au-dessus du feuillet ; le parvis, le plan et les quartiers dans la cité sans feuillet.
+func _target(intent: Dictionary) -> Array:
+	var zoom := clampf(float(intent["zoom"]), MIN_ZOOM, max_zoom())
+	var area := framing_area() if intent.get("kind", "") == "site" else city_area()
+	var center := CityCamera.clamp_to(_offset_for(intent["point"], zoom, area.get_center()),
+		_bounds(visible_width() * zoom / camera.size))
+	return [center, zoom]
+
+
+func _frame(intent: Dictionary, animate: bool, duration := GLIDE) -> void:
+	# Le cadrage vise la zone du moment (fiche qui vient de se fermer, cran qui vient de changer).
+	_read_areas()
+	_city_changed = false
+	var target := _target(intent)
+	_glide(target[0], target[1], animate, duration)
+	_intent = intent
+
+
+## Relève les deux zones auprès de la coque ; vrai si l’une a changé depuis le dernier relevé.
+func _read_areas() -> bool:
+	if not view_area_source.is_valid() or not _measurable() or (view_area_source.call(true) as Rect2).size.x <= 0.0:
+		return false
+	var area := view_area(true)
+	var city := view_area(false)
+	if _area_known and area.is_equal_approx(_view_area) and city.is_equal_approx(_city_area):
+		return false
+	_city_changed = _city_changed or not city.is_equal_approx(_city_area)
+	_view_area = area
+	_city_area = city
+	_area_known = true
+	return true
+
+
+## Trajet de caméra vers un centre et un zoom : immédiat, doux, ou bref en mouvement réduit.
+func _glide(center: Vector3, zoom: float, animate: bool, duration := GLIDE) -> void:
+	_take_camera()
+	_motion.stop()
+	close_choices()
+	if not animate or not is_visible_in_tree():
+		_offset = center
+		_raw_offset = center
+		camera.size = zoom
+		_place_camera()
+		return
+	var from := _offset
+	var from_zoom := camera.size
+	_glide_target = [center, zoom]
+	var span := duration if Ui.Motion.has_movement() else Ui.Motion.FADE_REDUCED
+	Ui.Motion.Transition.run(self, &"_city_glide", span, func(t: float) -> void:
+		_offset = from.lerp(center, t)
+		_raw_offset = _offset
+		camera.size = exp(lerpf(log(from_zoom), log(zoom), t))
+		_place_camera(),
+		func() -> void: _glide_target = [], Tween.TRANS_CUBIC, Tween.EASE_IN_OUT)
+
+
+func is_gliding() -> bool:
+	return has_meta(&"_city_glide")
+
+
+## La caméra est au repos : aucun doigt, aucun trajet, aucune inertie, centre dans ses limites.
+func camera_idle() -> bool:
+	return _touch_points.is_empty() and not _pressed and not is_gliding() and _motion.at_rest(_offset, _bounds())
+
+
+## Vitesse d’inertie en cours (unités du château par seconde).
+func camera_velocity() -> Vector3:
+	return _motion.velocity
+
+
+## Vue d’ensemble du territoire ouvert : la caméra a reculé presque autant que le rang le permet.
+func is_plan_view() -> bool:
+	return camera != null and camera.size >= max_zoom() * PLAN_SHARE - 0.01
+
+
+## Bouton « Plan » : vue d’ensemble, puis retour au cadrage d’avant au second toucher.
+func toggle_plan() -> void:
+	if is_plan_view():
+		if _before_plan.is_empty():
+			go_home()
+			return
+		var saved := _before_plan
+		_before_plan = {}
+		if (saved["intent"] as Dictionary).has("point"):
+			_frame(saved["intent"], true)
+			return
+		var zoom: float = clampf(saved["zoom"], MIN_ZOOM, max_zoom())
+		_glide(CityCamera.clamp_to(saved["offset"], _bounds(visible_width() * zoom / camera.size)), zoom, true)
+		return
+	_before_plan = {"offset": _offset, "zoom": camera.size, "intent": _intent.duplicate()}
+	show_plan()
+
+
+func show_plan() -> void:
+	var focus := _plan_focus(_open_limits())
+	_frame({"kind": "plan", "point": Vector3(focus.x, 0, focus.y), "zoom": max_zoom()}, true)
+
+
+## Raccourci du plan : rejoint un quartier ouvert.
+func visit_quarter(id: String) -> void:
+	_before_plan = {}
+	var quarter: Dictionary = QUARTERS[id]
+	_frame({"kind": "quarter", "quarter": id, "point": quarter["center"], "zoom": zoom_for_width(quarter["width"])}, true)
+
+
+## Quartiers ouverts au rang de l’Académie, dans l’ordre du plan.
+func open_quarters() -> Array[String]:
+	var open: Array[String] = []
+	for id: String in QUARTERS:
+		if int(QUARTERS[id]["rank"]) <= academy_level():
+			open.append(id)
+	return open
+
+
+## Nom du lieu cadré, pour le bandeau : le plan, le parvis ou le quartier le plus proche.
+func view_title() -> String:
+	if is_plan_view():
+		return PLAN_TITLE
+	if not _measurable():
+		return PARVIS_NAME
+	var seen := _ground_point(city_area().get_center())
+	var here := Vector2(seen.x, seen.z)
+	var title := PARVIS_NAME
+	var nearest := here.distance_to(Vector2(Layout.PLAZA.x, Layout.PLAZA.z))
+	for id in open_quarters():
+		var at: Vector3 = QUARTERS[id]["center"]
+		var distance := here.distance_to(Vector2(at.x, at.z))
+		if distance < nearest:
+			nearest = distance
+			title = QUARTERS[id]["name"]
+	return title
+
+
+## Relit la zone visible ; un changement (cran du feuillet, bandeau, rotation) sera traité au repos.
+func _sync_view_area() -> void:
+	var first := not _area_known
+	if not _read_areas():
+		return
+	_area_pending = true
+	_place_markers()
+	if first:
+		_apply_view_area(false)
+
+
+## Rejoue le cadrage dans la nouvelle zone. Le site choisi passe en premier : s’il était cadré, ou si
+## le feuillet le recouvre à son nouveau cran, il revient au centre de la zone dégagée. Sans site
+## choisi, le cadrage voulu (parvis, plan, quartier) suit la cité sans feuillet (cartes, bandeau,
+## rotation) ; ouvrir ou changer de cran une fiche ne le déplace pas. Un cadrage manuel ne bouge pas.
+func _apply_view_area(animate := true) -> void:
+	_area_pending = false
+	var city_moved := _city_changed
+	_city_changed = false
+	var area := framing_area()
+	if SITES.has(selected):
+		if area.size.y < MIN_VIEW_HEIGHT:
+			return
+		var site: Vector3 = SITES[selected]["position"] + Vector3.UP * float(SITES[selected]["size"]) * 0.3
+		if _intent.get("site", "") == selected or not area.grow(-24.0).has_point(screen_point(site)):
+			var zoom: float = _intent.get("zoom", camera.size) if _intent.get("site", "") == selected else camera.size
+			_frame({"kind": "site", "site": selected, "point": SITES[selected]["position"], "zoom": zoom}, animate, RECENTER)
+		return
+	if _intent.has("point") and city_moved and city_area().size.y >= MIN_VIEW_HEIGHT:
+		_frame(_intent, animate, RECENTER)
+
+
+## Limites du territoire ouvert : îlots du rang, dessertes ponctuelles, lots accessibles et bornes à
+## cadenas du prochain palier (mises en cache par état d’ouverture).
+func _open_limits() -> Rect2:
+	var doors := accessible_sites()
+	var key := "%d|%s" % [academy_level(), ",".join(doors)]
+	if key != _limits_key:
+		var bounds := Layout.open_bounds(academy_level(), doors)
+		for id in SITES:
+			if not _site_accessible(id) and _next_frontier(id):
+				bounds = bounds.merge(Layout.footprint(id))
+		_limits = bounds.grow(1.5)
+		_limits_key = key
+	return _limits
+
+
+## Point visé par le plan : le centre du plan complet au dernier rang, sinon celui du territoire ouvert.
+func _plan_focus(open: Rect2) -> Vector2:
+	if academy_level() >= LEVEL_ZOOM.size():
+		return Vector2(Layout.OVERVIEW_CENTER.x, Layout.OVERVIEW_CENTER.z)
+	return open.get_center()
+
+
+## Limites du centre de la caméra à une largeur de vue : le territoire ouvert près des rues ; en
+## vue générale, elles se resserrent autour du centre du plan (ville/prototype.gd, _center_bounds).
+func _bounds(width := -1.0) -> Rect2:
+	if width < 0.0:
+		width = visible_width()
+	var open := _open_limits()
+	var weight := smoothstep(26.0, Layout.OVERVIEW_WIDTH, width)
+	if weight <= 0.0:
+		return open
+	var focus := _plan_focus(open)
+	var plan := _offset_for(Vector3(focus.x, 0, focus.y), zoom_for_width(width), city_area().get_center())
+	var tight := Rect2(Vector2(plan.x, plan.z) - Vector2(2, 3), Vector2(4, 6))
+	return Rect2(open.position.lerp(tight.position, weight), open.size.lerp(tight.size, weight))
+
+
+func _create_quarter_shortcuts() -> void:
+	for id: String in QUARTERS:
+		var shortcut := Ui.button(QUARTERS[id]["name"])
+		shortcut.name = "Quartier_" + id
+		shortcut.custom_minimum_size = Vector2(0, 44)
+		_keep_touch(shortcut)
+		shortcut.add_theme_font_size_override("font_size", 14)
+		shortcut.accessibility_name = "Rejoindre " + String(QUARTERS[id]["name"])
+		shortcut.pressed.connect(visit_quarter.bind(id))
+		shortcut.hide()
+		add_child(shortcut)
+		_quarter_buttons[id] = shortcut
+
+
+## Étiquettes des quartiers ouverts, posées sur le plan, dans la zone visible.
+func _place_quarter_shortcuts(area: Rect2) -> void:
+	var plan := is_plan_view() and selected.is_empty() and _chooser == null
+	var inner := area.grow(-6.0)
+	for id: String in _quarter_buttons:
+		var shortcut: Button = _quarter_buttons[id]
+		var shown := plan and int(QUARTERS[id]["rank"]) <= academy_level()
+		if shown:
+			shortcut.size = shortcut.get_combined_minimum_size()
+			var spot := screen_point(QUARTERS[id]["center"]) - shortcut.size * 0.5
+			shortcut.position = Vector2(clampf(spot.x, inner.position.x, maxf(inner.position.x, inner.end.x - shortcut.size.x)),
+				clampf(spot.y, inner.position.y, maxf(inner.position.y, inner.end.y - shortcut.size.y))).round()
+			shown = inner.encloses(shortcut.get_rect())
+		shortcut.visible = shown
+
+
+## Un toucher remonte aux parents même à travers un bouton : celui-ci le garde, sans quoi la cité dessous
+## le prendrait aussi pour un tap ou un geste.
+func _keep_touch(button: Button) -> void:
+	button.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventScreenTouch or event is InputEventScreenDrag:
+			button.accept_event())
+
+
+func quarter_shortcut(id: String) -> Button:
+	return _quarter_buttons.get(id)
+
+
+## Liste des noms quand un toucher hésite entre plusieurs sites voisins (site exigu, vue lointaine).
+func _show_choices(ids: Array[String], at: Vector2) -> void:
+	close_choices()
+	_chooser = Ui.panel(Ui.box(Ui.HUD, Ui.EDGE, 12, 8, 8))
+	_chooser.name = "ChoixSites"
+	var list := Ui.stack(4)
+	_chooser.add_child(list)
+	var caption := Ui.label("Quel lieu ?", 13, Ui.MUTED)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	list.add_child(caption)
+	for id in ids:
+		var choice := Ui.button(site_name(id))
+		choice.name = "Choix_" + id
+		choice.custom_minimum_size = Vector2(176, 44)
+		_keep_touch(choice)
+		choice.add_theme_font_size_override("font_size", 15)
+		choice.pressed.connect(_choose_site.bind(id))
+		list.add_child(choice)
+	add_child(_chooser)
+	_chooser.size = _chooser.get_combined_minimum_size()
+	var area := framing_area().grow(-8.0)
+	var corner := at - Vector2(_chooser.size.x * 0.5, _chooser.size.y + 12.0)
+	if corner.y < area.position.y:
+		corner.y = at.y + 12.0
+	_chooser.position = Vector2(clampf(corner.x, area.position.x, maxf(area.position.x, area.end.x - _chooser.size.x)),
+		clampf(corner.y, area.position.y, maxf(area.position.y, area.end.y - _chooser.size.y))).round()
+	_place_markers()
+
+
+func _choose_site(id: String) -> void:
+	close_choices()
+	site_selected.emit(id)
+
+
+func close_choices() -> void:
+	if _chooser == null:
+		return
+	remove_child(_chooser)
+	_chooser.queue_free()
+	_chooser = null
+	_place_markers()
+
+
+func choices_visible() -> bool:
+	return _chooser != null
+
+
+func choice_names() -> Array[String]:
+	var names: Array[String] = []
+	if _chooser != null:
+		for choice in _chooser.find_children("Choix_*", "Button", true, false):
+			names.append(String(choice.name).trim_prefix("Choix_"))
+	return names
+
+
+func site_name(id: String) -> String:
+	return World.LOTS[id] if World.LOTS.has(id) else World.BUILDINGS[id]["name"]
 
 
 func _make_terrain() -> void:
@@ -1255,6 +1754,16 @@ func _process(delta: float) -> void:
 		_advance_age_shift(delta)
 	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
 		return
+	# Lot 4 : inertie et retour aux limites, puis cadrage rejoué quand la zone visible a changé.
+	advance_camera(delta)
+	_sync_view_area()
+	if _area_pending:
+		if camera_idle():
+			_apply_view_area()
+		elif is_gliding() and _intent.has("point"):
+			# Le feuillet s’est rangé pendant le trajet : l’arrivée suit la nouvelle zone, sans arrêt.
+			_area_pending = false
+			_frame(_intent, true, RECENTER)
 	_time += delta
 	var length := PATH.size() - 1
 	for i in _walkers.size():
@@ -1305,14 +1814,14 @@ func _create_guide() -> void:
 
 func refresh_guide() -> void:
 	if camera != null and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2:
-		_place_guide(SafeArea.bounds(size, safe_insets))
+		_place_guide(SafeArea.bounds(size, safe_insets), maxf(68.0, framing_area().position.y + 4.0))
 
 
 func guide_visible() -> bool:
 	return _guide != null and _guide.visible
 
 
-func _place_guide(safe: Rect2) -> void:
+func _place_guide(safe: Rect2, top := 68.0) -> void:
 	if _guide == null:
 		return
 	var shown := SITES.has(guide_site) and selected.is_empty() and _site_accessible(guide_site) \
@@ -1327,7 +1836,7 @@ func _place_guide(safe: Rect2) -> void:
 		var above := screen - Vector2(_guide.size.x * 0.5, marker.size.y * 0.5 + _guide.size.y + 4.0)
 		_guide.position = Vector2(clampf(above.x, safe.position.x + 8.0,
 			maxf(safe.position.x + 8.0, safe.end.x - _guide.size.x - 8.0)), above.y).round()
-		shown = above.y >= 68.0 and screen.y <= size.y - 70.0 and safe.encloses(_guide.get_rect())
+		shown = above.y >= top and screen.y <= size.y - 70.0 and safe.encloses(_guide.get_rect())
 	_guide.visible = shown
 
 
@@ -1335,7 +1844,10 @@ func _place_markers() -> void:
 	if camera == null or _viewport.size.x < 2 or _viewport.size.y < 2:
 		return
 	var safe := SafeArea.bounds(size, safe_insets)
-	_place_guide(safe)
+	# Repères et étiquettes restent sous le bandeau : rien ne dépasse entre ses compteurs.
+	var top := maxf(68.0, framing_area().position.y + 4.0)
+	_place_guide(safe, top)
+	_place_quarter_shortcuts(framing_area())
 	for id in _markers:
 		var marker: Button = _markers[id]
 		var point: Vector3 = SITES[id]["position"] + Vector3.UP * float(SITES[id]["size"]) * 0.48
@@ -1347,7 +1859,15 @@ func _place_markers() -> void:
 		marker.position = Vector2(clampf(position_on_screen.x, safe.position.x + 8.0,
 			maxf(safe.position.x + 8.0, safe.end.x - marker.size.x - 8.0)), position_on_screen.y)
 		marker.visible = (_site_accessible(id) or _next_frontier(id)) and screen.x >= 20.0 and screen.x <= size.x - 20.0 \
-			and screen.y >= 68.0 and screen.y <= size.y - 70.0 and safe.encloses(marker.get_rect())
+			and screen.y >= top and screen.y <= size.y - 70.0 and safe.encloses(marker.get_rect())
+
+
+# --- Lot 4 · gestes iPhone ---------------------------------------------------------------------------
+# Glisser d’un doigt : le sol reste sous le doigt. Pincer : le sol sous le point entre les deux doigts
+# suit ce point. Un toucher qui a bougé de plus de 7 unités du canvas n’est plus un tap. Au lâcher,
+# inertie amortie puis retour doux dans les limites (city_camera.gd). Un geste commencé sur la cité
+# garde ses doigts au-dessus du HUD jusqu’à leur lâcher. Les bords système (barre d’état, barre
+# d’accueil) ne commencent aucun geste.
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -1363,31 +1883,40 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if event.pressed:
-			_start_pan(event.position, event.double_click)
+			if gesture_area().has_point(event.position):
+				_start_pan(event.position, event.double_click)
 		else:
 			_end_pan(event.position)
 		accept_event()
-	elif event is InputEventMouseMotion and _pressed and _finger == -1:
+	elif event is InputEventMouseMotion and _pressed and _finger == -1 and event.device != InputEvent.DEVICE_ID_EMULATION:
 		_pan(event.position, event.relative)
 		accept_event()
 
 
 func _input(event: InputEvent) -> void:
-	# Keep a gesture that began on the map when a finger crosses a building badge.
+	# Un geste commencé sur la cité garde ses doigts, même au-dessus d’un badge ou du HUD.
+	if _touch_points.is_empty():
+		return
 	if event is InputEventScreenTouch:
-		var joins_map: bool = event.pressed and not _touch_points.is_empty() and not _touch_points.has(event.index)
-		var leaves_map: bool = not event.pressed and _touch_points.has(event.index)
-		if joins_map or leaves_map:
+		var joins: bool = event.pressed and not _touch_points.has(event.index)
+		var leaves: bool = not event.pressed and _touch_points.has(event.index)
+		if joins or leaves:
+			# Le toucher du comptoir peut retirer la scène du viewport : l’événement est consommé avant.
+			get_viewport().set_input_as_handled()
 			var touch := event.duplicate() as InputEventScreenTouch
 			touch.position = get_global_transform_with_canvas().affine_inverse() * event.position
-			# Selecting the trader can remove this stage from the viewport.
-			get_viewport().set_input_as_handled()
 			_track_touch(touch)
-	elif event is InputEventScreenDrag and _touch_points.size() >= 2 and _touch_points.has(event.index):
+	elif event is InputEventScreenDrag and _touch_points.has(event.index):
+		get_viewport().set_input_as_handled()
 		var drag := event.duplicate() as InputEventScreenDrag
 		drag.position = get_global_transform_with_canvas().affine_inverse() * event.position
 		_track_drag(drag)
-		get_viewport().set_input_as_handled()
+
+
+## Zone où un geste peut commencer : tout l’écran sauf les bords système (barre d’état en haut, barre
+## d’accueil en bas), laissés aux gestes d’iOS.
+func gesture_area() -> Rect2:
+	return SafeArea.gesture_bounds(size, safe_insets)
 
 
 func _track_touch(event: InputEventScreenTouch) -> void:
@@ -1395,57 +1924,85 @@ func _track_touch(event: InputEventScreenTouch) -> void:
 		cancel_gesture()
 		return
 	if event.pressed:
-		_touch_points[event.index] = event.position
-		if _touch_points.size() == 1:
+		if _touch_points.has(event.index):
+			return
+		if _touch_points.is_empty():
+			if not gesture_area().has_point(event.position):
+				return
+			_touch_points[event.index] = event.position
 			_finger = event.index
 			_start_pan(event.position, event.double_tap)
-		elif _touch_points.size() == 2:
-			var points := _touch_points.values()
-			_pinch_distance = points[0].distance_to(points[1])
+		else:
+			# Un second doigt pendant le glissement : le geste devient un pincement, sans saut.
+			_touch_points[event.index] = event.position
 			_dragging = true
+			_motion.join_finger()
+			close_choices()
 		return
 	if not _touch_points.has(event.index):
 		return
 	_touch_points.erase(event.index)
-	_pinch_distance = 0.0
 	if _touch_points.is_empty():
-		_end_pan(event.position)
 		_finger = -1
-	else:
+		_end_pan(event.position)
+	elif not _touch_points.has(_finger):
+		# Le doigt restant reprend le glissement depuis sa propre position.
 		_finger = _touch_points.keys()[0]
-		_gesture_start = _touch_points[_finger]
-		_dragging = true
-		if _touch_points.size() >= 2:
-			var points := _touch_points.values()
-			_pinch_distance = points[0].distance_to(points[1])
 
 
 func cancel_gesture() -> void:
 	_touch_points.clear()
 	_finger = -1
-	_pinch_distance = 0.0
 	_pressed = false
 	_dragging = false
+	_motion.stop()
+	_limit_pan()
+	if camera != null:
+		_place_camera()
 
 
 func _track_drag(event: InputEventScreenDrag) -> void:
-	_touch_points[event.index] = event.position
+	var before: Vector2 = _touch_points[event.index]
 	if _touch_points.size() >= 2:
-		var points := _touch_points.values()
-		var distance: float = points[0].distance_to(points[1])
-		if _pinch_distance > 4.0 and distance > 4.0:
-			var midpoint: Vector2 = (points[0] + points[1]) * 0.5
-			_zoom_at(camera.size * _pinch_distance / distance, midpoint)
-		_pinch_distance = distance
-	elif event.index == _finger:
-		_pan(event.position, event.relative)
+		var fingers: Array = _touch_points.keys()
+		fingers.sort()
+		var first: int = fingers[0]
+		var second: int = fingers[1]
+		var old_mid: Vector2 = (_touch_points[first] + _touch_points[second]) * 0.5
+		var old_spread: float = _touch_points[first].distance_to(_touch_points[second])
+		_touch_points[event.index] = event.position
+		if event.index != first and event.index != second:
+			return
+		var mid: Vector2 = (_touch_points[first] + _touch_points[second]) * 0.5
+		var spread: float = _touch_points[first].distance_to(_touch_points[second])
+		_pinch(old_mid, mid, old_spread / spread if old_spread > 4.0 and spread > 4.0 else 1.0)
+		return
+	_touch_points[event.index] = event.position
+	if event.index == _finger:
+		_pan(event.position, event.position - before)
 
 
+## Pincement : le zoom change autour du point entre les deux doigts, et le sol qui était sous ce point
+## suit son déplacement.
+func _pinch(old_mid: Vector2, mid: Vector2, factor: float) -> void:
+	_take_camera()
+	close_choices()
+	_dragging = true
+	var anchor := _ground_point(old_mid)
+	_orient_camera(_offset, clampf(camera.size * factor, MIN_ZOOM, max_zoom()))
+	var drift := anchor - _ground_point(mid)
+	_raw_offset += Vector3(drift.x, 0, drift.z)
+	_offset = CityCamera.rubber(_raw_offset, _bounds())
+	_place_camera()
+
+
+## Molette : zoom autour du pointeur, centre ramené dans ses limites.
 func _zoom_at(wanted: float, midpoint: Vector2) -> void:
-	_release_shift_camera()
+	_take_camera()
 	var anchor := _ground_point(midpoint)
-	camera.size = clampf(wanted, MIN_ZOOM, max_zoom())
+	_orient_camera(_offset, clampf(wanted, MIN_ZOOM, max_zoom()))
 	_offset += anchor - _ground_point(midpoint)
+	_offset.y = 0.0
 	_limit_pan()
 	_place_camera()
 
@@ -1458,47 +2015,72 @@ func _ground_point(screen: Vector2) -> Vector3:
 
 
 func _start_pan(at: Vector2, double_tap := false) -> void:
+	_take_camera()
+	close_choices()
 	_gesture_start = at
 	_dragging = false
 	_pressed = true
 	_double_tap = double_tap
+	# Une caméra encore hors limites (retour en cours) repart de là sans saut.
+	_raw_offset = CityCamera.unrubber(_offset, _bounds())
+	_motion.begin(Time.get_ticks_usec())
 
 
 func _pan(at: Vector2, movement: Vector2) -> void:
-	if at.distance_to(_gesture_start) > 9.0:
-		_dragging = true
 	if not _dragging:
-		return
-	_release_shift_camera()
+		if at.distance_to(_gesture_start) <= CityCamera.TAP_SLOP:
+			return
+		# Le geste franchit le seuil du tap : tout le trajet depuis le contact est rattrapé, le sol
+		# reste exactement sous le doigt.
+		_dragging = true
+		movement = at - _gesture_start
+	_take_camera()
 	# Le point de sol sous le doigt reste sous le doigt.
 	var shift := _ground_point(at - movement) - _ground_point(at)
-	_offset += Vector3(shift.x, 0, shift.z)
-	_limit_pan()
+	var before := _offset
+	_raw_offset += Vector3(shift.x, 0, shift.z)
+	_offset = CityCamera.rubber(_raw_offset, _bounds())
+	_motion.track(_offset - before, visible_width(), Time.get_ticks_usec(), Ui.Motion.has_movement())
 	_place_camera()
 
 
-## Le cadre reste sur le territoire ouvert : îlots du rang, dessertes ponctuelles et lots accessibles,
-## jusqu’aux bornes à cadenas du prochain palier.
+## Centre ramené dans ses limites, sans dépassement.
 func _limit_pan() -> void:
-	var bounds := Layout.open_bounds(academy_level(), accessible_sites())
-	for id in SITES:
-		if not _site_accessible(id) and _next_frontier(id):
-			bounds = bounds.merge(Layout.footprint(id))
-	bounds = bounds.grow(1.5)
-	_offset = Vector3(clampf(_offset.x, bounds.position.x, bounds.end.x), 0,
-		clampf(_offset.z, bounds.position.y, bounds.end.y))
+	if camera == null:
+		return
+	_offset = CityCamera.clamp_to(Vector3(_offset.x, 0, _offset.z), _bounds())
+	_raw_offset = _offset
+
+
+## Fait avancer l’inertie et le retour aux limites après le lâcher.
+func advance_camera(delta: float) -> void:
+	if not _touch_points.is_empty() or _pressed or is_gliding():
+		return
+	var bounds := _bounds()
+	if _motion.at_rest(_offset, bounds):
+		return
+	_offset = _motion.coast(_offset, minf(delta, 0.05), bounds, Ui.Motion.has_movement())
+	_raw_offset = _offset
+	_place_camera()
 
 
 func _end_pan(at: Vector2) -> void:
 	if not _pressed:
 		return
 	_pressed = false
-	if _dragging or camera == null:
+	if camera == null:
+		return
+	if _dragging:
+		_motion.release(Time.get_ticks_usec(), Ui.Motion.has_movement())
+		if not Ui.Motion.has_movement():
+			# Mouvement réduit : ni inertie ni retour animé.
+			_limit_pan()
+			_place_camera()
 		return
 	if safe_insets != Vector4i.ZERO and not SafeArea.bounds(size, safe_insets).has_point(at):
 		return
 	if _double_tap:
-		reset_camera()
+		go_home()
 		return
 	if guide_visible() and _guide.get_rect().has_point(at):
 		site_selected.emit(guide_site)
@@ -1510,21 +2092,31 @@ func _end_pan(at: Vector2) -> void:
 	if not landmark.is_empty():
 		site_selected.emit(landmark)
 		return
-	var closest := ""
-	var range_px := 47.0
+	var candidates := sites_near(at)
+	if candidates.is_empty():
+		ground_selected.emit()
+	elif candidates.size() > 1:
+		_show_choices(candidates, at)
+	else:
+		site_selected.emit(candidates[0])
+
+
+## Sites qu’un toucher peut viser : le plus proche seul, ou tous ceux qu’il ne départage pas.
+func sites_near(at: Vector2) -> Array[String]:
+	var found: Array = []
 	for id in SITES:
 		if not _site_accessible(id) and not _next_frontier(id):
 			continue
 		var center: Vector3 = SITES[id]["position"] + Vector3.UP * SITES[id]["size"] * 0.49
-		var screen := camera.unproject_position(center) * size / Vector2(_viewport.size)
-		var distance: float = screen.distance_to(at)
-		if distance < range_px:
-			range_px = distance
-			closest = id
-	if closest.is_empty():
-		ground_selected.emit()
-	else:
-		site_selected.emit(closest)
+		var distance: float = screen_point(center).distance_to(at)
+		if distance < TAP_RANGE:
+			found.append([distance, id])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var ids: Array[String] = []
+	for entry: Array in found:
+		if ids.is_empty() or float(entry[0]) - float(found[0][0]) < AMBIGUITY:
+			ids.append(entry[1])
+	return ids
 
 
 func _landmark_at(screen: Vector2) -> String:

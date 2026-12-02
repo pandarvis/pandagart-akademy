@@ -170,6 +170,9 @@ var _advice: Dictionary
 var _chronicle_badge: TextureRect
 var _chronicle_seen: Array
 var _chronicle_world_id := 0
+## Espace libre entre le bandeau et le bas de la coque (cartes d’activité, feuillet à son cran, onglets) :
+## la cité y centre son cadrage (lot 4).
+var stage_space: Control
 
 
 func mount() -> void:
@@ -206,6 +209,7 @@ func mount() -> void:
 
 	_build_resource_bar(shell)
 	context.map.mount_header(shell)
+	context.city.mount_bar(shell)
 
 	_status = Ui.label("Ville de démonstration" if context.demo_city else "", 12, Ui.MUTED if context.demo_city else Ui.ALERT, false, true)
 	_status.name = "EtatVallee"
@@ -221,6 +225,7 @@ func mount() -> void:
 	clear_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clear_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	shell.add_child(clear_space)
+	stage_space = clear_space
 
 	_build_activity(shell)
 	_build_advice(shell)
@@ -747,6 +752,7 @@ func fit_safe_area() -> void:
 	_paper_emblem.custom_minimum_size = Vector2.ONE * _points(28)
 	_paper_close.custom_minimum_size = Vector2.ONE * ceilf(_points(44))
 	_paper_close.add_theme_font_size_override("font_size", roundi(_points(18)))
+	context.city.fit_bar(_points(44), roundi(_points(14)))
 	_place_nav_background()
 	_place_reserve_panel()
 	queue_sheet_fit()
@@ -935,6 +941,30 @@ func handle_drawer_gesture(event: InputEvent) -> void:
 			sheet.snap()
 	else:
 		sheet.snap()
+
+
+## Partie de la scène dégagée du HUD (repère global) : sous le bandeau, au-dessus des cartes, du feuillet
+## à son cran et des onglets. Les crans du feuillet fixent sa hauteur dans la colonne : la zone suit le
+## cran visé, pas l’animation. Vide quand la coque est masquée.
+## Le bas se calcule depuis les onglets et les hauteurs voulues des éléments visibles, sans attendre la
+## mise en page de la colonne : une fiche fermée libère sa place dès l’image même. with_sheet faux :
+## la même zone sans le feuillet (cadrage du parvis, du plan et des quartiers).
+func stage_view_rect(with_sheet := true) -> Rect2:
+	if not is_instance_valid(stage_space) or not frame.is_visible_in_tree() or stage_space.size.x <= 0.0:
+		return Rect2()
+	var column := stage_space.get_parent() as BoxContainer
+	var gap := float(column.get_theme_constant("separation"))
+	var top := stage_space.global_position.y
+	var bottom := _nav_rail.global_position.y
+	var below := false
+	for child: Node in column.get_children():
+		if child == stage_space:
+			below = true
+			continue
+		var item := child as Control
+		if below and item != null and item != _nav_rail and item.visible and (with_sheet or item != sheet):
+			bottom -= item.get_combined_minimum_size().y + gap
+	return Rect2(stage_space.global_position.x, top, stage_space.size.x, maxf(0.0, bottom - gap - top))
 
 
 func update_stage() -> void:
@@ -1313,6 +1343,7 @@ func sync_navigation() -> void:
 	_sync_stock_buttons()
 	_sync_nav_cursor.call_deferred()
 	context.map.sync_header()
+	context.city.sync_bar()
 
 
 func _sync_stock_buttons() -> void:
