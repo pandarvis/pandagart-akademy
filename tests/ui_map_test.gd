@@ -127,16 +127,18 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	root.add_child(game)
 	await process_frame
 	_expect(Territory.tile(game.world, "1:0").get("city") == "0:0", "L’influence a fini de rattacher la case hors ligne")
-	_expect(game.absence["finished"].any(func(event: Dictionary) -> bool: return "Rattachement" in event["title"]),
-		"Le bilan d’absence annonce le rattachement")
-	var badge := game.find_child("NouvelleChronique", true, false) as TextureRect
-	_expect(badge != null and badge.visible and badge.texture == Ui.NOTIFICATION,
-		"La pastille annonce le bilan d’absence")
+	_expect(_find_label(game.chronicle.report_view, "Rattachement · Bois des Lanternes") != null,
+		"Le bilan de reprise annonce le rattachement")
+	_press(game.chronicle.report_view, "Fermer")
 	_press(game, "Chronique")
 	var recap := _find_label(game.shell.options, "Pendant votre absence")
 	_expect(recap != null and recap.get_parent().get_parent().get_theme_stylebox("panel") is StyleBoxTexture
-		and recap.get_theme_color("font_color") == Ui.INK and badge != null and not badge.visible,
-		"Lire la chronique révèle le bilan en parchemin et efface la pastille")
+		and recap.get_theme_color("font_color") == Ui.INK,
+		"Après fermeture, la Chronique conserve le bilan en parchemin")
+	_press(game.shell.options, "Voir le bilan")
+	_expect(_find_label(game.chronicle.report_view, "Rattachement · Bois des Lanternes") != null,
+		"La carte de la Chronique rouvre le même bilan")
+	_press(game.chronicle.report_view, "Fermer")
 	_press(game, "Territoires")
 	await _select_hex(game, "1:0", screenshot_dir)
 	_press(game, "Construire · Scierie")

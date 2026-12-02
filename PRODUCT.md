@@ -1,7 +1,17 @@
 # Pandagart Akademy
 
-Pandagart est un jeu de gestion fantasy en français, conçu pour des visites courtes sur iPhone et jouable sur ordinateur. La cité et ses rivales évoluent dans une partie ouverte. Le monde rattrape le temps écoulé au retour. On peut jouer en solo ou rejoindre à deux une vallée privée sur le réseau local, chacun avec sa cité.
+Pandagart est un jeu de gestion fantasy en français, conçu pour des visites courtes sur iPhone et jouable sur ordinateur. On développe une cité autour de son académie, on ouvre des parcelles, on répartit la main-d’œuvre et on exploite les gisements d’une carte hexagonale. Les bourgs ont leur population, leurs vivres et leur spécialité. Les six cités du jeu se développent, commercent et peuvent disputer des territoires.
 
-La première version permet de produire des ressources, améliorer les bâtiments directement sur la carte et décider quoi construire sur les terrains libres. Le joueur forme des mages, noue une allégeance et choisit entre le commerce et les expéditions PvE pour développer son influence. Les deux cités rivales progressent à leur propre rythme. Aucun combat ne vise automatiquement la cité du joueur dans cette version.
+Les recherches et la forge exploitent les essences rares. Les héros mènent les troupes en expédition et dans les campagnes de marches et de sièges. Les objectifs du jour et les quêtes accompagnent la progression vers le titre de **Grand Maître de l’Académie**. En solo, la partie est sauvegardée sur l’appareil et rattrape le temps écoulé au retour. Après plus de quinze minutes réelles, **Pendant votre absence** présente les changements et propose une action. Le dernier bilan reste dans la **Chronique**.
 
-Le prototype utilise Godot 4 et GDScript. L’expérience est conçue pour l’iPhone en portrait et présentée au même format sur Windows. La navigation, les coûts, le temps restant et le bilan du retour doivent rester lisibles au toucher.
+La vallée privée héberge deux cités alliées sur le réseau local. Chaque joueur gère sa cité sur la carte commune. Les alliées s’envoient des caravanes, se prêtent main-forte en campagne et peuvent contribuer au **Projet de la semaine** à des moments différents. Le serveur conserve la vallée et les clients reprennent leur connexion au lancement et au retour au premier plan.
+
+## Première partie actuelle
+
+Sur l’écran de titre, **Entrer à l’Académie** mène à **La première lanterne**. Iris Brindelune invite à nommer la cité, puis **Fonder ma cité** lance le guide et **Jouer sans le guide** ouvre le jeu libre. Le guide relie la futaie, la population, le rattachement, l’exploitation d’un gisement, la recherche et la préparation du premier combat. Il propose aussi un exercice de caravane en vallée. Les aides **?** et le **Grimoire** restent accessibles ensuite.
+
+## État de la V1
+
+Les epics **1 et 3 à 12** sont réalisés. **13 · Peaufinage V1** et **14 · Test grandeur nature** sont presque terminés. L’epic **2 · Jouer sur vos deux iPhones** attend l’essai sur le Mac mini et les deux iPhone. Les parcours historiques et l’état détaillé des epics figurent dans la [feuille de route](docs/roadmap/2026-11-30-pandagart.md).
+
+Le jeu utilise Godot 4 et GDScript. L’interface vise l’iPhone en portrait et reprend ce format sur Windows pour les essais.

@@ -24,7 +24,6 @@ var demo_city := false
 var world: World
 var store: Store
 var view := "cité"
-var absence: Dictionary = {}
 var resume_report := AbsenceTracker.new()
 # The scene owns callbacks so a screen cannot retain itself.
 var live_updates: Array[Callable] = []
@@ -42,7 +41,6 @@ var _initial_idle_sleep := 0
 var _render_loop_was_enabled := true
 var _built := false
 var _resource_open := ""
-var _recap_read := true
 var _save_ok := true
 var _feedback := ""
 var _latest_completion := ""
@@ -254,13 +252,10 @@ func _catch_up(elapsed := 0) -> void:
 	if elapsed > AbsenceTracker.Report.MIN_ABSENCE_SECONDS:
 		before = AbsenceTracker.snapshot(world, territory_map(), "1")
 	var report := _advance_world(_timestamp(), false)
-	report["finished"] = report["finished"].filter(func(event: Dictionary) -> bool: return event["category"] != BotChronicle.BOT_EVENT)
-	if report["seconds"] >= 30 or not report["finished"].is_empty() or not report["rivals"].is_empty():
-		absence = report
+	var finished: Array = report["finished"].filter(func(event: Dictionary) -> bool: return event["category"] != BotChronicle.BOT_EVENT)
 	var after := {} if before.is_empty() else AbsenceTracker.snapshot(world, territory_map(), "1",
 		[], {}, false, AbsenceTracker.objectives(self))
-	if resume_report.solo(world, before, after, elapsed, report["finished"]):
-		_recap_read = false
+	resume_report.solo(world, before, after, elapsed, finished)
 
 
 func _advance_world(timestamp: int, audible := true) -> Dictionary:
@@ -363,7 +358,6 @@ func _leave_valley() -> void:
 		_load_solo_clock()
 		Strategy.ensure(world)
 		Territory.prepare(world, world.now)
-		absence.clear()
 		_latest_completion = ""
 		_completion_until = 0
 		_catch_up(_wall_anchor - store._resume_at)
@@ -484,7 +478,6 @@ func _receive_valley(response: Dictionary) -> void:
 		valley_screen.opened = false
 		map.selected_cell = ""
 		world = target
-		absence.clear()
 		_update_valley_absence(routes, wars, response["report"])
 		_latest_completion = ""
 		_completion_until = 0
@@ -537,8 +530,6 @@ func navigate(next: String) -> void:
 	campaigns.clear_view()
 	view = next
 	caravan.opened = false
-	if view == "chronique":
-		_recap_read = true
 	city.inspecting = false
 	_resource_open = ""
 	_feedback = ""

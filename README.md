@@ -4,18 +4,25 @@ Jeu de gestion d’une cité magique. Le solo est enregistré sur l’appareil. 
 
 ## Jouer sur Windows
 
-Ouvrez `build/Pandagart.exe`. La fenêtre Windows reprend le format iPhone en portrait. Depuis un clone du dépôt, importez `project.godot` dans Godot 4.7.2 standard et appuyez sur **F5**. Pour créer l’exécutable, installez les modèles d’export de cette version puis lancez le préréglage **Windows**.
+Depuis un clone du dépôt, ouvrez `project.godot` dans Godot 4.7.2 standard, attendez la fin de l’import puis appuyez sur **F5**. Pour produire `build/Pandagart.exe`, installez les modèles d’export de cette version et lancez le préréglage **Windows**. La fenêtre reprend le format iPhone en portrait (390 × 844).
 
-1. Faites glisser la carte pour explorer la cité 3D. Zoomez avec deux doigts ou la molette. **Recentrer** ramène au cadrage initial.
-2. Touchez le bâtiment de l’académie, puis **Améliorer**. Ses niveaux lèvent la brume sur sept parcelles urbaines et quatre terrains de récolte. Touchez une parcelle dégagée pour choisir parmi les bâtiments de son quartier. Il y a quinze types au total.
-3. Dans l’académie, **Héros** permet de former puis choisir le chef de troupe. **Unités** permet de recruter des gardes, des arcanistes et des éclaireurs.
-4. Ouvrez **Marché** pour comparer Clairval et Cendrecime. Une vente au départ vous permet de gagner vos premiers écus. Les achats ou ventes arrivent par caravane au prix convenu.
-5. Dans **Expéditions**, choisissez un repaire et engagez un héros avec les unités formées à l’académie. Les armées frappent quand leur jauge d’initiative est pleine. Vous pouvez envoyer les unités en réserve pendant la bataille. Les survivants réintègrent l’armée, les blessés rejoignent la population et la victoire livre le butin.
-6. Touchez le bois ou les herbes pour voir leur production et rejoindre la futaie ou la serre. **Suivre** ramène à la prochaine activité. À la réouverture du solo, **Voir le bilan** présente ce qui s’est produit pendant l’absence.
-7. Ouvrez **Territoires** pour parcourir la carte hexagonale. **Vue d’ensemble** montre les régions éloignées. Les points dorés indiquent les cases accessibles depuis vos villes. En solo, touchez le Bois des Lanternes, choisissez **Rattacher à Pandagart**, puis construisez une scierie. Un fortin au Col des Veilleurs peut couvrir la scierie voisine.
-8. Rattachez les Prés du Gué et construisez une **Maison du prévôt** pour fonder un bourg. Sa fiche indique sa population, ses réserves et sa spécialité. Envoyez des vivres quand les réserves baissent ou développez une ferme pour le bourg. Avec la spécialité **Recherche**, les habitants accélèrent la cartographie runique que vous financez à l’académie.
+### Première partie
 
-En solo, les productions, les chantiers, les formations, les voyages et les batailles rattrapent le temps écoulé à la réouverture. Les coûts et durées actuels servent aux essais. Le plan et les premiers chiffres de progression figurent dans la [feuille de route](docs/roadmap/2026-11-30-pandagart.md).
+1. Sur l’écran de titre, choisissez **Entrer à l’Académie**.
+2. À l’accueil **La première lanterne**, Iris Brindelune vous invite à nommer votre cité. Choisissez **Fonder ma cité** pour suivre ses étapes ou **Jouer sans le guide** pour explorer librement.
+3. Iris commence par la futaie et l’affectation d’un habitant dans **Population**. Elle vous accompagne ensuite vers un rattachement, un gisement, une recherche, le recrutement d’un garde, la formation de Maëlys et un premier combat aux Lanternes. Un exercice de caravane devient accessible en vallée à deux. Les boutons **?** ouvrent l’aide contextuelle et le **Grimoire** rassemble les règles, les héros, les unités et les ressources.
+
+Faites glisser la Cité pour explorer la carte 3D et zoomez avec deux doigts ou la molette. **Recentrer** ramène au cadrage initial. Touchez un bâtiment pour voir son rôle et son amélioration. Les niveaux de l’académie lèvent la brume sur de nouvelles parcelles. Les compteurs de ressources ouvrent le détail des réserves et de leur production.
+
+En solo, les productions, les chantiers, les formations, les voyages et les batailles rattrapent le temps écoulé au retour. Après plus de 15 minutes réelles, **Pendant votre absence** s’ouvre automatiquement. Retrouvez ensuite ce bilan dans la **Chronique**. Les événements d’une absence courte rejoignent la Chronique comme les autres événements.
+
+### Vocabulaire
+
+- Un **bourg** est une petite ville fondée en construisant une **Maison du prévôt** sur un terrain rattaché. Il a sa population, ses réserves de vivres et une spécialité.
+- Un **gisement** est la ressource d’un terrain. Dans **Territoires**, rattachez la case puis affectez un habitant pour l’exploiter.
+- Une **essence** est une ressource magique rare dont certaines recherches et recettes de forge ont besoin.
+- Une **caravane** transporte des marchandises achetées ou vendues au **Marché**, ou des ressources envoyées à une cité alliée. Une livraison vers un bourg allié transporte des vivres.
+- La **vallée** est la carte hexagonale de **Territoires**. En solo, elle réunit votre cité et les cités du jeu. En vallée à deux, le serveur partage la carte et les échanges entre deux cités alliées.
 
 ## Héberger deux cités sur le Mac mini
 
@@ -29,6 +36,8 @@ export PANDAGART_CITE_2='remplacer-par-votre-second-code'
 
 Quand le terminal indique « vallée prête », laissez-le ouvert. Sur chaque appareil connecté au même réseau domestique, ouvrez **Territoires → Jouer à deux**, choisissez **Cité 1 · Pandagart** ou **Cité 2 · Lunargent** et renseignez l’adresse IP locale du Mac et le code associé. Le serveur écoute sur le port UDP 24422. Les sauvegardes du serveur se trouvent dans le sous-dossier `vallee` des données utilisateur Godot du Mac mini.
 
+Pour lancer la vallée automatiquement à l’ouverture de session et consulter ses journaux, suivez le [guide du serveur sur le Mac mini](docs/serveur-mac.md).
+
 Les deux joueurs parcourent la même carte hexagonale dans **Territoires**. Les terres de Pandagart sont dorées, celles de Lunargent sont vert jade et les cités du jeu sont mauves. Chaque joueur peut consulter les terres de son alliée et gérer ses propres cases et bourgs depuis leurs fiches. **Votre vallée** affiche les marches ennemies et les sièges chez l’alliée, avec un accès à la campagne. **Voir l’activité de la vallée** donne accès aux recherches, fondations de bourgs et livraisons récentes de l’alliée. Ouvrez **Envoyer une caravane** depuis cette fiche ou depuis un bourg allié pour livrer jusqu’à 100 unités à la capitale ou des vivres à un bourg. **Caravanes en route** indique les trajets envoyés et entrants.
 
 Le **Projet de la semaine** est facultatif. Chaque cité peut contribuer à son heure en livrant au moins 20 vivres à un bourg allié ou en menant une expédition commune à la victoire. La semaine commence le lundi à 0 h UTC selon l’horloge du serveur. Deux contributions valent une mention dans chacune des chroniques.
@@ -39,9 +48,9 @@ Clairval et le Val-du-Cerf rejoignent le Cercle de l’Aube, entre lumière et b
 
 Les prix et le réapprovisionnement d’un comptoir suivent les gisements que le royaume exploite sur la carte. La conquête de sa capitale ferme le comptoir et le retire des destinations du marché. Les caravanes déjà parties honorent leur contrat une seule fois à l’échéance, au prix convenu au départ.
 
-Le serveur écrit `carte-vallee.json` au format `SAVE_VERSION` (actuellement v5) et lit aussi les versions 1 à 4. Une écriture atomique enregistre la carte (`map`), les deux cités (`worlds`), les caravanes (`exchange`) et les reçus d’ordres (`requests`). Les clients et le serveur utilisent le même `PROTOCOL` (actuellement 7). Les deux constantes sont définies dans [valley_session.gd](scripts/valley_session.gd).
+Le serveur écrit `carte-vallee.json` au format `SAVE_VERSION = 5` et lit aussi les versions 1 à 4. Une écriture atomique enregistre la carte (`map`), les deux cités (`worlds`), les caravanes (`exchange`) et les reçus d’ordres (`requests`). Les clients et le serveur utilisent `PROTOCOL = 7`. Les deux constantes de la vallée sont définies dans [valley_session.gd](scripts/valley_session.gd). La sauvegarde solo utilise `SAVE_VERSION = 1`, défini dans [world_store.gd](scripts/world_store.gd).
 
-L’ordre réseau `send_order("caravane", [destination, cargo, request_id])` débite la capitale du siège authentifié dès le départ. `destination` est l’identifiant hexagonal `q:r` de la capitale ou d’un bourg de l’alliée. `cargo` associe des clés de `world.resources` à des quantités de type `int` strictement positives, avec un plafond de 100 unités au total. Un bourg accepte uniquement `vivres`. Le trajet dure 68 secondes plus 9 secondes par case de distance hexagonale entre la capitale de départ et la destination. Le serveur livre aussi quand le destinataire est hors ligne et inscrit l’arrivée dans les deux chroniques.
+L’ordre réseau `send_order("caravane", [destination, cargo, request_id])` débite la capitale du siège authentifié dès le départ. `destination` est l’identifiant hexagonal `q:r` de la capitale ou d’un bourg de l’alliée. `cargo` associe des clés de `world.resources` à des quantités de type `int` strictement positives, avec un plafond de 100 unités au total. Un bourg accepte uniquement `vivres`. Le trajet dure 68 secondes plus 9 secondes par case de distance hexagonale entre la capitale de départ et la destination. Le serveur vérifie la place disponible à l’arrivée et renvoie le surplus. Il livre aussi quand le destinataire est hors ligne et inscrit le détail dans les deux chroniques.
 
 ### Ordres de guerre
 
@@ -95,29 +104,24 @@ Le préréglage **iOS** prépare le projet Xcode. Le [guide d’installation sur
 
 ## Vérifier
 
+Depuis le dossier du projet, lancez d’abord l’import, puis les 34 suites dans l’ordre de `mayhem.toml`. Remplacez `godot` par le chemin vers l’exécutable local si nécessaire.
+
 ```text
-godot --headless --path . --editor --import
+godot --headless --path . --import
 godot --headless --path . --script res://tests/world_test.gd
 godot --headless --path . --script res://tests/city_progress_test.gd
 godot --headless --path . --script res://tests/territory_test.gd
 godot --headless --path . --script res://tests/strategy_test.gd
 godot --headless --path . --script res://tests/combat_test.gd
 godot --headless --path . --script res://tests/game_test.gd
-godot --headless --path . --script res://tests/ui_city_test.gd
-godot --headless --path . --script res://tests/next_step_test.gd
-godot --headless --path . --script res://tests/ui_population_test.gd
-godot --headless --path . --script res://tests/ui_map_test.gd
-godot --headless --path . --script res://tests/ui_valley_test.gd
-godot --headless --path . --script res://tests/ui_heroes_test.gd
-godot --headless --path . --script res://tests/ui_research_test.gd
-godot --headless --path . --script res://tests/ui_army_test.gd
 godot --headless --path . --script res://tests/valley_session_test.gd
-godot --headless --path . --script res://tests/army_test.gd
 godot --headless --path . --script res://tests/battle_test.gd
 godot --headless --path . --script res://tests/tech_test.gd
 godot --headless --path . --script res://tests/population_test.gd
 godot --headless --path . --script res://tests/research_test.gd
-godot --headless --path . --script res://tools/economy_audit.gd
+godot --headless --path . --script res://tests/forge_test.gd
+godot --headless --path . --script res://tests/reconnect_test.gd
+godot --headless --path . --script res://tests/army_test.gd
 godot --headless --path . --script res://tests/deposit_test.gd
 godot --headless --path . --script res://tests/exchange_test.gd
 godot --headless --path . --script res://tests/bourg_test.gd
@@ -126,23 +130,29 @@ godot --headless --path . --script res://tests/bot_test.gd
 godot --headless --path . --script res://tests/war_map_test.gd
 godot --headless --path . --script res://tests/balance_test.gd
 godot --headless --path . --script res://tests/goals_test.gd
-godot --headless --path . --script res://tests/forge_test.gd
-godot --headless --path . --script res://tests/reconnect_test.gd
 godot --headless --path . --script res://tests/tutorial_test.gd
+godot --headless --path . --script res://tests/next_step_test.gd
+godot --headless --path . --script res://tests/ui_army_test.gd
+godot --headless --path . --script res://tests/ui_city_test.gd
+godot --headless --path . --script res://tests/ui_heroes_test.gd
+godot --headless --path . --script res://tests/ui_map_test.gd
+godot --headless --path . --script res://tests/ui_population_test.gd
+godot --headless --path . --script res://tests/ui_research_test.gd
+godot --headless --path . --script res://tests/ui_valley_test.gd
 godot --headless --path . --script res://tests/audio_test.gd
 godot --headless --path . --script res://tests/absence_report_test.gd
 godot --headless --path . --script res://tests/playtest_test.gd
 ```
 
-Les suites `game` et `ui_*` acceptent un dossier de captures après `--` en mode graphique. Lancez chaque suite avec la même résolution et le même dossier de sortie pour réunir les vues portrait.
+Les suites `game` et `ui_*` acceptent un dossier de captures après `--` en mode graphique. La suite `ui_city` capture notamment la Cité après une absence courte, au retour après 20 minutes et après fermeture du bilan.
 
-### Test grandeur nature
+```text
+godot --path . --resolution 390x844 --script res://tests/ui_city_test.gd -- res://build/captures
+```
 
-Dans Godot local, ajoutez `-- --time-scale=1000` au lancement du jeu solo.
-Pour le serveur de test, utilisez `--headless -- --serve --time-scale=1000`.
-La variable `PANDAGART_TIME_SCALE` offre le même réglage. Utilisez des sauvegardes
-de test, par exemple un dossier distinct via `PANDAGART_VALLEY_DIR` sur le serveur.
-La vitesse par défaut est ×1. Les exports release et iOS ignorent ce réglage.
+## Test grandeur nature
+
+Dans Godot local, ajoutez `-- --time-scale=1000` au lancement du solo ou utilisez `--headless -- --serve --time-scale=1000` pour le serveur. La variable `PANDAGART_TIME_SCALE` offre le même réglage. Utilisez des sauvegardes de test. Sur le serveur, `PANDAGART_VALLEY_DIR` permet de choisir un dossier dédié. La vitesse par défaut est ×1 et les exports release et iOS ignorent ce réglage.
 
 ```text
 godot --headless --path . --script res://tools/playtest/run_all.gd -- --days=60 --time-scale=1000
@@ -161,11 +171,11 @@ La vallée traite ensuite leurs envois comme les autres caravanes. Le profil
 rattachements ordinaires à huit parcelles par implantation et continuent de
 chercher les gisements manquants et les terrains pour les bourgs.
 
-```text
-godot --path . --resolution 390x844 --script res://tests/ui_city_test.gd -- build/captures
-```
+## Documentation
 
-Le découpage des écrans et le chemin des ordres sont décrits dans la [structure de l’interface](docs/architecture-interface.md).
+- Progression et mesures · [Feuille de route](docs/roadmap/2026-11-30-pandagart.md), [Équilibrage](docs/equilibrage.md), [Audit du joueur parfait](docs/audit-joueur-parfait.md), [Résultats du test grandeur nature](docs/playtest/resultats.md)
+- Interface et rendu · [Structure de l’interface](docs/architecture-interface.md), [Direction artistique](docs/direction-artistique.md), [Performance](docs/performance.md), [Audio](docs/audio.md)
+- Déploiement · [Serveur sur le Mac mini](docs/serveur-mac.md), [Installation et essais iOS](docs/ios.md)
 
 Les licences des polices sont dans `assets/`. La licence de Godot et celle de ses composants accompagnent l’exécutable dans `build/`.
 

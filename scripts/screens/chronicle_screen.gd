@@ -14,7 +14,6 @@ func mount_report() -> void:
 	context.add_child(report_view)
 	report_view.refresh_invitations = _refresh_report_invitations
 	report_view.action_requested.connect(_follow_report_action)
-	report_view.dismissed.connect(_mark_report_read)
 
 
 func present_pending_report() -> void:
@@ -38,11 +37,11 @@ func refresh() -> void:
 	if context.goals.refresh():
 		return
 	context.shell.heading("Chronique", "%s · %s" % [context.capital_name(), game_world.city_stage()])
-	context.goals.add_chronicle_links(context.shell.options)
 	var latest: Dictionary = context.resume_report.last_report
 	if not latest.is_empty():
 		_add_report_card(latest)
 		context.shell.options.add_child(Ui.rule())
+	context.goals.add_chronicle_links(context.shell.options)
 	context.shell.options.add_child(Ui.label("Événements récents", 23, Ui.TEXT, true))
 	var events := game_world.chronicle
 	if not valley_renames.is_empty():
@@ -68,22 +67,17 @@ func refresh() -> void:
 
 
 func _add_report_card(report: Dictionary) -> void:
-	var recap := Ui.panel(Ui.box(Color("#213934"), Color("#577a65"), 12, 12, 10))
+	var recap := Ui.panel(Ui.parchment(24, 15))
 	context.shell.options.add_child(recap)
 	var receipt := Ui.stack(6)
 	recap.add_child(receipt)
-	receipt.add_child(Ui.label("Pendant votre absence", 25, Ui.TEXT, true, true))
-	receipt.add_child(Ui.label("%s d’absence" % Format.duration(report["seconds"]), 14, Ui.MUTED))
+	receipt.add_child(Ui.label("Pendant votre absence", 25, Ui.INK, true, true))
+	receipt.add_child(Ui.label("%s d’absence" % Format.duration(report["seconds"]), 14, Ui.INK))
 	var sections: Array = report["sections"]
 	if not sections.is_empty():
 		var first: Dictionary = sections[0]["rows"][0]
-		receipt.add_child(Ui.label(first["title"], 16, Ui.ALERT if sections[0]["id"] == "menaces" else Ui.TEXT, false, true))
+		receipt.add_child(Ui.label(first["title"], 16, Ui.INK, false, true))
 	action_button(receipt, "Voir le bilan", open_last_report)
-
-
-func _mark_report_read() -> void:
-	context._recap_read = true
-	context.shell.refresh_live()
 
 
 func _follow_report_action(action: Dictionary) -> void:

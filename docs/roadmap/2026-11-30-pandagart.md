@@ -6,7 +6,30 @@ Pandagart est un jeu de gestion sur iPhone, en solo ou dans une vallée privée 
 
 La tranche jouable suit un aller-retour complet. Améliorer l’académie, retrouver une parcelle dégagée, y poser un bâtiment, recruter ou commercer, puis prendre une décision tactique au cours d’une rencontre. La sauvegarde locale doit pouvoir reprendre à chaque étape.
 
-Les chiffres de cette version servent aux essais. La validation du rythme commence une fois ces systèmes reliés et testables, avec une partie neuve et plusieurs retours après fermeture.
+## État des epics au 2 décembre 2026
+
+| Epic | État | Périmètre |
+| --- | --- | --- |
+| 1 · Carte hexagonale partagée | Fait | Carte serveur, affichage à deux et migration des anciennes sauvegardes. |
+| 2 · Jouer sur vos deux iPhones | Essai sur appareils attendu | Export iOS, installation du serveur et reconnexion préparés. Valider sur le Mac mini et les deux iPhone la connexion, la reprise après coupure et la persistance après redémarrage. |
+| 3 · Population et main-d’œuvre | Fait | Population, logements, vivres et affectation aux postes de travail. |
+| 4 · Gisements | Fait | Ressources des cases, essences et travailleurs envoyés sur les terrains. |
+| 5 · Bourgs | Fait | Fondation, renommage, spécialités, rapport de zone et ravitaillement. |
+| 6 · Caravanes entre alliées | Fait | Envoi de ressources, suivi, livraison et ravitaillement des bourgs. |
+| 7 · Unités et héros | Fait | Recrutement, formation, statistiques, portraits et galerie. |
+| 8 · Batailles | Fait | Initiative, frappes, renforts, pertes, blessés et bilan de combat. |
+| 9 · Guerres et sièges | Fait | Marches sur la carte commune, sièges et expéditions alliées. |
+| 10 · Cités bots | Fait | Trois factions, expansion, spécialités, comptoirs et menaces. |
+| 11 · Recherche, forge et équipement | Fait | Arbre de recherches, bonus, artefacts et armurerie. |
+| 12 · Équilibrage | Fait | Progression de la capitale sur plus d’un mois et mesures par profil. [Équilibrage](../equilibrage.md) · [Audit du joueur parfait](../audit-joueur-parfait.md) |
+| 13 · Peaufinage V1 | Presque terminé | Tutoriel d’Iris, direction artistique, audio, gestes tactiles, objectifs et bilan d’absence intégrés. La passe de finition couvre la cohérence des écrans et de la documentation. |
+| 14 · Test grandeur nature | Presque terminé | Horloge ×1000, robots et passages de 35 puis 60 jours disponibles. Le passage de 60 jours documente les attentes et la progression des profils. [Résultats](../playtest/resultats.md) |
+
+L’essai de l’epic 2 doit vérifier deux sauvegardes distinctes, le retour au premier plan et la reconnexion après une coupure Wi‑Fi ou un redémarrage du Mac mini. Le parcours à deux a déjà été essayé sous Windows avec deux clients et un serveur. [Serveur Mac](../serveur-mac.md) · [Installation et essais iOS](../ios.md)
+
+## Tutoriel actuel · La première lanterne
+
+Le joueur touche **Entrer à l’Académie**, nomme sa cité avec Iris Brindelune et choisit **Fonder ma cité** ou **Jouer sans le guide**. Le parcours guidé commence à la futaie, passe par **Population**, le rattachement et l’exploitation d’un gisement, puis par la recherche, la formation et le combat aux Lanternes. En vallée à deux, un dernier exercice présente l’envoi d’une caravane à l’alliée. Les aides **?** et le **Grimoire** prolongent le guide. [Première partie](../../README.md#première-partie)
 
 ## Ressources validées
 
@@ -14,7 +37,11 @@ Le catalogue comprend six ressources courantes. Le bois sert aux constructions e
 
 Le fer sert aux outils et aux équipements. Les essences rares viennent de gisements singuliers ou de découvertes de terrain et ouvrent des recettes ou des enchantements précis. Leur registre présente chaque essence découverte, son usage, son lieu d’origine et la cité qui en contrôle la source. Un gisement peut être exploité depuis un territoire ou approvisionner d’autres cités par le commerce.
 
-## Point de départ mesuré
+## Mesures et jalons historiques
+
+Les sections qui suivent conservent les hypothèses, mesures et critères d’acceptation du prototype. Leur numérotation suit celle des jalons d’origine. Pour l’avancement des epics et la première partie jouable, se reporter aux sections d’état et de tutoriel ci-dessus.
+
+### Point de départ mesuré
 
 Le moteur démarre avec 105 bois, 72 herbes et 8 cristaux. La production initiale est de 78 bois, 58 herbes et 12 cristaux par heure. La pierre vient de la carrière ou du commerce. Les écus viennent des ventes et du marché une fois construit. Les niveaux 1 à 5 de l’académie donnent accès à 1, 4, 7, 9 puis 11 parcelles.
 
@@ -24,17 +51,17 @@ Le moteur démarre avec 105 bois, 72 herbes et 8 cristaux. La production initial
 | Commerce, avec une vente de bois et un achat de pierre | 5 | 7 | 14 | 15 | env. 8 h 43 |
 | Académie et première victoire PvE | 4 | 6 | 14 | 15 | env. 8 h 43 |
 
-Les trois parcours atteignent l’académie niveau 2 à 2 min et rencontrent d’abord un manque de bois. La première vente à Clairval arrive à 28 s. Maëlys termine sa formation à 30 s, puis les ordres du combat sont simulés sans temps de réflexion. La séquence de chantiers est identique après les premières actions. Ces temps évaluent les valeurs actuelles du moteur sous une politique donnée. Une partie jouée comporte des choix différents.
+Les trois parcours atteignaient l’académie niveau 2 à 2 min et rencontraient d’abord un manque de bois. La première vente à Clairval arrivait à 28 s. Maëlys terminait sa formation à 30 s, puis les ordres du combat étaient simulés sans temps de réflexion. La séquence de chantiers était identique après les premières actions. Ces temps correspondent aux valeurs du prototype et à la stratégie suivie lors de la mesure.
 
-La mesure à 7 jours donne environ 20 700 bois en réserve dans les trois branches une fois ces chantiers épuisés. Au prochain passage d’équilibrage, comparer les dépenses régulières, le rythme de production et le rôle du bois dans les nouveaux quartiers. Les résultats se reproduisent avec `godot --headless --path . --script res://tools/economy_audit.gd`.
+À 7 jours, la mesure donnait environ 20 700 bois en réserve dans les trois branches, une fois ces chantiers épuisés. L’audit d’origine utilisait `tools/economy_audit.gd`. Les mesures de la progression longue figurent dans l’[audit du joueur parfait](../audit-joueur-parfait.md) et les [résultats du test grandeur nature](../playtest/resultats.md).
 
-## Méthode
+### Méthode d’origine
 
 On avance en solo, une feature jouable à la fois. Chaque epic décrit un parcours joueur, un critère d’acceptation et une preuve attendue. Cette structure reprend les jalons et les scénarios d’acceptation de Mayhem. Les références de jeux renseignent les décisions de conception. Le contenu et l’interface de Pandagart restent originaux.
 
 **Reprise du multijoueur autour de 80 % de maturité du gameplay.** Le seuil se juge sur un parcours solo complet et testé. On construit et récolte, on développe l’académie, on recherche, on commerce et on part en expédition. Les actions principales, les règles de progression et les données à sauvegarder sont alors assez stables pour revoir les contrats client-serveur. Les coûts, durées et contenus peuvent encore évoluer. Le prototype réseau sert de base à cette reprise.
 
-### 1 · Carte, brume et persistance
+### Jalon 1 · Carte, brume et persistance
 
 - **Parcours** — ouvrir la cité en portrait, glisser vers ses abords, toucher un bâtiment et retrouver son nom dans le panneau contextuel. Un terrain à la lisière indique le niveau d’académie requis. L’amélioration de l’académie fait reculer la brume aux endroits concernés.
 - **Moteur** — le modèle décide quels terrains sont accessibles. Le rendu lit cet état en continu, y compris après un chargement. Le coût, la construction et le déverrouillage sont édités et enregistrés dans la même partie.
@@ -50,7 +77,7 @@ Une case rattachée relève d’une ville. Le joueur choisit entre une exploitat
 
 Le premier parcours est jouable en solo sur la carte de 5 419 cases. Le Bois des Lanternes peut être rattaché à la capitale et exploité par une scierie. Le Col des Veilleurs peut accueillir le fortin qui la couvre. Sur deux zones signalées, les raids peuvent endommager puis détruire une exploitation exposée. Une réparation ou un fortin change l’issue de la seconde attaque. Un ancien avant-poste solo est repris comme case contrôlée.
 
-### 2 · Cité et 15 bâtiments
+### Jalon 2 · Cité et 15 bâtiments
 
 - **Parcours** — démarrer avec les lieux essentiels et développer progressivement les terres. Un terrain et la spécialité du bâtiment sont des choix concrets. Le joueur voit le coût, le délai et l’effet de sa prochaine amélioration.
 - **Catalogue** — académie, futaie, serre lunaire, atelier d’alchimie, jardin des simples, étude des astres, mur, scierie, carrière, infirmerie, caserne, écurie, marché, bibliothèque et grenier. Chaque type a un rôle lisible dans la production, la logistique, la formation ou la défense.
@@ -102,14 +129,14 @@ Un bourg agricole peut ravitailler par caravane un bourg forestier ou savant. Le
 
 Le premier bourg est jouable aux Prés du Gué ou sur un autre terrain adapté. Il peut étendre sa frontière et se spécialiser en vivres, en bois ou en recherche. Le prototype mesure les vivres par ville, permet un ravitaillement depuis la capitale et fait évoluer la population au fil du temps. Les bourgs savants accélèrent la Cartographie runique, première étude financée accessible dans l’académie. Le réglage des durées et la prise d’un territoire par une autre faction appartiennent aux jalons suivants.
 
-### 3 · Académie, cinq héros et unités
+### Jalon 3 · Académie, cinq héros et unités
 
 - **Parcours** — ouvrir l’académie, comprendre ce que fait chaque héros, engager une formation, choisir qui emmener, puis compléter la troupe. Il existe cinq héros de même statut, associés à une capacité distincte. Les gardes, arcanistes et éclaireurs apportent chacun une contribution différente.
 - **Acceptation** — un héros en formation devient disponible pendant l’absence. Chaque choix militaire a un effet vérifiable en combat. Les recrues et le héros sélectionné reviennent avec la sauvegarde.
 - **Preuve** — test de recrutement et de persistance, puis un combat avec chaque capacité.
 - **Suite** — définir une progression pour les héros et comparer la valeur de chaque capacité selon le type d’ennemi.
 
-### 4 · Commerce entre cités
+### Jalon 4 · Commerce entre cités
 
 - **Parcours** — ouvrir le marché, choisir Clairval ou Cendrecime, comparer le prix d’achat, le prix de vente, les quantités disponibles et le temps de livraison. Acheter ou vendre un lot, suivre la caravane et retrouver sa livraison dans la chronique.
 - **Moteur** — les deux cités ont des stocks et des spécialités. Une commande réserve sa quantité et fixe son prix. L’offre revient progressivement avec l’activité des voisins. Le marché augmente la capacité et l’écurie agit sur le transport.
@@ -117,20 +144,20 @@ Le premier bourg est jouable aux Prés du Gué ou sur un autre terrain adapté. 
 - **Preuve** — tests du devis, de la réservation, du manque de stock et du rattrapage, plus une transaction complète depuis l’interface.
 - **Suite** — ajouter les contrats de fourniture et des événements publics qui déplacent l’offre et la demande. Mesurer les cycles d’achat-revente avant de régler les taxes.
 
-### 5 · Combat PvE tactique
+### Jalon 5 · Combat PvE tactique
 
 - **Parcours** — choisir une rencontre et un héros. L’ennemi annonce son intention. Le joueur arbitre entre assaut, garde, feinte et rituel à chaque tour. La composition change les options efficaces. Une rencontre peut être perdue, et une victoire paie son butin une fois.
 - **Acceptation** — face à une charge, une garde ou une interruption améliore réellement le résultat. Face à une défense, la feinte crée une ouverture. Une partie fermée au milieu d’un tour reprend à la même décision.
 - **Preuve** — tests de résultats opposés selon les ordres, des cinq rituels, de la reprise et du crédit du butin. Essai de lisibilité en portrait.
 - **Suite** — jouer les rencontres avec trois styles d’ouverture, puis tester le ciblage par rangée et les effets persistants. La défense de la cité et les sièges constituent un jalon ultérieur à part entière.
 
-### 6 · Recherches et connaissances
+### Jalon 6 · Recherches et connaissances
 
 - **Recherche financée** — payer un coût et choisir un projet à l’académie. Exemple à tester : la cartographie runique améliore les livraisons. L’académie fait avancer le projet au fil du temps. Un savant affecté au projet et les bourgs spécialisés en recherche l’accélèrent, y compris pendant l’absence. La partie sauvegarde le projet et le travail accompli. La durée restante dépend des contributions en cours.
 - **Connaissances de terrain** — un carnet de flore progresse par observations distinctes, par exemple cultiver une première plante lunaire, combiner deux ingrédients et identifier une espèce lors d’une exploration. Un carnet de faune récompense le pistage, l’observation et les rencontres résolues de plusieurs façons. Chaque découverte utile en jeu ouvre une entrée et contribue à un palier. Un exemple de récompense est un nouveau soin utilisable par les mages.
 - **Acceptation** — à temps de jeu comparable, un joueur qui commerce et un joueur qui explore développent des compétences différentes. Un savant change le temps d’une recherche payée. Rouvrir une scène ou rejouer une découverte connue ne recrédite pas l’expérience.
 
-### 7 · Équilibrage du temps et des ressources
+### Jalon 7 · Équilibrage du temps et des ressources
 
 - **Cap de durée** — amener l’ensemble des bâtiments de la capitale au niveau 5 doit prendre plus d’un mois. La première simulation vise un bâtiment au niveau 5 vers la cinquième à la septième semaine, puis la capitale au maximum vers le troisième ou le quatrième mois, avec environ une visite par jour. Les premières améliorations restent accessibles dès la première journée.
 - **Coût des grands chantiers** — mesurer le prix des rangs 4 et 5 en jours de surplus net, après la consommation de vivres et les dépenses courantes. Diversifier les dépenses selon le bâtiment. Le château mobilise surtout la pierre et les cristaux. Les essences rares financent des rituels, des recettes et des enchantements spécialisés. L’exploitation d’un territoire, une meilleure production et les caravanes offrent des moyens de réunir les ressources.
@@ -142,7 +169,7 @@ Le premier bourg est jouable aux Prés du Gué ou sur un autre terrain adapté. 
 - **Acceptation** — les trois parcours passent le premier palier sans impasse. Si une seule ressource bloque systématiquement, corriger d’abord sa source ou le coût concerné. Ajuster le rythme en groupant les changements par hypothèse et mesurer de nouveau.
 - **Preuve** — feuille d’équilibrage avec sources et utilisations par ressource, journal des réglages, parties courtes observées puis replay de progression.
 
-### 8 · Qualité iPhone en solo et contenu de durée
+### Jalon 8 · Qualité iPhone en solo et contenu de durée
 
 - **iPhone** — vérifier les zones sûres, le déplacement à un et deux doigts et la taille des cibles. Mesurer temps de démarrage, images par seconde, chauffe et reprise après mise en arrière-plan sur le téléphone cible.
 - **Interface** — vérifier une lecture rapide des ressources, des activités et des échecs. Faire jouer une personne qui découvre le projet et observer où elle hésite.
@@ -157,7 +184,7 @@ Le premier bourg est jouable aux Prés du Gué ou sur un autre terrain adapté. 
 
 Le travail sur l’IA vient après la première boucle de développement territorial en solo. Les bots pourront alors choisir une spécialité, agrandir leur territoire et proposer des échanges selon leurs surplus et leurs pénuries. Le premier critère est qu’un royaume humain demande une ressource dont il manque et propose un bien qu’il produit réellement.
 
-### 9 · Deux cités alliées
+### Jalon 9 · Deux cités alliées
 
 - **Reprise du réseau** — reprendre les commandes, les résultats et les états synchronisés à partir des mécaniques validées en solo. Vérifier la reprise des sauvegardes du prototype lors de l’évolution du contrat.
 

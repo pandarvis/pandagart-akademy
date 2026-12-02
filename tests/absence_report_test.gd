@@ -5,12 +5,14 @@ const RETURN := START + 8 * 3600
 const Report = preload("res://scripts/absence_report.gd")
 const Tracker = preload("res://scripts/absence_tracker.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const World = preload("res://scripts/world.gd")
 
 var failures := 0
 
 
 func _initialize() -> void:
 	_check_duration()
+	_check_solo_report()
 	_check_completed_projects_and_shortage()
 	_check_defeat()
 	_check_ally()
@@ -31,6 +33,25 @@ func _check_duration() -> void:
 	var capped := Report.build(before, after, 48 * 3600)
 	_expect(capped.get("seconds") == 48 * 3600 and capped.get("simulated_seconds") == 8 * 3600,
 		"La durée réelle reste distincte du temps rattrapé")
+
+
+func _check_solo_report() -> void:
+	var world := World.new(START)
+	var tracker := Tracker.new()
+	var before := {"now": START}
+	var after := {"now": RETURN}
+	var finished := [_event("cité", "Amélioration · Futaie", "", START + 60)]
+	tracker.solo(world, before, after, 900, finished)
+	_expect(not tracker.pending and tracker.last_report.is_empty() and not world.strategy_data.has(Tracker.SAVE_KEY),
+		"Même avec un chantier terminé, quinze minutes ne créent pas de bilan")
+	tracker.solo(world, before, after, 901, finished)
+	var latest := tracker.last_report
+	_expect(tracker.pending and latest.get("seconds") == 901 and _rows(latest, "chantiers").size() == 1,
+		"Une seconde de plus suffit pour créer le bilan avec le chantier terminé")
+	tracker = Tracker.new()
+	tracker.solo(world, before, after, 120, finished)
+	_expect(not tracker.pending and tracker.last_report == latest,
+		"Une relance courte conserve le dernier bilan solo sans l’annoncer de nouveau")
 
 
 func _check_completed_projects_and_shortage() -> void:
