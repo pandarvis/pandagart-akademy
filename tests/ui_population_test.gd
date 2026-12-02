@@ -12,9 +12,76 @@ const HexAtlas = preload("res://scripts/hex_atlas.gd")
 
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
+	for phone in [Vector2i(430, 932), Vector2i(390, 844)]:
+		await _verify_opening(_test_folder.path_join("fondation-%s" % phone.x), screenshot_dir, phone)
 	await _verify_population(_test_folder.path_join("population"), screenshot_dir)
 	await _verify_deposits(_test_folder.path_join("gisements"), screenshot_dir)
-	_finish("ui_population", ["population", "gisements"])
+	_finish("ui_population", ["fondation-430", "fondation-390", "population", "gisements"])
+
+
+func _verify_opening(folder: String, screenshot_dir: String, phone: Vector2i) -> void:
+	var previous_size := root.size
+	root.size = phone
+	var game := Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	_press(game, "Jouer sans le guide")
+	_press(game, "Population")
+	var empty := _find_label(game.shell.options, "Aucun poste de production ouvert")
+	_expect(empty != null
+		and game.shell.options.find_children("Ajouter_*", "Button", true, false).is_empty(),
+		"L’Académie seule n’ouvre aucun poste à %s pt" % phone.x)
+	if empty != null:
+		var body_points := empty.get_theme_font_size("font_size") * root.get_final_transform().get_scale().x
+		_expect(body_points >= 15.0 and body_points < 16.0, "Le corps mesure 15 pt à %s pt" % phone.x)
+	await _capture(screenshot_dir, "population-fondation-%sx%s" % [phone.x, phone.y])
+	var terrain := _find_button(game, "Voir la parcelle libre")
+	_expect(terrain != null, "Population propose le choix d’un terrain")
+	if terrain != null:
+		terrain.pressed.emit()
+		_expect(game.view == "cité" and game.city.selected_site == "futaie" and game.city.inspecting,
+			"Le raccourci ouvre la parcelle prête à accueillir la Futaie")
+		_press_worker(game.shell.options, "Batiment_futaie")
+		_press(game.shell.footer, "Construire la Futaie")
+		var job: Dictionary = game.world.jobs.get("construction", {})
+		_expect(not job.is_empty(), "La commande lance le chantier")
+		if not job.is_empty():
+			_press(game, "Population")
+			_expect(_find_button(game, "Voir le chantier") != null
+				and game.shell.options.find_children("Ajouter_*", "Button", true, false).is_empty(),
+				"Le chantier ne fournit aucun poste avant sa livraison")
+			game._advance_world(job["end"])
+			game.render(true)
+			await process_frame
+			await process_frame
+			var plus := game.shell.options.find_child("Ajouter_futaie", true, false) as Button
+			_expect(_find_label(game.shell.options, "Futaie") != null
+				and _find_label(game.shell.options, "0/2 ·") != null
+				and _find_label(game.shell.options, "0 bois/h") != null,
+				"La livraison ouvre un rang avec deux postes et un rendement nul")
+			if plus != null:
+				var target := (root.get_final_transform() * plus.get_global_rect()).size
+				_expect(target.x >= 44.0 and target.y >= 44.0 and target.y < 45.0,
+					"La cible + mesure 44 pt à %s pt" % phone.x)
+				var row := plus.get_parent() as Control
+				var row_height := (root.get_final_transform() * row.get_global_rect()).size.y
+				_expect(row_height >= 44.0 and row_height < 45.0, "Le rang mesure 44 pt à %s pt" % phone.x)
+				plus.grab_focus()
+			_press_worker(game, "Ajouter_futaie")
+			await process_frame
+			await process_frame
+			var focused := root.gui_get_focus_owner()
+			_expect(game.world.worker_assignments().get("futaie", 0) == 1
+				and _find_label(game.shell.options, "1/2 ·") != null
+				and _find_label(game.shell.options, "44,8 bois/h") != null,
+				"Le premier habitant affecté actualise le rendement de la Futaie")
+			_expect(focused != null and focused.name == "Ajouter_futaie",
+				"Le + garde le focus après la première affectation")
+			await _capture(screenshot_dir, "population-apres-livraison-%sx%s" % [phone.x, phone.y])
+	game.free()
+	root.size = previous_size
 
 
 func _verify_population(folder: String, screenshot_dir: String) -> void:
@@ -36,8 +103,13 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game.shell._reserve_panel, "−12/h") != null, "Le compteur des vivres ouvre le solde net")
 	_press(game, "Population")
 	_expect(game.shell.sheet_title.text == "Population", "Le compteur des habitants ouvre la fiche Population")
-	for caption in ["12 habitants", "18 places de logement", "8 habitants libres", "Réserves : 2,0 h", "Gisements"]:
-		_expect(_find_label(game, caption) != null, "La fiche Population affiche « %s »" % caption)
+	for caption in ["18 places de logement", "12 habitants", "Libres", "8", "Réserves : 2,0 h"]:
+		_expect(_find_label(game.shell.options, caption) != null, "La fiche Population affiche « %s »" % caption)
+	_press(game, "Afficher les gisements")
+	_expect(_find_label(game.shell.options, "Gisements") != null
+		and _find_button(game, "Voir les gisements sur la carte") != null,
+		"Le raccourci déploie les gisements et leur accès à la carte")
+	_press(game, "Replier les gisements")
 	var deficit := _find_label(game, "−12 vivres/h")
 	_expect(deficit != null and deficit.get_theme_color("font_color") == Fiche.RED, "Le déficit horaire est en alerte")
 	_expect(_find_label(game, "Sans vivres, des habitants partent toutes les 6 h.") != null,
@@ -78,16 +150,31 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	_press_worker(game, "Ajouter_serre", not screenshot_dir.is_empty())
 	_expect(game.world.worker_assignments().get("serre", 0) == 1 and game.world.production_rates()["vivres"] == 9.0,
 		"Affecter un habitant à la serre produit 9 vivres/h")
-	_expect(_find_label(game, "1 / 2 postes") != null and _find_label(game, "33,3 herbes/h · 9 vivres/h") != null,
+	_expect(_find_label(game, "1/2 ·") != null and _find_label(game, "33,3 herbes/h · 9 vivres/h") != null,
 		"Les postes et les deux productions de la serre changent immédiatement")
+	var plus := game.shell.options.find_child("Ajouter_serre", true, false) as Button
+	if plus != null:
+		plus.grab_focus()
 	_press_worker(game, "Ajouter_serre")
 	var surplus := _find_label(game, "+6 vivres/h")
 	_expect(surplus != null and surplus.get_theme_color("font_color") == Fiche.GREEN and _find_label(game, "Réserves : 2,0 h") == null,
 		"Un excédent apparaît en vert et masque l’autonomie")
 	var full := game.shell.options.find_child("Ajouter_serre", true, false) as Button
-	_expect(game.world.worker_assignments().get("serre", 0) == 2 and _find_label(game, "Tous les postes sont occupés.") != null,
+	_expect(game.world.worker_assignments().get("serre", 0) == 2 and full != null
+		and _find_label(full.get_parent(), "· Complet") != null
+		and _find_label(game, "58 herbes/h · 18 vivres/h") != null,
 		"Un poste plein indique pourquoi il ne peut plus accueillir d’habitant")
-	_expect(full != null and full.disabled, "Le + de la serre pleine est désactivé")
+	_expect(full != null and full.disabled and full.accessibility_description == "Complet",
+		"Le + désactivé de la serre pleine annonce son motif")
+	for frame in range(5):
+		await process_frame
+	var focused := root.gui_get_focus_owner()
+	_expect(focused != null and focused.name in ["Ajouter_serre", "Retirer_serre"],
+		"Le focus reste sur le poste quand son + devient indisponible")
+	if full != null:
+		var row := full.get_parent() as Control
+		_expect(row.size.y == 44.0, "La serre complète conserve un rang de 44 pt à 390 pt")
+	await _capture(screenshot_dir, "population-effectif-complet-390x844")
 	_press_worker(game, "Retirer_serre")
 	_press_worker(game, "Retirer_serre")
 	_expect(game.world.worker_assignments().get("serre", 0) == 0 and game.world.production_rates()["vivres"] == 0.0
@@ -98,9 +185,11 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	game.world.population = 5
 	game.shell.refresh_live()
 	var unavailable := game.shell.options.find_child("Ajouter_serre", true, false) as Button
-	_expect(game.world.worker_assignments().get("serre", 0) == 0 and _find_label(game, "Aucun habitant libre.") != null,
+	_expect(game.world.worker_assignments().get("serre", 0) == 0
+		and _find_label(game, "Aucun habitant libre.") != null,
 		"Sans habitant libre, l’impossibilité est expliquée")
-	_expect(unavailable != null and unavailable.disabled, "Le + est désactivé sans habitant libre")
+	_expect(unavailable != null and unavailable.disabled and unavailable.accessibility_description == "Aucun habitant libre.",
+		"Le + désactivé annonce le manque d’habitants libres")
 	await process_frame
 	await process_frame
 	game.free()
@@ -110,6 +199,11 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 
 func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 	var city := CityFixture.established(int(Time.get_unix_time_from_system()))
+	city.levels["academie"] = 5
+	var built := {"clos": "jardin", "rives": "carriere", "estacade": "scierie", "coteau": "observatoire", "halles": "marche"}
+	for lot: String in built:
+		city.lots[lot] = built[lot]
+		city.lot_levels[lot] = 1
 	var atlas := Territory.map_state(city)
 	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "scierie", "level": 1}
 	_expect(Store.new(folder).save(city), "La case à gisement est sauvegardée")
@@ -199,6 +293,20 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 	for frame in range(5):
 		await process_frame
 	_expect(scroll.scroll_vertical == position, "Population retrouve sa position au retour de la carte (%d → %d)" % [position, scroll.scroll_vertical])
+	var workshop := game.shell.options.find_child("Ajouter_coteau", true, false) as Button
+	if workshop != null:
+		workshop.grab_focus()
+		scroll.ensure_control_visible(workshop)
+	await process_frame
+	var workshop_position := scroll.scroll_vertical
+	_expect(workshop_position > 0, "L’atelier est affecté après un défilement")
+	_press_worker(game, "Ajouter_coteau")
+	for frame in range(5):
+		await process_frame
+	var focused := root.gui_get_focus_owner()
+	_expect(scroll.scroll_vertical == workshop_position and focused != null and focused.name == "Ajouter_coteau",
+		"L’affectation dans un atelier préserve la lecture et le focus")
+	_press_worker(game, "Retirer_coteau")
 	_press_worker(game, "Retirer_1_0")
 	_press_worker(game, "Retirer_1_0")
 	_expect(_find_label(game, "Bois des Lanternes") == null and game.world.free_workers() == free_before + 1,
@@ -210,14 +318,21 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 		await process_frame
 	var last_post := game.find_child("Ajouter_1_0", true, false) as Button
 	if last_post != null:
+		last_post.grab_focus()
 		scroll.ensure_control_visible(last_post)
 	await process_frame
+	var staffing_offset := last_post.get_global_rect().position.y - scroll.get_global_rect().position.y if last_post != null else 0.0
+	_expect(scroll.scroll_vertical > 0, "Le gisement est affecté après un défilement")
 	_press_worker(game, "Ajouter_1_0")
 	for frame in range(5):
 		await process_frame
 	last_post = game.find_child("Ajouter_1_0", true, false) as Button
 	_expect(last_post != null and last_post.disabled and scroll.get_global_rect().encloses(last_post.get_global_rect()),
 		"Le dernier habitant libre peut être affecté sans perdre le poste de vue")
+	if last_post != null:
+		var offset := last_post.get_global_rect().position.y - scroll.get_global_rect().position.y
+		_expect(absf(offset - staffing_offset) <= 1.0,
+			"Le gisement garde sa position dans la fiche après la mise à jour (%d → %d)" % [staffing_offset, offset])
 	game.free()
 	root.content_scale_size = previous_canvas
 	root.size = previous_size
