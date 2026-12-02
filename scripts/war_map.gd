@@ -20,6 +20,7 @@ const ARITY := {"envoyer": 3, "inviter": 3, "rejoindre": 3, "renfort": 3, "evacu
 const INVITATION_ENDS := {"expired": "Invitation expirée", "withdrawn": "Invitation retirée",
 	"declined": "Invitation déclinée"}
 const JOINT_VICTORY := "Victoire commune comptée pour vos deux Académies."
+const LATE_REINFORCEMENTS := "Vos renforts arriveront après l'assaut."
 
 
 static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: Array) -> Dictionary:
@@ -133,7 +134,7 @@ static func _join(atlas: Dictionary, worlds: Dictionary, seat: String, id: Strin
 
 
 static func _reserve_lair_reward(campaign: Dictionary, worlds: Dictionary, seats: Array) -> String:
-	if campaign["target"] not in Map.RAID_SITES:
+	if campaign["state"]["tile"].get("kind") != "lair":
 		return ""
 	var reserved := {}
 	var wait := 0
@@ -148,27 +149,49 @@ static func _reserve_lair_reward(campaign: Dictionary, worlds: Dictionary, seats
 
 static func _reinforce(atlas: Dictionary, worlds: Dictionary, seat: String, capital: String,
 		id: String, campaign: Dictionary, units: Dictionary) -> Dictionary:
-	if _status(campaign) != "besieging" or not worlds.has(campaign["enemy"]):
+	var status := _status(campaign)
+	var defender: String = campaign.get("enemy", "")
+	if not can_reinforce(worlds, seat, defender, status):
 		return _failure("Ce siège ne peut pas recevoir vos renforts.")
 	var state: Dictionary = campaign["state"]
 	var target: String = campaign["target"]
 	var world: World = worlds[seat]
 	var army := {"owner": seat, "home_city": capital, "units": units}
 	var tiles := _battlefield(atlas, target)
-	var trip: Dictionary = {}
-	# Les renforts alliés rejoignent le siège depuis le bord de la case défendue.
-	var approaches := [target] if campaign["enemy"] == seat else March.neighbors(target)
-	for endpoint: String in approaches:
-		var candidate := _trip(tiles, atlas, capital, endpoint, army, world.now, false)
-		if not candidate.is_empty() and (trip.is_empty() or candidate["duration_ms"] < trip["duration_ms"]):
-			trip = candidate
+	var trip := _reinforcement_trip(atlas, tiles, target, defender, capital, army, world.now)
+	if status == "marching":
+		state["defender"]["allies"] = _allies(worlds, defender)
 	if trip.is_empty() or not Siege.send_reinforcement(state, capital, army, tiles, trip):
 		return _failure("Aucun trajet de renfort autorisé.")
 	Strategy.reserve_for_war(world, units, "", id)
 	_record(worlds, id, campaign, "Renforts envoyés", world.now)
-	if trip["status"] == "arrived":
+	if status == "besieging" and trip["status"] == "arrived":
 		_record(worlds, id, campaign, "Renforts arrivés", world.now)
-	return _success(id, "Renforts engagés.", {"arrival_at": _arrival(trip)})
+	var arrival := _arrival(trip)
+	var message := "Renforts engagés."
+	if status == "marching" and arrival > _arrival(state["marches"][0]):
+		message = LATE_REINFORCEMENTS
+	return _success(id, message, {"arrival_at": arrival})
+
+
+static func can_reinforce(seats: Dictionary, seat: String, defender: String, status: String) -> bool:
+	return status in ["marching", "besieging"] and seats.has(seat) and seats.has(defender)
+
+
+static func _reinforcement_trip(atlas: Dictionary, tiles: Dictionary, target: String, defender: String,
+		capital: String, army: Dictionary, at: int) -> Dictionary:
+	var trip: Dictionary = {}
+	# Les renforts alliés rejoignent le siège depuis le bord de la case défendue.
+	var approaches := [target] if defender == army["owner"] else March.neighbors(target)
+	for endpoint: String in approaches:
+		var candidate := _trip(tiles, atlas, capital, endpoint, army, at, false)
+		if not candidate.is_empty() and (trip.is_empty() or candidate["duration_ms"] < trip["duration_ms"]):
+			trip = candidate
+	return trip
+
+
+static func _allies(seats: Dictionary, seat: String) -> Array:
+	return seats.keys().filter(func(player: String) -> bool: return player != seat)
 
 
 static func _evacuate(atlas: Dictionary, worlds: Dictionary, seat: String,
@@ -268,7 +291,8 @@ static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String,
 	if not had_result and not state["result"].is_empty():
 		_settle_battle(atlas, worlds, id, campaign, at)
 		var outcome: String = state["result"]["outcome"]
-		if outcome != "victory":
+		var lair_victory := _lair_victory(state)
+		if not lair_victory:
 			var reserved: Dictionary = campaign.get("reward_reservations", {})
 			for seat: String in reserved:
 				if reserved[seat] and worlds.has(seat):
@@ -276,18 +300,18 @@ static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String,
 			campaign.erase("reward_reservations")
 		var titles := {"victory": "Victoire de l’assaillant", "rout": "Assaut repoussé",
 			"draw": "Fin du siège · bataille indécise", "recalled": "Armée rappelée"}
+		for seat: String in council_victors(campaign):
+			var home: World = worlds.get(seat)
+			if home != null:
+				Daily.note(home.academy_goals, "victory", 1)
 		if outcome == "victory" and state["contingents"].size() == 2:
-			for army: Dictionary in state["contingents"]:
-				var home: World = worlds.get(army["owner"])
-				if home != null:
-					Daily.note(home.academy_goals, "victory", 1)
 			titles["victory"] = JOINT_VICTORY
-		_record(worlds, id, campaign, titles[outcome], at, events)
+		_record(worlds, id, campaign, titles[outcome], at, events, {"lair_victory": true} if lair_victory else {})
 	for trip: Dictionary in state["retreats"]:
 		if trip["status"] == "arrived" and not trip.get("credited", false):
 			var army: Dictionary = trip["army"]
 			_return_army(worlds, id, army)
-			if state["result"]["outcome"] == "victory" and state["tile"].get("kind") == "lair" \
+			if _lair_victory(state) \
 					and campaign.get("reward_reservations", {}).get(army["owner"], true):
 				var home: World = worlds[army["owner"]]
 				var rewards := home.expedition_loot(_lair_site(campaign["target"]))
@@ -299,6 +323,22 @@ static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String,
 			and state["retreats"].all(func(trip: Dictionary) -> bool: return trip["status"] == "arrived")):
 		state["status"] = "finished"
 		campaign["finished_at"] = at
+
+
+static func _lair_victory(state: Dictionary) -> bool:
+	return state.get("result", {}).get("outcome") == "victory" and state.get("tile", {}).get("kind") == "lair"
+
+
+static func council_victors(campaign: Dictionary) -> Array:
+	var state: Dictionary = campaign["state"]
+	var contingents: Array = state.get("contingents", [])
+	if state.get("result", {}).get("outcome") != "victory" or (not _lair_victory(state) and contingents.size() != 2):
+		return []
+	var seats := []
+	for army: Dictionary in contingents:
+		if army["owner"] not in seats:
+			seats.append(army["owner"])
+	return seats
 
 
 static func _open_siege(atlas: Dictionary, worlds: Dictionary, id: String, campaign: Dictionary,
@@ -321,7 +361,7 @@ static func _open_siege(atlas: Dictionary, worlds: Dictionary, id: String, campa
 			hero = ""
 		tiles[target]["defender"] = {"units": units, "hero": hero, "home_city": tiles[target]["city"],
 			"context": Strategy.combat_context(world, hero),
-			"allies": worlds.keys().filter(func(player: String) -> bool: return player != defender)}
+			"allies": _allies(worlds, defender)}
 		Strategy.reserve_for_war(world, units, hero, id)
 	_record(worlds, id, campaign, "Début du siège", at, events)
 	Siege.open_siege(state, tiles)
@@ -401,7 +441,11 @@ static func _receive_residents(atlas: Dictionary, world: World, seat: String, ci
 			world.population += count
 		atlas["cities"][city]["population"] = world.population
 	else:
-		atlas["cities"][city]["population"] = int(atlas["cities"][city]["population"]) + count
+		var settlement: Dictionary = atlas["cities"][city]
+		if wounded:
+			world.receive_bourg_wounded(count, settlement, int(atlas["tiles"][city]["level"]))
+		else:
+			settlement["population"] = int(settlement["population"]) + count
 
 
 static func _return_army(worlds: Dictionary, id: String, army: Dictionary) -> void:
@@ -631,7 +675,8 @@ static func seat_view(atlas: Dictionary, seat: String) -> Dictionary:
 			row["marches"].append(_trip_view(trip))
 		for reinforcement: Dictionary in state.get("reinforcements", []):
 			var view := _trip_view(reinforcement["march"])
-			view["status"] = reinforcement["status"]
+			if reinforcement["status"] != "marching":
+				view["status"] = reinforcement["status"]
 			row["reinforcements"].append(view)
 		for trip: Dictionary in state.get("retreats", []):
 			row["returns"].append(_trip_view(trip))
@@ -746,12 +791,14 @@ static func _observers(campaign: Dictionary, seats: Dictionary) -> Array:
 	return [campaign["lead"], campaign["invited"]]
 
 
-static func _record(worlds: Dictionary, id: String, campaign: Dictionary, title: String, at: int, events := {}) -> void:
+static func _record(worlds: Dictionary, id: String, campaign: Dictionary, title: String, at: int,
+		events := {}, fields := {}) -> void:
 	var detail := Map.title(campaign["target"])
 	for seat: String in _observers(campaign, worlds):
 		if worlds.has(seat):
 			var entry: Dictionary = worlds[seat].record("guerre", title, detail, at)
 			entry["war_id"] = id
+			entry.merge(fields)
 			if events.has(seat):
 				events[seat].append(entry)
 

@@ -3,7 +3,6 @@ extends "res://scripts/screens/screen.gd"
 const Strategy = preload("res://scripts/strategy.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
-const March = preload("res://scripts/war_march.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const AbsenceReport = preload("res://scripts/absence_report.gd")
 const WAR_PHASES := {"invited": "Invitation en attente", "marching": "En marche",
@@ -268,6 +267,14 @@ func show_army_composition() -> void:
 		estimate = "Arrivée immédiate"
 	elif seconds < 0:
 		estimate = "Aucun trajet terrestre autorisé."
+	var arrival_label := Ui.label(estimate, 14, Ui.ALERT if seconds < 0 else Ui.GOLD, false, true)
+	var late_warning: Label
+	var assault_at := 0
+	if action == "renfort":
+		late_warning = Ui.label(WarMap.LATE_REINFORCEMENTS, 14, Ui.ALERT, false, true)
+		late_warning.hide()
+		if war.get("status") == "marching":
+			assault_at = _last_arrival(war.get("marches", []))
 	var submit := Ui.button("Envoyer" if action == "envoyer" else title[action], true)
 	Ui.seal(submit, "danger")
 	var instruction := Ui.label("", 14, Ui.MUTED, false, true)
@@ -275,6 +282,10 @@ func show_army_composition() -> void:
 	if action == "envoyer" and context._remote_play:
 		invite = Ui.button("Proposer une expédition commune")
 	var refresh_submit := func() -> void:
+		if late_warning != null and seconds >= 0:
+			var arrival := _war_now() + seconds
+			arrival_label.text = "Arrivée prévue · %s" % war_date(arrival)
+			late_warning.visible = assault_at > 0 and arrival > assault_at
 		var blocker := order_blocker()
 		if blocker.is_empty() and action == "rejoindre" and not can_join(war):
 			blocker = "Cette invitation n’est plus disponible. Revenez aux campagnes."
@@ -296,7 +307,9 @@ func show_army_composition() -> void:
 		refresh_rows.append(_army_unit(parent, id, maximum, units, refresh_submit))
 	if refresh_rows.is_empty():
 		add_empty_reserve(parent)
-	parent.add_child(Ui.label(estimate, 14, Ui.ALERT if seconds < 0 else Ui.GOLD, false, true))
+	parent.add_child(arrival_label)
+	if late_warning != null:
+		parent.add_child(late_warning)
 	parent.add_child(instruction)
 	if _valley_unavailable():
 		action_button(parent, "Ouvrir la vallée", _open_valley)
@@ -366,15 +379,10 @@ func _estimate_march(target: String, action: String, war: Dictionary) -> int:
 	var atlas: Dictionary = context.territory_map()
 	var seat: String = context.territory_seat()
 	var tiles := WarMap._battlefield(atlas, target)
-	var endpoints: Array = [target]
-	if action == "renfort" and war.get("defender") != seat:
-		endpoints = March.neighbors(target)
-	var fastest := -1
-	for endpoint: String in endpoints:
-		var trip := WarMap._trip(tiles, atlas, atlas["seats"][seat]["capital"], endpoint,
-			{"owner": seat}, 0, action != "renfort")
-		if not trip.is_empty() and (fastest < 0 or WarMap._arrival(trip) < fastest):
-			fastest = WarMap._arrival(trip)
+	var capital: String = atlas["seats"][seat]["capital"]
+	var order := WarMap._reinforcement_trip(atlas, tiles, target, war.get("defender", ""), capital, {"owner": seat}, 0) \
+		if action == "renfort" else WarMap._trip(tiles, atlas, capital, target, {"owner": seat}, 0)
+	var fastest := -1 if order.is_empty() else WarMap._arrival(order)
 	if action == "rejoindre" and fastest >= 0:
 		var lead: String = war["lead"]
 		var trip := WarMap._trip(tiles, atlas, atlas["seats"][lead]["capital"], target, {"owner": lead}, 0)
@@ -447,13 +455,8 @@ func _show_campaign(id: String, war: Dictionary) -> void:
 		var withdraw := action_button(parent, "Retirer l'invitation", context.submit_order.bind(["guerre", "retirer", id]), true)
 		context.live_updates.append(func() -> void:
 			withdraw.disabled = int(war.get("expires_at", 0)) <= _war_now() or not order_blocker().is_empty())
-	if incoming_raid_at(war) > 0:
-		var advice := "Préparez vos troupes. Dès le siège, vous pourrez renforcer ou évacuer la case."
-		if context._remote_play:
-			advice += " Votre alliée peut aussi envoyer des renforts."
-		parent.add_child(Ui.label(advice, 14, Ui.ALERT, false, true))
-	elif context._remote_play and war["status"] == "marching" and war.get("defender") == str(3 - context._valley_seat):
-		parent.add_child(Ui.label("Préparez vos troupes. Vous pourrez envoyer des renforts dès le début du siège.",
+	if war["status"] == "marching" and _can_reinforce(war):
+		parent.add_child(Ui.label("Envoyez des renforts pour qu’ils soient en place au début de l’assaut.",
 			14, Ui.ALERT, false, true))
 	if not war.get("battle", {}).is_empty():
 		action_button(parent, "Ouvrir la bataille du siège", _open_siege_battle, true)
@@ -580,8 +583,8 @@ func incoming_raid_at(war: Dictionary) -> int:
 
 
 func _can_reinforce(war: Dictionary) -> bool:
-	return war.get("status") == "besieging" and (war.get("defender") == context.territory_seat() \
-		or (context._remote_play and war.get("defender") == str(3 - context._valley_seat)))
+	return WarMap.can_reinforce(context.territory_map()["seats"], context.territory_seat(),
+		war.get("defender", ""), war.get("status", ""))
 
 
 func _can_evacuate(war: Dictionary) -> bool:
