@@ -7,6 +7,7 @@ const Siege = preload("res://scripts/war_siege.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const World = preload("res://scripts/world.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
+const Format = preload("res://scripts/ui_format.gd")
 
 const INVITATION_SECONDS := 24 * 3600
 const SIEGE_LIMIT_SECONDS := 72 * 3600
@@ -69,8 +70,9 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 	if action == "inviter":
 		_record(worlds, campaign, "Invitation à une expédition commune", world.now)
 		return _success(id, "Invitation envoyée.", {"expires_at": campaign["expires_at"]})
+	var notice := _reserve_lair_reward(campaign, worlds, [seat])
 	_record(worlds, campaign, "Départ d’une armée", world.now)
-	return _success(id, "Armée en marche.", {"arrival_at": _arrival(trip)})
+	return _success(id, "Armée en marche." if notice.is_empty() else notice, {"arrival_at": _arrival(trip)})
 
 
 static func _join(atlas: Dictionary, worlds: Dictionary, seat: String, id: String,
@@ -93,8 +95,24 @@ static func _join(atlas: Dictionary, worlds: Dictionary, seat: String, id: Strin
 	campaign["state"] = state
 	campaign.erase("army")
 	Strategy.reserve_for_war(world, army["units"], army["hero"], id)
+	var notice := _reserve_lair_reward(campaign, worlds, [campaign["lead"], seat])
 	_record(worlds, campaign, "Départ de l’expédition commune", world.now)
-	return _success(id, "Les deux armées sont en marche.", {"arrival_at": maxi(_arrival(first), _arrival(second))})
+	return _success(id, "Les deux armées sont en marche." if notice.is_empty() else notice,
+		{"arrival_at": maxi(_arrival(first), _arrival(second))})
+
+
+static func _reserve_lair_reward(campaign: Dictionary, worlds: Dictionary, seats: Array) -> String:
+	if campaign["target"] not in Map.RAID_SITES:
+		return ""
+	var reserved := {}
+	var wait := 0
+	for seat: String in seats:
+		var home: World = worlds[seat]
+		reserved[seat] = home.reserve_expedition_reward()
+		if not reserved[seat]:
+			wait = maxi(wait, home.expedition_reward_wait())
+	campaign["reward_reservations"] = reserved
+	return Format.expedition_reward_notice(wait) if wait > 0 else ""
 
 
 static func _reinforce(atlas: Dictionary, worlds: Dictionary, seat: String, capital: String,
@@ -141,7 +159,7 @@ static func _evacuate(atlas: Dictionary, worlds: Dictionary, seat: String,
 		return _failure("Cette case a déjà été évacuée.")
 	if workers > 0:
 		world.release_workers(target, workers)
-	_receive_residents(atlas, world, seat, city, residents)
+	_receive_residents(atlas, world, seat, city, residents, false)
 	_clear_work(atlas, seat, city, target)
 	atlas["tiles"][target] = {"city": city, "building": "", "level": 0}
 	_record(worlds, campaign, "Évacuation", world.now)
@@ -231,6 +249,12 @@ static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String,
 	if not had_result and not state["result"].is_empty():
 		_settle_battle(atlas, worlds, id, campaign, at)
 		var outcome: String = state["result"]["outcome"]
+		if outcome != "victory":
+			var reserved: Dictionary = campaign.get("reward_reservations", {})
+			for seat: String in reserved:
+				if reserved[seat] and worlds.has(seat):
+					worlds[seat].refund_expedition_reward()
+			campaign.erase("reward_reservations")
 		var titles := {"victory": "Victoire de l’assaillant", "rout": "Assaut repoussé",
 			"draw": "Fin du siège · bataille indécise", "recalled": "Armée rappelée"}
 		_record(worlds, campaign, titles[outcome], at, events)
@@ -238,9 +262,10 @@ static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String,
 		if trip["status"] == "arrived" and not trip.get("credited", false):
 			var army: Dictionary = trip["army"]
 			_return_army(worlds, id, army)
-			if state["result"]["outcome"] == "victory" and state["tile"].get("kind") == "lair":
+			if state["result"]["outcome"] == "victory" and state["tile"].get("kind") == "lair" \
+					and campaign.get("reward_reservations", {}).get(army["owner"], true):
 				var home: World = worlds[army["owner"]]
-				var rewards := home.expedition_reward(_lair_site(campaign["target"]))
+				var rewards := home.expedition_loot(_lair_site(campaign["target"]))
 				for resource in rewards:
 					home.resources[resource] += rewards[resource]
 			trip["credited"] = true
@@ -339,13 +364,16 @@ static func _return_defenders(atlas: Dictionary, world: World, seat: String, cit
 	var wounded := 0
 	for quantity in source.get("wounded", {}).values():
 		wounded += int(quantity)
-	_receive_residents(atlas, world, seat, city, wounded)
+	_receive_residents(atlas, world, seat, city, wounded, true)
 	Strategy.return_troops(world, {"survivors": source.get("survivors", {})})
 
 
-static func _receive_residents(atlas: Dictionary, world: World, seat: String, city: String, count: int) -> void:
+static func _receive_residents(atlas: Dictionary, world: World, seat: String, city: String, count: int, wounded: bool) -> void:
 	if city == atlas["seats"][seat]["capital"]:
-		world.receive_wounded(count)
+		if wounded:
+			world.receive_wounded(count)
+		else:
+			world.population += count
 		atlas["cities"][city]["population"] = world.population
 	else:
 		atlas["cities"][city]["population"] = int(atlas["cities"][city]["population"]) + count
@@ -467,6 +495,13 @@ static func valid_save(atlas: Dictionary) -> bool:
 				return false
 		if not Map.valid(campaign["target"]) or not _whole(campaign.get("finished_at"), 0):
 			return false
+		if campaign.has("reward_reservations"):
+			var reserved: Variant = campaign["reward_reservations"]
+			if not reserved is Dictionary or campaign["target"] not in Map.RAID_SITES:
+				return false
+			for seat in reserved:
+				if seat not in ["1", "2"] or not reserved[seat] is bool:
+					return false
 		var state: Dictionary = campaign["state"]
 		match _status(campaign):
 			"invited":

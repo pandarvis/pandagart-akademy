@@ -6,6 +6,7 @@ const ArmyStats = preload("res://scripts/army_stats.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const RelicCatalog = preload("res://scripts/relic_catalog.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
+const Format = preload("res://scripts/ui_format.gd")
 
 const BATTLE_LIMIT_SECONDS := 6 * 3600
 const INVALID_ARMY := "Choisissez des unités disponibles et indiquez un nombre entier positif pour chacune."
@@ -133,6 +134,8 @@ static func valid_saved_battle(data: Dictionary) -> bool:
 	if not log_entries is Array or not Battle.valid_saved_state(encounter.get("state")):
 		return false
 	var state: Dictionary = encounter["state"]
+	if encounter.has("reward_reserved") and not encounter["reward_reserved"] is bool:
+		return false
 	if state["elapsed_ms"] > BATTLE_LIMIT_SECONDS * 1000:
 		return false
 	for entry in log_entries:
@@ -191,8 +194,9 @@ static func start_battle(world, site: String, requested: Dictionary) -> Dictiona
 	if not world.spend(world.expedition_cost(site)):
 		return _failure("Ressources insuffisantes.")
 	_reserve_units(world, troops)
-	data["battle"] = {"site": site, "state": state, "log": [], "reward": {}}
-	return {"ok": true}
+	var reserved: bool = world.reserve_expedition_reward()
+	data["battle"] = {"site": site, "state": state, "log": [], "reward": {}, "reward_reserved": reserved}
+	return {"ok": true} if reserved else {"ok": true, "message": Format.expedition_reward_notice(world.expedition_reward_wait())}
 
 
 static func reinforce_battle(world, id: String, count: int) -> Dictionary:
@@ -239,12 +243,16 @@ static func settle_battle(world) -> Dictionary:
 	match report["winner"]:
 		"attacker":
 			result = "Victoire"
-			encounter["reward"] = world.expedition_reward(encounter["site"])
+			if encounter.get("reward_reserved", true):
+				encounter["reward"] = world.expedition_loot(encounter["site"])
 			for resource in encounter["reward"]:
 				world.resources[resource] += encounter["reward"][resource]
 		"defender":
 			result = "Défaite"
+	if report["winner"] != "attacker" and encounter.get("reward_reserved", false):
+		world.refund_expedition_reward()
 	encounter["report"] = report
+	encounter.erase("reward_reserved")
 	var site: String = encounter["site"]
 	return world.record("combat", result + " · " + world.EXPEDITIONS[site]["name"],
 		"%s survivants · %s blessés rentrés · %s morts" % [player["survivors"], player["wounded"], player["dead"]])
@@ -530,8 +538,10 @@ static func trade_quote(world, city: String, good: String, quantity: int = 1) ->
 	var priced_stock := mini(stock, storage)
 	var reference := float(Bots.PRICES[good]) * (1.0 + scarcity + 0.6 * (0.5 - float(priced_stock) / storage) - season * 0.025)
 	var tax := maxf(0.03, float(spec["tax"]) - 0.01 * market_level)
-	var buy := maxi(1, ceili(reference * (1.0 + TRADE_SPREAD + tax)))
-	var sell := maxi(1, floori(reference * (1.0 - TRADE_SPREAD - tax)))
+	var prices := Bots.trade_prices(good, ceili(reference * (1.0 + TRADE_SPREAD + tax)),
+		floori(reference * (1.0 - TRADE_SPREAD - tax)))
+	var buy := prices.x
+	var sell := prices.y
 	var capacity := 6 + 4 * market_level
 	var route_limit := 1 + mini(market_level, 3)
 	var open_routes: int = world.strategy_data["shipments"].size()

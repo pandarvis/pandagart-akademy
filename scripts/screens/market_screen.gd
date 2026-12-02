@@ -139,10 +139,11 @@ func refresh() -> void:
 		buy.disabled = quote["max_buy"] < _quantity
 		sell.disabled = quote["max_sell"] < _quantity
 		market_status.text = "Stock %s · Demande %s · Frais %s %%" % [quote["stock"], quote["demand"], roundi(quote["tax"] * 100.0)]
-		terms.text = "Achat %s écus · Vente %s écus · %s de trajet" % [quote["buy_total"], quote["sell_total"], Format.duration(quote["seconds"])]
+		terms.text = "Vous payez %s écus\nVous recevrez %s écus à l’arrivée de la caravane, dans %s" % [
+			quote["buy_total"], quote["sell_total"], Format.duration(quote["seconds"])]
 		var reason: String = quote["message"]
 		if reason.is_empty() and buy.disabled and world.resources["ecus"] < quote["buy_total"]:
-			reason = "Vendez des marchandises pour obtenir des écus."
+			reason = "Vous pouvez vendre vos surplus pour obtenir des écus."
 		warning.text = reason
 		warning.visible = not reason.is_empty())
 	_add_shipments(parent, world)
