@@ -536,7 +536,7 @@ func _style_absence_report() -> void:
 			continue
 		var receipt := child.get_child(0)
 		var heading := receipt.get_child(0) as Label if receipt.get_child_count() > 0 else null
-		if heading == null or heading.text != "Depuis votre dernière visite":
+		if heading == null or not heading.text in ["Depuis votre dernière visite", "Pendant votre absence"]:
 			continue
 		child.add_theme_stylebox_override("panel", Ui.parchment(24, 15))
 		for line: Label in receipt.find_children("*", "Label", true, false):

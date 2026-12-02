@@ -5,6 +5,7 @@ const SafeArea = preload("res://scripts/safe_area.gd")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Ui = preload("res://scripts/ui.gd")
+const Report = preload("res://scripts/absence_report.gd")
 
 
 func _run() -> void:
@@ -114,15 +115,20 @@ func _verify_orchestration(screenshot_dir: String) -> void:
 
 func _verify_absence(screenshot_dir: String) -> void:
 	# Relance complète de la scène avec une sauvegarde horodatée avant
-	# l'instant présent, comme après deux heures d'absence.
-	var seeded := World.new(int(Time.get_unix_time_from_system()) - 7200)
+	# l’instant présent, comme après huit heures d’absence.
+	var seeded := World.new(int(Time.get_unix_time_from_system()) - 8 * 3600)
 	seeded.start_upgrade("futaie")
 	seeded.start_training()
 	seeded.start_expedition("foret")
+	seeded.resources["ecus"] = 20
+	seeded.resources["vivres"] = 8
+	seeded.release_workers("serre", 2)
+	_expect(seeded.start_research("manoeuvres_de_place")["ok"], "Une recherche est en cours au départ")
 	var sample_folder := _test_folder.path_join("absence")
 	_expect(Store.new(sample_folder).save(seeded), "La sauvegarde d’absence est créée")
 
 	if screenshot_dir != "":
+		root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 		root.size = Vector2i(390, 844)
 		await process_frame
 	var game = Game.instantiate()
@@ -131,15 +137,29 @@ func _verify_absence(screenshot_dir: String) -> void:
 	await process_frame
 	_expect(game.world.levels["futaie"] == 2 and game.world.mages == 2, "La scène rouverte remet la cité à jour")
 	_expect(game.world.rivals["aube"]["level"] > game.world.rivals["cendres"]["level"], "La relance développe les deux rivaux indépendamment")
-	_expect(game.absence["finished"].size() == 3 and game.absence["rivals"].size() == 2, "Le bilan contient les deux types de progression")
-	await _capture(screenshot_dir, "mobile-retour")
+	var latest: Dictionary = game.resume_report.last_report
+	_expect(game.chronicle.report_view.visible and _find_label(game, "Pendant votre absence") != null,
+		"Le bilan s’ouvre automatiquement après l’absence")
+	_expect(latest.get("sections", []).size() >= 5, "Le bilan rassemble la pénurie et les activités achevées")
+	await _capture(screenshot_dir, "mobile-bilan-absence")
+	_press(game.chronicle.report_view, "Gérer les vivres")
+	_expect(not game.chronicle.report_view.visible and game._resource_open == "population",
+		"L’action conseillée ferme le bilan et ouvre la gestion des vivres")
+	_press(game, "Fermer")
 	_press_site(game, "clos")
 	_press(game, "Construire")
 	_expect(game.world.jobs["construction"]["id"] == "clos/jardin", "La carte permet de choisir le terrain d’une nouvelle construction")
 	_press(game, "Fermer")
-	_press(game, "Voir le bilan")
-	_expect(game.view == "chronique", "Le raccourci de retour ouvre la chronique")
+	_press(game, "Chronique")
+	_expect(_find_label(game.shell.options, "Pendant votre absence") != null
+		and _find_label(game.shell.options, "Événements récents") != null, "La chronique montre le bilan avant les événements")
 	await _capture(screenshot_dir, "mobile-chronique")
+	_press(game, "Voir le bilan")
+	_expect(game.chronicle.report_view.visible, "Le dernier bilan peut être rouvert depuis la chronique")
+	_press(game.chronicle.report_view, "Relancer un chantier")
+	_expect(game.view == "cité" and game.city.selected_site == "futaie" and game.city.inspecting,
+		"L’action de la ligne ouvre le bâtiment concerné")
+	_press(game, "Fermer")
 	_press(game, "Cité")
 	_expect(_find_button(game, "Voir le bilan") == null, "Le bilan lu n’encombre plus la carte")
 	if screenshot_dir != "":
@@ -154,5 +174,33 @@ func _verify_absence(screenshot_dir: String) -> void:
 	game.world.jobs["construction"]["end"] = game.world.now + 1
 	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	game.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
-	_expect(game.absence["finished"].size() == 1, "Un chantier arrivé à terme juste avant la pause apparaît au retour")
+	_expect(game.absence["finished"].size() == 1, "Une pause courte rattrape le chantier")
+	_expect(not game.chronicle.report_view.visible and game.resume_report.last_report == latest,
+		"Une pause courte ne remplace ni ne rouvre le bilan")
+	game._save()
 	game.free()
+	await process_frame
+	game = Game.instantiate()
+	game.save_folder = sample_folder
+	root.add_child(game)
+	await process_frame
+	var restored: Dictionary = game.resume_report.last_report
+	_expect(not game.chronicle.report_view.visible and int(restored.get("seconds", 0)) == int(latest["seconds"])
+		and restored.get("sections") == latest["sections"] and restored.get("recommendation") == latest["recommendation"],
+		"Le bilan reste consultable après une relance courte")
+	_verify_report_expansion(game)
+	game.free()
+
+
+func _verify_report_expansion(game: Control) -> void:
+	var events := []
+	for index in range(10):
+		events.append({"at": 901, "category": "académie", "title": "Formation %s" % index, "detail": ""})
+	var report := Report.build({"now": 1}, {"now": 901}, 901, events)
+	var view: Control = game.chronicle.report_view
+	view.present(report)
+	_expect(view.find_children("EvenementAbsence*", "HBoxContainer", true, false).size() == 8,
+		"Le bilan initial contient huit lignes au maximum")
+	_press(view, "Voir tout")
+	_expect(view.find_children("EvenementAbsence*", "HBoxContainer", true, false).size() == 10,
+		"Voir tout affiche le reste des événements")

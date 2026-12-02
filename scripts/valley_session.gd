@@ -5,6 +5,7 @@ signal status_changed
 signal updated(result: Dictionary)
 
 const World = preload("res://scripts/world.gd")
+const GameClock = preload("res://scripts/game_clock.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Actions = preload("res://scripts/city_actions.gd")
@@ -55,6 +56,10 @@ var _order_requests := {"1": {}, "2": {}}
 var _next_map_check := 0
 var _pending_finished := {}
 var _last_saved := 0
+var _host_clock := GameClock.new(GameClock.configured_factor())
+var _host_clock_started := false
+var _host_wall_anchor := 0
+var _clock_wall_msec := 0
 var _save_path := ""
 var _primary_save_hash := ""
 var _recovery_notice := ""
@@ -103,6 +108,7 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 	if not _load_state(folder, now):
 		peer.close()
 		return ERR_FILE_CORRUPT
+	now = _start_host_clock(now)
 	Bots.ensure(territory_map)
 	if territory_map.has("wars"):
 		territory_map["war_effects"] = WarMap.production_effects(territory_map)
@@ -113,6 +119,7 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 		world.bind_deposit_map(territory_map, str(seat))
 		Strategy.ensure(world)
 	if DirAccess.make_dir_recursive_absolute(folder) != OK or _advance_valley(now, true).is_empty():
+		_host_clock_started = false
 		peer.close()
 		return ERR_CANT_CREATE
 	if not _recovery_notice.is_empty():
@@ -168,6 +175,7 @@ func _reset_saved_state() -> void:
 	_caravans.clear()
 	territory_map = {}
 	_order_requests = {"1": {}, "2": {}}
+	_clock_wall_msec = 0
 
 
 func _restore_save(data: Variant, folder: String, now: int) -> bool:
@@ -186,6 +194,11 @@ func _restore_save(data: Variant, folder: String, now: int) -> bool:
 		if not saved is Dictionary or not world.restore(saved):
 			return false
 		_worlds[seat] = world
+	var wall_at: Variant = data.get("clock_wall_msec", 0)
+	if not World.valid_number(wall_at) or wall_at < 0 or wall_at > 9_007_199_254_740_991 \
+			or floorf(wall_at) != wall_at:
+		return false
+	_clock_wall_msec = int(wall_at)
 	territory_map = data["map"]
 	if version >= 3:
 		var exchange: Variant = data.get("exchange")
@@ -271,8 +284,11 @@ func _save_state(now: int) -> bool:
 	for seat in [1, 2]:
 		worlds[str(seat)] = _worlds[seat].snapshot()
 	# Stage the two cities, the map, the caravans and the order receipts together.
-	var contents := JSON.stringify({"version": SAVE_VERSION, "map": territory_map, "worlds": worlds,
-		"exchange": {"caravans": _caravans}, "requests": _order_requests}, "", false, true)
+	var data := {"version": SAVE_VERSION, "map": territory_map, "worlds": worlds,
+		"exchange": {"caravans": _caravans}, "requests": _order_requests}
+	if _host_clock.speed > 1 or _clock_wall_msec > 0:
+		data["clock_wall_msec"] = _host_wall_anchor + _host_clock.elapsed_msec_at(now)
+	var contents := JSON.stringify(data, "", false, true)
 	var next_hash := contents.sha256_text()
 	var staged := _save_path + ".next"
 	if not _write_save(staged, contents):
@@ -907,5 +923,28 @@ func _deliver(data: Dictionary, other: Dictionary, atlas: Dictionary, report: Di
 		status_changed.emit()
 
 
+func _start_host_clock(wall: int) -> int:
+	var latest := maxi(_worlds[1].now, _worlds[2].now)
+	var now := maxi(wall, latest)
+	var wall_msec := _wall_msec()
+	if _clock_wall_msec > 0:
+		now = latest + GameClock.seconds(wall_msec - _clock_wall_msec, _host_clock.speed)
+	_host_wall_anchor = maxi(wall_msec, _clock_wall_msec)
+	_host_clock.start(now, _monotonic_msec())
+	_host_clock_started = true
+	return now
+
+
 func _timestamp() -> int:
-	return int(Time.get_unix_time_from_system())
+	if _host_clock_started:
+		return _host_clock.timestamp(_monotonic_msec())
+	@warning_ignore("integer_division")
+	return _wall_msec() / 1000
+
+
+func _wall_msec() -> int:
+	return int(Time.get_unix_time_from_system() * 1000.0)
+
+
+func _monotonic_msec() -> int:
+	return Time.get_ticks_msec()

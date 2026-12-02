@@ -116,7 +116,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	if not screenshot_dir.is_empty():
 		root.size = Vector2i(390, 844)
 		await process_frame
-	var seeded := World.new(int(Time.get_unix_time_from_system()) - 420)
+	var seeded := World.new(int(Time.get_unix_time_from_system()) - 1200)
 	seeded.resources["vivres"] = 68.0
 	Territory.prepare(seeded, seeded.now)
 	_expect(Territory.perform(seeded, ["claim", "1:0", "0:0"])["ok"], "L’influence peut partir avant la fermeture")
@@ -132,7 +132,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	_expect(badge != null and badge.visible and badge.texture == Ui.NOTIFICATION,
 		"La pastille annonce le bilan d’absence")
 	_press(game, "Chronique")
-	var recap := _find_label(game.shell.options, "Depuis votre dernière visite")
+	var recap := _find_label(game.shell.options, "Pendant votre absence")
 	_expect(recap != null and recap.get_parent().get_parent().get_theme_stylebox("panel") is StyleBoxTexture
 		and recap.get_theme_color("font_color") == Ui.INK and badge != null and not badge.visible,
 		"Lire la chronique révèle le bilan en parchemin et efface la pastille")

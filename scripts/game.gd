@@ -1,6 +1,7 @@
 extends Control
 
 const World = preload("res://scripts/world.gd")
+const GameClock = preload("res://scripts/game_clock.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Ui = preload("res://scripts/ui.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
@@ -12,6 +13,7 @@ const INTERRUPTED_ORDER_PREFIX := "Connexion interrompue."
 const Territory = preload("res://scripts/territory.gd")
 const GameValley = preload("res://scripts/game_valley.gd")
 const BotChronicle = preload("res://scripts/bot_chronicle.gd")
+const AbsenceTracker = preload("res://scripts/absence_tracker.gd")
 const AUTOSAVE_INTERVAL_MSEC := 15_000
 const RENDER_IDLE_DELAY := 0.5
 const Audio = preload("res://scripts/audio/audio_director.gd")
@@ -23,9 +25,11 @@ var world: World
 var store: Store
 var view := "cité"
 var absence: Dictionary = {}
+var resume_report := AbsenceTracker.new()
 # The scene owns callbacks so a screen cannot retain itself.
 var live_updates: Array[Callable] = []
 var _clock := 0.0
+var _clock_speed := GameClock.configured_factor()
 var _simulation_anchor := 0
 var _wall_anchor := 0
 var _clock_started_msec := 0
@@ -38,7 +42,7 @@ var _initial_idle_sleep := 0
 var _render_loop_was_enabled := true
 var _built := false
 var _resource_open := ""
-var _recap_read := false
+var _recap_read := true
 var _save_ok := true
 var _feedback := ""
 var _latest_completion := ""
@@ -111,19 +115,22 @@ func _ready() -> void:
 			campaigns, valley_screen, caravan, chronicle, goals, research, forge, armory, workshop_controls,
 			settlement, tile, bot_city, deposit]:
 		component.setup(self)
-	_catch_up()
+	_catch_up(0 if demo_city else _wall_anchor - store._resume_at)
 	campaigns.sync_solo()
 	tutorial.setup(self)
 	_save()
 	shell.mount()
 	goals.mount()
 	tutorial.mount()
+	chronicle.mount_report()
 	_built = true
 	get_viewport().size_changed.connect(_resize)
 	_resize()
 	if not demo_city and not OS.has_feature("web"):
 		_valley.connection_path = save_folder.path_join(Valley.CONNECTION_FILE)
 		_valley.restore_connection()
+	if _valley.state != "connecting":
+		chronicle.present_pending_report()
 
 
 func _process(delta: float) -> void:
@@ -218,6 +225,8 @@ func _notification(what: int) -> void:
 				map.atlas.cancel_gesture()
 			# The next visit's recap starts at the last simulation tick the player saw.
 			_save()
+			if _remote_play:
+				resume_report.flush_valley(save_folder)
 		NOTIFICATION_APPLICATION_RESUMED:
 			RenderingServer.render_loop_enabled = _render_loop_was_enabled
 			_wake_rendering()
@@ -225,20 +234,30 @@ func _notification(what: int) -> void:
 			SafeArea.apply(self)
 			if _remote_play:
 				return
+			var elapsed := floori((_monotonic_msec() - _paused_at_msec) / 1000.0) if _paused_at_msec >= 0 else 0
 			_resume_clock()
-			_catch_up()
+			_catch_up(elapsed)
 			campaigns.sync_solo()
 			_save()
 			render(true)
+			chronicle.present_pending_report()
 		NOTIFICATION_WM_CLOSE_REQUEST:
 			_save()
+			if _remote_play:
+				resume_report.flush_valley(save_folder)
 
 
-func _catch_up() -> void:
+func _catch_up(elapsed := 0) -> void:
+	var before := {}
+	if elapsed > AbsenceTracker.Report.MIN_ABSENCE_SECONDS:
+		before = AbsenceTracker.snapshot(world, territory_map(), "1")
 	var report := _advance_world(_timestamp(), false)
 	report["finished"] = report["finished"].filter(func(event: Dictionary) -> bool: return event["category"] != BotChronicle.BOT_EVENT)
 	if report["seconds"] >= 30 or not report["finished"].is_empty() or not report["rivals"].is_empty():
 		absence = report
+	var after := {} if before.is_empty() else AbsenceTracker.snapshot(world, territory_map(), "1",
+		[], {}, false, AbsenceTracker.objectives(self))
+	if resume_report.solo(world, before, after, elapsed, report["finished"]):
 		_recap_read = false
 
 
@@ -254,9 +273,9 @@ func _save() -> void:
 	if _remote_play or demo_city:
 		return
 	# Enregistre le repère mural correspondant à la dernière seconde simulée.
-	var elapsed := _clock_elapsed_seconds()
-	var unsimulated := maxi(0, _simulation_anchor + elapsed - world.now)
-	_save_ok = store.save(world, _wall_anchor + elapsed - unsimulated)
+	var real_elapsed := GameClock.seconds(_monotonic_msec() - _clock_started_msec, 1)
+	var simulated_elapsed := floori(float(world.now - _simulation_anchor) / _clock_speed)
+	_save_ok = store.save(world, _wall_anchor + mini(real_elapsed, simulated_elapsed))
 	if _save_ok:
 		_last_save_msec = _monotonic_msec()
 
@@ -264,7 +283,7 @@ func _save() -> void:
 func _load_solo_clock() -> void:
 	var wall := _wall_timestamp()
 	world = store.load_world(wall)
-	_start_clock(world.now + store.offline_seconds(wall), wall)
+	_start_clock(world.now + store.offline_seconds(wall) * _clock_speed, wall)
 
 
 func _start_clock(simulation_time: int, wall_time: int) -> void:
@@ -280,8 +299,9 @@ func _resume_clock() -> void:
 	@warning_ignore("integer_division")
 	var paused_seconds := (_monotonic_msec() - _paused_at_msec) / 1000
 	if paused_seconds > Store.MAX_OFFLINE_SECONDS:
-		var elapsed := _clock_elapsed_seconds()
-		_start_clock(_simulation_anchor + elapsed - paused_seconds + Store.MAX_OFFLINE_SECONDS, _wall_anchor + elapsed)
+		var real_elapsed := GameClock.seconds(_monotonic_msec() - _clock_started_msec, 1)
+		var catch_up := (paused_seconds - Store.MAX_OFFLINE_SECONDS) * _clock_speed
+		_start_clock(_timestamp() - catch_up, _wall_anchor + real_elapsed)
 	_paused_at_msec = -1
 
 
@@ -290,8 +310,7 @@ func _timestamp() -> int:
 
 
 func _clock_elapsed_seconds() -> int:
-	@warning_ignore("integer_division")
-	return (_monotonic_msec() - _clock_started_msec) / 1000
+	return GameClock.seconds(_monotonic_msec() - _clock_started_msec, _clock_speed)
 
 
 func _monotonic_msec() -> int:
@@ -335,6 +354,8 @@ func _leave_valley() -> void:
 	_valley_seat = 1
 	valley_screen.reset()
 	if _remote_play:
+		resume_report.leave_valley(save_folder)
+		chronicle.report_view.close()
 		_remote_play = false
 		_load_solo_clock()
 		Strategy.ensure(world)
@@ -342,18 +363,21 @@ func _leave_valley() -> void:
 		absence.clear()
 		_latest_completion = ""
 		_completion_until = 0
-		_catch_up()
+		_catch_up(_wall_anchor - store._resume_at)
 		campaigns.sync_solo()
 		_save()
 		navigate("cité")
 		tutorial.refresh()
 		map.camera_state = Vector3.ZERO
+		chronicle.present_pending_report()
 	else:
 		render(false)
 
 
 func _valley_status_changed() -> void:
 	if _built:
+		if not _remote_play and _valley.state != "connecting":
+			chronicle.present_pending_report()
 		if _valley.state != "connected":
 			if _valley.message == Valley.INVALID_SEAT:
 				_valley.message = "Choisissez Cité 1 ou Cité 2."
@@ -446,17 +470,20 @@ func _receive_valley(response: Dictionary) -> void:
 	_valley_reconnecting = false
 	if first:
 		_save()
+		chronicle.report_view.close()
 		_remote_play = true
 		valley_screen.opened = false
 		map.selected_cell = ""
 		world = target
 		absence.clear()
+		_update_valley_absence(routes, wars, response["report"])
 		_latest_completion = ""
 		_completion_until = 0
 		navigate("cité")
 		tutorial.refresh()
 		map.camera_state = Vector3.ZERO
 	else:
+		_update_valley_absence(routes, wars, response["report"])
 		caravan.note_arrivals(previous_chronicle)
 		if target.population > population_before:
 			audio.play_effect("habitant")
@@ -474,10 +501,17 @@ func _receive_valley(response: Dictionary) -> void:
 			audio.order_result(_remote_audio_order, result)
 			_remote_audio_order.clear()
 			_remote_order_pending = false
-		if redraw:
+		if redraw or resume_report.pending:
 			render(not followed_caravan and not followed_war)
 		else:
 			shell.refresh_live()
+	chronicle.present_pending_report()
+
+
+func _update_valley_absence(routes: Array, wars: Dictionary, report: Dictionary) -> void:
+	var state := AbsenceTracker.snapshot(world, _remote_territory, territory_seat(), routes, wars, true,
+		AbsenceTracker.objectives(self))
+	resume_report.valley(save_folder, AbsenceTracker.valley_key(_valley._profile), state, _wall_timestamp(), report["finished"])
 
 
 func _resize() -> void:
@@ -647,6 +681,8 @@ func _sync_audio(settlement_id: String) -> void:
 
 func _exit_tree() -> void:
 	if _built:
+		if _remote_play:
+			resume_report.flush_valley(save_folder)
 		OS.low_processor_usage_mode = _initial_low_power
 		OS.low_processor_usage_mode_sleep_usec = _initial_idle_sleep
 		if _background:
