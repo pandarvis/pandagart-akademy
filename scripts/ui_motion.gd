@@ -79,6 +79,30 @@ static func set_reduce_motion_reader(reader := Callable()) -> void:
 	Transition.set_reduce_motion_reader(reader)
 
 
+## Singleton natif de l’export iOS (ios/plugins/pandagart_energie) : NSProcessInfo.lowPowerModeEnabled.
+const POWER_SINGLETON := "PandagartEnergie"
+static var _power_saving_reader: Callable
+
+
+## Pont facultatif pour simuler le mode économie d’énergie (tests, démonstration).
+static func set_power_saving_reader(reader := Callable()) -> void:
+	_power_saving_reader = reader
+
+
+## Mode économie d’énergie du système (iOS) ou demandé au lancement (« -- --eco-ville ») : l’ambiance de la
+## cité se met au repos. Sans pont natif ni argument, le mode est réputé désactivé.
+static func power_saving() -> bool:
+	if _power_saving_reader.is_valid():
+		return bool(_power_saving_reader.call())
+	if "--eco-ville" in OS.get_cmdline_user_args():
+		return true
+	if Engine.has_singleton(POWER_SINGLETON):
+		var bridge := Engine.get_singleton(POWER_SINGLETON)
+		if bridge.has_method("is_low_power_mode_enabled"):
+			return bool(bridge.call("is_low_power_mode_enabled"))
+	return false
+
+
 static func has_movement() -> bool:
 	return Transition.has_movement()
 

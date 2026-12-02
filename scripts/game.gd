@@ -192,7 +192,9 @@ func _wake_rendering() -> void:
 
 func _update_render_power(delta: float) -> void:
 	var stage := city.stage
-	if (is_instance_valid(stage) and stage.is_visible_in_tree() and stage.is_processing()
+	# Lot 5 : une cité immobile dont l’ambiance est au repos (mouvement réduit, économie d’énergie, plan
+	# sans cultures) laisse le moteur se reposer ; un toucher, un trajet ou l’ambiance le réveillent.
+	if (is_instance_valid(stage) and stage.is_visible_in_tree() and stage.is_processing() and stage.wants_frames()
 			or is_instance_valid(map.atlas) and map.atlas.is_gesture_active()):
 		_wake_rendering()
 		return

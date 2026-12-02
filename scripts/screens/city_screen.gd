@@ -213,6 +213,10 @@ func sync_stage() -> void:
 		access[site] = game_world.lot_unlocked(site)
 	stage.lot_access = access
 	stage.mages = game_world.mages
+	# Lot 5 · rue vivante : densité des passants, ateliers où vont les ouvriers, production effective.
+	stage.population = game_world.population
+	stage.workers = game_world.worker_assignments()
+	stage.producing = site_production(stage.workers)
 	# Le chantier n’existe qu’une fois l’ordre accepté par le modèle (en vallée : l’instantané du serveur).
 	stage.active_site = _construction_site
 	stage.guide_site = foundation_guide_site()
@@ -464,6 +468,25 @@ func _show_yield(body: VBoxContainer, id: String, spec: Dictionary, level: int, 
 			var full := production_rate(spec, level, 1.0, factor)
 			var next := production_rate(spec, level + 1, 1.0, factor)
 			forecast.text = "%s → %s %s/h" % [Format.rate(full), Format.rate(next), resource_name])
+
+
+## Production effective de chaque site bâti, pour la rue vivante : un poste produit s’il a des ouvriers
+## et si la guerre ne l’arrête pas ; un service (mur, caserne, grenier, bibliothèque…) travaille dès sa
+## livraison. Lecture seule : aucune règle de jeu ne change.
+func site_production(assignments: Dictionary) -> Dictionary:
+	var running := {}
+	var factor := production_factor()
+	for site: String in World.BUILDINGS.keys() + World.LOTS.keys():
+		var level := game_world.building_level(site)
+		var building: String = game_world.lots.get(site, site)
+		if level <= 0 or site == "academie" or not (World.BUILDINGS.has(building) or World.LOT_BUILDINGS.has(building)):
+			continue
+		var spec := _building_spec(building)
+		if spec.has("resource") or spec.has("food_per_worker"):
+			running[site] = int(assignments.get(site, 0)) > 0 and factor > 0.0
+		else:
+			running[site] = true
+	return running
 
 
 func production_factor() -> float:

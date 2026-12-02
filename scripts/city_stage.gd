@@ -22,6 +22,14 @@ const Quarters = preload("res://scripts/city_quarters.gd")
 const Kit = preload("res://scripts/city_kit.gd")
 const Trades = preload("res://scripts/city_trades.gd")
 const Ages = preload("res://scripts/city_ages.gd")
+const CityLife = preload("res://scripts/city_life.gd")
+const TradesMotion = preload("res://scripts/city_trades_motion.gd")
+const CityCrops = preload("res://scripts/city_crops.gd")
+## Rue vivante (lot 5) : cadence des passants et des métiers, cadence du paysage sur le plan.
+const LIFE_INTERVAL := 1.0 / 24.0
+const MAP_INTERVAL := 1.0 / 6.0
+## Au-delà de cette largeur visible, passants et métiers se mettent au repos (plan général).
+const STREET_LIFE_WIDTH := 26.0
 ## Passage d’âge (≈ 2 s) : la caméra recule, l’onde part de l’Académie, puis la caméra revient.
 const AGE_SHIFT := 2.1
 const WAVE_START := 0.3
@@ -72,7 +80,6 @@ const CAMERA_BEARING := Vector3(0.38, 1.04, 1.0)
 const MAP_BEARING := Vector3(0.10, 2.75, 1.0)
 const FOG_CAPACITY := 32 # Matches MAX_CLEARINGS in valley_fog.gdshader.
 const SITES := Layout.SITES
-const PATH := Layout.WALK_PATH
 const LEAF_DARK := "#426957"
 const LEAF_LIGHT := "#5c7a62"
 const LEAF_MID := "#4d6c61"
@@ -146,7 +153,6 @@ var _all_lots_open := false
 var _palette_transition: Tween
 var _markers: Dictionary = {}
 var _settlement: Dictionary = {}
-var _walkers: Array[Node3D] = []
 var _magic: Array[Node3D] = []
 var _materials: Dictionary = {}
 var _offset := Vector3.ZERO
@@ -193,6 +199,28 @@ var _veil_retired := false
 ## l’arbre, sous le budget de BUILD_BUDGET par image, puis remplacent les anciens d’un bloc.
 var _jobs: Dictionary = {}
 var _unlocking := false
+## Lot 5 · rue vivante. La partie fournit la population, les affectations (World.worker_assignments())
+## et la production effective de chaque site ({site: bool}) ; trois couches d’ambiance en tirent les
+## passants, les métiers animés, les champs et les serres.
+var population := 0
+var workers: Dictionary = {}
+var producing: Dictionary = {}
+## Horloge d’ambiance : elle n’avance que si l’ambiance tourne (premier plan, mouvement permis, pas
+## d’économie d’énergie, scène affichée). Aucune règle de jeu n’en dépend.
+var ambience_clock := 0.0
+## Échantillonnages d’ambiance (tests : aucun en arrière-plan ni scène cachée).
+var ambience_samples := 0
+var _life: CityLife
+var _trade_motion: TradesMotion
+var _crops: CityCrops
+var _ambience_dirty := true
+var _life_key := ""
+var _motion_key := ""
+var _ambience_wait := 0.0
+var _ambience_active := false
+var _ambience_view := Transform3D()
+var _ambience_size := -1.0
+var _in_foreground := true
 
 
 func _ready() -> void:
@@ -239,8 +267,15 @@ func _ready() -> void:
 		_create_marker(id)
 	_create_guide()
 	_create_quarter_shortcuts()
-	for index in 4:
-		_add_walker(index)
+	_life = CityLife.new()
+	_life.name = "Habitants"
+	_field.add_child(_life)
+	_trade_motion = TradesMotion.new()
+	_trade_motion.name = "Metiers"
+	_field.add_child(_trade_motion)
+	_crops = CityCrops.new()
+	_crops.name = "Cultures"
+	_field.add_child(_crops)
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.92
 	ring.outer_radius = 0.97
@@ -300,8 +335,7 @@ func synchronize() -> void:
 	_sync_fog()
 	_street_stalls.visible = int(levels.get("atelier", 1)) > 0
 	_place_markers()
-	for i in _walkers.size():
-		_walkers[i].visible = i < mages + 1
+	_sync_ambience()
 
 
 ## Accorde un site au modèle : affectation réelle du lot (ou bâtiment de fondation), rang et travaux.
@@ -370,6 +404,8 @@ func _install_parcel(point: Node3D, holder: Node3D) -> void:
 	point.add_child(holder)
 	point.move_child(holder, 0)
 	holder.visible = _site_accessible(String(point.name).trim_prefix("Site_"))
+	# Les ancrages d’animation du nouveau modèle seront relus par la couche des métiers.
+	_ambience_dirty = true
 
 
 ## Les quatre états d’une adresse : verrouillée (borne de l’anneau suivant dans la brume, sinon rien),
@@ -449,6 +485,13 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		for key: String in _jobs.keys():
 			_drop_job(key)
+	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		# Arrière-plan : l’ambiance s’arrête, plus aucune mise à jour jusqu’au retour.
+		_in_foreground = false
+		if _life != null:
+			sample_ambience()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_in_foreground = true
 
 
 ## Termine sur-le-champ les préparations en attente.
@@ -1605,6 +1648,12 @@ func _build_site(root: Node3D, id: String, rank := 1, yaw := 0.0) -> void:
 		var model := _trades.plot(root, family, rank, yaw)
 		root.set_meta(&"family", family)
 		model.set_meta(&"building", id)
+		# Lot 5 : les pièces mobiles (roue, ailes, lunette, hache, roue de carrier) sont cuites à part sous
+		# leur ancrage, qui pivote ; le reste du modèle est cuit d’un bloc, sans elles.
+		for pivot: Node in model.find_children("Animation*", "Node3D", true, false):
+			if pivot.has_meta(&"anchor") and not pivot.find_children("*", "MeshInstance3D", true, false).is_empty():
+				for part in _kit.bake(pivot as Node3D):
+					part.set_meta(&"keep", true)
 		_kit.bake(root)
 		return
 	_district_building(root, id)
@@ -1735,15 +1784,6 @@ func _crystal(parent: Node3D, pos: Vector3, color: String, height: float) -> voi
 	_magic.append(gem)
 
 
-func _add_walker(index: int) -> void:
-	var person := Node3D.new()
-	_field.add_child(person)
-	_cylinder(person, Vector3(0, 0.17, 0), 0.10, 0.19, 0.34, ["#e3a475", "#7799c4", "#ac86b2", "#d5bb79"][index], 6)
-	_solid(person, Vector3(0, 0.39, 0.02), Vector3(0.25, 0.24, 0.23), "#e3c5a1", 6)
-	_cylinder(person, Vector3(0, 0.53, 0), 0.015, 0.17, 0.24, "#485b79", 6)
-	_walkers.append(person)
-
-
 func _process(delta: float) -> void:
 	if not _jobs.is_empty():
 		if is_visible_in_tree() and RenderingServer.render_loop_enabled:
@@ -1764,21 +1804,203 @@ func _process(delta: float) -> void:
 			# Le feuillet s’est rangé pendant le trajet : l’arrivée suit la nouvelle zone, sans arrêt.
 			_area_pending = false
 			_frame(_intent, true, RECENTER)
+	_advance_ambience(delta)
+	if not _ambience_active or _overview():
+		return
 	_time += delta
-	var length := PATH.size() - 1
-	for i in _walkers.size():
-		var walker := _walkers[i]
-		if not walker.visible:
-			continue
-		var step := length - absf(length - fposmod(_time * 0.31 + i * 2.1, length * 2.0))
-		var segment := mini(floori(step), length - 1)
-		walker.position = PATH[segment].lerp(PATH[segment + 1], step - segment) \
-			+ Vector3(i * 0.16 - 0.18, absf(sin(_time * 8.0 + i)) * 0.065, 0)
 	var float_height := sin(_time * 1.9) * 0.09
 	for gem in _magic:
 		if gem.is_visible_in_tree():
 			gem.rotation.y += delta
 			gem.position.y = gem.get_meta("height") + float_height
+
+
+# --- Lot 5 · rue vivante ----------------------------------------------------------------------------
+
+## L’ambiance peut tourner : application au premier plan, mouvement permis (préférence du système et
+## « Réduire les animations »), pas d’économie d’énergie, rendu actif et scène affichée.
+func ambience_allowed() -> bool:
+	return _in_foreground and Ui.Motion.has_movement() and not Ui.Motion.power_saving() \
+		and RenderingServer.render_loop_enabled and is_visible_in_tree()
+
+
+## Passants et métiers s’animent : ambiance permise et vue de rue (pas le plan général).
+func street_life_running() -> bool:
+	return _ambience_active and not _overview()
+
+
+## Plan général : la caméra a reculé jusqu’au plan, ou la rue est trop loin pour ses passants.
+func _overview() -> bool:
+	return camera != null and (is_plan_view() or visible_width() >= STREET_LIFE_WIDTH)
+
+
+## La scène a besoin d’images : préparation, passage d’âge, caméra en mouvement ou ambiance animée
+## (sur le plan, seulement si les Cultures sont ouvertes). Sinon le moteur peut se reposer.
+func wants_frames() -> bool:
+	if not _jobs.is_empty() or not _shift.is_empty() or _area_pending or not camera_idle():
+		return true
+	return ambience_allowed() and (not _overview() or _crops.enabled)
+
+
+func _advance_ambience(delta: float) -> void:
+	if _ambience_dirty:
+		_sync_ambience()
+	var active := ambience_allowed()
+	if active:
+		ambience_clock += delta
+		_ambience_wait += delta
+	var interval := MAP_INTERVAL if _overview() else LIFE_INTERVAL
+	var moved := camera.global_transform != _ambience_view or not is_equal_approx(camera.size, _ambience_size)
+	if active != _ambience_active or moved or (active and _ambience_wait >= interval):
+		sample_ambience()
+
+
+## Place passants, métiers, champs et serres au temps d’ambiance. Hors du premier plan ou au repos, les
+## couches gardent leurs accessoires fixes et n’émettent plus rien.
+func sample_ambience() -> void:
+	if _life == null:
+		return
+	var active := ambience_allowed()
+	_ambience_wait = fmod(_ambience_wait, LIFE_INTERVAL) if active else 0.0
+	_ambience_active = active
+	_ambience_view = camera.global_transform
+	_ambience_size = camera.size
+	var width := visible_width()
+	var street := active and not _overview()
+	_life.sample(ambience_clock, camera, width, street)
+	_trade_motion.sample(ambience_clock, camera, width, street)
+	_crops.sample(ambience_clock, camera, width, active)
+	ambience_samples += 1
+
+
+## Production effective d’un site : un poste sans ouvrier (ou suspendu) est à l’arrêt ; un service bâti
+## (mur, caserne, grenier…) travaille dès qu’il est livré.
+func site_running(id: String) -> bool:
+	return bool(producing.get(id, true))
+
+
+## Accorde les trois couches d’ambiance à la partie : elles ne se reconstruisent que si leur entrée change.
+func _sync_ambience() -> void:
+	if _life == null:
+		return
+	_ambience_dirty = false
+	var rank := academy_level()
+	_crops.configure(rank)
+	var entries := _motion_entries()
+	var motion_key := ""
+	for entry: Dictionary in entries:
+		motion_key += "%s:%s:%s:%s:%d|" % [entry["id"], entry["kind"], entry.get("running", true),
+			(entry["node"] as Node).get_instance_id() if entry.has("node") else 0, entry.get("rank", 0)]
+	if motion_key != _motion_key:
+		_motion_key = motion_key
+		_trade_motion.configure(entries)
+	var sites := {}
+	for id in accessible_sites():
+		var building: String = (_settlement[id] as Node3D).get_meta("building", "")
+		if building.is_empty() or id == "academie":
+			continue
+		sites[id] = {"door": Layout.access_segment(id), "producing": site_running(id), "building": building}
+	var homes: Array = []
+	for house: Dictionary in _quarters.houses:
+		homes.append(house["position"])
+	var pupils := clampi(mages, 1, 3)
+	var cart := _cart_stops(sites, rank)
+	var assigned := {}
+	for id: String in workers:
+		if not ":" in id:
+			assigned[id] = int(workers[id])
+	var life_key := "%d|%s|%s|%s|%d|%d|%d|%s" % [rank, ",".join(open_streets), str(sites.keys()), str(assigned),
+		CityLife.count_for_population(population), homes.size(), pupils, str(cart)]
+	for id: String in sites:
+		life_key += "%s%s" % [id, sites[id]["producing"]]
+	if life_key != _life_key:
+		_life_key = life_key
+		_life.configure(open_streets, sites, assigned, population, homes, pupils, cart)
+	_ambience_view = Transform3D()
+	_ambience_size = -1.0
+
+
+## Étapes de la charrette : scierie (sinon futaie) au travail, fours des Forges (rang III), puis le marché
+## (sinon le comptoir des caravanes). Vide sans poste de bois au travail.
+func _cart_stops(sites: Dictionary, rank: int) -> Array:
+	var source := ""
+	var market := ""
+	for id: String in sites:
+		var building: String = sites[id]["building"]
+		if building == "scierie" and sites[id]["producing"]:
+			source = id
+		elif building == "futaie" and sites[id]["producing"] and source.is_empty():
+			source = id
+		elif building == "marche":
+			market = id
+	if source.is_empty():
+		return []
+	var stops: Array = [_door_axis(source)]
+	if rank >= 3:
+		stops.append(CityLife.KILNS)
+	if not market.is_empty():
+		stops.append(_door_axis(market))
+	elif _trader_open():
+		stops.append(Vector2(Layout.TRADER_THRESHOLD.x - 0.6, Layout.TRADER_THRESHOLD.z))
+	return stops if stops.size() >= 2 else []
+
+
+func _door_axis(id: String) -> Vector2:
+	var axis: Vector3 = Layout.access_segment(id)[1]
+	return Vector2(axis.x, axis.z)
+
+
+## Postes animés relevés sur les modèles posés : un par ancrage d’animation, plus la fontaine du parvis
+## et l’ouvrier d’un chantier en cours.
+func _motion_entries() -> Array:
+	var entries: Array = [{"id": "fontaine", "kind": "fontaine",
+		"pose": Transform3D(Basis.IDENTITY, Layout.PLAZA + Vector3.UP * 0.75)}]
+	for id in SITES:
+		var point: Node3D = _settlement[id]
+		var state := String(point.get_meta("state", ""))
+		if state == "verrouillee":
+			continue
+		var scaffold := String(point.get_meta("scaffold", ""))
+		if not scaffold.is_empty() and id != "academie":
+			entries.append({"id": id, "kind": scaffold, "pose": point.transform})
+		var parcel := point.get_node_or_null("Parcelle") as Node3D
+		if parcel == null or String(point.get_meta("building", "")).is_empty():
+			continue
+		var family := String(parcel.get_meta(&"family", ""))
+		for anchor: Node in parcel.find_children("Animation*", "Node3D", true, false):
+			if not anchor.has_meta(&"anim"):
+				continue
+			var kind := String(anchor.get_meta(&"anim"))
+			if kind == "fumee" and family == "forge":
+				kind = "forge"
+			entries.append({"id": id, "kind": kind, "pose": _field_pose(anchor as Node3D), "node": anchor,
+				"rank": site_rank(id), "running": site_running(id), "span": float(anchor.get_meta(&"span", 0.6)),
+				"tint": Palette.roof_of(family) if family != "" else "#c65e6a"})
+	return entries
+
+
+## Repère d’un nœud dans la scène 3D (même hors de l’arbre de rendu).
+func _field_pose(node: Node3D) -> Transform3D:
+	var pose := Transform3D.IDENTITY
+	var current: Node = node
+	while current != null and current != _field:
+		if current is Node3D:
+			pose = (current as Node3D).transform * pose
+		current = current.get_parent()
+	return pose
+
+
+## Couches d’ambiance (tests et recette).
+func life_layer() -> CityLife:
+	return _life
+
+
+func trades_layer() -> TradesMotion:
+	return _trade_motion
+
+
+func crops_layer() -> CityCrops:
+	return _crops
 
 
 func _create_marker(id: String) -> void:

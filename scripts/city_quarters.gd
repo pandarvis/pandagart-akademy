@@ -45,6 +45,9 @@ const PLOTS := [
 	[Vector2(-2.36,-22.47),Vector2(5.14,4.78),Crop.WHEAT,true],
 	[Vector2(-9.38,-33.95),Vector2(4.19,1.92),Crop.SUNFLOWER,false],
 ]
+## Trois verrières maraîchères du nord (lot 5, city_crops.gd) : centre, emprise et orientation.
+const GREENHOUSES := [[Vector2(-19.30,-22.90),Vector2(1.6,2.32),0.0], [Vector2(-13.26,-22.90),Vector2(1.6,2.32),0.0],
+	[Vector2(-2.95,-26.01),Vector2(1.55,2.65),90.0]]
 const KILNS := [Vector2(-13.4,9.6), Vector2(-11.3,9.85)]
 const CRANE := Vector2(-18.95,15.2)
 ## Aires battues des Forges : centre, taille.
@@ -192,6 +195,8 @@ static func reserved_areas() -> Array[PackedVector2Array]:
 	for plot: Array in PLOTS:
 		areas.append(_box2(plot[0], plot[1] + Vector2(0.2, 0.2)))
 	areas.append(_disc(Layout.MILL, 1.15))
+	for glasshouse: Array in GREENHOUSES:
+		areas.append(_box2(glasshouse[0], glasshouse[1] + Vector2(0.3, 0.3), glasshouse[2]))
 	for hay: Vector2 in HAY:
 		areas.append(_disc(hay, 0.85))
 	areas.append(_box2(HEDGE + Vector2(0.63, 0), Vector2(2.0, 0.8)))
