@@ -39,9 +39,17 @@ Le préréglage cible l’iPhone en portrait et ajoute le message d’autorisati
 
 4. Depuis la session graphique du Mac, installe le LaunchAgent avec `bash tools/macos/installer-deploiement.sh`. Utilise ensuite `bash tools/macos/lancer-deploiement.sh` en SSH pour mettre à jour le jeu, la vallée et les iPhone. Tu peux examiner les étapes avec `bash tools/macos/deployer.sh --simulation`. [Commande à distance et journaux](serveur-mac.md#mettre-à-jour-à-distance-et-garder-lapp-valide)
 
-Apple limite une **Personal Team** gratuite à trois appareils par plateforme. Les profils de signature expirent sept jours après leur émission. Le Mac essaie tous les six jours de reconstruire, signer et réinstaller l’app avec Xcode, depuis la version déjà présente. Ce passage laisse tourner la vallée et attend un autre passage si Pandagart est ouvert sur l’iPhone. [Limites du compte gratuit](https://developer.apple.com/help/account/basics/about-your-developer-account)
+Apple limite une **Personal Team** gratuite à trois appareils par plateforme. Les profils de signature expirent sept jours après leur émission. Tous les six jours, le Mac reconstruit, signe et réinstalle l’app avec Xcode depuis la version déjà présente. Ce passage laisse tourner la vallée et reporte l’installation si Pandagart est ouvert. Si Xcode ne peut pas lire la liste des processus d’un iPhone verrouillé, le passage automatique considère le jeu comme fermé. [Limites du compte gratuit](https://developer.apple.com/help/account/basics/about-your-developer-account)
 
-Consulte `~/Library/Logs/Pandagart/deploiement.log` et le résumé `~/Library/Logs/Pandagart/deploiement-dernier.txt`. Le résumé indique l’expiration du profil fourni par Xcode et signale s’il expire avant le prochain passage. Dans ce cas, relance le passage iOS dès que Xcode peut renouveler le profil. Si un iPhone n’est pas joignable, déverrouille-le, même en Wi-Fi. Pour réessayer la réinstallation sur les iPhone sans relancer la vallée, ferme le jeu sur les iPhone, puis exécute sur le Mac la commande suivante.
+Un iPhone joignable peut recevoir l’app écran verrouillé s’il a déjà été déverrouillé depuis le démarrage. Selon le résultat, le résumé affiche l’une des consignes suivantes.
+
+- **Verrouillé depuis le démarrage**. Déverrouillez l'iPhone une fois depuis son redémarrage.
+- **Verrouillé — à réessayer**. Xcode a refusé l’installation à cause du verrouillage. Déverrouillez l'iPhone ou laissez-le en charge sur le Wi-Fi.
+- **Non joignable**. Vérifie la connexion USB ou Wi-Fi de l’iPhone, ou associe-le dans Xcode.
+
+Le Mac réessaie les iPhone encore en attente à partir de deux heures après le passage automatique, avec six tentatives au maximum en comptant le premier passage. La date d’expiration lue dans le profil borne ces réessais. Si le déploiement automatique était déjà installé, relance `bash tools/macos/installer-deploiement.sh` dans la session graphique pour activer le LaunchAgent de réessai.
+
+Consulte `~/Library/Logs/Pandagart/deploiement.log` et le résumé `~/Library/Logs/Pandagart/deploiement-dernier.txt` pour connaître le résultat par iPhone, le prochain réessai prévu et l’expiration du profil fourni par Xcode. Si le profil expire avant le prochain passage de six jours, relance le passage iOS dès que Xcode peut renouveler le profil. Pour réessayer la réinstallation sur les iPhone sans relancer la vallée, ferme le jeu sur les iPhone, puis exécute sur le Mac la commande suivante.
 
 ```bash
 launchctl kickstart "gui/$(id -u)/com.pandagart.deploiement"
