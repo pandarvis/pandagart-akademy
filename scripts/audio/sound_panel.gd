@@ -25,6 +25,7 @@ static func _open(director: Node, parent: Control) -> void:
 	mute.custom_minimum_size.y = 44
 	mute.button_pressed = director.effects_muted
 	content.add_child(mute)
+	content.add_child(Ui.label("Musique : Willow Lane Waltz — turning_pages (Pixabay)", 13, Ui.MUTED, false, true))
 	music.value_changed.connect(func(value: float) -> void: director.set_levels(value / 100, director.effects_volume, director.effects_muted))
 	effects.value_changed.connect(func(value: float) -> void: director.set_levels(director.music_volume, value / 100, director.effects_muted))
 	mute.toggled.connect(func(value: bool) -> void: director.set_levels(director.music_volume, director.effects_volume, value))
