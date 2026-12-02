@@ -31,21 +31,38 @@ const ROAD_VALUE := 0.49
 ## Écart minimal de luminance entre un enduit de façade et la chaussée.
 const FACADE_CONTRAST := 0.16
 
-## Dominante, silhouette et signe de métier des 13 familles (Ville v2 · lot 2, catalogue I et V).
+## Dominante, silhouette et signe de métier des 13 familles (Ville v2 · lot 2 bis). La dominante est la
+## couleur de toit propre à la famille : douze teintes franches, réparties sur le cercle chromatique et
+## distinctes des toitures des maisons de décor (HOUSE_ROOFS). « crown » nomme la couronne du niveau V
+## (tour, flèche ou dôme qui domine le quartier), « anim » l’élément animé que le lot 5 branchera sur
+## l’ancrage du modèle (nœud « Animation » de city_trades.gd).
 const FAMILIES := {
-	"academie": {"tone": "#354157", "silhouette": "château à tours coniques", "emblem": "lanterne"},
-	"maison": {"tone": "#984630", "silhouette": "pignon de terre cuite à colombages", "emblem": "clef"},
-	"marche": {"tone": "#b44f63", "silhouette": "halle rayée à deux comptoirs", "emblem": "balance"},
-	"grenier": {"tone": "#b39067", "silhouette": "deux silos coiffés", "emblem": "gerbe"},
-	"bibliotheque": {"tone": "#654b77", "silhouette": "tour octogonale de lecture", "emblem": "livre"},
-	"observatoire": {"tone": "#354f82", "silhouette": "rotonde à coupole bleue et lunette", "emblem": "lune"},
-	"atelier": {"tone": "#b16e49", "silhouette": "abri à un pan de cuivre et alambic", "emblem": "alambic"},
-	"forge": {"tone": "#a04e37", "silhouette": "foyer de brique et haute cheminée", "emblem": "enclume"},
-	"scierie": {"tone": "#c29b61", "silhouette": "hangar blond et roue à aubes", "emblem": "roue"},
-	"carriere": {"tone": "#9395a0", "silhouette": "gradins de pierre et chèvre de levage", "emblem": "pioche"},
-	"futaie": {"tone": "#416b56", "silhouette": "abri vert, grumes et sapins", "emblem": "hache"},
-	"serre": {"tone": "#80c5b2", "silhouette": "nef de verre en berceau", "emblem": "feuille"},
-	"jardin": {"tone": "#738c60", "silhouette": "carrés de simples et treille", "emblem": "fleur"},
+	"academie": {"tone": "#354157", "roof": "#354157", "silhouette": "château à tours coniques",
+		"emblem": "lanterne", "crown": "château à flèches"},
+	"maison": {"tone": "#cc4a36", "roof": "#cc4a36", "silhouette": "logis à pignon sur rue",
+		"emblem": "clef", "crown": "tour d’escalier en poivrière", "anim": "fumee"},
+	"marche": {"tone": "#c8385e", "roof": "#c8385e", "silhouette": "maison de long pan sous auvent rayé",
+		"emblem": "balance", "crown": "beffroi à horloge", "anim": "auvent"},
+	"grenier": {"tone": "#e2b93f", "roof": "#e2b93f", "silhouette": "silo de planches au chapeau de paille",
+		"emblem": "gerbe", "crown": "moulin à ailes", "anim": "ailes"},
+	"bibliotheque": {"tone": "#7d4fb5", "roof": "#7d4fb5", "silhouette": "pavillon octogonal à étages",
+		"emblem": "livre", "crown": "flèche octogonale", "anim": "pages"},
+	"observatoire": {"tone": "#2f62c4", "roof": "#2f62c4", "silhouette": "rotonde à coupole et lunette",
+		"emblem": "lune", "crown": "tour à coupole", "anim": "lunette"},
+	"atelier": {"tone": "#21a08e", "roof": "#21a08e", "silhouette": "atelier à un pan et alambic",
+		"emblem": "alambic", "crown": "tour à bulbe", "anim": "vapeur"},
+	"forge": {"tone": "#2c2f37", "roof": "#2c2f37", "silhouette": "forge de brique à haute cheminée",
+		"emblem": "enclume", "crown": "haut fourneau", "anim": "fumee"},
+	"scierie": {"tone": "#d27a26", "roof": "#d27a26", "silhouette": "moulin de planches et roue à aubes",
+		"emblem": "roue", "crown": "tour de charpente à pignon", "anim": "roue"},
+	"carriere": {"tone": "#b9bec8", "roof": "#b9bec8", "silhouette": "loge de pierre et front de taille",
+		"emblem": "pioche", "crown": "donjon crénelé et grue", "anim": "treuil"},
+	"futaie": {"tone": "#2f7a45", "roof": "#2f7a45", "silhouette": "cabane de rondins et sapins",
+		"emblem": "hache", "crown": "tour de guet sur pilotis", "anim": "hache"},
+	"serre": {"tone": "#8ad8ea", "roof": "#8ad8ea", "silhouette": "nef de verre en berceau",
+		"emblem": "feuille", "crown": "nef étagée et lanterne de verre", "anim": "brume"},
+	"jardin": {"tone": "#93c63e", "roof": "#93c63e", "silhouette": "cabane d’herboriste et carrés de simples",
+		"emblem": "fleur", "crown": "tonnelle à trois étages", "anim": "fleurs"},
 }
 
 ## Maisons de décor : enduits, toitures, volets et portes tirés d’une palette commune. Chaque quartier
@@ -66,3 +83,8 @@ const QUARTER_STYLES := {
 ## Luminance perçue d’une teinte (0 à 1).
 static func luminance(color: Color) -> float:
 	return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
+
+
+## Couleur de toit propre à une famille (dominante du catalogue).
+static func roof_of(kind: String) -> String:
+	return String(FAMILIES.get(kind, {}).get("roof", "#40526c"))

@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_check_city_plan()
 	_check_districts()
 	_check_trade_models()
+	_check_level_readability()
 	_check_house_variety()
 	_check_construction()
 	_check_full_city()
@@ -530,6 +531,159 @@ func _check_trade_models() -> void:
 			variants += 1
 			root.free()
 	_expect(variants == 65 and emblems.size() == 13, "Maquettes contrôlées : %d variantes, %d signes distincts" % [variants, emblems.size()])
+
+
+## Lot 2 bis : les niveaux se lisent d’un coup d’œil et chaque famille signe sa silhouette. Pour les douze
+## familles de parcelle, le volume englobant du bâtiment (symbole exclu) croît strictement de I à V, et V
+## dépasse I d’au moins 60 % en hauteur ou en emprise ; le bâtiment reste sur sa parcelle, sa porte reste
+## dégagée jusqu’au seuil ; le symbole (deux fois celui du lot 2) et l’ancrage d’animation sont posés, et
+## l’ancrage survit à la cuisson. Toits propres à chaque famille, silhouettes distinctes au niveau V.
+func _check_level_readability() -> void:
+	var kit := Kit.new()
+	var trades := Trades.new(kit)
+	var kinds: Array[String] = []
+	for kind: String in Trades.FAMILIES:
+		if kind != "academie":
+			kinds.append(kind)
+	_expect(kinds.size() == 12, "Douze familles de parcelle")
+	var half := Vector2(Trades.PLOT.x, Trades.PLOT.y) * 0.5
+	var profiles := {}
+	for kind: String in kinds:
+		var family: Dictionary = Palette.FAMILIES[kind]
+		var previous := 0.0
+		var first := AABB()
+		for rank in range(1, 6):
+			var root := Node3D.new()
+			var model: Node3D = trades.plot(root, kind, rank, 0.0)
+			var boxes: Array[AABB] = []
+			_collect_boxes(model, model.transform, boxes, ["Enseigne"])
+			var bounds := boxes[0]
+			for box in boxes:
+				bounds = bounds.merge(box)
+			var volume := bounds.size.x * bounds.size.y * bounds.size.z
+			_expect(volume > previous, "%s %d : le volume englobant croît (%.2f > %.2f)" % [kind, rank, volume, previous])
+			previous = volume
+			if rank == 1:
+				first = bounds
+			_expect(bounds.position.x >= -half.x - 0.01 and bounds.end.x <= half.x + 0.01
+				and bounds.position.z >= -half.y - 0.01 and bounds.end.z <= half.y + 0.01 and bounds.position.y > -0.05,
+				"%s %d : le bâtiment reste sur sa parcelle (%s)" % [kind, rank, bounds])
+			# Symbole de métier : deux fois la taille du lot 2, au faîte, mât sur la parcelle.
+			var sign := model.find_child("Enseigne", false, false) as Node3D
+			_expect(sign != null and sign.scale.x >= 1.5 and sign.get_meta(&"emblem", "") == family["emblem"],
+				"%s %d : symbole « %s » deux fois plus grand" % [kind, rank, family["emblem"]])
+			if sign != null:
+				var mast := model.transform * sign.position
+				var sign_boxes: Array[AABB] = []
+				_collect_boxes(sign, model.transform * sign.transform, sign_boxes, [])
+				var sign_top := -INF
+				for box in sign_boxes:
+					sign_top = maxf(sign_top, box.end.y)
+				_expect(absf(mast.x) < half.x and absf(mast.z) < half.y and mast.y >= bounds.end.y * 0.6
+					and sign_top >= bounds.end.y - 0.05,
+					"%s %d : symbole au faîte, mât sur la parcelle (%s, sommet %.2f / %.2f)" % [kind, rank, mast, sign_top, bounds.end.y])
+			# Porte et seuil dégagés : aucune pièce entre la porte et le bord de la parcelle.
+			var door := model.find_child("Porte", true, false) as Node3D
+			_expect(door != null, "%s %d : le modèle a une porte" % [kind, rank])
+			if door != null:
+				var at := model.transform * _pose_in(model, door).origin
+				var size: Vector2 = door.get_meta(&"size", Vector2(0.24, 0.46))
+				var corridor := AABB(Vector3(at.x - size.x * 0.5 + 0.03, at.y + 0.10, at.z + 0.20),
+					Vector3(size.x - 0.06, size.y * 0.80, maxf(0.01, half.y - at.z - 0.20)))
+				var blocked: Array[AABB] = []
+				_collect_boxes(model, model.transform, blocked, ["Porte"])
+				var clear := true
+				for box in blocked:
+					if box.intersects(corridor):
+						clear = false
+						printerr("  obstacle devant la porte de %s %d : %s" % [kind, rank, box])
+				_expect(clear and at.z > 0.0, "%s %d : porte et seuil dégagés côté rue" % [kind, rank])
+			# Ancrage de l’élément animé (lot 5) : nommé, typé, dans le volume, conservé par la cuisson.
+			var pivot := model.find_child("Animation", true, false) as Node3D
+			_expect(pivot != null and pivot.get_meta(&"anim", "") == family["anim"],
+				"%s %d : ancrage d’animation « %s »" % [kind, rank, family["anim"]])
+			if pivot != null:
+				var spot := model.transform * _pose_in(model, pivot).origin
+				_expect(bounds.grow(0.15).has_point(spot), "%s %d : l’ancrage est sur le modèle (%s)" % [kind, rank, spot])
+			if rank == 5:
+				profiles[kind] = _height_profile(boxes, half)
+			kit.bake(root)
+			var kept := root.find_child("Animation", true, false) as Node3D
+			_expect(kept != null and kept.get_meta(&"anim", "") == family["anim"], "%s %d : l’ancrage survit à la cuisson" % [kind, rank])
+			if rank == 5:
+				_expect(previous > 0.0 and (bounds.size.y >= first.size.y * 1.6
+					or bounds.size.x * bounds.size.z >= first.size.x * first.size.z * 1.6),
+					"%s : le niveau V dépasse le niveau I de 60 %% (hauteur %.2f → %.2f, emprise %.2f → %.2f)" % [kind,
+						first.size.y, bounds.size.y, first.size.x * first.size.z, bounds.size.x * bounds.size.z])
+				_expect(bounds.size.y >= 2.6, "%s V : la silhouette domine les maisons du quartier (%.2f)" % [kind, bounds.size.y])
+			root.free()
+	# Une couleur de toit propre à chaque famille, distincte des toitures des maisons de décor.
+	var roofs := {}
+	for kind: String in Palette.FAMILIES:
+		roofs[kind] = Color(Palette.FAMILIES[kind]["roof"])
+		_expect(Palette.FAMILIES[kind]["tone"] == Palette.FAMILIES[kind]["roof"], "%s : la dominante est la couleur de toit" % kind)
+	for kind: String in roofs:
+		for other: String in roofs:
+			if kind < other:
+				_expect(_color_gap(roofs[kind], roofs[other]) >= 0.12, "Toits distincts : %s et %s" % [kind, other])
+		for house: String in Palette.HOUSE_ROOFS:
+			_expect(kind == "academie" or _color_gap(roofs[kind], Color(house)) >= 0.10,
+				"Le toit de %s se distingue des maisons de décor (%s)" % [kind, house])
+	# Silhouettes uniques : profils de hauteur du niveau V deux à deux différents, couronnes distinctes.
+	var crowns := {}
+	for kind: String in kinds:
+		crowns[Palette.FAMILIES[kind]["crown"]] = true
+	_expect(crowns.size() == kinds.size(), "Chaque famille a sa couronne au niveau V")
+	var closest := INF
+	var pair := ""
+	for a: String in kinds:
+		for b: String in kinds:
+			if a < b:
+				var gap := _profile_gap(profiles[a], profiles[b])
+				if gap < closest:
+					closest = gap
+					pair = "%s / %s" % [a, b]
+	_expect(closest >= 0.35, "Silhouettes distinctes au niveau V (écart minimal %.2f : %s)" % [closest, pair])
+
+
+## Boîtes englobantes des pièces sous node (repère du parent du modèle), sous-arbres nommés exclus.
+func _collect_boxes(node: Node3D, pose: Transform3D, boxes: Array[AABB], skip: Array) -> void:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		# Boîte des sommets réels : une pièce tournée n’enfle pas comme sa boîte englobante.
+		var faces := (node as MeshInstance3D).mesh.get_faces()
+		if not faces.is_empty():
+			var box := AABB(pose * faces[0], Vector3.ZERO)
+			for point in faces:
+				box = box.expand(pose * point)
+			boxes.append(box)
+	for child in node.get_children():
+		if child is Node3D and not String(child.name) in skip:
+			_collect_boxes(child, pose * (child as Node3D).transform, boxes, skip)
+
+
+## Carte des hauteurs du bâtiment sur une grille de 8 × 7 cases couvrant la parcelle.
+func _height_profile(boxes: Array[AABB], half: Vector2) -> PackedFloat32Array:
+	var cells := PackedFloat32Array()
+	cells.resize(56)
+	for box in boxes:
+		for i in 8:
+			for j in 7:
+				var cell := Rect2(Vector2(-half.x + i * half.x / 4.0, -half.y + j * half.y * 2.0 / 7.0),
+					Vector2(half.x / 4.0, half.y * 2.0 / 7.0))
+				if cell.intersects(Rect2(Vector2(box.position.x, box.position.z), Vector2(box.size.x, box.size.z))):
+					cells[i * 7 + j] = maxf(cells[i * 7 + j], box.end.y)
+	return cells
+
+
+func _profile_gap(a: PackedFloat32Array, b: PackedFloat32Array) -> float:
+	var total := 0.0
+	for i in a.size():
+		total += absf(a[i] - b[i])
+	return total / a.size()
+
+
+func _color_gap(a: Color, b: Color) -> float:
+	return Vector3(a.r - b.r, a.g - b.g, a.b - b.b).length()
 
 
 func _pose_in(root: Node3D, node: Node3D) -> Transform3D:

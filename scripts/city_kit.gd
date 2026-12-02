@@ -348,7 +348,8 @@ func _emit(root: Node3D, finishes: Dictionary, prefix: String) -> Array[MeshInst
 	return made
 
 
-## Retire les pièces cuites, puis les pivots devenus vides ; garde lumières et nœuds hors kit.
+## Retire les pièces cuites, puis les pivots devenus vides ; garde lumières, nœuds hors kit et ancrages
+## d’animation (méta « anchor », posés par city_trades.gd pour le lot 5).
 func _discard(root: Node, consumed: Array[Node]) -> void:
 	for piece in consumed:
 		piece.get_parent().remove_child(piece)
@@ -359,7 +360,8 @@ func _discard(root: Node, consumed: Array[Node]) -> void:
 func _prune(parent: Node) -> void:
 	for child in parent.get_children():
 		_prune(child)
-		if child.get_class() == "Node3D" and child.get_child_count() == 0 and child.get_script() == null:
+		if child.get_class() == "Node3D" and child.get_child_count() == 0 and child.get_script() == null \
+				and not child.has_meta(&"anchor"):
 			parent.remove_child(child)
 			child.free()
 
