@@ -41,13 +41,14 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 	root.add_child(game)
 	await process_frame
 	_press_site(game, "clos")
-	_expect(_find_label(game, "Niveau maximum") != null and _find_button(game, "Améliorer") == null,
+	_expect(_find_label(game, "Niveau maximum") != null and _find_button(game, "Améliorer le Jardin des simples") == null,
 		"Une parcelle au niveau 5 n’offre plus de chantier")
 	_press_site(game, "academie")
-	_expect(_find_label(game, "Niveau maximum") != null and _find_button(game, "Améliorer") == null,
+	_expect(_find_label(game, "Niveau maximum") != null and _find_button(game, "Améliorer l’Académie") == null,
 		"L’académie au niveau 5 affiche Niveau maximum")
 	await _capture(screenshot_dir, "mobile-niveau-maximum")
-	_press(game, "Recherches")
+	_press(game.shell.options, "Formation et ateliers")
+	_press(game.shell.options, "Recherches")
 	_press(game, "Économie")
 	var studies: VBoxContainer = game.shell.options
 	_expect(_find_button(studies, "Sylviculture des futaies · Acquise") != null
@@ -72,7 +73,7 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 	await _verify_academy_width(game, game.shell.options, game.shell.scroll)
 	await _capture(screenshot_dir, "mobile-recherches")
 	_press(game, "Retour")
-	_press(game, "Forge")
+	_press(game.shell.options, "Forge")
 	var seal_cost: Dictionary = Relics.ARTIFACTS["sceau_des_lanternes"]["cost"]
 	game.world.resources["ambre_de_lisiere"] = 12.25
 	game.shell.refresh_live()
@@ -105,7 +106,7 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 		"La forge alimente l’inventaire")
 	await _verify_academy_width(game, game.shell.options, game.shell.scroll)
 	_press(game, "Retour")
-	_press(game, "Armurerie")
+	_press(game.shell.options, "Armurerie")
 	for id: String in ["veille_vitrail", "portier_du_four", "guide_du_relais"]:
 		_expect(game.find_child("Arme_" + id, true, false) != null, "Élite présente à l’armurerie · " + id)
 	_select_row(game, "Arme_arcaniste")
@@ -113,6 +114,7 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 	_expect(Strategy.combat_context(game.world, "")["weapons"].size() == 1, "L’armurerie équipe un type d’unité")
 	await _verify_academy_width(game, game.shell.options, game.shell.scroll)
 	await _capture(screenshot_dir, "mobile-armurerie")
+	_press(game, "Retour")
 	_press(game, "Retour")
 	_press(game, "Héros")
 	_press(game, "Ouvrir la galerie des héros")

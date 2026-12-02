@@ -245,29 +245,26 @@ func _verify_pages(game: Control, width: int, destination: String) -> void:
 	game.world.release_workers("futaie", 1)
 	game.city.visit_site("academie", "bâtiment")
 	await _verify_sheet(game, "academie", 1, destination, width)
-	var grip := game.shell.sheet.surface.find_child("PoigneeFeuillet", true, false) as Button
-	_expect(grip != null, "L’Académie dispose d’une poignée de déploiement")
-	if grip != null:
-		_touch_button(grip)
-	if DisplayServer.get_name() != "headless":
-		await create_timer(0.20).timeout
-	await process_frame
-	await process_frame
+	_press(game.shell.options, "Formation et ateliers")
+	await _verify_sheet(game, "ateliers", 0, "", width)
 	for caption in ["Recherches", "Forge", "Armurerie"]:
 		var link := _find_button(game.shell.options, caption)
 		_expect(link != null and game.shell.scroll.get_global_rect().encloses(link.get_global_rect()),
-			"Destination visible après déploiement de l’Académie · " + caption)
+			"Destination visible dès l’ouverture de Formation et ateliers · " + caption)
 	_press(game.shell.options, "Former un mage")
 	await _verify_sheet(game, "formation", 1, "", width)
 	_press(game, "Retour")
-	_expect(game.city.academy_mode == "bâtiment", "Le retour depuis Formation ouvre l’Académie")
+	_press(game, "Retour")
+	_expect(game.city.academy_mode == "bâtiment", "Les retours depuis Formation ramènent à l’Académie")
 	game.city.visit_site("serre")
 	await _verify_sheet(game, "serre-disponible", 1, "", width)
 	_expect(game.world.start_upgrade("serre"), "Le chantier de la Serre peut commencer")
 	game.render(true)
 	await _verify_sheet(game, "serre", 0, destination, width)
 	game.city.visit_site("clos")
-	await _verify_sheet(game, "parcelle", 1, "", width)
+	await _verify_sheet(game, "parcelle", 0, "", width)
+	_press_worker(game.shell.options, "Batiment_jardin")
+	await _verify_sheet(game, "devis-parcelle", 1, "", width)
 	for mode in ["technologies", "forge", "armurerie", "héros", "unités", "recherche"]:
 		game.city.visit_site("academie", mode)
 		var primary := 0 if mode in ["armurerie", "héros"] else 1

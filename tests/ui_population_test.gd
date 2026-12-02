@@ -43,7 +43,8 @@ func _verify_opening(folder: String, screenshot_dir: String, phone: Vector2i) ->
 		terrain.pressed.emit()
 		_expect(game.view == "cité" and game.city.selected_site == "futaie" and game.city.inspecting,
 			"Le raccourci ouvre la parcelle prête à accueillir la Futaie")
-		_press(game.shell.footer, "Construire")
+		_press_worker(game.shell.options, "Batiment_futaie")
+		_press(game.shell.footer, "Construire la Futaie")
 		var job: Dictionary = game.world.jobs.get("construction", {})
 		_expect(not job.is_empty(), "La commande lance le chantier")
 		if not job.is_empty():

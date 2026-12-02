@@ -10,6 +10,7 @@ const GUIDE := "Professeure Iris Brindelune"
 const INTRO := "Je suis Iris Brindelune. Cette lanterne veillera sur votre cité. Donnez-lui un nom et je vous montrerai comment la faire grandir."
 const WELCOME := "La première lanterne"
 const NAME_LABEL := "Nom de votre cité"
+const NAME_CITY := "Nommer la cité"
 const FOUND := "Fonder ma cité"
 const SKIP := "Jouer sans le guide"
 const HELP := "Aide"
@@ -29,17 +30,31 @@ const DELIVERED := "La caravane est en route vers %s. Livraison dans %s. Suivez-
 const REVIEW := "Voir le bilan du combat"
 const BATTLE_STARTED := "Le combat est lancé. Retrouvez son résultat ici avec le bouton Voir le bilan du combat."
 const BATTLE_FINISHED := "Votre combat est terminé."
+const BATTLE_IN_PROGRESS := "Combat en cours"
 const SEE_RESULT := "Voir le résultat"
 const FORM_GUARDS := "Formez %s gardes. Vous pouvez préparer Maëlys pendant leur formation."
 const RETRY_LANTERNS := "Reformez votre troupe à l’Académie pour retenter les Lanternes."
 const TRAIN_GUARDS := "Former des gardes"
 const STAFF_GROVE := "Affectez un second habitant à la futaie pour financer les gardes."
+const STAFF_GROVE_SHORT := "Affectez un bûcheron"
 const HERO_TIP := "Maëlys mènera votre troupe. Touchez Former Maëlys."
 const WAIT_HERO := "Maëlys se prépare. Encore %s. Vous pouvez fermer le jeu et revenir."
 const WAIT_GUARD := "Formation des gardes en cours · %s/%s prêts. Encore %s."
 const RETURN_WORKER := "Touchez + à la futaie pour remettre l’habitant au travail."
 const WAIT_WORK := "À la futaie, touchez − pour libérer un poste, puis + pour y remettre l’habitant. Vous pourrez répartir le travail de la même façon dans les autres bâtiments."
-const WAIT_FUTAIE := "La futaie est en chantier. Encore %s."
+const SEE_FREE_PLOT := "Voir la parcelle libre"
+const SEE_WORK := "Voir le chantier"
+const FIRST_WORK := "Votre premier chantier"
+const CHOOSE_BUILDING := "Choisissez un bâtiment pour cette parcelle."
+const CONFIRM_BUILD := "Confirmez la construction pour lancer le chantier."
+const BUILD_GREENHOUSE_HINT := "Construisez la Serre lunaire pour produire des vivres."
+const BUILD_GROVE_HINT := "Construisez la Futaie pour y ouvrir des postes."
+const UPGRADE_GROVE_HINT := "Ouvrez %d postes de bûcherons."
+const WATCH_WORK_HINT := "Retrouvez ce bâtiment à la fin du chantier."
+const WAIT_WORK_AT := "%s en chantier · %s"
+const ASSIGN_POST_HINT := "Affectez un habitant à ce bâtiment dans Population."
+const RELEASE_POST_HINT := "Libérez un poste dans Population, puis réaffectez un habitant."
+const RELEASE_POST_SHORT := "Libérez un poste"
 const CLAIM_PENDING := "%s rejoint votre cité. Encore %s."
 const CLAIM_FOLLOW := "Suivre le rattachement"
 const CLAIM_HINT := "Ce terrain rejoindra votre cité dans environ %s."
@@ -51,9 +66,21 @@ const HEROES := "Héros"
 const UNITS := "Unités"
 const RESOURCES := "Ressources"
 
+const CITY_CONTEXT := {
+	"upgrade": "Un chantier pour la Futaie",
+	"build_futaie": FIRST_WORK,
+	"build_serre": "Des vivres pour la cité",
+	"assign": "Affecter un habitant",
+	"claim": "Du terrain pour la cité",
+	"deposit": "Exploiter un gisement",
+	"research": "Étudier la sylviculture",
+	"recruit": "Former les premiers gardes",
+	"caravan": "Livrer du bois à votre alliée",
+}
+
 # Identifiant, appel à l’action, conseil du professeur.
 const LEGACY_STEPS := [
-	["upgrade", "Voir la futaie", "La futaie fournit votre bois. Touchez Améliorer pour en récolter davantage et ouvrir %s postes. Les travaux durent %s."],
+	["upgrade", "Voir la Futaie", "La futaie fournit votre bois. Touchez Améliorer pour en récolter davantage et ouvrir %s postes. Les travaux durent %s."],
 	["assign", "Voir la population", "Touchez + à la futaie pour affecter un habitant au poste libre."],
 	["claim", "Voir la frontière", "Les points dorés signalent les terrains que votre cité peut gagner. Touchez Rattacher à %s pour ajouter celui-ci à vos terres."],
 	["deposit", "Voir le gisement", "Ce terrain fournit %s. C’est son gisement. Touchez + pour y faire travailler un habitant et récolter %s."],
@@ -63,9 +90,10 @@ const LEGACY_STEPS := [
 	["caravan", "Voir la caravane", "Votre alliée recevra ce bois. Touchez + à côté de Bois, puis Envoyer. Le bois quitte votre réserve au départ."],
 ]
 const STEPS := [
-	["build_futaie", "Voir la parcelle", "Construisez la futaie."],
+	# « build_futaie » reste l’identifiant de la première étape dans les anciens carnets.
+	["build_futaie", SEE_FREE_PLOT, CHOOSE_BUILDING],
 	["assign", "Voir la population", "Touchez + à la futaie pour affecter un habitant."],
-	["build_serre", "Voir la parcelle", "Construisez la serre lunaire pour nourrir la cité."],
+	["build_serre", "Voir la Serre lunaire", BUILD_GREENHOUSE_HINT],
 	["claim", "Voir la frontière", "Touchez Rattacher à %s pour ajouter cette case à vos terres."],
 	["deposit", "Voir le gisement", "Touchez + pour affecter un habitant à la récolte de ce terrain."],
 	["research", "Voir les recherches", "Lancez l’étude Sylviculture des futaies."],

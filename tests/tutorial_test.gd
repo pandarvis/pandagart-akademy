@@ -11,6 +11,7 @@ const Tech = preload("res://scripts/tech_catalog.gd")
 const Text = preload("res://scripts/tutorial/texts.gd")
 const Route = preload("res://scripts/tutorial/route.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const Ui = preload("res://scripts/ui.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 
 const EXPECTED_RULES := {
@@ -31,11 +32,13 @@ func _run() -> void:
 	root.size = Vector2i(390, 844)
 	await process_frame
 	var captures := _screenshot_dir()
+	await _verify_iris_city(captures)
 	await _verify_iris_dismissal()
 	await _verify_title(captures)
 	var game = _load_city("fondation")
 	var guide = game.tutorial
 	_expect(guide.state.get("phase") == "welcome", "La première ouverture présente Iris")
+	_press(guide.card, Text.NAME_CITY)
 	await process_frame
 	await process_frame
 	_expect(root.get_visible_rect().encloses(guide.card.get_global_rect()), "L’accueil tient dans le portrait")
@@ -49,8 +52,8 @@ func _run() -> void:
 	guide.input.text = "Brumeclaire"
 	_press(guide.card, Text.FOUND)
 	_expect(game.capital_name() == "Brumeclaire" and guide.step_id() == "build_futaie"
-		and _find_label(guide.card, "Construisez la futaie.") != null, "Le nom fonde la cité et démarre la construction de la futaie")
-	guide.guide_to_action()
+		and _find_button(guide.card, Text.SEE_FREE_PLOT) != null, "Le nom fonde la cité et ouvre la leçon du premier chantier")
+	game.city.visit_site("futaie")
 	await process_frame
 	_expect(game.find_child("CibleDuGuide", true, false) != null, "L’action à toucher porte un contour")
 	var paper := game.shell.sheet.surface.get_theme_stylebox("panel") as StyleBoxTexture
@@ -58,7 +61,8 @@ func _run() -> void:
 		and paper.get_texture_margin(SIDE_LEFT) == 24, "La fiche coulissante possède un cadre neuf tranches")
 	await _capture(captures, "direction-fiche-parchemin")
 	await _capture(captures, "tutoriel-etape")
-	_press(game.shell.footer, "Construire")
+	_press_worker(game.shell.options, "Batiment_futaie")
+	_press(game.shell.footer, "Construire la Futaie")
 	_expect(guide.step_id() == "assign", "Le chantier valide la première étape")
 	game.free()
 	await process_frame
@@ -67,7 +71,7 @@ func _run() -> void:
 	_expect(guide.step_id() == "assign" and game.capital_name() == "Brumeclaire", "Le carnet et le nom survivent à la fermeture")
 	var solo: World = game.world
 	game.world = World.new(solo.now)
-	_expect(Route.lesson(game, Text.STEPS[1], guide.state)[1] == "Voir la parcelle",
+	_expect(Route.lesson(game, Text.STEPS[1], guide.state)[1] == Text.SEE_FREE_PLOT,
 		"À la leçon d’affectation, une autre cité sans Futaie propose de la construire")
 	game.world = solo
 	var work: Dictionary = game.world.jobs["construction"]
@@ -83,7 +87,8 @@ func _run() -> void:
 	_expect(guide.step_id() == "build_serre" and game.world.worker_assignments()["futaie"] == 1,
 		"L’affectation ouvre la construction de la serre")
 	guide.guide_to_action()
-	_press(game.shell.footer, "Construire")
+	_press_worker(game.shell.options, "Batiment_serre")
+	_press(game.shell.footer, "Construire la Serre lunaire")
 	_expect(guide.step_id() == "claim", "La serre en chantier ouvre la leçon de rattachement")
 	guide.guide_to_action()
 	_press(game.shell.footer, "Rattacher à Brumeclaire")
@@ -119,7 +124,7 @@ func _run() -> void:
 	_expect(guide.step_id() == "recruit", "La recherche a commencé")
 	var first_study_seconds: int = game.world.now - game.world.founded_at
 	guide.guide_to_action()
-	_expect(_find_label(guide.card, Text.STAFF_GROVE) != null, "Iris aide à financer la première recrue")
+	_expect(_find_label(guide.card, "Iris · " + Text.STAFF_GROVE_SHORT) != null, "Iris aide à financer la première recrue")
 	_press_worker(game, "Ajouter_futaie")
 	await _verify_first_visit(game, captures)
 	guide.guide_to_action()
@@ -186,7 +191,7 @@ func _run() -> void:
 	var battle := Strategy.battle(game.world)
 	_expect(battle.get("report", {}).get("winner") == "attacker", "Maëlys et les trois gardes gagnent aux Lanternes dans le moteur")
 	game.render(true)
-	_expect(_find_label(guide.card, "Votre combat est terminé.") != null and _find_button(guide.card, "Voir le résultat") != null,
+	_expect(_find_label(guide.card, "Iris · " + Text.BATTLE_FINISHED) != null and _find_button(guide.card, Text.SEE_RESULT) != null,
 		"Iris annonce la fin avant l’ouverture du résultat")
 	game.chronicle._follow_report_action({"route": "battle", "target": "foret"})
 	_expect(not guide.state.get("battle_review", false) and guide.state["phase"] == "valley_later",
@@ -244,7 +249,7 @@ func _load_city(folder: String) -> Control:
 	game.save_folder = _test_folder.path_join(folder)
 	root.add_child(game)
 	game.set_process(false)
-	game.offset_top = 47
+	game.offset_top = 59 if root.content_scale_size.x == 430 else 47
 	game.offset_bottom = -34
 	return game
 
@@ -297,9 +302,100 @@ func _check_page(game: Control, topic: String, button: Button = null) -> void:
 	_press(book, Text.CLOSE)
 
 
+func _verify_iris_city(captures: String) -> void:
+	for phone in [Vector2i(430, 932), Vector2i(390, 844)]:
+		root.content_scale_size = phone
+		root.size = phone
+		var folder := "iris-ville-%d" % phone.x
+		var world := World.new(int(Time.get_unix_time_from_system()))
+		world.strategy_data["premiere_lanterne"] = {"phase": "guided", "step": 0, "opening": true}
+		_expect(Store.new(_test_folder.path_join(folder)).save(world), "Sauvegarde du guide en ville")
+		var game = _load_city(folder)
+		var guide = game.tutorial
+		await _settle_layout()
+		var bubble: Rect2 = guide.card.get_global_rect()
+		var dock: Rect2 = game.find_child("NavigationRail", true, false).get_global_rect()
+		_expect(bubble.size.y <= 52 and bubble.size.x <= 250 and bubble.end.y <= dock.position.y
+			and dock.position.y - bubble.end.y <= 12, "Bulle de 250 × 52 pt au-dessus du dock · %d" % phone.x)
+		if not guide.has_method("consigne_pour"):
+			_expect(false, "Iris expose une seule consigne pour la fiche")
+			game.free()
+			_remove_saves(_test_folder.path_join(folder))
+			continue
+		var shortcut := _find_button(guide.card, Text.SEE_FREE_PLOT)
+		var close := guide.card.find_child("FermerIris", true, false) as Button
+		_expect(shortcut != null and shortcut.size.y >= 44 and close != null and close.size.x >= 44,
+			"Les commandes de la bulle sont tactiles · %d" % phone.x)
+		await _capture(captures, "iris-ville-%d" % phone.x)
+		close.pressed.emit()
+		_expect(not guide.card.visible and guide.help_button.text == "Iris"
+			and guide.consigne_pour("futaie").is_empty(), "La pastille remplace la bulle fermée")
+		Ui.Motion.set_reduce_motion_reader(func() -> bool: return true)
+		guide.help_button.pressed.emit()
+		_expect(guide.card.visible, "La pastille rouvre Iris")
+		var surface := guide.card.find_child("ArdoiseIris", true, false) as Control
+		_expect(is_zero_approx(surface.position.y), "Le fondu en mouvement réduit garde la bulle en place")
+		Ui.Motion.set_reduce_motion_reader()
+		_press(guide.card, Text.SEE_FREE_PLOT)
+		# La parcelle libre propose d’abord ses bâtiments ; le devis nominatif porte la commande.
+		var futaie_choice := game.shell.options.find_child("Batiment_futaie", true, false) as Button
+		if futaie_choice != null:
+			futaie_choice.pressed.emit()
+		var build_futaie := _find_button(game.shell.footer, "Construire la Futaie")
+		_expect(game.city.selected_site == "futaie" and not guide.card.visible
+			and guide.consigne_pour("futaie") == Text.CONFIRM_BUILD and guide.consigne_pour("academie").is_empty()
+			and build_futaie != null and not build_futaie.disabled,
+			"Le raccourci ouvre une parcelle libre finançable qui reçoit seule la consigne")
+		game.dismiss_details()
+		_expect(guide.card.visible, "Fermer la fiche rétablit le raccourci d’Iris")
+		var chosen := "serre" if phone.x == 390 else "clos"
+		if chosen == "serre":
+			# La suggestion du conseil ouvre un autre site, sans valider le chantier.
+			game.city._next_step = {"action": "build", "target": chosen}
+			game.city._open_next_step()
+			_expect(guide.step_id() == "build_futaie" and not guide.consigne_pour(chosen).is_empty(),
+				"Le conseil peut ouvrir une autre parcelle avant la confirmation")
+			game.submit_order(["upgrade", chosen])
+		else:
+			game.city.visit_site(chosen)
+			game.submit_order(["build", chosen, "scierie"])
+			_expect(game._order_failed and guide.step_id() == "build_futaie",
+				"Un chantier refusé ne change pas la leçon")
+			game.world.resources["bois"] += 45.0
+			game.world.resources["herbes"] += 25.0
+			_press_worker(game.shell.options, "Batiment_scierie")
+			_press(game.shell.footer, "Construire la Scierie du Val")
+		_expect(guide.step_id() == "assign" and guide.consigne_pour(chosen) == Text.WATCH_WORK_HINT
+			and guide.consigne_pour("futaie").is_empty(), "La consigne suit le chantier accepté sur le site choisi")
+		game.free()
+		await process_frame
+		game = _load_city(folder)
+		guide = game.tutorial
+		guide.guide_to_action()
+		_expect(game.city.selected_site == chosen and not guide.card.visible,
+			"La reprise retrouve le chantier choisi")
+		var work: Dictionary = game.world.jobs["construction"]
+		game._advance_world(int(work["end"]))
+		game.render(true)
+		guide.guide_to_action()
+		_expect(game._resource_open == "population", "L’affectation devient accessible après livraison")
+		_expect(guide.consigne_pour(chosen) in [Text.RELEASE_POST_HINT, Text.ASSIGN_POST_HINT],
+			"La consigne du chantier livré envoie vers Population")
+		if chosen == "clos":
+			_press_worker(game, "Retirer_clos")
+		_press_worker(game, "Ajouter_" + chosen)
+		_expect(guide.step_id() == ("claim" if chosen == "serre" else "build_serre"),
+			"L’affectation valide le site choisi et tient compte de la serre déjà livrée")
+		game.free()
+		_remove_saves(_test_folder.path_join(folder))
+	root.content_scale_size = Vector2i(390, 844)
+	root.size = Vector2i(390, 844)
+
+
 func _verify_iris_dismissal() -> void:
 	var game = _load_city("iris-repliee")
 	var guide = game.tutorial
+	_press(guide.card, Text.NAME_CITY)
 	guide.input.text = "Brumelune"
 	_press(guide.card, Text.FOUND)
 	var close := guide.card.find_child("FermerIris", true, false) as Button
@@ -310,7 +406,7 @@ func _verify_iris_dismissal() -> void:
 		game.navigate("marché")
 		_expect(not guide.card.visible, "La carte réduite ne revient pas sur un autre onglet")
 		guide.help_button.pressed.emit()
-		_expect(_find_button(guide.card, "Voir la parcelle") != null, "La pastille rouvre la leçon")
+		_expect(_find_button(guide.card, Text.SEE_FREE_PLOT) != null, "La pastille rouvre la leçon")
 		var visit_close := guide.card.find_child("FermerPremiereVisite", true, false) as Button
 		_expect(visit_close != null, "La première visite se ferme indépendamment de la leçon")
 		if visit_close != null:
@@ -324,9 +420,10 @@ func _verify_iris_dismissal() -> void:
 		_expect(guide.card.visible, "Iris revient sur l’écran où se joue l’étape")
 		guide.card.find_child("FermerIris", true, false).pressed.emit()
 		game.chronicle._follow_report_action({"route": "iris"})
-		_expect(guide.card.visible, "Le raccourci d’Iris depuis le bilan rouvre la leçon")
-		if guide.card.visible:
-			guide.card.find_child("FermerIris", true, false).pressed.emit()
+		_expect(game.city.selected_site == "futaie" and not guide.consigne_pour("futaie").is_empty(),
+			"Le raccourci d’Iris depuis le bilan rouvre la leçon dans la fiche")
+		game.dismiss_details()
+		guide.card.find_child("FermerIris", true, false).pressed.emit()
 		game.submit_order(["upgrade", "futaie"])
 		_expect(guide.step_id() == "assign" and guide.card.visible, "Une nouvelle étape rouvre la carte réduite")
 	game.free()
@@ -498,7 +595,7 @@ func _verify_legacy(captures: String) -> void:
 	_press(book, Text.RESTART)
 	_expect(game.tutorial.step_id() == "upgrade" and game.tutorial.book == null, "Le réglage relance la visite guidée")
 	game.navigate("marché")
-	_expect(_find_button(game.tutorial.card, "Voir la futaie") != null, "La première visite laisse la consigne accessible")
+	_expect(_find_button(game.tutorial.card, "Voir la Futaie") != null, "La première visite laisse la consigne accessible")
 	_press(game.tutorial.card, "Aide sur cet écran")
 	_press(game.tutorial.book, Text.CLOSE)
 	game.navigate("cité")

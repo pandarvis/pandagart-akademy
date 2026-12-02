@@ -15,8 +15,10 @@ const Report = preload("res://scripts/absence_report.gd")
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
 	await _verify_opening(screenshot_dir)
+	for phone in [Vector2i(430, 932), Vector2i(390, 844)]:
+		await _verify_building_sheets(phone, screenshot_dir)
 	if "--opening-only" in OS.get_cmdline_user_args():
-		await _finish("parcelles de fondation", ["fondation"])
+		await _finish("parcelles et fiches de bâtiment", ["fondation", "fiches-430", "fiches-390"])
 		return
 	await _verify_compact_hud(_test_folder.path_join("bandeau"))
 	await _verify_city(screenshot_dir)
@@ -30,7 +32,8 @@ func _run() -> void:
 	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_refused_order(_test_folder.path_join("refus"))
 	await _verify_edge_to_edge(screenshot_dir)
-	_finish("ui_city", ["fondation", "bandeau", "plan-complet", "refus", "conseil", "touchers", "absence-courte", "absence-longue", "absence-trois-heures"])
+	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "bandeau", "plan-complet", "refus", "conseil", "touchers",
+		"absence-courte", "absence-longue", "absence-trois-heures"])
 
 
 func _verify_opening(screenshot_dir: String) -> void:
@@ -57,10 +60,12 @@ func _verify_opening(screenshot_dir: String) -> void:
 		_atlas_finger(0, true, tap)
 		_atlas_finger(0, false, tap)
 		_expect(game.city.selected_site == site and game.shell.sheet.visible, "Le toucher ouvre la parcelle · " + site)
+		_expect(game.shell.sheet_title.text == "Parcelle à construire", "Un site de fondation ouvre le choix · " + site)
+		_press_worker(game.shell.options, "Batiment_" + site)
 		_expect(_find_label(game.shell.options, "Coût") != null and _find_label(game.shell.options, "À effectif complet") != null
 			and _find_label(game.shell.footer, Format.duration(World.BUILDINGS[site]["duration"])) != null,
 			"Le feuillet indique le coût, le rendement et la durée · " + site)
-		_press(game.shell.footer, "Construire")
+		_press(game.shell.footer, "Construire la Futaie" if site == "futaie" else "Construire la Serre lunaire")
 		_expect(plot.get_meta("building_work") and game.world.building_level(site) == 0,
 			"Le terrain montre un chantier avant le bâtiment · " + site)
 		if not game.world.jobs.has("construction"):
@@ -78,6 +83,146 @@ func _verify_opening(screenshot_dir: String) -> void:
 	game.free()
 	root.size = previous_size
 	root.content_scale_size = previous_canvas
+
+
+func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = phone
+	root.content_scale_size = phone
+	var suffix := "%sx%s" % [phone.x, phone.y]
+	var game = Game.instantiate()
+	game.save_folder = _test_folder.path_join("fiches-%s" % phone.x)
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	game.tutorial.input.text = "Brumeclaire"
+	_press(game.tutorial.card, "Fonder ma cité")
+	game.city.visit_site("academie")
+	_expect(_find_label(game.shell.options, "Construisez la futaie.") == null,
+		"La consigne d’Iris concerne seulement le lieu guidé")
+	var academy_cost := _cost_component(game.shell.options)
+	_expect(academy_cost != null, "L’Académie affiche le composant de coût partagé")
+	var academy_cost_type := "" if academy_cost == null else academy_cost.get_class()
+	await _expect_priced_footer(game, "Améliorer l’Académie", 120)
+	var shortage := _find_label(game.shell.options, "Manque 4")
+	_expect(shortage != null and game.shell.scroll.get_global_rect().encloses(shortage.get_global_rect()),
+		"Le troisième coût et son manque restent visibles à l’ouverture de l’Académie")
+	await _capture(screenshot_dir, "lot-d-academie-" + suffix)
+	_press(game.shell.options, "Formation et ateliers")
+	var workshops := {"Former un mage": "formation", "Recherches": "technologies", "Forge": "forge",
+		"Armurerie": "armurerie", "Cartographie runique": "recherche"}
+	for caption: String in workshops:
+		_press(game.shell.options, caption)
+		_expect(game.city.academy_mode == workshops[caption], "L’Académie donne accès à " + caption)
+		_press(game, "Retour")
+		_expect(game.shell.sheet_title.text == "Formation et ateliers", "Le retour retrouve les ateliers")
+	_press(game, "Retour")
+
+	game.city.visit_site("futaie")
+	_expect(_find_label(game.shell.options, "Construisez la futaie.") != null and not game.tutorial.card.visible,
+		"La consigne d’Iris est intégrée à la parcelle guidée")
+	_press_worker(game.shell.options, "Batiment_futaie")
+	var futaie_cost := _cost_component(game.shell.options)
+	_expect(futaie_cost != null and futaie_cost.get_class() == academy_cost_type,
+		"Le devis de la Futaie utilise le même composant de coût que l’Académie")
+	await _expect_priced_footer(game, "Construire la Futaie", 45)
+	await _capture(screenshot_dir, "lot-d-futaie-" + suffix)
+	_press(game, "Fermer")
+	_expect(_find_button(game.tutorial.card, "Voir la parcelle") != null, "À la fermeture, Iris retrouve son raccourci")
+	game.tutorial.skip()
+
+	game.world.resources["bois"] = 200
+	game.world.resources["herbes"] = 150
+	game.city.visit_site("clos")
+	_expect(game.shell.sheet_title.text == "Parcelle à construire" and _find_label(game.shell.sheet.surface, World.LOTS["clos"]) != null,
+		"La fiche libre nomme le terrain")
+	for id: String in game.world.available_buildings("clos"):
+		_expect(game.shell.options.find_child("Batiment_" + id, true, false) != null, "Option du terrain · " + id)
+	_expect(game.shell.options.find_child("Batiment_carriere", true, false) == null
+		and not game.shell.footer.visible, "Seuls les bâtiments disponibles sont proposés et aucune commande ne débite")
+	await _capture(screenshot_dir, "lot-d-parcelle-" + suffix)
+	var before: Dictionary = game.world.resources.duplicate()
+	_press_worker(game.shell.options, "Batiment_scierie")
+	_expect(game.shell.sheet_title.text == "Construire la Scierie du Val" and game.world.resources == before
+		and not game.world.jobs.has("construction"), "La sélection affiche le devis nominatif sans dépense")
+	_press(game.shell.options, "Changer de bâtiment")
+	_expect(game.city.selected_site == "clos" and game.shell.sheet_title.text == "Parcelle à construire"
+		and game.world.resources == before, "Changer de bâtiment conserve la parcelle et les stocks")
+	_press_worker(game.shell.options, "Batiment_scierie")
+	await _expect_priced_footer(game, "Construire la Scierie du Val", 85)
+	await _capture(screenshot_dir, "lot-d-devis-" + suffix)
+	game.world.resources["bois"] = 38
+	game.shell.refresh_live()
+	var build := _find_button(game.shell.footer, "Construire la Scierie du Val")
+	_expect(build != null and build.disabled and _find_label(game.shell.options, "Manque 4") != null,
+		"Le devis explique le stock manquant et bloque la confirmation")
+	game.submit_order(["build", "clos", "scierie"])
+	_expect(game._order_failed and game.shell.sheet_title.text == "Construire la Scierie du Val"
+		and not game.world.jobs.has("construction") and game.world.resources["bois"] == 38,
+		"Le refus de l’ordre conserve le devis et les stocks")
+	game.world.resources["bois"] = before["bois"]
+	game.shell.refresh_live()
+	_press(game.shell.footer, "Construire la Scierie du Val")
+	var work: Dictionary = game.world.jobs.get("construction", {})
+	_expect(work.get("id") == "clos/scierie" and game.world.resources["bois"] == before["bois"] - 42
+		and game.world.resources["herbes"] == before["herbes"] - 14, "La confirmation débite le chantier choisi une seule fois")
+	if not work.is_empty():
+		_expect(_find_label(game.shell.footer, "Restant") != null and _find_label(game.shell.footer,
+			Format.duration(work["end"] - game.world.now)) != null, "Le délai restant occupe le pied du chantier")
+		_expect(game.shell.options.find_child("Jauge", true, false) is ProgressBar, "Le chantier montre la progression")
+		await _capture(screenshot_dir, "lot-d-chantier-" + suffix)
+		game._advance_world(work["start"] + 20)
+		game.shell.refresh_live()
+		_expect(_find_label(game.shell.footer, Format.duration(65)) != null, "Le temps restant s’actualise sur place")
+		_press(game, "Fermer")
+		game.city.visit_site("futaie")
+		_press_worker(game.shell.options, "Batiment_futaie")
+		var blocked := _find_button(game.shell.footer, "Construire la Futaie")
+		_expect(blocked != null and blocked.disabled and _find_label(game.shell.options, "Le Clos des Lanternes") != null,
+			"Le devis bloqué indique le lieu du chantier concurrent")
+		_press(game.shell.options, "Voir le chantier")
+		_expect(game.city.selected_site == "clos" and game.shell.sheet_title.text == "Scierie du Val",
+			"Le chantier se retrouve sur la même parcelle")
+		game._advance_world(work["end"])
+		game.render(true)
+		var workers: int = game.world.worker_assignments().get("clos", 0)
+		var staffing: float = float(workers) / game.world.worker_slots("clos")
+		var rate: float = World.LOT_BUILDINGS["scierie"]["rate"] * pow(staffing, World.PRODUCTION_STAFFING_EXPONENT)
+		_expect(_find_label(game.shell.options, "Construction terminée") != null
+			and _find_label(game.shell.options, "%s bois/h" % Format.signed(rate)) != null,
+			"La livraison montre le rendement de l’effectif réel")
+		await _capture(screenshot_dir, "lot-d-livraison-" + suffix)
+		_press(game.shell.options, "Ouvrir Population")
+		_expect(game._resource_open == "population", "La livraison mène à l’affectation des habitants")
+		game.dismiss_details()
+		game.dismiss_details()
+		game.city.visit_site("clos")
+		_expect(_find_button(game.shell.footer, "Améliorer la Scierie du Val") != null,
+			"Une visite suivante ouvre la fiche du bâtiment existant")
+	game.free()
+	root.size = previous_size
+	root.content_scale_size = previous_canvas
+
+
+func _cost_component(body: Control) -> Control:
+	for label: Label in body.find_children("Valeur", "Label", true, false):
+		var line := label.get_parent().get_parent() as Control
+		if line != null and line.has_node("Manque") and label.text.contains(" / "):
+			return line
+	return null
+
+
+func _expect_priced_footer(game: Control, caption: String, seconds: int) -> void:
+	await process_frame
+	await process_frame
+	var command := _find_button(game.shell.footer, caption)
+	var time := Format.duration(seconds)
+	var duration := _find_label(game.shell.footer, time)
+	_expect(command != null and duration != null and _find_label(game.shell.footer, "Durée") != null
+		and duration.global_position.x < command.global_position.x
+		and game.shell.sheet.surface.get_global_rect().encloses(duration.get_global_rect()),
+		"La durée %s est visible à gauche de « %s »" % [time, caption])
 
 
 func _verify_edge_to_edge(screenshot_dir: String) -> void:
@@ -380,7 +525,7 @@ func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int
 			for caption: Label in game.shell.options.find_children("*", "Label", true, false):
 				if caption.text.begins_with("+145,6 bois/h"):
 					city_rate_found = true
-			var upgrade := _find_button(game.shell.footer, "Améliorer")
+			var upgrade := _find_button(game.shell.footer, "Améliorer la Futaie")
 			_press(game, "Bois")
 			_expect(upgrade != null and upgrade.disabled and city_rate_found
 				and _find_label(game.shell._reserve_panel, "+145,6/h") != null,
@@ -819,7 +964,7 @@ func _verify_city(screenshot_dir: String) -> void:
 		var viewport_height: float = game.get_viewport_rect().size.y
 		_expect(game.shell.sheet.size.y / viewport_height <= 450.0 / 932.0 + 0.01,
 			"Le feuillet d’un bâtiment simple respecte son plafond de hauteur")
-	_press(game, "Améliorer")
+	_press(game, "Améliorer la Futaie")
 	_expect(game.world.jobs.has("construction"), "Le bouton de chantier débite et lance le chantier")
 	_press(game, "Fermer")
 	game.city.stage.reset_camera()
@@ -835,6 +980,7 @@ func _verify_city(screenshot_dir: String) -> void:
 	game.city.stage.reset_camera()
 	_press_site(game, "academie")
 	_expect(game.city.selected_site == "academie", "Choisir l’académie sur la carte ouvre ses actions")
+	_press(game.shell.options, "Formation et ateliers")
 	_press(game.shell.options, "Former un mage")
 	_press(game.shell.footer, "Former un mage")
 	_expect(game.world.jobs.has("formation"), "La formation est accessible depuis la cité")

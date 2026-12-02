@@ -281,10 +281,17 @@ func _check_navigation_interruption(game: Control) -> void:
 	if grip != null:
 		_swipe(grip, -110)
 		await _settle()
+		# Les ateliers de l'Académie sont regroupés derrière « Formation et ateliers ».
+		var workshops := _find_button(game.shell.options, "Formation et ateliers")
+		_expect(workshops != null and game.shell.scroll.get_global_rect().encloses(workshops.get_global_rect()),
+			"Le cran haut présente l'accès aux ateliers")
+		if workshops != null:
+			workshops.pressed.emit()
+			await _settle()
 		for caption in ["Recherches", "Forge", "Armurerie"]:
 			var link := _find_button(game.shell.options, caption)
 			_expect(link != null and game.shell.scroll.get_global_rect().encloses(link.get_global_rect()),
-				"Le cran haut présente la destination %s" % caption)
+				"Les ateliers présentent la destination %s" % caption)
 	game.dismiss_details()
 	game.navigate("marché")
 	game.navigate("expéditions")
