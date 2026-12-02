@@ -285,7 +285,7 @@ func _verify_iris_dismissal() -> void:
 		_expect(guide.card.visible, "Iris revient sur l’écran où se joue l’étape")
 		guide.card.find_child("FermerIris", true, false).pressed.emit()
 		game.chronicle._follow_report_action({"route": "iris"})
-		_expect(guide.card.visible, "Continuer avec Iris depuis le bilan rouvre la leçon")
+		_expect(guide.card.visible, "Le raccourci d’Iris depuis le bilan rouvre la leçon")
 		if guide.card.visible:
 			guide.card.find_child("FermerIris", true, false).pressed.emit()
 		game.submit_order(["upgrade", "futaie"])

@@ -5,8 +5,6 @@ const ReportView = preload("res://scripts/screens/absence_report_view.gd")
 const Report = preload("res://scripts/absence_report.gd")
 const Tracker = preload("res://scripts/absence_tracker.gd")
 const Strategy = preload("res://scripts/strategy.gd")
-const GuideRoute = preload("res://scripts/tutorial/route.gd")
-const GuideText = preload("res://scripts/tutorial/texts.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
 
 
@@ -32,16 +30,32 @@ func open_last_report() -> void:
 	if not context.resume_report.last_report.is_empty():
 		var report := Report.refresh_saved_links(context.resume_report.last_report)
 		var sections: Array = report["sections"]
-		var step: String = context.tutorial.step_id()
-		if not step.is_empty() and (sections.is_empty() or sections[0]["id"] != "menaces"):
-			var label := "Continuer avec Iris"
-			if step == "deposit":
-				var state: Dictionary = context.tutorial.state
-				var lesson := GuideRoute.lesson(context, GuideText.STEPS[int(state["step"])], state)
-				if lesson[1] == "Voir le gisement":
-					label = lesson[1]
-			report["recommendation"] = {"route": "iris", "label": label}
+		var lesson: String = context.tutorial.resume_action_label()
+		if not lesson.is_empty() and (sections.is_empty() or sections[0]["id"] != "menaces"):
+			report["recommendation"] = {"route": "iris", "label": lesson}
+		elif report["recommendation"]["route"] in ["cité", "stock"]:
+			var upgrade := _available_report_upgrade(sections)
+			if not upgrade.is_empty():
+				report["recommendation"] = upgrade
 		report_view.present(_refresh_report_invitations(report))
+
+
+func _available_report_upgrade(sections: Array) -> Dictionary:
+	if game_world.jobs.has("construction") or not context.shell.action_reason(["upgrade"]).is_empty():
+		return {}
+	for section: Dictionary in sections:
+		if section["id"] != "chantiers":
+			continue
+		for row: Dictionary in section["rows"]:
+			var action: Dictionary = row["action"]
+			var target: String = action["target"]
+			if action["route"] == "construction" and game_world.upgrade_duration(target) > 0 \
+					and game_world.building_level(target) < World.MAX_BUILDING_LEVEL \
+					and game_world.can_afford(game_world.upgrade_cost(target)):
+				var label: String = action["label"]
+				label = "Relancer un chantier" if label == "Voir le chantier" else "Améliorer " + label.trim_prefix("Voir ")
+				return action.merged({"label": label}, true)
+	return {}
 
 
 func _refresh_report_invitations(report: Dictionary) -> Dictionary:
@@ -105,8 +119,9 @@ func _add_report_card(report: Dictionary) -> void:
 	receipt.add_child(Fiche.words("%s d’absence" % Format.duration(report["seconds"]), "caption"))
 	var sections: Array = report["sections"]
 	if not sections.is_empty():
-		var first: Dictionary = sections[0]["rows"][0]
-		receipt.add_child(Fiche.words(first["title"]))
+		var section: Dictionary = sections[0]
+		var rows: Array = section["rows"]
+		receipt.add_child(Fiche.words(Report.prime_heading(rows.size()) if section["id"] == "objectifs" else rows[0]["title"]))
 	action_button(receipt, "Voir le bilan d’absence", open_last_report, false, true)
 
 
@@ -114,7 +129,7 @@ func _follow_report_action(action: Dictionary) -> void:
 	var target: String = action.get("target", "")
 	match action["route"]:
 		"iris":
-			context.tutorial.guide_to_action()
+			context.tutorial.resume_action()
 		"bourg":
 			context.caravan.open_bourg(target)
 		"tile":

@@ -156,7 +156,14 @@ func _verify_absence(screenshot_dir: String) -> void:
 	await _capture(screenshot_dir, "mobile-chronique")
 	_press(game, "Voir le bilan d’absence")
 	_expect(game.chronicle.report_view.visible, "Le dernier bilan peut être rouvert depuis la chronique")
-	_press(game.chronicle.report_view, "Voir la futaie")
+	var building: Button
+	for button: Button in game.chronicle.report_view._rows.find_children("*", "Button", true, false):
+		if button.accessibility_name.begins_with("Voir la futaie"):
+			building = button
+			break
+	_expect(building != null and building.text == "Voir", "La Futaie garde une action courte et accessible")
+	if building != null:
+		building.pressed.emit()
 	_expect(game.view == "cité" and game.city.selected_site == "futaie" and game.city.inspecting,
 		"L’action de la ligne ouvre le bâtiment concerné")
 	_press(game, "Fermer")
@@ -189,19 +196,38 @@ func _verify_absence(screenshot_dir: String) -> void:
 	_expect(not game.chronicle.report_view.visible and int(restored.get("seconds", 0)) == int(latest["seconds"])
 		and restored.get("sections") == latest["sections"] and restored.get("recommendation") == latest["recommendation"],
 		"Le bilan reste consultable après une relance courte")
-	_verify_report_expansion(game)
+	await _verify_report_expansion(game)
 	game.free()
 
 
 func _verify_report_expansion(game: Control) -> void:
 	var events := []
 	for index in range(10):
-		events.append({"at": 901, "category": "académie", "title": "Formation %s" % index, "detail": ""})
+		events.append({"at": 901 - index, "category": "combat", "title": "Combat %s" % index,
+			"detail": "7 combattants aptes · 2 blessés en convalescence · 1 mort · Butin livré à votre ville"})
 	var report := Report.build({"now": 1}, {"now": 901}, 901, events)
 	var view: Control = game.chronicle.report_view
 	view.present(report)
 	_expect(view.find_children("EvenementAbsence*", "HBoxContainer", true, false).size() == 8,
 		"Le bilan initial contient huit lignes au maximum")
 	_press(view, "Voir tout")
+	for frame in range(4):
+		await process_frame
 	_expect(view.find_children("EvenementAbsence*", "HBoxContainer", true, false).size() == 10,
 		"Voir tout affiche le reste des événements")
+	var scrollbar: VScrollBar = view._scroll.get_v_scroll_bar()
+	var footer: Rect2 = view._primary.get_global_rect()
+	view._scroll.scroll_vertical = int(scrollbar.max_value)
+	await process_frame
+	_expect(scrollbar.visible and view._scroll.scroll_vertical > 0
+		and footer == view._primary.get_global_rect() and game.get_viewport_rect().encloses(footer),
+		"Un bilan chargé défile sous un pied fixe dans la zone visible")
+	var research := [
+		{"at": 900, "category": "recherche", "title": "Sylviculture", "detail": ""},
+		{"at": 901, "category": "recherche", "title": "Runologie", "detail": ""},
+		{"at": 901, "category": "territoire", "title": "Recherche achevée", "detail": ""},
+	]
+	view.present(Report.build({"now": 1}, {"now": 901}, 901, research))
+	_expect(view.find_children("EvenementAbsence*", "HBoxContainer", true, false).size() == 2
+		and _find_label(view, "Sylviculture") != null and _find_label(view, "Runologie") != null,
+		"Les recherches partagent un bouton et la cartographie conserve son accès propre")
