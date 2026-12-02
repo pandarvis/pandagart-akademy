@@ -15,16 +15,19 @@ const Actions = preload("res://scripts/city_actions.gd")
 const Route = preload("res://scripts/tutorial/route.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const GuideText = preload("res://scripts/tutorial/texts.gd")
+const CityDemo = preload("res://scripts/city_demo.gd")
+const SafeArea = preload("res://scripts/safe_area.gd")
+const CityCamera = preload("res://scripts/city_camera.gd")
 const LOT3_FOLDERS := ["lot3-etats", "lot3-cartouche", "lot3-guide", "lot3-ancienne", "lot3-absence-livree",
 	"lot3-absence-chantier", "lot3-vallee-a", "lot3-vallee-b"]
 
 
-## La caméra a quitté le cadre d’accueil pour se poser sur le site demandé.
+## La caméra a quitté le cadre d’accueil pour se poser sur le site demandé : le site est au centre de la
+## zone visible (sous le bandeau, au-dessus du feuillet ou des onglets).
 func _framed_on(stage: Control, id: String) -> bool:
 	var site: Vector3 = Layout.SITES[id]["position"]
-	var offset: Vector3 = stage.camera_offset()
-	return Vector2(offset.x - site.x, offset.z - site.z).length() < 2.0 \
-		and offset.distance_to(stage.home_center) > 2.5
+	var seen: Vector3 = stage._ground_point(stage.visible_center())
+	return Vector2(seen.x - site.x, seen.z - site.z).length() < 2.0 and stage.is_camera_offset()
 
 
 func _run() -> void:
@@ -50,8 +53,9 @@ func _run() -> void:
 	await _verify_refused_order(_test_folder.path_join("refus"))
 	await _verify_edge_to_edge(screenshot_dir)
 	await _verify_lot3("")
+	await _verify_lot4("")
 	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "niveaux", "niveaux-ancienne", "passage-age", "bandeau", "plan-complet", "refus", "conseil", "touchers",
-		"absence-courte", "absence-longue", "absence-trois-heures"] + LOT3_FOLDERS)
+		"absence-courte", "absence-longue", "absence-trois-heures"] + LOT3_FOLDERS + LOT4_FOLDERS)
 
 
 func _verify_opening(screenshot_dir: String) -> void:
@@ -997,8 +1001,8 @@ func _drag_board(game: Control) -> void:
 	root.push_input(motion, true)
 	_send_mouse_button(motion.position, false)
 	_expect(not stage.camera.position.is_equal_approx(original), "Glisser la carte déplace la caméra réelle")
-	stage._offset = Vector3.ZERO
-	stage._place_camera()
+	# Le glissement peut laisser de l’inertie (lot 4) : le cadrage de contrôle l’arrête.
+	stage.set_camera_view(Vector3.ZERO, stage.camera.size)
 
 
 func _explore_city(game: Control, screenshot_dir: String) -> void:
@@ -1011,6 +1015,7 @@ func _explore_city(game: Control, screenshot_dir: String) -> void:
 	_expect(absf(stage._offset.z) > 4.5, "La caméra parcourt les abords de la cité")
 	_expect(hud != null and hud.global_position.is_equal_approx(position_before), "Les ressources restent fixes pendant l’exploration")
 	await _capture(screenshot_dir, "mobile-exploration")
+	stage.settle_camera()
 	var position_saved: Vector3 = stage.camera.position
 	_press(game, "Territoires")
 	_press(game, "Cité")
@@ -1050,6 +1055,8 @@ func _zoom_board(game: Control) -> void:
 		release.position = first.position if index == 0 else spread.position
 		root.push_input(release, true)
 	_double_tap_at(Vector2(24, 200))
+	# Le double toucher rejoint le parvis par un trajet doux : on en prend l’arrivée.
+	stage.settle_camera()
 	_expect(is_equal_approx(stage.camera.size, initial), "Le recentrage retrouve le cadrage de départ")
 
 
@@ -1608,3 +1615,489 @@ func _verify_valley_delivery(folder: String) -> void:
 			await _lot3_shot(shown[0], folder, "vallee-livraison-client-" + ("a" if shown == first else "b"), site)
 	for client: Array in clients:
 		client[0].free()
+
+
+# --- Ville v2 · lot 4 : gestes iPhone, plan et raccourcis de quartier ------------------------------------
+
+## Format, marge sûre du haut (encoche) ; la barre d’accueil mesure 34 points.
+const LOT4_PHONES := [Vector3i(430, 932, 59), Vector3i(390, 844, 47)]
+const LOT4_FOLDERS := ["lot4-430", "lot4-390", "lot4-fondation-430", "lot4-fondation-390"]
+const HOME_INDICATOR := 34
+## Porte de l’Académie, au fond du perron.
+const ACADEMY_DOOR := Vector3(0, 0.6, -2.0)
+
+
+## Recette du lot 4 à 430 × 932 et 390 × 844, marges sûres d’iPhone simulées, avec de vrais
+## InputEventScreenTouch / ScreenDrag injectés dans le viewport. Avec un dossier, les vues sont capturées.
+func _verify_lot4(folder: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	for phone: Vector3i in LOT4_PHONES:
+		root.size = Vector2i(phone.x, phone.y)
+		root.content_scale_size = Vector2i(phone.x, phone.y)
+		await process_frame
+		await _verify_lot4_foundation(phone, folder)
+		await _verify_lot4_phone(phone, folder)
+	Ui.Motion.set_reduce_motion_reader(Callable())
+	root.size = previous_size
+	root.content_scale_size = previous_canvas
+
+
+func _verify_lot4_phone(phone: Vector3i, folder: String) -> void:
+	var tag := "%d × %d" % [phone.x, phone.y]
+	var city := CityDemo.create_world(int(Time.get_unix_time_from_system()))
+	var game = await _load_city(_test_folder.path_join("lot4-%d" % phone.x), city)
+	game.simulated_safe_area = Rect2(Vector2(root.position) + Vector2(0, phone.z),
+		Vector2(phone.x, phone.y - phone.z - HOME_INDICATOR))
+	game._update_safe_area()
+	await _lot4_settle(game)
+	var stage = game.city.stage
+	var safe := SafeArea.bounds(Vector2(phone.x, phone.y), game.safe_insets)
+	_expect(game.safe_insets == Vector4i(0, phone.z, 0, HOME_INDICATOR), "Lot 4 · marges sûres d’iPhone simulées · " + tag)
+
+	# Bandeau, onglets et zone de cadrage.
+	var home := game.find_child("RetourAcademie", true, false) as Button
+	var plan := game.find_child("PlanCite", true, false) as Button
+	var bar := game.find_child("BandeauCite", true, false) as Control
+	_expect(home != null and plan != null and home.is_visible_in_tree() and plan.is_visible_in_tree()
+		and home.text == "Académie" and plan.text == "Plan", "Lot 4 · le bandeau porte Académie et Plan · " + tag)
+	_expect(safe.encloses(home.get_global_rect()) and safe.encloses(plan.get_global_rect())
+		and home.size.y >= 44.0 and plan.size.y >= 44.0, "Lot 4 · Académie et Plan : 44 points, en zone sûre · " + tag)
+	var tabs_ok := true
+	for tab: Button in game.shell._tab_buttons.values():
+		tabs_ok = tabs_ok and tab.size.y >= 48.0 and safe.encloses(tab.get_global_rect())
+	_expect(tabs_ok, "Lot 4 · les cinq onglets gardent 48 points au-dessus de la barre d’accueil · " + tag)
+	var area := _lot4_area(stage)
+	_expect(area.position.y >= bar.get_global_rect().end.y - 0.5
+		and area.end.y <= game.shell._nav_rail.get_global_rect().position.y + 0.5,
+		"Lot 4 · la cité se cadre entre le bandeau et les onglets · " + tag)
+
+	# Cadrage de départ : perron, place et emprises de la fondation au centre de la zone visible.
+	_touch_button(plan)
+	await _lot4_settle(game)
+	_touch_button(home)
+	await _lot4_settle(game)
+	_expect(not stage.is_camera_offset() and _lot4_title(game) == stage.PARVIS_NAME,
+		"Lot 4 · Académie ramène au parvis · " + tag)
+	var framed := true
+	for point: Vector3 in [Layout.PERRON, Layout.PLAZA, Layout.SITES["futaie"]["position"], Layout.SITES["serre"]["position"],
+			Layout.SITES["atelier"]["position"], Layout.SITES["clos"]["position"]]:
+		framed = framed and _lot4_area(stage).has_point(_project_world_point(game, point))
+	_expect(framed, "Lot 4 · le départ cadre le perron, la place et les quatre emprises · " + tag)
+	await _capture(folder, "depart-%d" % phone.x)
+
+	# Sans feuillet : deux emprises voisines, puis la porte de l’Académie.
+	for site: String in ["futaie", "atelier"]:
+		_lot4_tap(_lot4_site_point(game, site))
+		_expect(game.city.selected_site == site and game.city.inspecting and game.shell.sheet.visible,
+			"Lot 4 · sans feuillet, le toucher choisit l’emprise %s · %s" % [site, tag])
+		await _lot4_close(game)
+	_lot4_tap(_project_world_point(game, ACADEMY_DOOR))
+	_expect(game.city.selected_site == "academie" and game.shell.sheet.visible, "Lot 4 · la porte de l’Académie répond au toucher · " + tag)
+	await _lot4_close(game)
+
+	# Avec feuillet : le centre visible suit chaque cran ; les voisines restent atteignables.
+	_lot4_tap(_lot4_site_point(game, "futaie"))
+	await _lot4_settle(game)
+	_expect(game.shell.sheet.visible and not game.shell.sheet.expanded and _lot4_area_follows_sheet(game),
+		"Lot 4 · au premier cran, la zone visible s’arrête au feuillet · " + tag)
+	_expect(_lot4_area(stage).has_point(_lot4_site_point(game, "futaie")), "Lot 4 · l’emprise choisie reste au-dessus du feuillet · " + tag)
+	await _capture(folder, "feuillet-futaie-%d" % phone.x)
+	_lot4_tap(_lot4_site_point(game, "atelier"))
+	await _lot4_settle(game)
+	_expect(game.city.selected_site == "atelier" and game.shell.sheet.visible
+		and _lot4_area(stage).has_point(_lot4_site_point(game, "atelier")),
+		"Lot 4 · avec le feuillet ouvert, l’emprise voisine se choisit au toucher · " + tag)
+	await _lot4_bring(game, ACADEMY_DOOR)
+	_lot4_tap(_project_world_point(game, ACADEMY_DOOR))
+	await _lot4_settle(game)
+	_expect(game.city.selected_site == "academie" and game.shell.sheet.visible,
+		"Lot 4 · avec le feuillet ouvert, la porte de l’Académie répond · " + tag)
+	# Une fiche longue (Recherches) a deux crans.
+	_press(game.shell.options, "Formation et ateliers")
+	_press(game.shell.options, "Recherches")
+	await _lot4_settle(game)
+	if game.shell.sheet.expanded_height > game.shell.sheet.compact_height + 1.0:
+		game.shell.toggle_drawer()
+		await _lot4_settle(game)
+		_expect(game.shell.sheet.expanded and _lot4_area_follows_sheet(game),
+			"Lot 4 · au second cran, la zone visible se recalcule · " + tag)
+		if _lot4_area(stage).size.y >= stage.MIN_VIEW_HEIGHT:
+			_expect(_lot4_area(stage).has_point(_lot4_site_point(game, "academie")),
+				"Lot 4 · au second cran, l’Académie reste visible · " + tag)
+		await _capture(folder, "feuillet-deploye-%d" % phone.x)
+		game.shell.toggle_drawer()
+		await _lot4_settle(game)
+		_expect(not game.shell.sheet.expanded and _lot4_area_follows_sheet(game)
+			and _lot4_area(stage).has_point(_lot4_site_point(game, "academie")),
+			"Lot 4 · retour au premier cran : centre visible recalculé · " + tag)
+	else:
+		_expect(false, "Lot 4 · la fiche des Recherches a deux crans · " + tag)
+	# Pincement sous le feuillet ouvert : la fiche reste, le choix aussi.
+	await _lot4_pinch(game, tag + " · avec feuillet")
+	_expect(game.city.selected_site == "academie" and game.shell.sheet.visible, "Lot 4 · pincer ne ferme pas le feuillet · " + tag)
+	await _lot4_close(game)
+
+	# Pincement sans feuillet, puis un doigt posé pendant le glissement et lâché au-dessus du HUD.
+	_touch_button(home)
+	await _lot4_settle(game)
+	await _lot4_pinch(game, tag)
+	_expect(not game.shell.sheet.visible, "Lot 4 · un pincement n’ouvre aucune fiche · " + tag)
+	await _capture(folder, "pincement-%d" % phone.x)
+	_touch_button(home)
+	await _lot4_settle(game)
+	_lot4_second_finger(game, tag)
+	await _lot4_settle(game)
+
+	# Seuil du tap : 6 unités restent un toucher, 8 unités deviennent un glissement.
+	_touch_button(home)
+	await _lot4_settle(game)
+	var futaie := _lot4_site_point(game, "futaie")
+	_atlas_finger(0, true, futaie)
+	_lot4_drag(0, futaie, futaie + Vector2(0, 6))
+	_atlas_finger(0, false, futaie + Vector2(0, 6))
+	_expect(game.city.selected_site == "futaie" and game.shell.sheet.visible, "Lot 4 · un toucher qui bouge de 6 unités reste un tap · " + tag)
+	await _lot4_close(game)
+	var atelier := _lot4_site_point(game, "atelier")
+	_atlas_finger(0, true, atelier)
+	_lot4_drag(0, atelier, atelier + Vector2(0, 8))
+	_atlas_finger(0, false, atelier + Vector2(0, 8))
+	_expect(not game.shell.sheet.visible and not game.city.inspecting, "Lot 4 · au-delà de 7 unités, le toucher n’est plus un tap · " + tag)
+
+	# Zoom continu de la vue rapprochée à la vue d’ensemble ; en reculant, la vue se redresse.
+	_touch_button(home)
+	await _lot4_settle(game)
+	var middle := _lot4_area(stage).get_center()
+	for i in 3:
+		_lot4_spread(middle, 12.0, 170.0)
+	var close_size: float = stage.camera.size
+	var close_pitch: float = stage.camera.global_transform.basis.z.y
+	for i in 4:
+		_lot4_spread(middle, 170.0, 12.0)
+	_expect(is_equal_approx(close_size, stage.MIN_ZOOM) and is_equal_approx(stage.camera.size, stage.max_zoom())
+		and stage.is_plan_view(), "Lot 4 · le pincement va de la vue rapprochée à la vue d’ensemble · " + tag)
+	_expect(stage.camera.global_transform.basis.z.y > close_pitch + 0.05, "Lot 4 · en reculant, la vue se redresse · " + tag)
+	await _lot4_settle(game)
+
+	# Plan, raccourcis de quartier, retour avec Académie.
+	_touch_button(home)
+	await _lot4_settle(game)
+	_touch_button(plan)
+	await _lot4_settle(game)
+	_expect(stage.is_plan_view() and _lot4_title(game) == stage.PLAN_TITLE, "Lot 4 · Plan ouvre la vue d’ensemble · " + tag)
+	var shortcuts_ok: bool = stage.open_quarters().size() == 4
+	for id: String in stage.QUARTERS:
+		var shortcut: Button = stage.quarter_shortcut(id)
+		shortcuts_ok = shortcuts_ok and shortcut.is_visible_in_tree() and shortcut.size.y >= 44.0 \
+			and _lot4_area(stage).encloses(shortcut.get_global_rect()) and safe.encloses(shortcut.get_global_rect())
+	_expect(shortcuts_ok, "Lot 4 · le plan offre un raccourci par quartier ouvert, dans la zone visible · " + tag)
+	await _capture(folder, "plan-%d" % phone.x)
+	_touch_button(stage.quarter_shortcut("forges"))
+	await _lot4_settle(game)
+	var forges: Vector3 = stage.QUARTERS["forges"]["center"]
+	var seen: Vector3 = stage._ground_point(_lot4_local(stage, _lot4_area(stage).get_center()))
+	_expect(not stage.is_plan_view() and _lot4_title(game) == "Les Forges"
+		and Vector2(seen.x - forges.x, seen.z - forges.z).length() < 1.5, "Lot 4 · Plan → Les Forges cadre le quartier · " + tag)
+	await _capture(folder, "quartier-forges-%d" % phone.x)
+	_touch_button(plan)
+	await _lot4_settle(game)
+	_touch_button(stage.quarter_shortcut("hauts"))
+	await _lot4_settle(game)
+	_expect(_lot4_title(game) == "Hauts-du-Val", "Lot 4 · Plan → Hauts-du-Val rejoint l’autre rive · " + tag)
+	_touch_button(home)
+	await _lot4_settle(game)
+	_expect(not stage.is_camera_offset() and _lot4_title(game) == stage.PARVIS_NAME, "Lot 4 · Académie revient au parvis depuis tout quartier · " + tag)
+	_touch_button(plan)
+	await _lot4_settle(game)
+	_touch_button(plan)
+	await _lot4_settle(game)
+	_expect(not stage.is_plan_view() and not stage.is_camera_offset(), "Lot 4 · toucher de nouveau Plan rend le cadrage d’avant · " + tag)
+
+	# Site exigu ou ambigu : la liste des noms départage.
+	_touch_button(plan)
+	await _lot4_settle(game)
+	var between := (_lot4_site_point(game, "futaie") + _lot4_site_point(game, "atelier")) * 0.5
+	_lot4_tap(between)
+	await _lot4_settle(game)
+	_expect(stage.choices_visible() and "futaie" in stage.choice_names() and "atelier" in stage.choice_names()
+		and not game.shell.sheet.visible, "Lot 4 · un toucher ambigu ouvre la liste des noms · " + tag)
+	await _capture(folder, "choix-sites-%d" % phone.x)
+	var choice := stage.find_child("Choix_atelier", true, false) as Button
+	if choice != null:
+		_expect(_lot4_area(stage).encloses(choice.get_global_rect()), "Lot 4 · la liste reste dans la zone visible · " + tag)
+		_touch_button(choice)
+	_expect(not stage.choices_visible() and game.city.selected_site == "atelier" and game.shell.sheet.visible,
+		"Lot 4 · le nom choisi ouvre la bonne fiche · " + tag)
+	await _lot4_close(game)
+
+	# Le cadrage manuel survit à un aller-retour vers un autre écran ; le plan aussi.
+	_touch_button(home)
+	await _lot4_settle(game)
+	var start := _lot4_area(stage).get_center()
+	_atlas_finger(0, true, start)
+	_lot4_drag(0, start, start + Vector2(-60, 90))
+	_atlas_finger(0, false, start + Vector2(-60, 90))
+	await _lot4_settle(game)
+	var kept: Vector3 = stage.camera_offset()
+	var kept_zoom: float = stage.camera.size
+	_touch_button(game.shell._tab_buttons["territoires"])
+	await _lot4_settle(game)
+	_touch_button(game.shell._tab_buttons["cité"])
+	await _lot4_settle(game)
+	stage = game.city.stage
+	_expect(game.view == "cité" and stage.camera_offset().distance_to(kept) < 0.01 and is_equal_approx(stage.camera.size, kept_zoom),
+		"Lot 4 · un aller-retour vers les Territoires retrouve le cadrage manuel · " + tag)
+	_touch_button(plan)
+	await _lot4_settle(game)
+	_touch_button(game.shell._tab_buttons["marché"])
+	await _lot4_settle(game)
+	_touch_button(game.shell._tab_buttons["cité"])
+	await _lot4_settle(game)
+	stage = game.city.stage
+	_expect(stage.is_plan_view() and _lot4_title(game) == stage.PLAN_TITLE, "Lot 4 · le plan se retrouve après un aller-retour · " + tag)
+
+	# Bords système : ni la barre d’accueil ni la barre d’état ne commencent un geste.
+	_touch_button(home)
+	await _lot4_settle(game)
+	var resting: Vector3 = stage.camera_offset()
+	for edge: Vector2 in [Vector2(phone.x * 0.5, phone.y - 12), Vector2(phone.x * 0.5, 18)]:
+		var toward := Vector2(0, -120) if edge.y > 100.0 else Vector2(0, 120)
+		_atlas_finger(0, true, edge)
+		_lot4_drag(0, edge, edge + toward)
+		_atlas_finger(0, false, edge + toward)
+	_expect(stage.camera_offset().distance_to(resting) < 0.001 and stage._touch_points.is_empty() and not game.shell.sheet.visible,
+		"Lot 4 · les gestes du système aux bords de l’écran ne déplacent pas la cité · " + tag)
+
+	await _lot4_inertia(game, tag)
+	game.free()
+
+
+## Inertie, dépassement des limites et mouvement réduit (lecteur de préférence forcé).
+func _lot4_inertia(game: Control, tag: String) -> void:
+	var stage = game.city.stage
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+	stage.go_home()
+	await _lot4_settle(game)
+	var finger := _lot4_area(stage).get_center()
+	_atlas_finger(0, true, finger)
+	for i in 6:
+		_lot4_drag(0, finger, finger + Vector2(0, 24))
+		finger += Vector2(0, 24)
+	_atlas_finger(0, false, finger)
+	var velocity: Vector3 = stage.camera_velocity()
+	_expect(velocity.z < -0.5, "Lot 4 · au lâcher, la caméra garde la vitesse du glissement · " + tag)
+	var released: Vector3 = stage.camera_offset()
+	for i in 12:
+		stage.advance_camera(1.0 / 60.0)
+	_expect(stage.camera_offset().z < released.z - 0.05, "Lot 4 · l’inertie prolonge le glissement · " + tag)
+	for i in 300:
+		stage.advance_camera(1.0 / 60.0)
+	_expect(stage.camera_velocity() == Vector3.ZERO and stage.camera_idle(), "Lot 4 · l’inertie s’amortit jusqu’au repos · " + tag)
+
+	stage.show_plan()
+	await _lot4_settle(game)
+	finger = _lot4_area(stage).get_center()
+	_atlas_finger(0, true, finger)
+	var most := 0.0
+	for i in 12:
+		_lot4_drag(0, finger, finger + Vector2(0, 40))
+		finger += Vector2(0, 40)
+		most = maxf(most, CityCamera.outside(stage.camera_offset(), stage._bounds()))
+	_expect(most > 0.3 and most <= CityCamera.OVERSHOOT, "Lot 4 · au-delà des limites, le dépassement reste sous 2 unités (%.2f) · %s" % [most, tag])
+	_atlas_finger(0, false, finger)
+	stage.advance_camera(1.0 / 60.0)
+	_expect(CityCamera.outside(stage.camera_offset(), stage._bounds()) > 0.0, "Lot 4 · le retour aux limites est progressif · " + tag)
+	for i in 300:
+		stage.advance_camera(1.0 / 60.0)
+	_expect(CityCamera.outside(stage.camera_offset(), stage._bounds()) == 0.0 and stage.camera_idle(),
+		"Lot 4 · la caméra revient doucement dans ses limites · " + tag)
+
+	# « Réduire les animations » : ni inertie ni retour animé, trajets brefs.
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return true)
+	finger = _lot4_area(stage).get_center()
+	_atlas_finger(0, true, finger)
+	for i in 12:
+		_lot4_drag(0, finger, finger + Vector2(0, 40))
+		finger += Vector2(0, 40)
+	_atlas_finger(0, false, finger)
+	_expect(stage.camera_velocity() == Vector3.ZERO and CityCamera.outside(stage.camera_offset(), stage._bounds()) == 0.0,
+		"Lot 4 · mouvement réduit : pas d’inertie, la caméra se pose aussitôt · " + tag)
+	var started := Time.get_ticks_msec()
+	_touch_button(game.find_child("RetourAcademie", true, false))
+	await _lot4_settle(game)
+	_expect(not stage.is_camera_offset() and Time.get_ticks_msec() - started < 400, "Lot 4 · mouvement réduit : le retour au parvis est bref · " + tag)
+	Ui.Motion.set_reduce_motion_reader(Callable())
+
+
+## Pincement réel autour du centre de la zone visible : le sol sous le point entre les deux doigts
+## suit ce point, que les doigts s’écartent ou se déplacent ensemble.
+func _lot4_pinch(game: Control, tag: String) -> void:
+	var stage = game.city.stage
+	var middle := _lot4_area(stage).get_center()
+	var anchor: Vector3 = stage._ground_point(_lot4_local(stage, middle))
+	var before: float = stage.camera.size
+	var left := middle - Vector2(40, 0)
+	var right := middle + Vector2(40, 0)
+	_atlas_finger(0, true, left)
+	_atlas_finger(1, true, right)
+	_lot4_drag(1, right, right + Vector2(60, 0))
+	right += Vector2(60, 0)
+	var mid := (left + right) * 0.5
+	var under: Vector3 = stage._ground_point(_lot4_local(stage, mid))
+	_expect(stage.camera.size < before and Vector2(under.x - anchor.x, under.z - anchor.z).length() < 0.05,
+		"Lot 4 · pincer garde fixe le point entre les deux doigts · " + tag)
+	_lot4_drag(0, left, left + Vector2(0, -30))
+	left += Vector2(0, -30)
+	mid = (left + right) * 0.5
+	under = stage._ground_point(_lot4_local(stage, mid))
+	_expect(Vector2(under.x - anchor.x, under.z - anchor.z).length() < 0.05, "Lot 4 · le sol suit le milieu des doigts · " + tag)
+	_atlas_finger(1, false, right)
+	_atlas_finger(0, false, left)
+	_expect(stage._touch_points.is_empty() and not stage._pressed, "Lot 4 · le pincement se termine au lâcher · " + tag)
+	await _lot4_settle(game)
+
+
+## Glissement d’un doigt, second doigt posé sur le bandeau, puis lâcher au-dessus des onglets.
+func _lot4_second_finger(game: Control, tag: String) -> void:
+	var stage = game.city.stage
+	var finger := _lot4_area(stage).get_center()
+	var grip: Vector3 = stage._ground_point(_lot4_local(stage, finger))
+	_atlas_finger(0, true, finger)
+	_lot4_drag(0, finger, finger + Vector2(0, 50))
+	finger += Vector2(0, 50)
+	var under: Vector3 = stage._ground_point(_lot4_local(stage, finger))
+	_expect(Vector2(under.x - grip.x, under.z - grip.z).length() < 0.05, "Lot 4 · en glissant, le sol reste sous le doigt · " + tag)
+	var counter: Control = game.shell._counter_buttons["population"]
+	var second := counter.get_global_rect().get_center()
+	_atlas_finger(1, true, second)
+	_expect(stage._touch_points.size() == 2 and not game.shell._reserve_layer.visible,
+		"Lot 4 · un second doigt posé sur le bandeau rejoint le geste · " + tag)
+	_lot4_drag(1, second, second + Vector2(0, 60))
+	_atlas_finger(1, false, second + Vector2(0, 60))
+	grip = stage._ground_point(_lot4_local(stage, finger))
+	_lot4_drag(0, finger, finger + Vector2(20, 40))
+	finger += Vector2(20, 40)
+	under = stage._ground_point(_lot4_local(stage, finger))
+	_expect(Vector2(under.x - grip.x, under.z - grip.z).length() < 0.05,
+		"Lot 4 · le doigt restant poursuit le glissement sans saut · " + tag)
+	var tab: Button = game.shell._tab_buttons["chronique"]
+	var dock := tab.get_global_rect().get_center()
+	_lot4_drag(0, finger, dock)
+	_atlas_finger(0, false, dock)
+	_expect(stage._touch_points.is_empty() and not stage._pressed and game.view == "cité" and not game.shell.sheet.visible,
+		"Lot 4 · la fin du geste est reçue au-dessus des onglets · " + tag)
+
+
+## Deux doigts symétriques autour d’un point : écart de départ, puis écart d’arrivée.
+func _lot4_spread(middle: Vector2, from: float, to: float) -> void:
+	_atlas_finger(0, true, middle - Vector2(from, 0))
+	_atlas_finger(1, true, middle + Vector2(from, 0))
+	_lot4_drag(0, middle - Vector2(from, 0), middle - Vector2(to, 0))
+	_lot4_drag(1, middle + Vector2(from, 0), middle + Vector2(to, 0))
+	_atlas_finger(0, false, middle - Vector2(to, 0))
+	_atlas_finger(1, false, middle + Vector2(to, 0))
+
+
+func _lot4_drag(index: int, from: Vector2, to: Vector2) -> void:
+	var drag := InputEventScreenDrag.new()
+	drag.index = index
+	drag.position = to
+	drag.relative = to - from
+	root.push_input(drag, true)
+
+
+func _lot4_tap(at: Vector2) -> void:
+	_atlas_finger(0, true, at)
+	_atlas_finger(0, false, at)
+
+
+## Ferme la fiche par son bouton et attend que la cité se pose.
+func _lot4_close(game: Control) -> void:
+	for attempt in 3:
+		if not game.shell.sheet.visible:
+			break
+		if _find_button(game, "Fermer") != null:
+			_press(game, "Fermer")
+		elif _find_button(game, "Retour") != null:
+			_press(game, "Retour")
+		else:
+			game.dismiss_details()
+		await _lot4_settle(game)
+
+
+## Haut d’un site (point visé par les repères), en coordonnées du canvas.
+func _lot4_site_point(game: Control, id: String) -> Vector2:
+	var site: Dictionary = Layout.SITES[id]
+	return _project_world_point(game, site["position"] + Vector3.UP * float(site["size"]) * 0.49)
+
+
+## Zone visible de la cité, en coordonnées du canvas.
+func _lot4_area(stage: Control) -> Rect2:
+	return stage.get_global_transform_with_canvas() * stage.framing_area()
+
+
+func _lot4_local(stage: Control, point: Vector2) -> Vector2:
+	return stage.get_global_transform_with_canvas().affine_inverse() * point
+
+
+func _lot4_title(game: Control) -> String:
+	var title := game.find_child("LieuCadre", true, false) as Label
+	return title.text if title != null else ""
+
+
+## La zone visible s’arrête au feuillet, à son cran du moment.
+func _lot4_area_follows_sheet(game: Control) -> bool:
+	var stage = game.city.stage
+	var top: float = game.shell.sheet.get_global_rect().position.y
+	var bottom := _lot4_area(stage).end.y
+	return stage.framing_area().is_equal_approx(stage.view_area()) and bottom <= top + 0.5 and bottom >= top - 12.0
+
+
+## Laisse passer trajets, inertie, fiches et mises en page (au plus 2,5 s).
+func _lot4_settle(game: Control) -> void:
+	var started := Time.get_ticks_msec()
+	var calm := 0
+	while calm < 4 and Time.get_ticks_msec() - started < 2500:
+		await process_frame
+		var stage = game.city.stage
+		var busy: bool = game.shell.sheet.has_meta(&"_ui_sheet")
+		if is_instance_valid(stage):
+			busy = busy or not stage.camera_idle() or stage._area_pending
+		calm = 0 if busy else calm + 1
+
+
+## Amène un point de la cité au centre de la zone visible par un vrai glissement d’un doigt, commencé dans
+## la zone visible (le doigt peut finir au-dessus du feuillet).
+func _lot4_bring(game: Control, point: Vector3) -> void:
+	var stage = game.city.stage
+	var center := _lot4_area(stage).get_center()
+	var finish := center + (center - _project_world_point(game, point))
+	_atlas_finger(0, true, center)
+	_lot4_drag(0, center, center.lerp(finish, 0.5))
+	_lot4_drag(0, center.lerp(finish, 0.5), finish)
+	# Le doigt s’immobilise avant le lâcher : pas d’inertie.
+	await create_timer(0.15).timeout
+	_atlas_finger(0, false, finish)
+	await _lot4_settle(game)
+
+
+## Partie neuve : l’ouverture de la cité cadre le perron, la place et les quatre emprises de la fondation
+## dans la zone visible, marges sûres d’iPhone comprises.
+func _verify_lot4_foundation(phone: Vector3i, folder: String) -> void:
+	var tag := "%d × %d" % [phone.x, phone.y]
+	var city := World.new(int(Time.get_unix_time_from_system()))
+	var game = await _load_city(_test_folder.path_join("lot4-fondation-%d" % phone.x), city)
+	game.simulated_safe_area = Rect2(Vector2(root.position) + Vector2(0, phone.z),
+		Vector2(phone.x, phone.y - phone.z - HOME_INDICATOR))
+	game._update_safe_area()
+	await _lot4_settle(game)
+	var stage = game.city.stage
+	var framed: bool = not stage.is_camera_offset()
+	for point: Vector3 in [Layout.PERRON, Layout.PLAZA]:
+		framed = framed and _lot4_area(stage).has_point(_project_world_point(game, point))
+	for site: String in ["futaie", "serre", "atelier", "clos"]:
+		var marker: Button = stage._markers[site]
+		framed = framed and marker.visible and _lot4_area(stage).encloses(marker.get_global_rect())
+	_expect(framed, "Lot 4 · la fondation s’ouvre sur le perron, la place et les quatre emprises · " + tag)
+	await _capture(folder, "depart-fondation-%d" % phone.x)
+	game.free()

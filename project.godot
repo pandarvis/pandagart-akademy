@@ -26,6 +26,7 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
 window/ios/hide_status_bar=true
+window/ios/suppress_ui_gesture=false
 
 [rendering]
 renderer/rendering_method="gl_compatibility"

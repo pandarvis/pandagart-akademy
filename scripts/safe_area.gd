@@ -30,6 +30,12 @@ static func bounds(canvas_size: Vector2, insets: Vector4i) -> Rect2:
 	return Rect2(Vector2(insets.x, insets.y), canvas_size - Vector2(insets.x + insets.z, insets.y + insets.w))
 
 
+## Zone où un geste du jeu peut commencer, en unités du canvas : toute la largeur, sans les marges du
+## haut (barre d’état, encoche) ni du bas (barre d’accueil d’iOS), laissées aux gestes du système.
+static func gesture_bounds(canvas_size: Vector2, insets: Vector4i) -> Rect2:
+	return Rect2(0.0, insets.y, canvas_size.x, maxf(0.0, canvas_size.y - insets.y - insets.w))
+
+
 static func keyboard_inset(viewport: Viewport, height: int) -> int:
 	return ceili(height / viewport.get_screen_transform().get_scale().y)
 

@@ -109,8 +109,6 @@ func _ready() -> void:
 		var wall := _wall_timestamp()
 		_start_clock(wall, wall)
 		world = CityDemo.create_world(wall)
-		city.camera_offset = CityDemo.CAMERA_CENTER
-		city.camera_zoom = CityDemo.CAMERA_ZOOM
 	else:
 		store = Store.new(save_folder)
 		_load_solo_clock()

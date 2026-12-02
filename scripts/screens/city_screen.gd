@@ -35,10 +35,108 @@ var _building_frame := Ui.parchment(18, 12)
 var stage: CityStage
 var camera_offset := Vector3.ZERO
 var camera_zoom := 0.0
+## Cadrage voulu au départ de la cité (parvis, plan, quartier) : rejoué au retour dans la zone visible.
+var camera_intent := {}
 var _next_step_card: PanelContainer
 var _next_step_text: Label
 var _next_step_button: Button
 var _next_step := {}
+## Bandeau de la cité (lot 4) : « Académie » (retour au parvis), lieu cadré et « Plan ».
+var _bar: HBoxContainer
+var _bar_home: Button
+var _bar_title: Label
+var _bar_plan: Button
+var _plan_shown := false
+
+
+const ACADEMY_CREST = preload("res://assets/interface/blason-academie.svg")
+
+
+func mount_bar(shell: VBoxContainer) -> void:
+	_bar = Ui.row(8)
+	_bar.name = "BandeauCite"
+	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar.hide()
+	shell.add_child(_bar)
+	_bar_home = Ui.button("Académie")
+	_bar_home.name = "RetourAcademie"
+	_bar_home.icon = ACADEMY_CREST
+	_bar_home.add_theme_constant_override("icon_max_width", 20)
+	_bar_home.accessibility_name = "Revenir au parvis de l’Académie"
+	_bar_home.pressed.connect(return_to_academy)
+	_bar.add_child(_bar_home)
+	_bar_title = Ui.label("", 16, Ui.TEXT, true)
+	_bar_title.name = "LieuCadre"
+	_bar_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bar_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bar_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_bar_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_bar_title.add_theme_color_override("font_shadow_color", Color("#0b1519cc"))
+	_bar_title.add_theme_constant_override("shadow_offset_y", 1)
+	_bar.add_child(_bar_title)
+	_bar_plan = Ui.button("Plan", false, "territoires")
+	_bar_plan.name = "PlanCite"
+	_bar_plan.accessibility_name = "Ouvrir le plan de la cité"
+	_bar_plan.pressed.connect(toggle_plan)
+	_bar.add_child(_bar_plan)
+
+
+func fit_bar(height: float, font_size: int) -> void:
+	if _bar == null:
+		return
+	for button: Button in [_bar_home, _bar_plan]:
+		button.custom_minimum_size = Vector2(0, height)
+		button.add_theme_font_size_override("font_size", font_size)
+	_bar_title.add_theme_font_size_override("font_size", font_size + 2)
+
+
+func sync_bar() -> void:
+	if _bar == null:
+		return
+	_bar.visible = context.view == "cité"
+	_refresh_bar()
+
+
+## Titre du lieu cadré et état du bouton Plan, à chaque changement de cadrage.
+func _refresh_bar() -> void:
+	if _bar == null or not _bar.visible or not is_instance_valid(stage) or not stage.is_node_ready():
+		return
+	var title := stage.view_title()
+	if _bar_title.text != title:
+		_bar_title.text = title
+	var plan := stage.is_plan_view()
+	if plan != _plan_shown:
+		_plan_shown = plan
+		_bar_plan.accessibility_name = "Quitter le plan de la cité" if plan else "Ouvrir le plan de la cité"
+		if plan:
+			Ui.button_surfaces(_bar_plan, Ui.box(Ui.DOCK_SELECTED, Ui.GOLD, 12, 12, 8),
+				Ui.box(Ui.DOCK_SELECTED, Ui.GOLD, 12, 12, 8))
+		else:
+			for state in ["normal", "hover", "pressed", "hover_pressed"]:
+				_bar_plan.remove_theme_stylebox_override(state)
+
+
+## Bouton « Académie » du bandeau : la fiche ouverte se range et la caméra revient au parvis.
+func return_to_academy() -> void:
+	_clear_for_camera()
+	if is_instance_valid(stage):
+		stage.go_home()
+
+
+## Bouton « Plan » du bandeau : vue d’ensemble et raccourcis vers les quartiers ouverts.
+func toggle_plan() -> void:
+	_clear_for_camera()
+	if is_instance_valid(stage):
+		stage.toggle_plan()
+
+
+func _clear_for_camera() -> void:
+	context.shell.close_reserve()
+	if inspecting or not context._resource_open.is_empty():
+		inspecting = false
+		context._resource_open = ""
+		context._feedback = ""
+		context.render(false)
 
 
 func mount_next_step(parent: Container) -> void:
@@ -696,24 +794,27 @@ func mount_stage(parent: Control) -> void:
 		stage.home_center = CityDemo.CAMERA_CENTER
 		stage.home_zoom = CityDemo.CAMERA_ZOOM
 		stage.zoom_limit = CityDemo.CAMERA_ZOOM_LIMIT
-	elif game_world.building_level("atelier") == 0:
-		stage.home_center = CityStage.FOUNDATION_CENTER
-		stage.home_zoom = CityStage.FOUNDATION_ZOOM
 	stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stage.view_area_source = context.shell.stage_view_rect
 	stage.site_selected.connect(select_site)
 	stage.market_selected.connect(context.navigate.bind("marché"))
 	stage.ground_selected.connect(context.dismiss_details)
+	stage.framing_changed.connect(_refresh_bar)
 	sync_stage()
 	parent.add_child(stage)
 	if camera_zoom > 0.0:
-		stage.set_camera_view(camera_offset, camera_zoom)
+		stage.restore_camera(camera_offset, camera_zoom, camera_intent)
 	else:
 		stage.reset_camera()
+	_refresh_bar()
 
 
+## Mémorise le cadrage manuel avant de quitter la cité : trajet achevé et inertie arrêtée.
 func remember_camera() -> void:
 	_restore_heading()
 	_show_iris_inline(false)
 	if is_instance_valid(stage):
+		stage.settle_camera()
 		camera_offset = stage.camera_offset()
 		camera_zoom = stage.camera.size
+		camera_intent = stage.camera_intent()
