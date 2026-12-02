@@ -81,7 +81,7 @@ func _battle_force(parent: Container, role: String, camp: String, force: Diction
 	column.add_child(caption)
 	var hero_id: String = force["context"].get("hero", "")
 	var hero: Dictionary = Catalog.HEROES.get(hero_id, {})
-	var portrait := Ui.texture_icon(Ui.image("expéditions") if hero.is_empty() else Portraits.texture_for(hero_id), 56)
+	var portrait := Ui.texture_icon(Ui.image("expéditions"), 56) if hero.is_empty() else Portraits.icon(hero_id, 56)
 	portrait.name = "Portrait_" + role
 	portrait.accessibility_name = hero.get("name", camp)
 	column.add_child(portrait)
@@ -377,7 +377,7 @@ func show_siege(id: String, war: Dictionary) -> void:
 		var live := _solo_siege_force(id, role) if war["status"] == "besieging" else {}
 		var leader: String = live.get("context", {}).get("hero", hero_id if role == "attacker" else "")
 		if Strategy.HEROES.has(leader):
-			content.add_child(Ui.texture_icon(Portraits.texture_for(leader), 62))
+			content.add_child(Portraits.icon(leader, 62))
 			content.add_child(Fiche.words(Strategy.HEROES[leader]["name"], "caption", Fiche.SECONDARY))
 		if not live.is_empty():
 			_add_combat_gauges(content, role, camp, Catalog.HEROES.get(leader, {}), tint, _solo_siege_force.bind(id, role))

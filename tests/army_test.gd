@@ -123,8 +123,16 @@ func _test_hero_portraits() -> void:
 	for hero_id in catalog.HEROES:
 		var portrait: Texture2D = portraits.texture_for(hero_id)
 		_expect(portrait != null and portrait != fallback and portrait.get_size() == Vector2(320, 320)
-			and portrait.resource_path == "res://assets/heroes/%s.svg" % hero_id,
+			and portrait.resource_path == "res://assets/heroes/portraits/%s.webp" % hero_id,
 			"%s charge son propre portrait de 320 × 320" % hero_id)
+		var illustration: Texture2D = portraits.illustration_for(hero_id)
+		_expect(illustration != null and illustration.get_size() == Vector2(768, 1152)
+			and illustration.resource_path == "res://assets/heroes/illustrations/%s.webp" % hero_id,
+			"%s charge son illustration entière de 768 × 1152" % hero_id)
+		var face: Vector2 = portraits.face_focus(hero_id)
+		_expect(face.x > 0.0 and face.x < 1.0 and face.y > 0.0 and face.y < 0.6,
+			"%s a un cadre de visage dans la moitié haute de l’illustration" % hero_id)
+	_expect(portraits.illustration_for("heros_inconnu") == null, "Un identifiant inconnu n’a pas d’illustration")
 
 
 func _test_recruits() -> void:

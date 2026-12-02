@@ -18,6 +18,10 @@ const STATS := {"attack": "Attaque", "defense": "Défense", "shield": "Bouclier"
 	"morale": "Moral", "initiative": "Initiative", "efficiency": "Efficacité"}
 const ROLES := {"ligne": "Unités de ligne", "mage": "Mages", "tireur": "Tireurs",
 	"creature": "Créatures", "cavalerie": "Cavalerie", "artillerie": "Artillerie"}
+## Hauteur du bandeau illustré de la fiche, en points.
+const BANNER_HEIGHT := 340.0
+## Hauteur d’une carte de la galerie, en points : vignette de 74 et marges.
+const CARD_HEIGHT := 92.0
 
 var _title: Label
 var _emblem: TextureRect
@@ -38,6 +42,7 @@ func _ready() -> void:
 	var header := Fiche.header("", "", null, func() -> void: back_requested.emit(), true)
 	_title = header.find_child("Titre", true, false)
 	_emblem = header.get_node("Embleme")
+	Portraits.round_corners(_emblem, 5.0)
 	_note = header.find_child("Contexte", true, false)
 	_back = header.get_node("Fermer")
 	layout.add_child(header)
@@ -117,7 +122,10 @@ func _card(id: String, selected: bool) -> Button:
 	var outline := Fiche.GREEN if selected else Fiche.RULE
 	Ui.button_surfaces(card, Ui.box(Fiche.PAPER, outline, 7),
 		Ui.box(Fiche.SOFT, tint, 7))
-	card.custom_minimum_size.y = 104
+	# Après le gabarit des boutons de fiche (44 pt) : la carte garde la hauteur de sa vignette.
+	Ui.point_layout(card, func(points: float) -> void:
+		card.custom_minimum_size = Vector2(0.0, CARD_HEIGHT / points)
+		(card as Ui.Motion.SoftButton).set_paint(CARD_HEIGHT, 0.0, points))
 	card.pressed.connect(func() -> void: hero_opened.emit(id))
 
 	var margin := MarginContainer.new()
@@ -144,18 +152,22 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 	var faction: String = hero["faction"]
 	var tint: Color = FACTION_COLORS[faction]
 	var design: Dictionary = hero["chara_design"]
-	var portraits := Ui.row(8)
-	content.add_child(portraits)
-	var frame := AspectRatioContainer.new()
-	frame.custom_minimum_size.y = 282
-	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	portraits.add_child(frame)
-	var portrait := _portrait(id, 0)
-	portrait.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.add_child(portrait)
-	portraits.add_child(familiar.call(id))
+	# Bandeau : l’illustration couvre la largeur, visage en haut, puis se fond dans le parchemin.
+	var banner := Portraits.Illustration.new()
+	banner.setup(id)
+	banner.radius_points = Portraits.CORNER
+	banner.fade_from = 0.58
+	banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Ui.point_layout(banner, func(points: float) -> void: banner.custom_minimum_size.y = BANNER_HEIGHT / points)
+	content.add_child(banner)
+	var companion: Control = familiar.call(id)
+	banner.add_child(companion)
+	companion.anchor_left = 1.0
+	companion.anchor_right = 1.0
+	companion.anchor_top = 1.0
+	companion.anchor_bottom = 1.0
+	companion.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	companion.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 	var identity := Ui.stack(2)
 	content.add_child(identity)
@@ -195,7 +207,7 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 
 
 func _portrait(id: String, size_px: int) -> TextureRect:
-	var image := Ui.texture_icon(Portraits.texture_for(id), size_px)
+	var image := Portraits.icon(id, size_px)
 	image.name = "Portrait_" + id
 	image.accessibility_name = Catalog.HEROES[id]["name"]
 	return image

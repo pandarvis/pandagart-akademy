@@ -74,7 +74,7 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 			var hero: Dictionary = Catalog.HEROES[id]
 			var faction: String = Catalog.FACTIONS[hero["faction"]]["name"]
 			_expect(card != null and portrait != null and portrait.texture != null
-				and portrait.texture.resource_path.ends_with("/" + id + ".svg"),
+				and portrait.texture.resource_path.ends_with("/portraits/" + id + ".webp") and portrait.material != null,
 				"Portrait du catalogue dans la galerie · " + id)
 			if card != null:
 				_expect(card.size.y >= 44 and _find_label(card, hero["name"]) != null
@@ -134,9 +134,17 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 				"Recharge complète · 20 min", "Équipement", "Aucun artefact compatible dans la réserve.",
 				"Bouclier 6 → 8 (+2)"]:
 				_expect(_find_label(gallery, caption) != null, "La fiche présente « %s »" % caption)
-			var large := detail.find_child("Portrait_runes", true, false) as TextureRect
-			_expect(large != null and large.size.x >= 200 and large.texture.resource_path.ends_with("/runes.svg"),
-				"Le portrait conserve une grande place dans la fiche")
+			var banner := detail.find_child("Illustration_runes", true, false) as Control
+			_expect(banner != null and detail.get_child(0) == banner and banner.size.x >= detail.size.x - 1
+				and banner.size.y >= 300 and banner.get("texture").resource_path.ends_with("/illustrations/runes.webp"),
+				"L’illustration entière ouvre la fiche en bandeau sur toute la largeur")
+			if banner != null:
+				var shown: Rect2 = banner.call("source_rect")
+				var face: Vector2 = banner.get("focus") * banner.get("texture").get_size()
+				_expect(shown.has_point(face) and banner.get("fade_from") < 1.0,
+					"Le bandeau garde le visage et se fond dans le parchemin")
+				_expect(banner.is_ancestor_of(gallery.find_child("Familier_runes", true, false)),
+					"Le familier se tient au pied du bandeau")
 			_expect(Rect2(Vector2.ZERO, Vector2(390, 844)).encloses(gallery.get_global_rect())
 				and scroll.get_child(0).size.x <= scroll.size.x
 				and scroll.get_v_scroll_bar().max_value > scroll.get_v_scroll_bar().page,
@@ -159,7 +167,7 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 			_expect(not gallery.is_visible_in_tree() and Strategy.selected_hero(game.world) == "runes"
 				and game.expedition.selected_expedition == "tour", "Le choix ramène à la même expédition avec Orren")
 			var leader := game.find_child("PortraitChef", true, false) as TextureRect
-			_expect(leader != null and leader.texture.resource_path.ends_with("/runes.svg")
+			_expect(leader != null and leader.texture.resource_path.ends_with("/portraits/runes.webp")
 				and Strategy.selected_hero(Store.new(folder).load_world(game.world.now)) == "runes",
 				"Le portrait du héros choisi apparaît et le choix est sauvegardé")
 			_press(game, "Engager le combat")

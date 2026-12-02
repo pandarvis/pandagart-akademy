@@ -754,6 +754,7 @@ func render(keep_scroll: bool) -> void:
 	shell.sheet_context = destination
 	shell.sync_navigation()
 	heroes.refresh_hero_gallery()
+	heroes.watch_arrivals()
 	if _hero_counter_focus and not is_instance_valid(heroes._hero_gallery):
 		_hero_counter_focus = false
 		shell._counter_buttons["héros"].grab_focus()
