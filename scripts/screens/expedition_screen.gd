@@ -8,6 +8,15 @@ var selected_expedition := "foret"
 var _deployment := {}
 
 
+func visit_lanterns() -> void:
+	context.navigate("expéditions")
+	context._resource_open = ""
+	context.campaigns.clear_view()
+	selected_expedition = "foret"
+	context._feedback = ""
+	context.render(false)
+
+
 func select_expedition(id: String) -> void:
 	selected_expedition = id
 	context._feedback = ""

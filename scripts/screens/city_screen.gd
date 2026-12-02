@@ -4,6 +4,8 @@ const CityStage = preload("res://scripts/city_stage.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
 const BUILDING_ICONS := {"futaie": "bois", "serre": "herbes", "atelier": "atelier", "academie": "academie"}
 const Format = preload("res://scripts/ui_format.gd")
+const NextStep = preload("res://scripts/next_step.gd")
+const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const SCREENS := {"technologies": "Recherches", "forge": "Forge", "armurerie": "Armurerie"}
 
 
@@ -13,6 +15,70 @@ var inspecting := false
 var stage: CityStage
 var camera_offset := Vector3.ZERO
 var camera_zoom := CityStage.DEFAULT_ZOOM
+var _next_step_card: PanelContainer
+var _next_step_text: Label
+var _next_step_button: Button
+var _next_step := {}
+
+
+func mount_next_step(parent: Container) -> void:
+	_next_step_card = Ui.panel(Ui.box(Ui.HUD, Ui.EDGE, 12, 10, 7))
+	_next_step_card.name = "ProchaineEtape"
+	_next_step_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_next_step_card.hide()
+	parent.add_child(_next_step_card)
+	var row := Ui.row(8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_next_step_card.add_child(row)
+	var copy := Ui.stack(2)
+	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(copy)
+	copy.add_child(Ui.label("Prochaine étape", 18, Ui.GOLD, true))
+	_next_step_text = Ui.label("", 14, Ui.TEXT, false, true)
+	copy.add_child(_next_step_text)
+	_next_step_button = Ui.button("")
+	_next_step_button.custom_minimum_size.y = 48
+	_next_step_button.add_theme_font_size_override("font_size", 13)
+	_next_step_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_next_step_button.pressed.connect(_open_next_step)
+	row.add_child(_next_step_button)
+
+
+func update_next_step(food_balance: float) -> void:
+	var phase: String = context.tutorial.state.get("phase", "")
+	var tutorial_active: bool = phase in ["welcome", "guided"] or (phase == "valley_later" and context._remote_play)
+	if context.view != "cité" or context.shell.sheet.visible or tutorial_active:
+		_next_step_card.hide()
+		return
+	var advice := NextStep.recommend(game_world, Territory.seat_view(context.territory_map(), context.territory_seat(), false),
+		tutorial_active, food_balance, game_world.worker_assignments())
+	_next_step_card.visible = not advice.is_empty()
+	if advice != _next_step and not advice.is_empty():
+		_next_step_text.text = advice["text"]
+		_next_step_button.text = advice["button"]
+		_next_step_text.add_theme_color_override("font_color", Ui.ALERT if advice["action"] == "population" else Ui.TEXT)
+	_next_step = advice
+
+
+func _open_next_step() -> void:
+	var target: String = _next_step.get("target", "")
+	match _next_step.get("action", ""):
+		"population":
+			context._select_resource("population")
+		"upgrade":
+			visit_site(target)
+		"research":
+			context.research._branch = TechCatalog.TECHNOLOGIES[target]["branch"]
+			visit_site("academie", "technologies")
+			context.research._open_prerequisite(target)
+		"survey":
+			visit_site("academie", "recherche")
+		"expedition":
+			context.expedition.selected_expedition = target
+			context.navigate("expéditions")
+		"claim":
+			context.map.focus_cell_details(target)
 
 
 func sync_stage() -> void:
@@ -84,14 +150,16 @@ func refresh() -> void:
 				return
 		workshop_navigation()
 	_add_site_construction(id)
-	var effect := "+2 places pour la formation"
-	var state := "Niveau %s" % int(game_world.levels[id])
+	var level := game_world.building_level(id)
+	var can_upgrade := level < World.MAX_BUILDING_LEVEL
+	var effect := "+2 places pour la formation" if can_upgrade else ""
 	if spec.has("resource"):
-		var rate := float(spec["rate"]) * pow(float(game_world.levels[id]), 0.9)
-		var next_rate := float(spec["rate"]) * pow(float(game_world.levels[id]) + 1.0, 0.9)
-		state += " · %s %s/h" % [Format.number(rate, true), World.RESOURCE_NAMES[spec["resource"]].to_lower()]
-		effect = "%s par heure au prochain niveau" % Format.number(next_rate, true)
-	var entry = context.shell.entry(state, effect if game_world.building_level(id) < World.MAX_BUILDING_LEVEL else "", BUILDING_ICONS[id])
+		var rate := float(spec["rate"]) * pow(float(level), World.PRODUCTION_LEVEL_EXPONENT)
+		effect = "%s %s par heure" % [Format.number(rate, true), game_world.resource_name(spec["resource"]).to_lower()]
+		if can_upgrade:
+			var next_rate := float(spec["rate"]) * pow(float(level + 1), World.PRODUCTION_LEVEL_EXPONENT)
+			effect += " · %s au niveau %s" % [Format.number(next_rate, true), level + 1]
+	var entry = context.shell.entry("Niveau %s" % level, effect, BUILDING_ICONS[id])
 	_city_upgrade_action(entry, id)
 
 	if id == "academie":
@@ -125,8 +193,8 @@ func _show_lot() -> void:
 		var level := game_world.building_level(lot)
 		var summary: String = built["description"]
 		if built.has("resource"):
-			summary = "+%s %s/h · %s" % [Format.number(float(built["rate"]) * pow(float(level), 0.9), true),
-				World.RESOURCE_NAMES[built["resource"]].to_lower(), built["description"]]
+			summary = "+%s %s par heure · %s" % [Format.number(float(built["rate"]) * pow(float(level), World.PRODUCTION_LEVEL_EXPONENT), true),
+				game_world.resource_name(built["resource"]).to_lower(), built["description"]]
 		var entry = context.shell.entry("Niveau %s" % level, summary, icon)
 		_city_upgrade_action(entry, lot)
 		if game_world.lots[lot] == "marche":
@@ -139,7 +207,7 @@ func _show_lot() -> void:
 		var spec: Dictionary = World.LOT_BUILDINGS[id]
 		var productivity: String = spec["description"]
 		if spec.has("resource"):
-			productivity = "+%s %s/h · %s" % [spec["rate"], World.RESOURCE_NAMES[spec["resource"]].to_lower(), productivity]
+			productivity = "+%s %s par heure · %s" % [spec["rate"], game_world.resource_name(spec["resource"]).to_lower(), productivity]
 		var entry = context.shell.entry(spec["name"], productivity, spec.get("resource", "cité"))
 		context.shell.priced_action(entry, "Construire", spec["cost"], spec["duration"], ["build", lot, id],
 			_construction_blocker.bind(lot), "Le chantier est lancé sur ce terrain.")

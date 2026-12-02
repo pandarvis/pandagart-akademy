@@ -293,10 +293,27 @@ func _bake(root: Node3D) -> void:
 	for part in root.get_children():
 		root.remove_child(part)
 		part.queue_free()
+	_commit_meshes(root, groups)
+
+
+func bake_parts(root: Node3D, parts: Array) -> void:
+	if parts.size() < 2:
+		return
+	var groups := {}
+	for part: MeshInstance3D in parts:
+		_collect_part(part, part.transform, groups)
+	for part: MeshInstance3D in parts:
+		root.remove_child(part)
+		part.queue_free()
+	_commit_meshes(root, groups)
+
+
+func _commit_meshes(root: Node3D, groups: Dictionary) -> void:
 	var masonry := ArrayMesh.new()
 	var ornaments := ArrayMesh.new()
 	for group: SurfaceTool in groups.values():
 		var shade: bool = group.get_meta("casts_shadow")
+		group.index()
 		group.commit(masonry if shade else ornaments)
 	for mesh in [masonry, ornaments]:
 		if mesh.get_surface_count() == 0:
@@ -314,23 +331,27 @@ func _collect_meshes(parent: Node3D, from_root: Transform3D, groups: Dictionary)
 		if not part is MeshInstance3D:
 			_collect_meshes(part, transform, groups)
 			continue
-		var material: Material = part.material_override
-		var shade: bool = part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var key := material.get_instance_id() * 2 + int(shade)
-		if not groups.has(key):
-			var tool := SurfaceTool.new()
-			tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-			tool.set_material(material)
-			tool.set_meta("casts_shadow", shade)
-			groups[key] = tool
-		var group: SurfaceTool = groups[key]
-		var arrays: Array = part.mesh.surface_get_arrays(0)
-		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-		var indices: Variant = arrays[Mesh.ARRAY_INDEX]
-		var normal_basis := transform.basis.inverse().transposed()
-		var count: int = vertices.size() if indices == null else indices.size()
-		for i in count:
-			var index: int = i if indices == null else indices[i]
-			group.set_normal((normal_basis * normals[index]).normalized())
-			group.add_vertex(transform * vertices[index])
+		_collect_part(part, transform, groups)
+
+
+func _collect_part(part: MeshInstance3D, transform: Transform3D, groups: Dictionary) -> void:
+	var material := part.material_override
+	var shade := part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var key := material.get_instance_id() * 2 + int(shade)
+	if not groups.has(key):
+		var tool := SurfaceTool.new()
+		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+		tool.set_material(material)
+		tool.set_meta("casts_shadow", shade)
+		groups[key] = tool
+	var group: SurfaceTool = groups[key]
+	var arrays := part.mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: Variant = arrays[Mesh.ARRAY_INDEX]
+	var normal_basis := transform.basis.inverse().transposed()
+	var count: int = vertices.size() if indices == null else indices.size()
+	for i in count:
+		var index: int = i if indices == null else indices[i]
+		group.set_normal((normal_basis * normals[index]).normalized())
+		group.add_vertex(transform * vertices[index])

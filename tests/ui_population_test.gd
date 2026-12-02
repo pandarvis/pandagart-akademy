@@ -29,9 +29,9 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	game.save_folder = folder
 	root.add_child(game)
 	await process_frame
-	_expect(_find_label(game, "12 / 18") != null, "Le bandeau affiche les habitants et le logement")
+	_expect(_find_label(game, "12 habitants · 18 places") != null, "Le bandeau affiche les habitants et le logement")
 	_press(game, "Vivres")
-	_expect(_find_label(game, "0/h") != null, "Le compteur des vivres ouvre la production")
+	_expect(_find_label(game.shell.options, "−12/h") != null, "Le compteur des vivres ouvre le solde net")
 	_press(game, "Population")
 	_expect(game.shell.sheet_title.text == "Population", "Le compteur des habitants ouvre la fiche Population")
 	for caption in ["12 habitants", "18 places de logement", "8 habitants libres", "Réserves : 2,0 h", "Gisements"]:
@@ -68,10 +68,10 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	var surplus := _find_label(game, "+6 vivres/h")
 	_expect(surplus != null and surplus.get_theme_color("font_color") == Ui.MOSS and _find_label(game, "Réserves : 2,0 h") == null,
 		"Un excédent apparaît en vert et masque l’autonomie")
-	_press_worker(game, "Ajouter_serre")
-	_expect(game.world.worker_assignments().get("serre", 0) == 2
-		and _find_label(game, "Tous les postes sont occupés ici. Choisissez un autre lieu de travail.") != null,
-		"Un poste plein refuse le troisième habitant et indique pourquoi")
+	var full := game.shell.options.find_child("Ajouter_serre", true, false) as Button
+	_expect(game.world.worker_assignments().get("serre", 0) == 2 and _find_label(game, "Tous les postes sont occupés.") != null,
+		"Un poste plein indique pourquoi il ne peut plus accueillir d’habitant")
+	_expect(full != null and full.disabled, "Le + de la serre pleine est désactivé")
 	_press_worker(game, "Retirer_serre")
 	_press_worker(game, "Retirer_serre")
 	_expect(game.world.worker_assignments().get("serre", 0) == 0 and game.world.production_rates()["vivres"] == 0.0
@@ -80,10 +80,11 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	_expect(game.world.worker_assignments().get("clos", 0) == 1 and game.world.production_rates()["vivres"] == 6.0
 		and _find_label(game, "18 herbes/h · 6 vivres/h") != null, "Le transfert vers la parcelle augmente la production du jardin")
 	game.world.population = 5
-	_press_worker(game, "Ajouter_serre")
-	_expect(game.world.worker_assignments().get("serre", 0) == 0
-		and _find_label(game, "Personne n'est disponible. Dans Population, touchez − sur un autre lieu pour libérer un habitant.") != null,
-		"Sans habitant libre, l’affectation est refusée et expliquée")
+	game.shell.refresh_live()
+	var unavailable := game.shell.options.find_child("Ajouter_serre", true, false) as Button
+	_expect(game.world.worker_assignments().get("serre", 0) == 0 and _find_label(game, "Aucun habitant libre.") != null,
+		"Sans habitant libre, l’impossibilité est expliquée")
+	_expect(unavailable != null and unavailable.disabled, "Le + est désactivé sans habitant libre")
 	await process_frame
 	await process_frame
 	game.free()
@@ -113,7 +114,7 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 	await process_frame
 	await process_frame
 	_expect(_find_button(game, "Ambre de lisière") != null and _find_button(game, "Givre de scories") != null
-		and _find_button(game, "Foudre de veine") != null and _find_label(game, "0,125") != null,
+		and _find_button(game, "Foudre de veine") != null and _find_label(game, "0,125 / 16") != null,
 		"Les trois essences apparaissent dès qu’une fraction est en réserve")
 	var bar := game.find_child("ResourceBar", true, false) as Control
 	_expect(game.get_viewport_rect().encloses(bar.get_global_rect()), "Tous les compteurs tiennent dans le portrait")
@@ -138,10 +139,10 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 				_press(game, "Fermer")
 				await create_timer(0.2).timeout
 	await _select_hex(game, "1:0", screenshot_dir)
-	_expect(_find_label(game, "Bois") != null and _find_label(game, "Richesse · 13 par homme et par heure") != null,
+	_expect(_find_label(game, "Bois") != null and _find_label(game, "Richesse · 13 par habitant et par heure") != null,
 		"La fiche indique la ressource et la richesse du gisement")
-	_expect(_find_label(game, "0 / 4 postes") != null and _find_label(game, "0 bois/h") != null
-		and _find_label(game, "Sans homme, ce gisement ne produit rien.") != null,
+	_expect(_find_label(game, "0 habitants · 0/h · 4 postes libres") != null
+		and _find_label(game, "Sans habitant affecté, ce gisement ne produit rien.") != null,
 		"La scierie offre quatre postes et ne produit rien sans hommes")
 	await process_frame
 	for name in ["Retirer_1_0", "Ajouter_1_0"]:
@@ -150,7 +151,7 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 	var free_before: int = game.world.free_workers()
 	_press_worker(game, "Ajouter_1_0")
 	_expect(game.world.worker_assignments().get("1:0", 0) == 1 and game.world.free_workers() == free_before - 1
-		and _find_label(game, "1 / 4 postes") != null and _find_label(game, "13 bois/h") != null
+		and _find_label(game, "1 habitant · 13/h · 3 postes libres") != null
 		and _find_label(game, "%s habitants libres" % (free_before - 1)) != null,
 		"L’affectation depuis la carte actualise les postes, la production et les habitants libres")
 	await process_frame
@@ -169,7 +170,8 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 		and _find_label(game, "2 / 4 postes") != null and game.world.free_workers() == free_before - 1,
 		"Déplacer un habitant de la futaie au gisement change les deux rendements affichés")
 	_press(game, "Voir sur la carte")
-	_expect(game.view == "territoires" and game.map.selected_cell == "1:0" and _find_label(game, "26 bois/h") != null,
+	_expect(game.view == "territoires" and game.map.selected_cell == "1:0"
+		and _find_label(game, "2 habitants · 26/h · 2 postes libres") != null,
 		"Le lien ouvre la fiche du gisement sélectionné sur la carte")
 	_press(game, "Population")
 	_press_worker(game, "Retirer_1_0")

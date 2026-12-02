@@ -4,7 +4,13 @@ const World = preload("res://scripts/world.gd")
 const Audit = preload("res://tools/economy_audit.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
+const Perfect = preload("res://tools/perfect_player_audit.gd")
+const Actions = preload("res://scripts/city_actions.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const Bots = preload("res://scripts/bot_cities.gd")
+const Format = preload("res://scripts/ui_format.gd")
 const DAY := 86_400
+const HOUR := 3600
 var failures := 0
 
 
@@ -12,36 +18,65 @@ func _initialize() -> void:
 	_check_construction_curve()
 	_check_storage()
 	_check_fortifications()
+	_check_market_spread()
+	_check_conquered_market()
+	_check_market_round_trips()
+	_check_forest_wins()
+	_check_expedition_recharge()
+	_check_convalescence()
+	_check_clock()
 	_check_playthroughs()
+	_check_perfect_playthroughs()
 	if failures == 0:
-		print("OK — progression jusqu’à J120, recherche, forge, actions utiles et dépenses")
+		print("OK — plancher de durée, marchés, expéditions, progression jusqu’à J120 et forge")
 	quit(failures)
 
 
 func _check_construction_curve() -> void:
 	var city := World.new(Audit.START)
 	_expect(city.upgrade_duration("academie") <= 5 * 60, "Le premier chantier de l’académie dure quelques minutes")
-	var seconds := 0
-	var sites := World.BUILDINGS.keys() + World.LOTS.keys()
+	var floor := Perfect.construction_floor()
+	_expect(World.UPGRADE_TIME_FACTORS == [1, 72, 420, 1340] and floor["relaxed"] >= 30 * DAY
+		and floor["precedence"] >= floor["relaxed"],
+		"Même les constructions et améliorations financées d’avance avec une bibliothèque fictive exigent trente jours")
+	for resource: String in city.resources:
+		city.resources[resource] = city.storage_capacity(resource)
+	_expect(city.start_upgrade("academie"), "Une académie financée peut démarrer")
+	var before := city.resources.duplicate()
+	var jobs := city.jobs.duplicate(true)
+	_expect(not city.start_upgrade("futaie") and not city.build_on("clos", "scierie")
+		and city.resources == before and city.jobs == jobs,
+		"Un deuxième chantier pourtant financé est refusé sans débit")
+	var restored := World.new(city.now)
+	_expect(restored.restore(city.snapshot()), "La file unique se recharge")
+	var due: int = jobs["construction"]["end"]
+	restored.advance_to(due - 1)
+	_expect(restored.jobs == jobs and restored.building_level("academie") == 1, "Le chantier attend son échéance")
+	restored.advance_to(due + DAY)
+	_expect(restored.jobs.is_empty() and restored.building_level("academie") == 2, "Le rattrapage termine le chantier une fois")
+	_check_construction_capacity()
+
+
+func _check_construction_capacity() -> void:
+	var city := World.new(Audit.START)
 	city.lots = Audit.LOT_PLAN.duplicate()
-	for level in range(1, 5):
-		for site: String in sites:
-			if World.BUILDINGS.has(site):
-				city.levels[site] = level
-			else:
-				city.lot_levels[site] = level
-		# La bibliothèque reste au niveau 5 dans ce calcul, même avant sa construction.
-		city.lot_levels["bosquet"] = 5
-		seconds += city.upgrade_duration("academie")
-		city.lot_levels["bosquet"] = level
-		for site: String in sites:
-			if site != "academie":
-				seconds += city.upgrade_duration(site)
-	_expect(seconds >= 30 * DAY, "Même une file de chantiers sans pause demande au moins trente jours")
+	var sites := World.BUILDINGS.keys() + World.LOTS.keys()
+	for site: String in World.BUILDINGS:
+		city.levels[site] = 4
+	for site: String in World.LOTS:
+		city.lot_levels[site] = 4
+	_expect(_fits_storage(city, city.upgrade_cost("academie")), "L’académie 5 est finançable avec les réserves de niveau 4")
 	city.levels["academie"] = 5
+	for site: String in sites:
+		if site != "academie":
+			_expect(_fits_storage(city, city.upgrade_cost(site)), "L’amélioration finale de %s tient dans les réserves" % site)
 	for resource: String in city.resources:
 		city.resources[resource] = city.storage_capacity(resource)
 	_expect(not city.start_upgrade("academie"), "Le niveau maximal est appliqué même si le chantier serait finançable")
+
+
+func _fits_storage(city: World, price: Dictionary) -> bool:
+	return price.keys().all(func(good: String) -> bool: return price[good] <= city.storage_capacity(good))
 
 
 func _check_storage() -> void:
@@ -131,6 +166,200 @@ func _check_fortifications() -> void:
 		_expect(Territory.perform(city, ["upgrade", site])["ok"], "Le chantier rare démarre dès qu’il est financé")
 		for resource: String in price:
 			_expect(city.resources[resource] == 0, "%s est débité au départ du chantier" % resource)
+
+
+func _check_market_spread() -> void:
+	for level in [0, 5]:
+		var city := World.new(Audit.START)
+		if level > 0:
+			city.lots["porte"] = "marche"
+			city.lot_levels["porte"] = level
+		var atlas := Territory.map_state(city)
+		for day in [0, 18]:
+			for phase in Strategy.SUPPLY_SWING.size():
+				Actions.advance(city, Audit.START + day * DAY + phase * Strategy.MARKET_PERIOD, atlas)
+				for partner: String in Strategy.CITIES:
+					var market: Dictionary = city.strategy_data["markets"][partner]
+					var storage: int = Strategy.CITIES[partner]["storage"]
+					for good: String in Strategy.MARKET_GOODS:
+						var price: int = Bots.PRICES[good]
+						var nominal: int = market["stock"][good]
+						for stock in [0, nominal, storage, storage + 29]:
+							market["stock"][good] = stock
+							var quote := Strategy.trade_quote(city, partner, good)
+							_expect(quote["buy"] >= price and quote["sell"] >= 1 and quote["sell"] < price,
+								"Écart commun · %s %s J%d phase %d stock %d marché %d" % [partner, good, day, phase, stock, level])
+						market["stock"][good] = nominal
+
+
+func _check_conquered_market() -> void:
+	var city := World.new(Audit.START)
+	var atlas := Territory.map_state(city)
+	Actions.advance(city, city.now, atlas)
+	var order := Strategy.dispatch_trade(city, "aube", "bois", "sell", 1)
+	_expect(order["ok"] and city.resources["ecus"] == 0, "La vente de surplus fonctionne sans écus et paie à l’arrivée")
+	if not order["ok"]:
+		return
+	atlas["kingdoms"].erase(Strategy.CITIES["aube"]["tile"])
+	var saved := World.new(city.now)
+	_expect(saved.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "Le contrat reste en cours après la conquête")
+	var before := saved.resources.duplicate()
+	_expect(not Strategy.dispatch_trade(saved, "aube", "bois", "sell", 1)["ok"] and saved.resources == before,
+		"Le comptoir conquis refuse un nouvel ordre sans débit")
+	Actions.advance(saved, int(order["due_at"]))
+	Actions.advance(saved, int(order["due_at"]) + 1)
+	_expect(saved.resources["ecus"] == order["total"] and saved.strategy_data["shipments"].is_empty(),
+		"Le comptoir conquis honore le contrat existant une seule fois")
+
+
+func _check_market_round_trips() -> void:
+	var circuits := Perfect._probe_market()
+	_expect(circuits.size() == 4, "Les quatre circuits de trois unités sont rejoués")
+	for result: Dictionary in circuits.values():
+		_expect(result["best_margin_per_unit"] <= -1 and result["gain_12"] <= -36,
+			"Chaque unité perd au moins un écu sur les circuits entre comptoirs")
+	var volume := Perfect._probe_market_volume()
+	_expect(volume.get("quantity") == 26 and volume.get("gain_12", 0) <= -312,
+		"Les lots de 26 revendus au même comptoir perdent aussi au moins un écu par unité")
+
+
+func _check_forest_wins() -> void:
+	var city := _combat_city()
+	var people := city.population
+	var wounds := 0
+	for index in 12:
+		var order := Strategy.start_battle(city, "foret", {"eclaireur": 12})
+		_expect(order["ok"], "Le départ %d reste possible" % (index + 1))
+		if not order["ok"]:
+			return
+		Actions.advance(city, city.now + 180)
+		var battle := Strategy.battle(city)
+		var report: Dictionary = battle.get("report", {})
+		if report.is_empty():
+			_expect(false, "La bataille des Lanternes est terminée")
+			return
+		wounds += int(report["forces"]["attacker"]["wounded"])
+		_expect(report["winner"] == "attacker" and city.population <= city.housing_capacity(),
+			"La victoire %d respecte le logement" % (index + 1))
+		_expect(battle["reward"].is_empty() == (index >= 8), "Seuls les huit premiers départs donnent du butin")
+		Strategy.close_battle(city)
+		var missing := 12 - int(Strategy.army(city)["eclaireur"])
+		if missing > 0:
+			var training := Strategy.train_units(city, "eclaireur", missing)
+			_expect(training["ok"], "Les blessés sont remplacés")
+			if not training["ok"]:
+				return
+			Actions.advance(city, int(training["due_at"]))
+	_expect(wounds == 12 and city.population == people + 2 and int(city.strategy_data.get("convalescence", {}).get("count", 0)) == 10,
+		"Douze blessés occupent deux logements et laissent dix convalescents")
+	_expect(city.chronicle.any(func(entry: Dictionary) -> bool: return "blessés en convalescence" in entry["detail"]),
+		"La chronique annonce les blessés en convalescence")
+	_expect(Format.cost(city.expedition_reward("foret")).begins_with("Les repaires se sont vidés. Prochain butin dans "),
+		"Le motif et le délai sont visibles avant le départ")
+
+
+func _combat_city() -> World:
+	var city := World.new(Audit.START)
+	Actions.advance(city, Audit.START + 2 * HOUR)
+	city.population = city.housing_capacity() - 2
+	for site: String in city.worker_assignments():
+		city.release_workers(site, city.worker_assignments()[site])
+	city.resources["bois"] = 500.0
+	city.resources["herbes"] = 500.0
+	city.pledge("cendres")
+	city.strategy_data["heroes"]["flamme"] = true
+	city.strategy_data["selected_hero"] = "flamme"
+	city.strategy_data["units"]["eclaireur"] = 12
+	return city
+
+
+func _check_expedition_recharge() -> void:
+	var city := _combat_city()
+	var first := city.now
+	var herbs: float = city.resources["herbes"]
+	city.resources["herbes"] = 0.0
+	_expect(not Strategy.start_battle(city, "foret", {"eclaireur": 12})["ok"]
+		and not city.strategy_data.has("expedition_credits"), "Un ordre refusé ne réserve aucun crédit")
+	city.resources["herbes"] = herbs
+	for index in 8:
+		_expect(Strategy.start_battle(city, "foret", {"eclaireur": 12})["ok"], "Un crédit est réservé au départ")
+		Actions.advance(city, city.now + 180)
+		Strategy.close_battle(city)
+		city.strategy_data["units"]["eclaireur"] = 12
+	var saved := World.new(first)
+	_expect(saved.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "Le seau vide survit à la sauvegarde")
+	Actions.advance(saved, first + 3 * HOUR - 1)
+	_expect("Prochain butin dans 1 s" in Format.cost(saved.expedition_reward("foret")), "Pas de recharge une seconde trop tôt")
+	var boundary := World.new(saved.now)
+	_expect(boundary.restore(saved.snapshot()), "L’échéance est conservée à une seconde du retour du butin")
+	Actions.advance(boundary, first + 3 * HOUR)
+	_expect(boundary.strategy_data.get("expedition_credits") == {"count": 1, "next_at": first + 6 * HOUR},
+		"Un seul crédit revient à la première échéance, puis la recharge continue")
+	_expect(Strategy.start_battle(saved, "foret", {"eclaireur": 12})["ok"], "Un départ sans crédit peut traverser l’échéance")
+	var en_route := World.new(saved.now)
+	_expect(en_route.restore(JSON.parse_string(JSON.stringify(saved.snapshot()))), "Le départ sans crédit est sauvegardé")
+	Actions.advance(en_route, first + 3 * HOUR + 180)
+	_expect(Strategy.battle(en_route).get("reward", {}).is_empty()
+		and en_route.expedition_reward("foret").has("cristaux"), "Le crédit rechargé reste disponible pour le prochain départ")
+	Strategy.close_battle(en_route)
+	en_route.strategy_data["units"]["eclaireur"] = 1
+	_expect(Strategy.start_battle(en_route, "foret", {"eclaireur": 1})["ok"], "La défaite réserve le crédit avant de le rendre")
+	var failing := World.new(en_route.now)
+	_expect(failing.restore(JSON.parse_string(JSON.stringify(en_route.snapshot()))), "La réservation est sauvegardée en cours de combat")
+	Actions.advance(failing, failing.now + HOUR)
+	_expect(Strategy.battle(failing).get("report", {}).get("winner") == "defender"
+		and failing.expedition_reward("foret").has("cristaux"), "Une défaite après rechargement restitue le crédit")
+	var stepped := World.new(city.now)
+	_expect(stepped.restore(city.snapshot()), "Le rattrapage part du même seau")
+	var target := first + 72 * HOUR
+	Actions.advance(city, target)
+	while stepped.now < target:
+		Actions.advance(stepped, mini(target, stepped.now + HOUR))
+	var bucket: Dictionary = city.strategy_data.get("expedition_credits", {})
+	_expect(bucket.get("count") == 8 and bucket.get("next_at") == 0
+		and bucket == stepped.strategy_data.get("expedition_credits"), "Le rattrapage recharge exactement huit crédits")
+	Actions.advance(city, target - DAY)
+	_expect(city.now == target and bucket == city.strategy_data.get("expedition_credits"), "Une date passée ne modifie pas le seau")
+
+
+func _check_convalescence() -> void:
+	var city := _combat_city()
+	city.population = city.housing_capacity()
+	city.receive_wounded(3)
+	var saved := World.new(city.now)
+	_expect(saved.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "La convalescence est sauvegardée")
+	saved.population -= 2
+	saved.resources["vivres"] = 0.0
+	saved.advance_to(city.now + HOUR)
+	_expect(saved.population == city.population - 2, "Un logement sans vivres reste vacant")
+	saved.resources["vivres"] = saved.population + 1.5
+	saved.advance_to(city.now + 2 * HOUR - 1)
+	_expect(saved.population == city.population - 2, "Les blessés attendent l’échéance horaire")
+	saved.advance_to(city.now + 2 * HOUR)
+	_expect(saved.population == city.population - 1 and is_equal_approx(saved.resources["vivres"], 0.5)
+		and int(saved.strategy_data.get("convalescence", {}).get("count", 0)) == 2,
+		"L’admission horaire consomme un vivre par blessé")
+
+
+func _check_clock() -> void:
+	_expect(not Perfect._probe_offline().is_empty(),
+		"Un saut de 72 h et les étapes horaires concordent, même après une tentative de remonter le temps")
+
+
+func _check_perfect_playthroughs() -> void:
+	var scenarios := {"combat-sans-carte": "librairie", "duo-combat-sans-carte": "ouverture",
+		"marche-combat-sans-carte": "librairie"}
+	var expected := (World.BUILDINGS.size() + World.LOTS.size()) * World.MAX_BUILDING_LEVEL - World.BUILDINGS.size()
+	for scenario: String in scenarios:
+		var run := Perfect.simulate(scenario, scenarios[scenario])
+		_expect(run["events"].size() == expected and run["final"]["levels"][World.MAX_BUILDING_LEVEL] == 15,
+			"%s termine les quinze bâtiments après les 71 chantiers" % scenario)
+		_expect(run["maximum"] >= 30 * DAY and run["maximum"] == run["work"] + run["idle"],
+			"%s termine après trente jours, selon les durées des chantiers et l’inactivité" % scenario)
+		if scenario.begins_with("duo"):
+			_expect(run["caravans"] > 0, "Le duo utilise les caravanes alliées")
+		if scenario.begins_with("marche"):
+			_expect(run["sales"] + run["buys"] > 0, "Le parcours marchand utilise les comptoirs")
 
 
 func _expect(condition: bool, message: String) -> void:

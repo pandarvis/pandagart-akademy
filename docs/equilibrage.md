@@ -4,7 +4,7 @@ La capitale est au maximum quand ses quinze bâtiments, académie comprise, sont
 
 ## Courbe des chantiers
 
-Un seul chantier urbain avance à la fois. Les bâtiments emploient leurs durées de base et une durée plus longue à chaque palier. La bibliothèque peut accélérer les travaux de l’académie.
+Un seul chantier urbain avance à la fois. Les bâtiments emploient leurs durées de base et une durée plus longue à chaque palier. La bibliothèque peut accélérer les travaux de l’académie. Les 11 constructions et 60 améliorations obligatoires prennent au moins 36 j 5 h 58 min 07 s de temps de jeu, même avec des ressources illimitées. [Audit du joueur parfait](audit-joueur-parfait.md)
 
 | Niveau visé | Durée d’un chantier | Ordre de grandeur du prix de base |
 |---|---:|---:|
@@ -33,7 +33,15 @@ L’affectation aux fermes et à la serre passe en premier, avec une marge de vi
 
 Sur la carte, les améliorations de niveau 3 et plus ajoutent de la pierre et des écus. Leur coût croît comme le carré du niveau en cours. Les fortins de niveau 4 et 5 utilisent du fer et le niveau 5 demande aussi 3 givres. Les tours de guet de niveau 4 et 5 demandent de l’ambre, avec 2 foudres au niveau 5.
 
-La pierre et le fer passent à des prix de référence de 6 et 8 écus, contre 5 et 6 auparavant. Les marchés continuent d’ajuster leurs prix au stock et à la production des cités bots.
+Les six comptoirs ajustent leurs prix au stock et à la production des cités bots. Après arrondi, le prix d’achat est au moins égal à la référence du bien et le prix de vente est compris entre un écu et la référence moins un. Les références sont de 7 écus pour le bois, 4 pour les herbes, 9 pour les cristaux, 6 pour la pierre, 2 pour les vivres et 8 pour le fer. Un aller-retour du même bien coûte au moins un écu par unité.
+
+L’achat débite le total au départ. La vente prélève la marchandise au départ et verse les écus à l’arrivée de la caravane. Une caisse vide permet donc de vendre ses surplus. Le marché affiche les deux totaux et le temps avant l’encaissement. Un comptoir conquis ferme aux nouveaux ordres et honore les livraisons déjà acceptées.
+
+## Expéditions et blessés
+
+Chaque capitale dispose d’un maximum de huit crédits de butin. Un départ récompensé réserve un crédit. La capitale le récupère si l’expédition échoue. La recharge commence dès le premier départ depuis un seau plein et ajoute un crédit toutes les trois heures, y compris pendant une absence. Une expédition engagée sans crédit reste sans butin jusqu’à son terme. L’écran des expéditions affiche le délai avant le prochain butin.
+
+Au retour, les blessés occupent les logements disponibles. Le surplus reste hors main-d’œuvre et figure dans la chronique. La première échéance de convalescence arrive une heure après la mise en attente. Puis chaque échéance horaire admet autant de blessés que les places libres et les vivres le permettent, au coût d’un vivre par personne.
 
 ## Recherche et forge
 
@@ -76,8 +84,8 @@ Les temps sont écoulés depuis la fondation. Dans les deux parcours, l’attent
 | Première arme, Prisme d’ambre | 12 j 11 h | 7 j |
 | Premier artefact, Sceau des Lanternes | 24 j 11 h | 23 j 2 h 30 |
 | Capitale au niveau maximum | 50 j 16 h 15 | 46 j 16 h 15 |
-| Cuirasse des trois veines | 75 j 11 h | 74 j |
-| Arbre complet et Étendard des compagnies | 112 j 11 h | 111 j |
+| Cuirasse des trois veines | 73 j 11 h | 72 j |
+| Arbre complet et Étendard des compagnies | 110 j | 108 j 8 h |
 
 Les valeurs doubles suivent l’ordre quatre puis six visites par jour. Le nombre d’objets regroupe les armes et les artefacts forgés depuis la fondation.
 
@@ -86,9 +94,9 @@ Les valeurs doubles suivent l’ordre quatre puis six visites par jour. Le nombr
 | J1 | 0 | 4/20 (20 %) / 6/20 (30 %) | 0 | 0 | 0 | 0 |
 | J7 | 1 | 7/20 (35 %) | 0 | 5,8 / 8,2 | 0,8 / 5,1 | 4,6 / 7,5 |
 | J30 | 5 / 8 | 13/20 (65 %) | 3 | 5,5 / 8,2 | 22,8 / 25,7 | 3,4 / 6,0 |
-| J60 | 15 | 17/20 (85 %) | 6 | 28,2 / 17,8 | 32,4 / 17,3 | 30,0 / 18,6 |
-| J90 | 15 | 18/20 (90 %) | 7 | 18,2 / 18,2 | 24,0 / 24,2 | 20,1 / 20,0 |
-| J120 | 15 | 20/20 (100 %) | 8 | 0,3 / 0,0 | 0,4 / 0,7 | 0,3 / 0,9 |
+| J60 | 15 | 17/20 (85 %) | 6 | 18,1 / 20,8 | 14,4 / 17,3 | 16,0 / 18,6 |
+| J90 | 15 | 19/20 (95 %) | 7 | 18,4 / 3,2 | 24,3 / 3,4 | 20,2 / 3,2 |
+| J120 | 15 | 20/20 (100 %) | 8 | 0,1 / 0,0 | 0,6 / 0,2 | 0,0 / 0,1 |
 
 Le relevé de J7 précède la forge du matin à six visites. À J30, les deux cités ont forgé le Prisme, le Sceau et l’Estoc. À J60, elles ont ajouté l’Arc, la Montre et le Vitrail. La Cuirasse et l’Étendard suivent après la fin des chantiers urbains.
 

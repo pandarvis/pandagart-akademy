@@ -1,5 +1,5 @@
 extends Control
-## Native canvas atlas. The mainland mesh is cached and individual art is drawn at close zoom.
+## Native canvas atlas. The camera moves retained terrain strips under the dynamic layers.
 
 signal location_selected(id: String)
 signal camera_changed(moved: bool)
@@ -18,6 +18,7 @@ const TERRAIN_COLORS := {
 	"montagne": Color("#737c8b"), "lande": Color("#82778a"), "eau": Color("#477687"),
 }
 const ELEVATION := {"plaine": 3.5, "foret": 8.0, "colline": 22.0, "montagne": 33.0, "lande": 9.5, "eau": -10.0}
+const STRIP_LENGTH := 4
 const TERRITORY_TINTS := [Color("#eacc86"), Color("#82d1bd"), Color("#c7b2e7"), Color("#dfa690")]
 const SEAT_TINTS := {"1": Color("#eacc86"), "2": Color("#82d1bd")}
 const KINGDOM_TINT := Color("#d3accd")
@@ -32,12 +33,45 @@ const REGIONS := [
 ]
 
 var _terrain_mesh: ArrayMesh
+var _flat_cells: Array[Vector2i] = []
+var _strip_cells: Array[Vector2i] = []
+var _flat: Node2D
+var _relief: Node2D
+var _details: Node2D
+var _zones: Node2D
+var _roads: Node2D
+var _borders: Node2D
+var _lands: Node2D
+var _structures: Node2D
+var _orders: Node2D
+var _marches: Node2D
+var _deposits: Node2D
+var _captions: Node2D
+var _markers: Node2D
+var _strips := {}
+var _strokes := ShaderMaterial.new()
+var _landform_draws := 0
+var _deposit_draws := 0
+var _world_window := Rect2()
+var _last_zoom := 0.0
+var _layout_pending := false
+var _deposit_resources: Dictionary[Vector2i, String] = {}
 var _colors_table: Dictionary = {}
 var _terrain_table: Dictionary = {}
 var _heights: Dictionary = {}
 var _essence_deposits := Map.essence_deposits()
 var _deposit_markers: Dictionary[String, Rect2] = {}
+var _deposit_hitboxes: Dictionary[String, Rect2] = {}
+var _deposit_origin := Vector2.ZERO
+var _deposit_glyphs: Art.DepositGlyphs
 var _art: Art
+var _ink: Art.Ink
+var _map_features := {}
+var _sorted_features: Array = []
+var _claim_stamp := -1
+var _painted_claim_stamp := -1
+var _order_stamp := -1
+var _deposit_stamp := -1
 var _corners := PackedVector2Array()
 var _labels: Dictionary = {}
 var _nameplate: StyleBoxFlat
@@ -63,12 +97,37 @@ func _ready() -> void:
 	name = "CarteHexagonale"
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_art = Art.new(self)
 	_nameplate = Ui.box(Color("#253243f5"), Color("#b7ab9388"), 6)
 	for i in 6:
 		var point := Vector2.from_angle(PI * float(i) / 3.0 - PI * 0.5) * CELL
 		_corners.append(point * Vector2(1.0, PITCH))
-	_terrain_mesh = _make_terrain()
+	_prepare_terrain()
+	_flat = _layer(_draw_flat)
+	_relief = _layer()
+	_details = _layer()
+	_zones = _layer(_draw_zones)
+	_roads = _layer()
+	_borders = _layer()
+	_lands = _layer(_draw_lands)
+	_structures = _layer()
+	_orders = _layer(_draw_claim_orders)
+	_marches = _layer(_draw_war_paths)
+	_deposits = _layer(_draw_deposit_layer)
+	_captions = _layer(_draw_captions)
+	_markers = _layer(_draw_markers)
+	var stroke_shader := Shader.new()
+	stroke_shader.code = """
+shader_type canvas_item;
+uniform float stroke_scale = 1.0;
+void vertex() {
+	if (UV.x > 16.0) {
+		VERTEX += (UV - vec2(32.0, 0.0)) * (stroke_scale - 1.0);
+	}
+}
+"""
+	_strokes.shader = stroke_shader
+	for layer in [_relief, _roads, _borders, _lands, _orders]:
+		layer.material = _strokes
 	_sync_labels()
 	_center = _home_center()
 	resized.connect(_refresh)
@@ -77,21 +136,35 @@ func _ready() -> void:
 
 func sync(atlas: Dictionary, seat: String, selected: String) -> void:
 	_data = atlas
-	var queues := []
+	var capitals := []
+	var pending := {}
+	var orders := []
 	for player: Dictionary in atlas["seats"].values():
-		queues.append([player["capital"], player["claims"], player["work"]])
-	var stamp := hash([atlas["tiles"], atlas["cities"], atlas["kingdoms"], atlas["bot_tiles"], queues])
-	if selected != _selected or stamp != _stamp or seat != _seat:
-		_selected = selected
+		capitals.append(player["capital"])
+		orders.append([player["claims"], player["work"]])
+		for claim: Dictionary in player["claims"].values():
+			pending[claim["tile"]] = true
+	var names := {}
+	for id in atlas["cities"]:
+		names[id] = [atlas["cities"][id]["name"], atlas["cities"][id]["seat"]]
+	for id in atlas["kingdoms"]:
+		names[id] = [atlas["kingdoms"][id]["name"], atlas["kingdoms"][id]["faction"], atlas["kingdoms"][id]["id"]]
+	var stamp := hash([atlas["tiles"], names, atlas["bot_tiles"], capitals])
+	var claim_stamp := hash([stamp, pending, seat])
+	var changed := stamp != _stamp
+	if changed:
 		_stamp = stamp
+		_map_features = _features()
+		_sorted_features = _paint_order(_map_features)
+	if changed and is_node_ready():
+		_sync_labels()
+		_refresh()
+	if claim_stamp != _claim_stamp:
+		_claim_stamp = claim_stamp
 		_seat = seat
 		_claimable.clear()
 		_protected.clear()
-		var data := Territory.seat_view(atlas, seat)
-		var pending := {}
-		for player: Dictionary in atlas["seats"].values():
-			for claim: Dictionary in player["claims"].values():
-				pending[claim["tile"]] = true
+		var data := Territory.seat_view(atlas, seat, false)
 		for id in _data["tiles"]:
 			if Territory.is_protected_in(data, id):
 				_protected[id] = true
@@ -104,8 +177,16 @@ func sync(atlas: Dictionary, seat: String, selected: String) -> void:
 				if not _claimable.has(neighbor) and not pending.has(neighbor) and not Territory.claim_sources_in(data, neighbor).is_empty():
 					_claimable[neighbor] = true
 		if is_node_ready():
-			_sync_labels()
-		_refresh()
+			_refresh()
+	var selected_changed := selected != _selected
+	_selected = selected
+	var order_stamp := hash(orders)
+	if is_node_ready():
+		if selected_changed:
+			_lands.queue_redraw()
+		if order_stamp != _order_stamp:
+			_orders.queue_redraw()
+	_order_stamp = order_stamp
 
 
 func sync_caravans(routes: Array) -> void:
@@ -115,7 +196,8 @@ func sync_caravans(routes: Array) -> void:
 		destinations[id] = true
 	if destinations != _caravan_destinations:
 		_caravan_destinations = destinations
-		queue_redraw()
+		if is_node_ready():
+			_markers.queue_redraw()
 
 
 func sync_wars(wars: Dictionary) -> void:
@@ -137,11 +219,16 @@ func sync_wars(wars: Dictionary) -> void:
 				if trip.get("status") != "marching" or step < 0 or not Map.valid(cell):
 					continue
 				armies.append({"cell": cell, "path": path.slice(step), "seat": trip["seat"]})
-	if _army_markers != armies or _besieged != besieged or _war_zone != zone:
+	if _army_markers != armies or _besieged != besieged:
 		_army_markers = armies
 		_besieged = besieged
+		if is_node_ready():
+			_marches.queue_redraw()
+			_markers.queue_redraw()
+	if _war_zone != zone:
 		_war_zone = zone
-		queue_redraw()
+		if is_node_ready():
+			_zones.queue_redraw()
 
 
 func army_markers() -> Array[Dictionary]:
@@ -200,6 +287,10 @@ func cancel_gesture() -> void:
 	_dragged = false
 
 
+func is_gesture_active() -> bool:
+	return _pointer_down or not _touches.is_empty()
+
+
 func _sync_labels() -> void:
 	var names := {}
 	for id in _data.get("kingdoms", {}):
@@ -234,13 +325,10 @@ func _make_label(id: String, caption: String, capital: bool) -> void:
 	_labels[id] = marker
 
 
-func _make_terrain() -> ArrayMesh:
-	var vertices := PackedVector3Array()
-	var colors := PackedColorArray()
+func _prepare_terrain() -> void:
 	for r in range(-Map.RADIUS, Map.RADIUS + 1):
 		for q in range(maxi(-Map.RADIUS, -r - Map.RADIUS), mini(Map.RADIUS, Map.RADIUS - r) + 1):
 			var coords := Vector2i(q, r)
-			var middle := _position(coords)
 			var terrain := Map.terrain(coords)
 			var tint: Color = TERRAIN_COLORS[terrain]
 			if terrain == "eau" and Map.distance(coords) > 30:
@@ -253,22 +341,238 @@ func _make_terrain() -> ArrayMesh:
 			_heights[coords] = height
 			_colors_table[coords] = tint
 			_terrain_table[coords] = terrain
-			for face in 6:
-				var a := middle + _corners[face]
-				var b := middle + _corners[(face + 1) % 6]
-				vertices.append(Vector3(middle.x, middle.y, 0))
-				vertices.append(Vector3(a.x, a.y, 0))
-				vertices.append(Vector3(b.x, b.y, 0))
-				colors.append(tint.lightened(0.034))
-				colors.append(tint.darkened(0.045 if face > 1 and face < 5 else 0.0))
-				colors.append(tint.darkened(0.045 if face > 1 and face < 5 else 0.0))
+
+
+func _make_flat_mesh(cells: Array[Vector2i]) -> ArrayMesh:
+	var vertices := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	for coord in cells:
+		var middle := _position(coord)
+		var tint: Color = _colors_table[coord]
+		var start := vertices.size()
+		vertices.append(middle)
+		colors.append(tint.lightened(0.034))
+		for i in 6:
+			vertices.append(middle + _corners[i])
+			colors.append(tint)
+		# Duplicate the boundary corners where one face is shaded and the next is not.
+		for i in range(2, 6):
+			vertices.append(middle + _corners[i])
+			colors.append(tint.darkened(0.045))
+		for face in 6:
+			var first := 7 + face - 2 if face in [2, 3, 4] else 1 + face
+			var second := first + 1 if face != 5 else 1
+			indices.append(start)
+			indices.append(start + first)
+			indices.append(start + second)
 	var mesh := ArrayMesh.new()
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_COLOR] = colors
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if not indices.is_empty():
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_INDEX] = indices
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_FLAG_USE_2D_VERTICES)
 	return mesh
+
+
+func _layer(paint := Callable()) -> Node2D:
+	var layer := Node2D.new()
+	if paint.is_valid():
+		layer.draw.connect(paint)
+	add_child(layer)
+	return layer
+
+
+func render_cache_stats() -> Dictionary:
+	return {
+		"terrain_cells": _flat_cells.size(),
+		"landform_draws": _landform_draws,
+		"deposit_draws": _deposit_draws,
+	}
+
+
+func _exit_tree() -> void:
+	for strip: Dictionary in _strips.values():
+		_free_strip(strip)
+	_strips.clear()
+
+
+func _free_strip(strip: Dictionary) -> void:
+	for key in ["relief", "details", "structures", "roads", "borders"]:
+		if strip.has(key):
+			RenderingServer.free_rid(strip[key])
+
+
+func _strip_item(parent: Node2D, order: int) -> RID:
+	var item := RenderingServer.canvas_item_create()
+	RenderingServer.canvas_item_set_parent(item, parent.get_canvas_item())
+	RenderingServer.canvas_item_set_draw_index(item, order)
+	RenderingServer.canvas_item_set_use_parent_material(item, true)
+	return item
+
+
+func _refresh_strips(cells: Array[Vector2i]) -> void:
+	var visible_strips := {}
+	if _zoom >= 0.23:
+		for coord in cells:
+			var key := Vector2i(floori(float(coord.x) / STRIP_LENGTH), coord.y)
+			visible_strips[key] = true
+	for key in _strips.keys():
+		if not visible_strips.has(key):
+			_free_strip(_strips[key])
+			_strips.erase(key)
+
+	var cliffs := _zoom >= 0.37
+	var roads := _zoom >= 0.36
+	var occupied: Dictionary = _data.get("tiles", {})
+	for key: Vector2i in visible_strips:
+		var order := (key.y + Map.RADIUS) * 100 + key.x + Map.RADIUS
+		var strip: Dictionary = _strips.get(key, {})
+		if strip.is_empty():
+			strip = {"relief": _strip_item(_relief, order), "details": _strip_item(_details, order)}
+			_strips[key] = strip
+		elif (strip["cliffs"] == cliffs and strip["stage"] == _stamp
+				and strip["roads_stamp"] == _claim_stamp and strip["show_roads"] == roads):
+			continue
+		strip["stage"] = _stamp
+		strip["roads_stamp"] = _claim_stamp
+		strip["show_roads"] = roads
+		var row: Array[Vector2i] = []
+		var features := []
+		var built := 0
+		for i in STRIP_LENGTH:
+			var coord := Vector2i(key.x * STRIP_LENGTH + i, key.y)
+			if not _heights.has(coord):
+				continue
+			row.append(coord)
+			var id := Map.key(coord)
+			if Map.KINGDOMS.has(id) or not String(occupied.get(id, {}).get("building", "")).is_empty():
+				built |= 1 << (row.size() - 1)
+			if _map_features.has(id):
+				var plot: Dictionary = occupied.get(id, {})
+				var tint := _owner_color(plot["city"]) if not plot.is_empty() else _bot_tint(id)
+				features.append([id, _map_features[id], plot.get("level"), plot.get("damaged"), tint, _protected.has(id)])
+		if strip.get("cliffs") != cliffs:
+			strip["cliffs"] = cliffs
+			RenderingServer.canvas_item_clear(strip["relief"])
+			_ink = Art.Ink.new(strip["relief"], true)
+			for coord in row:
+				_draw_landform(coord, 1.0 / DEFAULT_ZOOM)
+			_ink.flush()
+			_landform_draws += 1
+		var detail_key := built if _zoom >= 0.37 else -1
+		if strip.get("built") != detail_key:
+			strip["built"] = detail_key
+			RenderingServer.canvas_item_clear(strip["details"])
+			if detail_key >= 0:
+				_ink = Art.Ink.new(strip["details"])
+				_art = Art.new(_ink)
+				for i in row.size():
+					var coord := row[i]
+					_art.ground_detail(_surface(coord), coord, _terrain_table[coord], _colors_table[coord],
+						(built & (1 << i)) != 0)
+				_ink.flush()
+		var feature_stamp := hash(features)
+		if strip.get("feature_stamp", -1) != feature_stamp:
+			strip["feature_stamp"] = feature_stamp
+			if strip.has("structures"):
+				RenderingServer.free_rid(strip["structures"])
+				strip.erase("structures")
+			if not features.is_empty():
+				strip["structures"] = _strip_item(_structures, order)
+				_paint_structures(strip["structures"], features, occupied)
+		_refresh_land_strip(strip, row, order, roads)
+	_ink = null
+	_art = null
+
+
+func _refresh_land_strip(strip: Dictionary, row: Array[Vector2i], order: int, roads: bool) -> void:
+	var ownership: Dictionary = _data.get("tiles", {})
+	var kingdoms: Dictionary = _data.get("kingdoms", {})
+	var bot_tiles: Dictionary = _data.get("bot_tiles", {})
+	var lands := []
+	var bot_lands := []
+	var paths: Array[String] = []
+	var claims: Array[String] = []
+	var raids: Array[String] = []
+	for cell in row:
+		var id := Map.key(cell)
+		if ownership.has(id):
+			var plot: Dictionary = ownership[id]
+			var city: String = plot["city"]
+			var adjacent := []
+			for step: Vector2i in Map.NEIGHBORS:
+				var neighbor: Dictionary = ownership.get(Map.key(cell + step), {})
+				adjacent.append([neighbor.get("city"), neighbor.get("building")])
+			lands.append([id, city, _owner_color(city), adjacent])
+			if roads and not String(plot["building"]).is_empty():
+				paths.append(id)
+		elif kingdoms.has(id) or bot_tiles.has(id):
+			var capital: String = bot_tiles.get(id, id)
+			var neighbors := []
+			for step: Vector2i in Map.NEIGHBORS:
+				var neighbor := Map.key(cell + step)
+				neighbors.append(bot_tiles.get(neighbor, neighbor if kingdoms.has(neighbor) else "") == capital)
+			bot_lands.append([id, _bot_tint(id), capital, neighbors])
+		if roads and _claimable.has(id):
+			claims.append(id)
+		if roads and id in Map.RAID_SITES:
+			raids.append(id)
+	var border_stamp := hash([lands, bot_lands, _data.get("seats", {}).size()])
+	if strip.get("border_stamp", -1) != border_stamp:
+		strip["border_stamp"] = border_stamp
+		var item := _reset_strip_layer(strip, "borders", _borders, order, not lands.is_empty() or not bot_lands.is_empty())
+		if item.is_valid():
+			_ink = Art.Ink.new(item, true)
+			for entry: Array in lands:
+				_owned_border(entry[0], _surface(Map.coordinates(entry[0])), entry[1], entry[2], 1.0 / DEFAULT_ZOOM)
+			for entry: Array in bot_lands:
+				_draw_bot_land(entry[0], _surface(Map.coordinates(entry[0])), kingdoms, bot_tiles, 1.0 / DEFAULT_ZOOM)
+			_ink.flush()
+	var road_stamp := hash([paths, lands if not paths.is_empty() else [], claims, raids])
+	if strip.get("road_stamp", -1) != road_stamp:
+		strip["road_stamp"] = road_stamp
+		var item := _reset_strip_layer(strip, "roads", _roads, order,
+			not paths.is_empty() or not claims.is_empty() or not raids.is_empty())
+		if item.is_valid():
+			_ink = Art.Ink.new(item, true)
+			_draw_paths(paths)
+			_draw_claimable(claims, raids, 1.0 / DEFAULT_ZOOM)
+			_ink.flush()
+
+
+func _reset_strip_layer(strip: Dictionary, key: String, layer: Node2D, order: int, has_content: bool) -> RID:
+	if strip.has(key):
+		if has_content:
+			RenderingServer.canvas_item_clear(strip[key])
+		else:
+			RenderingServer.free_rid(strip[key])
+			strip.erase(key)
+	elif has_content:
+		strip[key] = _strip_item(layer, order)
+	return strip.get(key, RID())
+
+
+func _paint_structures(item: RID, features: Array, occupied: Dictionary) -> void:
+	var ink := Art.Ink.new(item)
+	var art := Art.new(ink)
+	var cities: Dictionary = _data.get("cities", {})
+	var kingdoms: Dictionary = _data.get("kingdoms", {})
+	for feature: Array in features:
+		var id: String = feature[0]
+		var point := _surface(Map.coordinates(id))
+		if cities.has(id) or kingdoms.has(id):
+			art.settlement(point, feature[4], feature[1])
+		else:
+			var plot: Dictionary = occupied[id]
+			art.building(point, plot, feature[4])
+			if feature[5] and plot["building"] != "fortin":
+				var marker := point + Vector2(29, -18)
+				ink.draw_circle(marker, 8.0, Color("#243d3c"))
+				ink.draw_texture_rect(Ui.image("lock"), Rect2(marker - Vector2.ONE * 5.5, Vector2.ONE * 11.0), false, Ui.MOSS)
+	ink.flush()
 
 
 func _refresh() -> void:
@@ -288,96 +592,159 @@ func _refresh() -> void:
 			if bourg:
 				lane = 8.0
 			marker.position = Vector2(position_x, point.y + lane).round()
-	queue_redraw()
+	if not _layout_pending:
+		_layout_pending = true
+		_layout_camera.call_deferred()
 	camera_changed.emit(is_camera_offset())
+
+
+func _layout_camera() -> void:
+	_layout_pending = false
+	if not is_inside_tree() or _flat == null:
+		return
+	var scale_vector := _view_scale()
+	var scene := Transform2D(0.0, scale_vector, 0.0, _anchor() - _center * scale_vector)
+	var camera_window := Rect2(_world(Vector2.ZERO), size / scale_vector)
+	var needed := camera_window.grow(CELL * 1.20)
+	var zoom_changed := not is_equal_approx(_last_zoom, _zoom)
+	var view_band_changed := (_last_zoom < 0.23) != (_zoom < 0.23)
+	var window_changed := (not _world_window.encloses(needed)
+		or _world_window.size.x > needed.size.x * 1.35 + CELL * 2.0 or view_band_changed)
+	var stage_changed := _deposit_stamp != _stamp
+	if window_changed:
+		_world_window = needed.grow(CELL * 1.25)
+		var cells := _visible_cells(_world_window)
+		if cells != _flat_cells:
+			_flat_cells = cells
+			_terrain_mesh = _make_flat_mesh(cells)
+			_flat.queue_redraw()
+	for layer in [_flat, _relief, _details, _zones, _roads, _borders, _lands, _structures, _orders]:
+		layer.transform = scene
+	_strokes.set_shader_parameter("stroke_scale", DEFAULT_ZOOM / _zoom)
+	var cells_for_strips: Array[Vector2i] = []
+	if _zoom >= 0.23:
+		cells_for_strips = _visible_cells(needed)
+	if (cells_for_strips != _strip_cells or stage_changed or _painted_claim_stamp != _claim_stamp
+			or (_last_zoom >= 0.37) != (_zoom >= 0.37) or (_last_zoom >= 0.36) != (_zoom >= 0.36)):
+		_strip_cells = cells_for_strips
+		_refresh_strips(_strip_cells)
+		_painted_claim_stamp = _claim_stamp
+	if window_changed or stage_changed or (_last_zoom < (1.0 / 6.0)) != (_zoom < (1.0 / 6.0)):
+		_lands.queue_redraw()
+		_orders.queue_redraw()
+	if window_changed:
+		_zones.queue_redraw()
+	if window_changed or zoom_changed or stage_changed:
+		_deposits.queue_redraw()
+	else:
+		_deposits.position = scene.origin - _deposit_origin
+		_update_deposit_hits()
+	_last_zoom = _zoom
+	_deposit_stamp = _stamp
+	_marches.queue_redraw()
+	_captions.queue_redraw()
+	_markers.queue_redraw()
+	queue_redraw()
 
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), WATER)
-	if _terrain_mesh == null:
-		return
-	var scale_vector := _view_scale()
-	var scene := Transform2D(0.0, scale_vector, 0.0, _anchor() - _center * scale_vector)
-	draw_mesh(_terrain_mesh, null, scene)
-	draw_set_transform_matrix(scene)
-	var line := 1.0 / _zoom
-	var visible := Rect2(_world(Vector2.ZERO), size / scale_vector).grow(CELL * 1.35)
-	var cells: Array[Vector2i] = []
-	if _zoom >= 0.23:
-		cells = _visible_cells(visible)
-		_draw_nearby(cells, line)
+
+
+func _draw_flat() -> void:
+	if _terrain_mesh != null and _terrain_mesh.get_surface_count() > 0:
+		_flat.draw_mesh(_terrain_mesh, null)
+
+
+func _draw_zones() -> void:
+	var ink := Art.Ink.new(_zones.get_canvas_item())
 	for id: String in _war_zone:
 		var point := _war_surface(id)
-		if visible.has_point(point):
-			draw_colored_polygon(_hex(point, 0.97), Color("#f0af9639"))
+		if _world_window.has_point(point):
+			ink.draw_colored_polygon(_hex(point, 0.97), Color("#f0af9639"))
+	ink.flush()
+
+
+func _draw_lands() -> void:
+	var line := 1.0 / DEFAULT_ZOOM
 	var ownership: Dictionary = _data.get("tiles", {})
 	var cities: Dictionary = _data.get("cities", {})
-	if _zoom >= 0.36:
-		_draw_paths(visible)
-		_draw_claimable(visible, line)
-	var features := _features()
-	for id in ownership:
-		var cell: Dictionary = ownership[id]
-		var coords := Map.coordinates(id)
-		var point := _surface(coords) if _zoom >= 0.23 else _position(coords)
-		if not visible.has_point(point):
-			continue
-		var tint := _owner_color(cell["city"])
-		if _zoom < 0.23:
-			if not cities.has(id):
-				draw_circle(point, 2.25 * line, tint)
-			continue
-		_owned_border(id, point, cell["city"], tint, line)
-	var kingdoms: Dictionary = _data.get("kingdoms", {})
-	var bot_tiles: Dictionary = _data.get("bot_tiles", {})
-	for id: String in kingdoms.keys() + bot_tiles.keys():
-		var point := _war_surface(id)
-		if visible.has_point(point):
-			_draw_bot_land(id, point, kingdoms, bot_tiles, line)
-	if Map.valid(_selected) and _zoom >= 0.23:
+	var visible := _world_window
+	_ink = Art.Ink.new(_lands.get_canvas_item(), true)
+	if _zoom < 0.23:
+		for id in ownership:
+			var point := _war_surface(id)
+			if not cities.has(id) and visible.has_point(point):
+				_ink.draw_circle(point, 2.25 * line, _owner_color(ownership[id]["city"]), true, -1.0, false, 12, true)
+		var kingdoms: Dictionary = _data.get("kingdoms", {})
+		var bot_tiles: Dictionary = _data.get("bot_tiles", {})
+		for id: String in kingdoms.keys() + bot_tiles.keys():
+			var point := _war_surface(id)
+			if visible.has_point(point):
+				_draw_bot_land(id, point, kingdoms, bot_tiles, line)
+		for id in cities:
+			var point := _war_surface(id)
+			if visible.has_point(point):
+				_ink.draw_circle(point, 3.65 * line, _owner_color(id), true, -1.0, false, 20, true)
+	elif Map.valid(_selected):
 		var origin := _surface(Map.coordinates(_selected))
-		draw_colored_polygon(_hex(origin, 0.97), Color("#eee1bb18"))
-		draw_polyline(_hex(origin, 0.97, true), Color("#fcebc4"), 2.1 * line, true)
-	for id in _paint_order(features):
-		var coords := Map.coordinates(id)
-		var point := _surface(coords) if _zoom >= 0.23 else _position(coords)
-		if not visible.has_point(point):
-			continue
-		var tint := _owner_color(ownership[id]["city"]) if ownership.has(id) else _bot_tint(id)
-		if _zoom < 0.23:
-			if cities.has(id):
-				draw_circle(point, 3.65 * line, tint)
-		elif cities.has(id) or kingdoms.has(id):
-			_art.settlement(point, tint, features[id])
-		else:
-			var cell: Dictionary = ownership[id]
-			_art.building(point, cell, tint)
-			if _protected.has(id) and cell["building"] != "fortin":
-				var marker := point + Vector2(29, -18)
-				draw_circle(marker, 8.0, Color("#243d3c"))
-				draw_texture_rect(Ui.image("lock"), Rect2(marker - Vector2.ONE * 5.5, Vector2.ONE * 11.0), false, Ui.MOSS)
+		if visible.has_point(origin):
+			_ink.draw_colored_polygon(_hex(origin, 0.97), Color("#eee1bb18"))
+			_ink.draw_polyline(_hex(origin, 0.97, true), Color("#fcebc4"), 2.1 * line, true, true)
+	_ink.flush()
+	_ink = null
+
+
+func _draw_claim_orders() -> void:
+	_ink = Art.Ink.new(_orders.get_canvas_item(), true)
 	for seat in _data.get("seats", {}):
 		var tint: Color = SEAT_TINTS[seat] if _data["seats"].has("2") else Ui.GOLD
-		_draw_orders(_data["seats"][seat], visible, line, tint)
-	draw_set_transform(Vector2.ZERO)
-	_draw_war_paths()
-	_draw_deposits(cells, ownership, cities)
+		_draw_orders(_data["seats"][seat], _world_window, 1.0 / DEFAULT_ZOOM, tint)
+	_ink.flush()
+	_ink = null
+
+
+func _draw_deposit_layer() -> void:
+	_deposit_draws += 1
+	_deposit_origin = _screen(Vector2.ZERO)
+	_deposits.position = Vector2.ZERO
+	if _deposit_glyphs == null:
+		_deposit_glyphs = Art.DepositGlyphs.new()
+		_deposits.material = _deposit_glyphs.material
+	var cells: Array[Vector2i] = []
+	if _zoom >= 0.38:
+		cells = _flat_cells
+	_draw_deposits(cells, _data.get("tiles", {}), _data.get("cities", {}))
+	_update_deposit_hits()
+
+
+func _draw_captions() -> void:
+	_art = Art.new(_captions)
+	var kingdoms: Dictionary = _data.get("kingdoms", {})
 	for id: String in kingdoms:
 		var badge := _bot_badge(id)
 		if Rect2(Vector2.ZERO, size).intersects(badge):
 			var faction: Dictionary = Ui.BOT_FACTIONS[kingdoms[id]["faction"]]
 			_art.faction_badge(badge, faction["emblem"], faction["tint"])
 	_draw_titles()
+	_art = null
+
+
+func _draw_markers() -> void:
+	_art = Art.new(_markers)
+	var cities: Dictionary = _data.get("cities", {})
+	var viewport := Rect2(Vector2.ZERO, size).grow(12)
 	for id: String in _caravan_destinations:
 		if not cities.has(id):
 			continue
-		var coords := Map.coordinates(id)
-		var point := _surface(coords) if _zoom >= 0.23 else _position(coords)
-		var marker := _screen(point) + Vector2(18, 8)
-		draw_circle(marker, 10.0, Ui.HUD)
-		draw_arc(marker, 10.0, 0.0, TAU, 22, Ui.GOLD, 1.0, true)
-		draw_texture_rect(Ui.image("marché"), Rect2(marker - Vector2(7, 7), Vector2(14, 14)), false, Ui.GOLD)
+		var marker := screen_for_cell(id) + Vector2(18, 8)
+		if not viewport.has_point(marker):
+			continue
+		_markers.draw_circle(marker, 10.0, Ui.HUD)
+		_markers.draw_arc(marker, 10.0, 0.0, TAU, 22, Ui.GOLD, 1.0, true)
+		_markers.draw_texture_rect(Ui.image("marché"), Rect2(marker - Vector2(7, 7), Vector2(14, 14)), false, Ui.GOLD)
 	_draw_war_markers()
+	_art = null
 
 
 func _war_surface(id: String) -> Vector2:
@@ -386,20 +753,25 @@ func _war_surface(id: String) -> Vector2:
 
 
 func _draw_war_paths() -> void:
+	var viewport := Rect2(Vector2.ZERO, size).grow(14)
 	for army: Dictionary in _army_markers:
 		var path: Array = army["path"]
 		var tint: Color = SEAT_TINTS.get(army["seat"], KINGDOM_TINT)
 		for i in range(1, path.size()):
 			var start := _screen(_war_surface(path[i - 1]))
 			var finish := _screen(_war_surface(path[i]))
-			draw_dashed_line(start, finish, Ui.HUD, 3.8, 6.0, true, true)
-			draw_dashed_line(start, finish, tint, 1.8, 6.0, true, true)
+			if not viewport.intersects(Rect2(start, finish - start).abs().grow(3)):
+				continue
+			_marches.draw_dashed_line(start, finish, Ui.HUD, 3.8, 6.0, true, true)
+			_marches.draw_dashed_line(start, finish, tint, 1.8, 6.0, true, true)
 
 
 func _draw_war_markers() -> void:
+	var viewport := Rect2(Vector2.ZERO, size).grow(14)
 	for id: String in _besieged:
 		var point := _screen(_war_surface(id)) + Vector2(13, -7)
-		_art.siege_marker(point)
+		if viewport.has_point(point):
+			_art.siege_marker(point)
 	var overlaps := {}
 	for army: Dictionary in _army_markers:
 		var cell: String = army["cell"]
@@ -407,12 +779,14 @@ func _draw_war_markers() -> void:
 		overlaps[cell] = stack + 1
 		var offset := Vector2(0, 9) + Vector2((stack % 3) * 13, floori(stack / 3.0) * 11)
 		var tint: Color = SEAT_TINTS.get(army["seat"], KINGDOM_TINT)
-		_art.army_marker(_screen(_war_surface(cell)) + offset, tint)
+		var point := _screen(_war_surface(cell)) + offset
+		if viewport.has_point(point):
+			_art.army_marker(point, tint)
 
 
 func _draw_deposits(cells: Array[Vector2i], ownership: Dictionary, cities: Dictionary) -> void:
-	_deposit_markers.clear()
-	var viewport := Rect2(Vector2.ZERO, size).grow(18)
+	_deposit_hitboxes.clear()
+	var markers := []
 	if _zoom >= 0.38:
 		for coord in cells:
 			if _terrain_table[coord] == "eau":
@@ -425,20 +799,38 @@ func _draw_deposits(cells: Array[Vector2i], ownership: Dictionary, cities: Dicti
 			if cities.has(id):
 				offset = Vector2(39, -5)
 			var point := _screen(_surface(coord) + offset)
-			if viewport.has_point(point):
-				_draw_deposit_marker(point, id, Map.deposit(id)["resource"], ownership)
+			_add_deposit_marker(markers, point, id, _deposit_resource(coord, id), ownership)
 	for id in _essence_deposits:
+		if not _world_window.has_point(_war_surface(id)):
+			continue
 		var point := screen_for_cell(id)
 		if _zoom >= 0.38:
 			point += Vector2(26, 22) * _view_scale()
-		if viewport.has_point(point):
-			_draw_deposit_marker(point, id, _essence_deposits[id]["resource"], ownership)
+		_add_deposit_marker(markers, point, id, _essence_deposits[id]["resource"], ownership)
+	_deposit_glyphs.paint(_deposits.get_canvas_item(), _zoom, markers)
 
 
-func _draw_deposit_marker(point: Vector2, id: String, resource: String, ownership: Dictionary) -> void:
+func _update_deposit_hits() -> void:
+	_deposit_markers.clear()
+	var viewport := Rect2(Vector2.ZERO, size).grow(18)
+	for id in _deposit_hitboxes:
+		var hit: Rect2 = _deposit_hitboxes[id]
+		hit.position += _deposits.position
+		if viewport.has_point(hit.get_center()):
+			_deposit_markers[id] = hit
+
+
+func _deposit_resource(coord: Vector2i, id: String) -> String:
+	if not _deposit_resources.has(coord):
+		_deposit_resources[coord] = Map.deposit(id)["resource"]
+	return _deposit_resources[coord]
+
+
+func _add_deposit_marker(markers: Array, point: Vector2, id: String, resource: String, ownership: Dictionary) -> void:
 	var tint := _owner_color(ownership[id]["city"]) if ownership.has(id) else _bot_tint(id)
-	var radius := _art.deposit(point, resource, tint, _zoom)
-	_deposit_markers[id] = Rect2(point - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
+	var radius := Art.deposit_radius(resource, tint, _zoom)
+	markers.append([point, resource, tint])
+	_deposit_hitboxes[id] = Rect2(point - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
 
 
 func _draw_orders(data: Dictionary, visible: Rect2, line: float, tint: Color) -> void:
@@ -447,13 +839,13 @@ func _draw_orders(data: Dictionary, visible: Rect2, line: float, tint: Color) ->
 		var origin := _surface(Map.coordinates(id))
 		if visible.has_point(origin):
 			var progress := clampf(1.0 - float(claim["remaining"]) / Territory.claim_effort(id), 0.0, 1.0)
-			draw_arc(origin, 25.0, 0.0, TAU, 36, Color(tint, 0.5), 1.1 * line, true)
-			draw_arc(origin, 25.0, -PI / 2.0, TAU * progress - PI / 2.0, 42, tint, 2.5 * line, true)
+			_ink.draw_arc(origin, 25.0, 0.0, TAU, 36, Color(tint, 0.5), 1.1 * line, true, true)
+			_ink.draw_arc(origin, 25.0, -PI / 2.0, TAU * progress - PI / 2.0, 42, tint, 2.5 * line, true, true)
 	for work: Dictionary in data["work"].values():
 		var point := _surface(Map.coordinates(work["tile"]))
 		if visible.has_point(point):
-			draw_line(point + Vector2(-18, 18), point + Vector2(18, -18), tint, 1.8 * line, true)
-			draw_line(point + Vector2(-18, -18), point + Vector2(18, 18), tint, 1.8 * line, true)
+			_ink.draw_line(point + Vector2(-18, 18), point + Vector2(18, -18), tint, 1.8 * line, true, true)
+			_ink.draw_line(point + Vector2(-18, -18), point + Vector2(18, 18), tint, 1.8 * line, true, true)
 
 
 func _features() -> Dictionary:
@@ -482,52 +874,36 @@ func _paint_order(features: Dictionary) -> Array:
 func _feature_at(point: Vector2) -> String:
 	if _zoom < 0.36:
 		return ""
-	var features := _features()
-	var order := _paint_order(features)
-	order.reverse()
-	for id in order:
+	for i in range(_sorted_features.size() - 1, -1, -1):
+		var id: String = _sorted_features[i]
 		var offset := point - _surface(Map.coordinates(id))
-		if _art.footprint(features[id], offset):
+		if Art.footprint(_map_features[id], offset):
 			return id
 	return ""
 
 
-func _draw_claimable(visible: Rect2, line: float) -> void:
-	for id in _claimable:
+func _draw_claimable(claims: Array[String], raids: Array[String], line: float) -> void:
+	for id in claims:
 		var point := _surface(Map.coordinates(id))
-		if visible.has_point(point):
-			draw_circle(point, 4.1 * line, Color("#e9cf92a5"))
-			draw_arc(point, 9.0 * line, 0.0, TAU, 20, Color("#eadcaf73"), 0.9 * line, true)
-	for id in Map.RAID_SITES:
-		var point := _surface(Map.coordinates(id))
-		if visible.has_point(point):
-			var marker := point + Vector2(29, -21)
-			draw_colored_polygon(PackedVector2Array([marker + Vector2(0, -5), marker + Vector2(-6, 5),
-				marker + Vector2(6, 5)]), Ui.ALERT)
+		_ink.draw_circle(point, 4.1 * line, Color("#e9cf92a5"), true, -1.0, false, 16, true)
+		_ink.draw_arc(point, 9.0 * line, 0.0, TAU, 20, Color("#eadcaf73"), 0.9 * line, true, true)
+	for id in raids:
+		var marker := _surface(Map.coordinates(id)) + Vector2(29, -21)
+		_ink.draw_colored_polygon(PackedVector2Array([marker + Vector2(0, -5), marker + Vector2(-6, 5),
+			marker + Vector2(6, 5)]), Ui.ALERT)
 
 
 func _visible_cells(visible: Rect2) -> Array[Vector2i]:
 	var distance := CELL * 1.5 * PITCH
-	var top := floori(visible.position.y / distance) - 1
-	var bottom := ceili(visible.end.y / distance) + 1
+	var top := ceili(visible.position.y / distance)
+	var bottom := floori(visible.end.y / distance)
 	var cells: Array[Vector2i] = []
 	for r in range(maxi(-Map.RADIUS, top), mini(Map.RADIUS, bottom) + 1):
-		var left := floori(visible.position.x / (SQRT_THREE * CELL) - r * 0.5) - 1
-		var right := ceili(visible.end.x / (SQRT_THREE * CELL) - r * 0.5) + 1
+		var left := ceili(visible.position.x / (SQRT_THREE * CELL) - r * 0.5)
+		var right := floori(visible.end.x / (SQRT_THREE * CELL) - r * 0.5)
 		for q in range(maxi(left, maxi(-Map.RADIUS, -r - Map.RADIUS)), mini(right, mini(Map.RADIUS, Map.RADIUS - r)) + 1):
 			cells.append(Vector2i(q, r))
 	return cells
-
-
-func _draw_nearby(cells: Array[Vector2i], line: float) -> void:
-	for coord in cells:
-		_draw_landform(coord, line)
-	if _zoom >= 0.37:
-		for coord in cells:
-			var id := Map.key(coord)
-			var terrain: String = _terrain_table[coord]
-			var occupied: bool = Map.KINGDOMS.has(id) or not String(_data.get("tiles", {}).get(id, {}).get("building", "")).is_empty()
-			_art.ground_detail(_surface(coord), coord, terrain, _colors_table[coord], occupied)
 
 
 func _draw_landform(coord: Vector2i, line: float) -> void:
@@ -541,19 +917,19 @@ func _draw_landform(coord: Vector2i, line: float) -> void:
 		var b := point + _corners[(side + 1) % 6]
 		var down := Vector2(0, drop)
 		var cliff := Color("#686974").lerp(tint, 0.39).darkened(0.25 if side == 2 else 0.10)
-		draw_colored_polygon(_cliff_face(point, side, drop), cliff)
-		if drop > 8.0 and _zoom > 0.37:
+		_ink.draw_colored_polygon(_cliff_face(point, side, drop), cliff)
+		if drop > 8.0 and _zoom >= 0.37:
 			var seam := down * 0.39
-			draw_line(a.lerp(b, 0.19) + seam, b.lerp(a, 0.12) + seam, cliff.lightened(0.21), 1.15 * line, true)
-		draw_line(a + down, b + down, cliff.darkened(0.18), line, true)
+			_ink.draw_line(a.lerp(b, 0.19) + seam, b.lerp(a, 0.12) + seam, cliff.lightened(0.21), 1.15 * line, true, true)
+		_ink.draw_line(a + down, b + down, cliff.darkened(0.18), line, true, true)
 	var sunlight := tint.lightened(0.115)
 	var shaded := tint.darkened(0.115)
-	draw_polygon(_hex(point, 1.005), PackedColorArray([sunlight, tint.lightened(0.02), shaded,
+	_ink.draw_polygon(_hex(point, 1.005), PackedColorArray([sunlight, tint.lightened(0.02), shaded,
 		shaded, tint.darkened(0.025), sunlight]))
 	var seam := Color("#263c46").lerp(tint, 0.24)
-	draw_polyline(_hex(point, 0.994, true), Color(seam, 0.44), 0.82 * line, true)
+	_ink.draw_polyline(_hex(point, 0.994, true), Color(seam, 0.44), 0.82 * line, true, true)
 	if _terrain_table[coord] != "eau":
-		draw_line(point + _corners[5] * 0.98, point + _corners[0] * 0.98, Color(sunlight, 0.66), 1.05 * line, true)
+		_ink.draw_line(point + _corners[5] * 0.98, point + _corners[0] * 0.98, Color(sunlight, 0.66), 1.05 * line, true, true)
 
 
 func _cliff_drop(cell: Vector2i, side: int) -> float:
@@ -568,16 +944,14 @@ func _cliff_face(point: Vector2, side: int, drop: float) -> PackedVector2Array:
 	return PackedVector2Array([a, b, b + down, a + down])
 
 
-func _draw_paths(visible: Rect2) -> void:
+func _draw_paths(ids: Array[String]) -> void:
 	var owned: Dictionary = _data.get("tiles", {})
-	for id in owned:
+	for id in ids:
 		var plot: Dictionary = owned[id]
 		if String(plot["building"]).is_empty():
 			continue
 		var cell := Map.coordinates(id)
 		var start := _surface(cell)
-		if not visible.has_point(start):
-			continue
 		for i in 3:
 			var next: Vector2i = cell + Map.NEIGHBORS[i]
 			var neighbor: Dictionary = owned.get(Map.key(next), {})
@@ -586,13 +960,13 @@ func _draw_paths(visible: Rect2) -> void:
 			var end := _surface(next)
 			var bend := (start + end) * 0.5 + Vector2(7, 7)
 			var path := PackedVector2Array([start, start.lerp(bend, 0.68), bend, bend.lerp(end, 0.35), end])
-			draw_polyline(path, Color("#4c4d4666"), 7.5, true)
-			draw_polyline(path, Color("#baa080"), 4.75, true)
+			_ink.draw_polyline(path, Color("#4c4d4666"), 7.5, true)
+			_ink.draw_polyline(path, Color("#baa080"), 4.75, true)
 
 
 
 func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line: float) -> void:
-	draw_colored_polygon(_hex(origin, 0.985), Color(tint, 0.24 if _data["seats"].has("2") else 0.10))
+	_ink.draw_colored_polygon(_hex(origin, 0.985), Color(tint, 0.24 if _data["seats"].has("2") else 0.10))
 	var coords := Map.coordinates(id)
 	for side in 6:
 		# With north at vertex zero, east is the second edge.
@@ -600,8 +974,8 @@ func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line:
 		if _data["tiles"].get(Map.key(coords + step), {}).get("city") != city:
 			var a := origin + _corners[side] * 0.985
 			var b := origin + _corners[(side + 1) % 6] * 0.985
-			draw_line(a, b, Color("#332e426e"), 3.5 * line, true)
-			draw_line(a, b, tint, (2.1 if _data["seats"].has("2") else 1.5) * line, true)
+			_ink.draw_line(a, b, Color("#332e426e"), 3.5 * line, true, true)
+			_ink.draw_line(a, b, tint, (2.1 if _data["seats"].has("2") else 1.5) * line, true, true)
 
 
 func _bot_tint(id: String) -> Color:
@@ -612,15 +986,16 @@ func _bot_tint(id: String) -> Color:
 
 func _draw_bot_land(id: String, point: Vector2, kingdoms: Dictionary, bot_tiles: Dictionary, line: float) -> void:
 	var tint := _bot_tint(id)
-	draw_colored_polygon(_hex(point, 0.985), Color(tint, 0.31))
+	_ink.draw_colored_polygon(_hex(point, 0.985), Color(tint, 0.31))
 	var capital: String = bot_tiles.get(id, id)
 	var coords := Map.coordinates(id)
 	for side in 6:
 		var neighbor := Map.key(coords + Map.NEIGHBORS[(7 - side) % 6])
 		if bot_tiles.get(neighbor, neighbor if kingdoms.has(neighbor) else "") == capital:
 			continue
-		draw_line(point + _corners[side] * 0.985, point + _corners[(side + 1) % 6] * 0.985,
-			Color(tint, 0.75), minf(line, 6.0), true)
+		var close := _zoom >= 0.23
+		_ink.draw_line(point + _corners[side] * 0.985, point + _corners[(side + 1) % 6] * 0.985,
+			Color(tint, 0.75), line if close else minf(1.0 / _zoom, 6.0), true, close)
 
 
 func _bot_badge(id: String) -> Rect2:
@@ -637,9 +1012,9 @@ func _draw_titles() -> void:
 			var point := _screen(_position(region[0]))
 			if point.y > 155 and point.y < size.y - 103:
 				var inset := Vector2(62, -8)
-				draw_string_outline(Ui.SERIF, point - inset, region[1], HORIZONTAL_ALIGNMENT_CENTER, 124, 13,
+				_captions.draw_string_outline(Ui.SERIF, point - inset, region[1], HORIZONTAL_ALIGNMENT_CENTER, 124, 13,
 					3, Color("#203746"))
-				draw_string(Ui.SERIF, point - inset, region[1], HORIZONTAL_ALIGNMENT_CENTER, 124, 13,
+				_captions.draw_string(Ui.SERIF, point - inset, region[1], HORIZONTAL_ALIGNMENT_CENTER, 124, 13,
 					Color("#f6e5c8"))
 		return
 	for id in _labels:
@@ -658,8 +1033,8 @@ func _draw_titles() -> void:
 func _draw_name(caption: String, target: Vector2, color: Color) -> void:
 	var width := minf(size.x - 8.0, Ui.SANS.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14)
 	var origin := Vector2(clampf(target.x - width * 0.5, 3.0, maxf(3.0, size.x - width - 3.0)), target.y - 11)
-	draw_style_box(_nameplate, Rect2(origin, Vector2(width, 22)))
-	draw_string(Ui.SANS, origin + Vector2(0, 15), caption, HORIZONTAL_ALIGNMENT_CENTER, width, 13, color)
+	_captions.draw_style_box(_nameplate, Rect2(origin, Vector2(width, 22)))
+	_captions.draw_string(Ui.SANS, origin + Vector2(0, 15), caption, HORIZONTAL_ALIGNMENT_CENTER, width, 13, color)
 
 
 func _hex(point: Vector2, scale_factor: float, closed := false) -> PackedVector2Array:

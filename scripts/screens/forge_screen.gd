@@ -28,9 +28,9 @@ func refresh() -> void:
 			var card = context.workshop_controls.card(context.shell.options, "Forge_" + id, spec["name"])
 			card.add_child(Ui.label(_item_details(spec), 14, Ui.MOSS, false, true))
 			card.add_child(Ui.label(context.workshop_controls.bonuses(spec["modifier"]), 15, Ui.TEXT, false, true))
-			card.add_child(Ui.label(context.workshop_controls.cost(world, spec["cost"]), 15, Ui.GOLD, false, true))
 			if id in forged:
 				card.add_child(Ui.label("Forgé", 15, Ui.MOSS))
+				card.add_child(Ui.label(Format.cost(spec["cost"]), 15, Ui.MUTED, false, true))
 			else:
 				context.workshop_controls.action(card, "Forger", ["forge", id], world.forge_blocker.bind(id), spec["cost"])
 

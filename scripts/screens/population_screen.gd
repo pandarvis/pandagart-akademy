@@ -64,6 +64,10 @@ func refresh() -> void:
 		context.shell.options.add_child(visit)
 	for id in _population_deposit_ids:
 		context.deposit.refresh(id, deposits[id], true)
+		var deposit_row := context.shell.options.get_child(-1) as Control
+		var assign := deposit_row.find_child("Ajouter_" + id.replace(":", "_"), true, false) as Button
+		if assign != null:
+			_add_assignment_reason(assign.get_parent().get_parent(), assign, id)
 
 
 func _exploited_deposits() -> Dictionary:
@@ -92,10 +96,26 @@ func _add_worker_row(site: String, slots: int) -> void:
 	assign.pressed.connect(context.submit_order.bind(["assign_worker", site]))
 	for button in [release, assign]:
 		line.add_child(button)
+	_add_assignment_reason(description, assign, site)
 	context.live_updates.append(func() -> void:
 		var workers: int = game_world.worker_assignments().get(site, 0)
 		staffing.text = "%s / %s postes" % [workers, slots]
+		release.disabled = workers == 0
 		production.text = _worker_production(site, spec, workers, slots))
+
+
+func _add_assignment_reason(parent: Container, assign: Button, site: String) -> void:
+	var reason := Ui.label("", 13, Ui.MUTED, false, true)
+	parent.add_child(reason)
+	context.live_updates.append(func() -> void:
+		var workers: int = game_world.worker_assignments().get(site, 0)
+		reason.text = ""
+		if workers >= game_world.worker_slots(site):
+			reason.text = "Tous les postes sont occupés."
+		elif game_world.free_workers() == 0:
+			reason.text = "Aucun habitant libre."
+		assign.disabled = not reason.text.is_empty()
+		reason.visible = assign.disabled)
 
 
 func _worker_production(site: String, spec: Dictionary, workers: int, slots: int) -> String:

@@ -43,12 +43,17 @@ func _run() -> void:
 func _test_solo() -> void:
 	var world := World.new(START)
 	_prepare_army(world, 20)
+	for index in World.EXPEDITION_CREDIT_LIMIT:
+		world.reserve_expedition_reward()
+	world.resources["cristaux"] = world.storage_capacity("cristaux")
 	var result := Actions.perform(world, "guerre", ["envoyer", "2:0", {"garde": 12}])
 	_expect(result.get("ok", false), "Une armée peut partir vers le repaire de la vraie carte")
 	if not result.get("ok", false):
 		return
 	var id: String = result["war_id"]
 	_expect(Strategy.army(world)["garde"] == 8, "Les troupes sont réservées au départ")
+	_expect("Les repaires se sont vidés." in result["message"],
+		"Une sortie sur la carte utilise les mêmes crédits de butin que les expéditions")
 	var folder := "user://war-solo-%s" % Time.get_ticks_usec()
 	var store := Store.new(folder)
 	_expect(store.save(world), "La marche solo est sauvegardée sur disque")
@@ -66,6 +71,8 @@ func _test_solo() -> void:
 	var finished: Dictionary = Territory.state(world)["wars"][id]
 	_expect(finished["status"] == "finished" and finished["battle"]["winner"] == "attacker"
 		and Strategy.army(world)["garde"] > 8, "L’armée assiège le repaire puis rentre avec son bilan")
+	_expect(world.resources["cristaux"] == world.storage_capacity("cristaux"),
+		"La victoire partie sans crédit ne livre pas de butin même quand le seau s’est rechargé")
 	_expect(finished == Territory.state(stepped)["wars"][id]
 		and Strategy.army(world) == Strategy.army(stepped) and world.population == stepped.population,
 		"Deux jours de rattrapage donnent le même bilan, les mêmes troupes et la même population")
@@ -141,8 +148,9 @@ func _test_defeat_return() -> void:
 	var people := world.population
 	Actions.advance(world, returning["arrival_at"])
 	var wounds: int = war["battle"]["forces"]["attacker"]["wounded"]
-	_expect(wounds > 0 and world.population == people + wounds and Strategy.army(world)["garde"] == 0,
-		"Les blessés rejoignent la population à l’arrivée du retour")
+	_expect(wounds > 0 and world.population == people and Strategy.army(world)["garde"] == 0
+		and world.strategy_data.get("convalescence", {}).get("count") == wounds,
+		"Les blessés qui rentrent dans la capitale pleine attendent un logement")
 
 
 func _test_economic_deterrence() -> void:

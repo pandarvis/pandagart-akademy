@@ -12,6 +12,7 @@ const Territory = preload("res://scripts/territory.gd")
 const GameValley = preload("res://scripts/game_valley.gd")
 const BotChronicle = preload("res://scripts/bot_chronicle.gd")
 const AUTOSAVE_INTERVAL_MSEC := 15_000
+const RENDER_IDLE_DELAY := 0.5
 const Audio = preload("res://scripts/audio/audio_director.gd")
 
 
@@ -30,6 +31,10 @@ var _clock_started_msec := 0
 var _paused_at_msec := -1
 var _last_save_msec := -1
 var _background := false
+var _render_idle := 0.0
+var _initial_low_power := false
+var _initial_idle_sleep := 0
+var _render_loop_was_enabled := true
 var _built := false
 var _resource_open := ""
 var _recap_read := false
@@ -83,6 +88,8 @@ func _ready() -> void:
 	if "--serve" in OS.get_cmdline_user_args():
 		_start_valley_server()
 		return
+	_initial_low_power = OS.low_processor_usage_mode
+	_initial_idle_sleep = OS.low_processor_usage_mode_sleep_usec
 	_valley.updated.connect(_receive_valley)
 	_valley.status_changed.connect(_valley_status_changed)
 	theme = Ui.theme()
@@ -119,6 +126,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not _built or _background:
 		return
+	_update_render_power(delta)
 	if settlement.is_open() and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
 		settlement.fit_keyboard(DisplayServer.virtual_keyboard_get_height())
 	_clock += delta
@@ -146,6 +154,34 @@ func _process(delta: float) -> void:
 	shell.refresh_live()
 
 
+func _input(event: InputEvent) -> void:
+	if _built and not _background and (event is InputEventScreenTouch or event is InputEventScreenDrag
+			or event is InputEventMouse or event.is_pressed()):
+		_wake_rendering()
+
+
+func _wake_rendering() -> void:
+	_render_idle = 0.0
+	OS.low_processor_usage_mode = false
+	OS.low_processor_usage_mode_sleep_usec = _initial_idle_sleep
+
+
+func _update_render_power(delta: float) -> void:
+	var stage := city.stage
+	if (is_instance_valid(stage) and stage.is_visible_in_tree() and stage.is_processing()
+			or is_instance_valid(map.atlas) and map.atlas.is_gesture_active()):
+		_wake_rendering()
+		return
+	_render_idle += delta
+	if _render_idle < RENDER_IDLE_DELAY:
+		return
+	if get_tree().get_processed_tweens().any(func(tween: Tween) -> bool: return tween.is_running()):
+		_wake_rendering()
+	else:
+		OS.low_processor_usage_mode_sleep_usec = 33_333
+		OS.low_processor_usage_mode = true
+
+
 func _note_completion(report: Dictionary) -> void:
 	var finished: Array = report["finished"]
 	audio.completions(finished)
@@ -165,6 +201,10 @@ func _notification(what: int) -> void:
 		return
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED:
+			if not _background:
+				_render_loop_was_enabled = RenderingServer.render_loop_enabled
+			RenderingServer.render_loop_enabled = false
+			OS.low_processor_usage_mode = true
 			_background = true
 			_paused_at_msec = _monotonic_msec()
 			if is_instance_valid(city.stage):
@@ -174,6 +214,8 @@ func _notification(what: int) -> void:
 			# The next visit's recap starts at the last simulation tick the player saw.
 			_save()
 		NOTIFICATION_APPLICATION_RESUMED:
+			RenderingServer.render_loop_enabled = _render_loop_was_enabled
+			_wake_rendering()
 			_background = false
 			SafeArea.apply(self)
 			if _remote_play:
@@ -574,6 +616,11 @@ func _sync_audio(settlement_id: String) -> void:
 
 
 func _exit_tree() -> void:
+	if _built:
+		OS.low_processor_usage_mode = _initial_low_power
+		OS.low_processor_usage_mode_sleep_usec = _initial_idle_sleep
+		if _background:
+			RenderingServer.render_loop_enabled = _render_loop_was_enabled
 	if _built and is_instance_valid(audio):
 		audio.end_session()
 

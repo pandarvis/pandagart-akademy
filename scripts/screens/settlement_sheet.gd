@@ -141,7 +141,10 @@ func present(id: String, keep_scroll: bool) -> void:
 	_settlement_scroll.set_deferred("scroll_vertical", old_scroll)
 	context.campaigns.add_war_actions(_settlement_body, id)
 	if not mine:
-		_settlement_body.add_child(Ui.label("%s habitants" % int(city["population"]), 18))
+		if capital:
+			_settlement_body.add_child(Ui.label(Format.residents(city["population"]), 18))
+		else:
+			_settlement_overview(id, false, {}, city["seat"])
 		if not capital and context._remote_play and session.state == "connected":
 			context.caravan.add_send_button(_settlement_body, id)
 		else:
@@ -150,7 +153,7 @@ func present(id: String, keep_scroll: bool) -> void:
 
 	var world: World = game_world
 	var report := Territory.zone_report(world, id, data)
-	_settlement_overview(id, capital, report)
+	_settlement_overview(id, capital, report, city["seat"])
 	if capital:
 		var enter := Ui.button("Entrer dans la cité", true)
 		enter.pressed.connect(context.navigate.bind("cité"))
@@ -210,7 +213,7 @@ func _reset_rename() -> void:
 	_settlement_view.offset_bottom = 0.0
 
 
-func _settlement_overview(id: String, capital: bool, report: Dictionary) -> void:
+func _settlement_overview(id: String, capital: bool, report: Dictionary, seat: String) -> void:
 	var overview := Ui.panel(Ui.box(Ui.BG, Ui.EDGE, 12, 11, 9))
 	_settlement_body.add_child(overview)
 	var stats := Ui.stack(5)
@@ -225,28 +228,24 @@ func _settlement_overview(id: String, capital: bool, report: Dictionary) -> void
 	var food_row := Ui.row(8)
 	stats.add_child(food_row)
 	food_row.add_child(Ui.texture_icon(Ui.RESOURCE_EMBLEMS["vivres"], 24))
-	food_row.add_child(Ui.label("Vivres", 16))
 	var granary := Ui.label("", 16, Ui.MOSS, false, true)
+	granary.name = "VivresBourg"
 	granary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	granary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	food_row.add_child(granary)
-	var autonomy := Ui.label("", 14, Ui.ALERT, false, true)
-	autonomy.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	stats.add_child(autonomy)
 	context.live_updates.append(func() -> void:
-		var data := territory_data()
+		var data := Territory.seat_view(context.territory_map(), seat, false)
 		var city: Dictionary = data["cities"][id]
 		var rates := Territory.food(game_world, id, data)
 		var balance: float = rates["balance"]
-		var stock: float = city["food"]
-		census.text = "%s / %s habitants" % [int(city["population"]), rates["housing"]]
-		if not capital:
+		var stock: float = game_world.resources["vivres"] if capital else city["food"]
+		var residents: int = game_world.population if capital else city["population"]
+		census.text = Format.population(residents, rates["housing"]) if seat == context.territory_seat() else Format.residents(residents)
+		if not report.is_empty():
 			census.text += " · %s postes occupés" % report["workers"]
-		granary.text = "%s en réserve · %s%s/h" % [Format.decimal(snappedf(stock, 0.1)),
-			"+" if balance >= 0.0 else "−", Format.decimal(absf(balance))]
-		granary.add_theme_color_override("font_color", Ui.ALERT if balance < 0.0 else Ui.MOSS)
-		autonomy.visible = balance < 0.0
-		autonomy.text = "Autonomie · %s h" % Format.decimal(snappedf(stock / -balance, 0.1)) if balance < 0.0 else "")
+		granary.text = "Vivres : %s · %s/h" % [Format.decimal(stock), Format.signed(balance)]
+		if balance < 0.0:
+			granary.text += " · " + Format.depletion(stock, balance).to_lower()
+		granary.add_theme_color_override("font_color", Ui.ALERT if balance < 0.0 else Ui.MOSS))
 
 
 func _specialty_controls(id: String, city: Dictionary) -> void:
@@ -355,13 +354,13 @@ func _report_deposit(parent: VBoxContainer, id: String, site: Dictionary, data: 
 	var city: Dictionary = data["cities"].get(id, {})
 	details.add_child(Ui.label(city.get("name", Map.title(id)), 15, Ui.TEXT, false, true))
 	var name: String = game_world.resource_name(resource)
-	details.add_child(Ui.label("%s · Richesse %s / homme / h" % [name, Format.decimal(site["richness"])],
+	details.add_child(Ui.label("%s · Richesse %s par habitant et par heure" % [name, Format.decimal(site["richness"])],
 		13, Ui.GOLD if essence else Ui.MUTED, false, true))
 	var owner: Dictionary = data["cities"].get(site["city"], {})
 	if not owner.is_empty() and owner["seat"] != data["seat"]:
 		details.add_child(Ui.label("Terres alliées · production privée", 13, Ui.MUTED, false, true))
 	else:
-		details.add_child(Ui.label("%s / %s postes · Production %s/h" % [site["workers"], site["slots"],
+		details.add_child(Ui.label("%s / %s postes · Production %s par heure" % [site["workers"], site["slots"],
 			Format.decimal(site["production"])], 13, Ui.MOSS, false, true))
 
 

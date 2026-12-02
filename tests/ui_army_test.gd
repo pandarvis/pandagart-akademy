@@ -56,6 +56,20 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game, "À la tête de la troupe") != null, "L’académie affiche le chef de troupe établi")
 	await _capture(screenshot_dir, "mobile-academie-heros")
 	_press(game, "Marché")
+	var rich_balance: float = game.world.resources["ecus"]
+	game.world.resources["ecus"] = 0.0
+	game.render(true)
+	var quote := Strategy.trade_quote(game.world, game.market.market_city, "bois")
+	var buy := _find_button(game, "Acheter")
+	var sell := _find_button(game, "Vendre")
+	_expect(buy != null and buy.disabled and sell != null and not sell.disabled
+		and _find_label(game, "Vous pouvez vendre vos surplus pour obtenir des écus.") != null,
+		"À zéro écu, l’interface indique que la vente reste possible")
+	var terms := "Vous payez %s écus\nVous recevrez %s écus à l’arrivée de la caravane, dans %s" % [
+		quote["buy_total"], quote["sell_total"], Format.duration(quote["seconds"])]
+	_expect(_find_label(game, terms) != null, "Le marché annonce le débit et le paiement à la livraison")
+	game.world.resources["ecus"] = rich_balance
+	game.render(true)
 	var herbs := game.find_child("Marchandise_herbes", true, false) as Button
 	_expect(herbs != null and herbs.is_visible_in_tree(), "Les herbes se choisissent au marché")
 	if herbs != null:
@@ -418,4 +432,14 @@ func _verify_expedition_requirements(screenshot_dir: String) -> void:
 	_press(game, "Les Lanternes")
 	await _capture(screenshot_dir, "mobile-expeditions")
 	_expect(_find_button(game, "Envoyer les mages") == null, "L’écran d’expédition propose la bataille")
+	game.world.strategy_data["heroes"]["flamme"] = true
+	game.world.strategy_data["selected_hero"] = "flamme"
+	game.world.strategy_data["units"]["eclaireur"] = 12
+	for index in World.EXPEDITION_CREDIT_LIMIT:
+		game.world.reserve_expedition_reward()
+	game.render(true)
+	var notice := Format.expedition_reward_notice(game.world.expedition_reward_wait())
+	launch = _find_button(game, "Engager le combat")
+	_expect(_find_label(game, "Butin · " + notice) != null and launch != null and not launch.disabled,
+		"Le délai de recharge est visible avant un départ qui reste accessible")
 	game.free()
