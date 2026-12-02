@@ -2,7 +2,18 @@ extends SceneTree
 
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
+const Game = preload("res://main.tscn")
 const START := 1_800_000_000
+
+class ControlledGame extends "res://scripts/game.gd":
+	var wall: int
+	var ticks := 0
+
+	func _wall_timestamp() -> int:
+		return wall
+
+	func _monotonic_msec() -> int:
+		return ticks
 
 var failures := 0
 
@@ -21,9 +32,95 @@ func _initialize() -> void:
 	_check_full_city()
 	_check_legacy_save()
 	_check_economy()
+	_check_solo_clock.call_deferred()
+
+
+func _check_solo_clock() -> void:
+	var folder := "user://city-clock-%s" % Time.get_ticks_usec()
+	var future := int(Time.get_unix_time_from_system())
+	var real_time := future - 8 * 86400
+	var seeded := World.new(real_time)
+	_expect(Store.new(folder).save(seeded), "I01 · une cité est sauvegardée avant le saut d’horloge")
+	var game := _open_solo(folder, future)
+	var resumed_at: int = game.world.now
+	_expect(resumed_at <= real_time + 86400, "I01 · une avance de huit jours borne le rattrapage")
+	_expect(game.world.build_on("clos", "jardin"), "I01 · un chantier peut être payé après le saut")
+	var due: int = game.world.jobs["construction"]["end"]
+	game.wall = real_time
+	game.ticks = 15_000
+	game._catch_up()
+	_expect(game.world.now == resumed_at + 15 and int(game.world.jobs["construction"]["end"]) == due,
+		"I01 · la correction en session conserve la progression et l’échéance")
+	game._save()
+	var stock: float = game.world.resources["bois"]
+	var saved_at: int = game.world.now
+	game.free()
+
+	game = _open_solo(folder, real_time)
+	_expect(game.world.now == saved_at and is_equal_approx(game.world.resources["bois"], stock),
+		"I01 · la relance après correction ne rejoue aucune seconde")
+	var remaining := maxi(2, due - saved_at)
+	game.ticks = (remaining - 1) * 1000
+	game._catch_up()
+	_expect(game.world.jobs.has("construction") and game.world.resources["bois"] > stock,
+		"I01 · la production reprend et le chantier attend son échéance")
+	game._save()
+	game.free()
+	game = _open_solo(folder, real_time + remaining)
+	_expect(game.world.now == due and game.world.lots["clos"] == "jardin" and not game.world.jobs.has("construction"),
+		"I01 · une relance normale termine le chantier déjà payé à son échéance")
+	game.free()
+	_remove_save(folder)
+	_check_autosave_retry(real_time)
 	if failures == 0:
 		print("OK — expansion, construction, progression hors ligne et anciens terrains")
 	quit(failures)
+
+
+func _check_autosave_retry(wall: int) -> void:
+	var folder := "user://city-retry-%s" % Time.get_ticks_usec()
+	var lock := folder.path_join(".write-lock")
+	DirAccess.make_dir_recursive_absolute(lock)
+	var owner := lock.path_join("%s-test" % OS.get_process_id())
+	var marker := FileAccess.open(owner, FileAccess.WRITE)
+	marker.close()
+	var game := _open_solo(folder, wall)
+	_expect(not game._save_ok, "I09 · l’écriture initiale attend le verrou actif")
+	_expect(game.world.build_on("clos", "jardin"), "I09 · un chantier est payé pendant l’attente")
+	game._save()
+	DirAccess.remove_absolute(owner)
+	DirAccess.remove_absolute(lock)
+	game.ticks = 500
+	game._process(0.5)
+	var store := Store.new(folder)
+	_expect(game._save_ok and store.load_world(wall).jobs.has("construction"),
+		"I09 · le premier cycle après libération sauvegarde le chantier")
+	game.world.resources["ecus"] = 50.0
+	game.wall += 8 * 86400
+	game.ticks = 15_499
+	game._process(0.5)
+	_expect(store.load_world(wall).resources["ecus"] == 0.0, "I09 · le délai démarre à la dernière écriture réussie")
+	game.ticks = 15_500
+	game._process(0.5)
+	_expect(store.load_world(wall).resources["ecus"] == 50.0, "I09 · l’écriture automatique suit l’horloge monotone")
+	game.free()
+	_remove_save(folder)
+
+
+func _open_solo(folder: String, wall: int) -> ControlledGame:
+	var game := Game.instantiate()
+	game.set_script(ControlledGame)
+	var controlled := game as ControlledGame
+	controlled.save_folder = folder
+	controlled.wall = wall
+	root.add_child(controlled)
+	return controlled
+
+
+func _remove_save(folder: String) -> void:
+	for slot in ["a.json", "b.json"]:
+		DirAccess.remove_absolute(folder.path_join(slot))
+	DirAccess.remove_absolute(folder)
 
 
 func _check_expansion(world) -> void:

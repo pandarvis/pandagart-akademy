@@ -1,6 +1,11 @@
 extends SceneTree
 
 const START := 1_800_000_000
+const World = preload("res://scripts/world.gd")
+const Store = preload("res://scripts/world_store.gd")
+const Territory = preload("res://scripts/territory.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const Actions = preload("res://scripts/city_actions.gd")
 var failures := 0
 
 
@@ -75,6 +80,8 @@ func _initialize() -> void:
 	DirAccess.remove_absolute(folder.path_join("a.json"))
 	DirAccess.remove_absolute(folder.path_join("b.json"))
 	DirAccess.remove_absolute(folder)
+	_check_solo_recovery()
+	_check_write_lock()
 	if failures == 0:
 		print("OK — simulation, sauvegarde, allégeance, formation, commerce et PvE")
 	quit(failures)
@@ -90,3 +97,108 @@ func _write(path: String, content: String) -> void:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(content)
 	file.close()
+
+
+func _check_solo_recovery() -> void:
+	var folder := "user://world-recovery-%s" % Time.get_ticks_usec()
+	var healthy := World.new(START)
+	Territory.prepare(healthy, START)
+	Strategy.ensure(healthy)
+	healthy.resources["ecus"] = 50.0
+	healthy.strategy_data["heroes"]["flamme"] = true
+	Strategy.select_hero(healthy, "flamme")
+	healthy.strategy_data["units"]["eclaireur"] = 6
+	_expect(Store.new(folder).save(healthy), "La révision saine est sauvegardée")
+	var newer := healthy.snapshot()
+	newer["resources"]["ecus"] = 75.0
+	var atlas: Dictionary = newer["strategy"][Territory.KEY]
+	var cities: Dictionary = atlas["cities"]
+	atlas.erase("cities")
+	_expect_recovery(folder, newer, "B01 · carte sans villes")
+	atlas["cities"] = cities
+	atlas["tiles"]["0:0"]["city"] = "9:9"
+	_expect_recovery(folder, newer, "B01 · capitale sans ville liée")
+	atlas["tiles"]["0:0"]["city"] = "0:0"
+	atlas["wars"] = []
+	_expect_recovery(folder, newer, "B01 · guerres mal formées")
+	atlas.erase("wars")
+	newer["research"] = {"id": "greniers_de_relais", "start": START, "end": START + 10}
+	_expect_recovery(folder, newer, "B01 · recherche sans prérequis")
+	newer["research"] = {}
+	newer["forged_items"] = ["objet inconnu"]
+	_expect_recovery(folder, newer, "B01 · forge avec un objet inconnu")
+	newer["forged_items"] = []
+	newer["strategy"]["hero_artifacts"] = {"flamme": ["montre_des_passes"]}
+	_expect_recovery(folder, newer, "B01 · artefact équipé absent de l’inventaire")
+	newer["strategy"].erase("hero_artifacts")
+	newer["resources"]["vivres"] = 3_000_000_000_000.0
+	_expect_recovery(folder, newer, "M04 · stock de vivres hors limites")
+	newer["resources"]["vivres"] = healthy.resources["vivres"]
+
+	_expect(Strategy.start_battle(healthy, "foret", {"eclaireur": 6})["ok"], "Une expédition engage les unités")
+	var intact := healthy.snapshot()["strategy"] as Dictionary
+	newer["strategy"] = intact.duplicate(true)
+	var forces: Dictionary = newer["strategy"]["battle"]["state"]["forces"]
+	forces.erase("defender")
+	_expect_recovery(folder, newer, "I08 · bataille sans défenseur")
+	forces["defender"] = intact["battle"]["state"]["forces"]["defender"].duplicate(true)
+	forces["attacker"]["sources"]["attacker"]["survivors"]["eclaireur"] = 7
+	_expect_recovery(folder, newer, "I08 · effectif supérieur aux unités engagées")
+	forces["attacker"]["sources"]["attacker"]["survivors"]["eclaireur"] = 6
+	newer["resources"]["herbes"] = healthy.resources["herbes"]
+	_write_revision(folder, newer)
+	var store := Store.new(folder)
+	var resumed := store.load_world(START)
+	_expect(not store.recovered and Strategy.battle_active(resumed) and Strategy.army(resumed)["eclaireur"] == 0,
+		"I08 · une bataille saine garde les unités engagées")
+	Actions.advance(resumed, START + 6 * 3600)
+	var survivors: Dictionary = Strategy.army(resumed)
+	_expect(not Strategy.battle_active(resumed) and survivors["eclaireur"] > 0
+		and survivors["eclaireur"] <= 6, "I08 · la bataille saine rend ses survivants")
+	_expect(store.save(resumed), "I08 · le bilan se sauvegarde")
+	resumed = Store.new(folder).load_world(START + 6 * 3600)
+	Actions.advance(resumed, START + 6 * 3600 + 1)
+	_expect(Strategy.army(resumed) == survivors, "I08 · le bilan ne rend pas les survivants une seconde fois")
+	for slot in ["a.json", "b.json"]:
+		DirAccess.remove_absolute(folder.path_join(slot))
+	DirAccess.remove_absolute(folder)
+
+
+func _expect_recovery(folder: String, damaged: Dictionary, label: String) -> void:
+	_write_revision(folder, damaged)
+	var store := Store.new(folder)
+	var recovered := store.load_world(START)
+	var restored: bool = store.recovered and recovered.resources["ecus"] == 50.0
+	_expect(restored, label + " laisse la révision saine récupérable")
+	if restored:
+		Actions.advance(recovered, START + 60)
+		_expect(recovered.now == START + 60 and Strategy.army(recovered)["eclaireur"] == 6,
+			label + " permet de reprendre avec les unités de la révision saine")
+
+
+func _write_revision(folder: String, state: Dictionary) -> void:
+	_write(folder.path_join("b.json"), JSON.stringify({"version": 1, "revision": 2, "world": state}))
+
+
+func _check_write_lock() -> void:
+	var folder := "user://world-lock-%s" % Time.get_ticks_usec()
+	var lock := folder.path_join(".write-lock")
+	DirAccess.make_dir_recursive_absolute(lock)
+	var store := Store.new(folder)
+	var city := store.load_world(START)
+	_expect(store.save(city), "I09 · un ancien verrou vide ne bloque pas une nouvelle écriture")
+	DirAccess.make_dir_absolute(lock)
+	var owner := lock.path_join("%s-test" % OS.get_process_id())
+	_write(owner, "")
+	_expect(not store.save(city) and not store.read_only and FileAccess.file_exists(owner),
+		"I09 · le propriétaire actif conserve l’exclusion")
+	DirAccess.remove_absolute(owner)
+	var orphan := lock.path_join("2147483647-test")
+	_write(orphan, "")
+	_expect(not OS.is_process_running(2147483647) and store.save(city),
+		"I09 · le verrou d’un processus disparu est repris immédiatement")
+	DirAccess.remove_absolute(orphan)
+	DirAccess.remove_absolute(lock)
+	for slot in ["a.json", "b.json"]:
+		DirAccess.remove_absolute(folder.path_join(slot))
+	DirAccess.remove_absolute(folder)

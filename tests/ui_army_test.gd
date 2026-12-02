@@ -4,8 +4,10 @@ const Game = preload("res://main.tscn")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Actions = preload("res://scripts/city_actions.gd")
+const Battle = preload("res://scripts/battle_engine.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
+const Format = preload("res://scripts/ui_format.gd")
 
 
 func _run() -> void:
@@ -66,6 +68,9 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	if reserve != null:
 		reserve.pressed.emit()
 		reserve.pressed.emit()
+	var engage := _find_button(game, "Engager le combat")
+	_expect(engage != null and engage.get_meta("guide_order")[2] == {"eclaireur": 6},
+		"L’ordre affiché omet les gardes laissés en réserve et les unités absentes")
 	_press(game, "Engager le combat")
 	var battle := Strategy.battle(game.world)
 	_expect(not battle.is_empty(), "La bataille démarre depuis la carte des expéditions")
@@ -74,10 +79,24 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 		return
 	var battle_start := int(battle["state"]["started_at"])
 	var initiative := game.find_child("Initiative_attacker", true, false) as ProgressBar
+	var defense := game.find_child("Initiative_defender", true, false) as ProgressBar
 	var charge := game.find_child("Capacite_attacker", true, false) as ProgressBar
 	var portrait := game.find_child("Portrait_attacker", true, false) as TextureRect
-	_expect(initiative != null and charge != null and portrait != null
+	_expect(initiative != null and defense != null and charge != null and portrait != null
 		and portrait.texture.resource_path.ends_with("/flamme.svg"), "Le portrait et les deux jauges du héros sont présents")
+	_expect(initiative != null and initiative.accessibility_name.begins_with("Prochaine frappe")
+		and defense != null and defense.accessibility_name.begins_with("Prochaine frappe")
+		and charge != null and charge.accessibility_name.begins_with("Pouvoir de "),
+		"Chaque camp indique sa prochaine frappe et le pouvoir du héros est identifié")
+	var ready := _find_label(game, "se déclenche à la prochaine frappe")
+	_expect(ready != null and charge != null and is_equal_approx(charge.value, charge.max_value),
+		"Un pouvoir déjà chargé indique quand il se déclenche")
+	var initial_attack := initiative.value if initiative != null else -1.0
+	var initial_defense := defense.value if defense != null else -1.0
+	Actions.advance(game.world, battle_start + 10)
+	game.shell.refresh_live()
+	_expect(initiative != null and initiative.value > initial_attack and defense != null and defense.value > initial_defense,
+		"Les jauges des deux camps avancent avant la première frappe")
 	await process_frame
 	await process_frame
 	Actions.advance(game.world, battle_start + 164)
@@ -87,6 +106,11 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	await process_frame
 	_expect(initiative != null and initiative.value > 0 and charge != null and charge.value < charge.max_value,
 		"Les jauges se mettent à jour pendant l’affrontement")
+	var attack: Dictionary = battle["state"]["forces"]["attacker"]
+	_expect(initiative != null and is_equal_approx(initiative.value, 100.0 * float(attack["initiative"]) / Battle.INITIATIVE_LIMIT),
+		"La prochaine frappe reflète la valeur réelle du moteur")
+	_expect(_find_label(game, "se déclenche à la prochaine frappe") == null,
+		"L’indication disparaît après le déclenchement du pouvoir")
 	_expect(game.shell.options.get_combined_minimum_size().y <= game.shell.scroll.custom_minimum_size.y,
 		"Le journal qui s’allonge laisse les renforts visibles sans redimensionner la fenêtre")
 	_expect(_find_button(game, "Feinte") == null and _find_button(game, "Brasier") == null, "Les ordres tactiques ont disparu")
@@ -114,10 +138,14 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	game.offset_bottom = 0
 	game._resize()
 	await _capture(screenshot_dir, "mobile-combat")
-	_press(game, "Envoyer des renforts")
+	_press(game, "Envoyer des renforts · 2 en réserve")
 	_press(game, "Envoyer 2")
 	_expect(Strategy.army(game.world)["garde"] == 0, "Les gardes sont envoyés depuis l’écran de bataille")
+	var no_reserve := _find_button(game, "Envoyer des renforts")
+	_expect(no_reserve != null and no_reserve.disabled and _find_label(game, "Aucune troupe en réserve") != null
+		and _find_button(game, "Ouvrir les unités") != null, "La réserve vide affiche le motif et un accès à la formation")
 	var money_saved: float = game.world.resources["ecus"]
+	var saved_at: int = game.world.now
 	game.free()
 
 	game = Game.instantiate()
@@ -125,12 +153,24 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	root.add_child(game)
 	await process_frame
 	var resumed := Strategy.battle(game.world)
-	_expect(resumed.get("state", {}).get("elapsed_ms", -1) == 164_000, "La progression de la bataille survit au redémarrage")
+	var resumed_ms: int = 164_000 + (game.world.now - saved_at) * 1000
+	_expect(game.world.now >= saved_at and resumed.get("state", {}).get("elapsed_ms", -1) == resumed_ms,
+		"La bataille reprend à partir de la progression sauvegardée")
 	_expect(game.world.resources["ecus"] == money_saved, "Rouvrir ne règle pas une seconde fois l’ancienne vente")
 	_press(game, "Expéditions")
 	Actions.advance(game.world, battle_start + 3600)
 	game.render(true)
-	_expect(resumed.get("report", {}).get("winner") == "attacker", "La troupe remporte la bataille en temps réel")
+	var report: Dictionary = resumed.get("report", {})
+	_expect(report.get("winner") == "attacker", "La troupe remporte la bataille en temps réel")
+	_expect(report.get("forces", {}).get("attacker", {}).get("wounded") == 1, "Un éclaireur blessé revient de l’expédition")
+	_expect(_find_label(game, "Vainqueur : votre armée") != null
+		and _find_label(game, "1 blessé de votre armée est rentré.") != null,
+		"Le bilan nomme le vainqueur et indique combien de blessés sont rentrés")
+	for role: String in ["attacker", "defender"]:
+		var losses: Dictionary = report.get("forces", {}).get(role, {})
+		var camp: String = "Votre armée" if role == "attacker" else Strategy.ENCOUNTERS["foret"]["enemy"]
+		_expect(_find_label(game, "%s · %s morts · %s blessés" % [camp, losses.get("dead"), losses.get("wounded")]) != null,
+			"Le bilan indique les pertes de " + camp)
 	_expect(_find_label(game, "Butin livré · 7 cristaux · 24 herbes") != null
 		or _find_label(game, "Butin livré · 24 herbes · 7 cristaux") != null, "Le bilan indique le butin livré")
 	await _capture(screenshot_dir, "mobile-bilan-bataille")
@@ -152,14 +192,24 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 	root.add_child(game)
 	game.set_process(false)
 	game.world.strategy_data["units"]["garde"] = 20
-	game.world.strategy_data["heroes"]["runes"] = true
-	Strategy.select_hero(game.world, "runes")
 	_press(game, "Territoires")
 	game.map.select_cell("2:0")
 	var send := _find_button(game, "Envoyer une armée")
 	_expect(send != null, "La fiche du repaire ouvre la composition d’armée")
 	if send != null:
 		send.pressed.emit()
+		var blocked := _find_button(game, "Envoyer")
+		var heroes := _find_button(game, "Ouvrir Héros")
+		_expect(blocked != null and blocked.disabled and _find_label(game, "Il vous faut un héros formé.") != null
+			and heroes != null, "Un ordre sans héros formé indique le motif et l’issue")
+		if heroes != null:
+			heroes.pressed.emit()
+			_expect(game.view == "cité" and game.city.academy_mode == "héros", "L’issue ouvre l’onglet Héros de l’académie")
+		game.world.strategy_data["heroes"]["runes"] = true
+		Strategy.select_hero(game.world, "runes")
+		_press(game, "Territoires")
+		game.map.select_cell("2:0")
+		_press(game, "Envoyer une armée")
 		_expect(_find_button(game, "Proposer une expédition commune") == null,
 			"Le solo masque l’expédition commune")
 		_expect(game.find_child("PortraitChef", true, false) != null, "La composition montre le portrait du chef")
@@ -173,6 +223,17 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 				"L’envoi solo réserve exactement les deux gardes choisis et le héros")
 			_expect(_find_label(game, "En marche") != null and _find_label(game, "Arrivée prévue") != null,
 				"La campagne ouverte affiche sa phase et son arrivée")
+			var countdown := _find_label(game, "Arrive dans")
+			var remaining := countdown.get_parent().get_child(1) as Label if countdown != null else null
+			_expect(remaining != null and not remaining.text.is_empty(), "Chaque marche affiche le temps restant")
+			if remaining != null:
+				var previous := remaining.text
+				var campaign: Dictionary = game.campaigns.wars[game.campaigns.selected_campaign]
+				var arrival := int(campaign["marches"][0]["arrival_at"])
+				game.world.now += 61
+				game.shell.refresh_live()
+				_expect(remaining.text != previous and remaining.text == Format.duration(arrival - game.world.now),
+					"Le compte à rebours actualise la durée sans réouvrir la fiche")
 	_press(game, "Territoires")
 	_press(game, "Expéditions")
 	_expect(_find_button(game, "Campagnes") != null, "Les expéditions donnent accès aux campagnes")
@@ -220,9 +281,9 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 	valley._deliver(snapshot, neighbor, atlas, report, {})
 	var raid_notice: Label = game.campaigns._war_raid_text
 	var invitation_notice: Label = game.campaigns._war_invitation_text
-	_expect(raid_notice.is_visible_in_tree() and raid_notice.text.contains("Une armée bot marche")
-		and raid_notice.text.contains("Arrivée") and raid_notice.text.contains("renforts"),
-		"Une marche de bot déclenche une alerte avec l’heure d’arrivée et un conseil")
+	_expect(raid_notice.is_visible_in_tree() and raid_notice.text.contains("Cités rivales")
+		and raid_notice.text.contains("Arrive dans") and raid_notice.text.contains("renforts"),
+		"Une marche d’une cité rivale déclenche une alerte avec le temps restant et un conseil")
 	_expect(invitation_notice.is_visible_in_tree() and invitation_notice.text.begins_with("Invitation de l’alliée"),
 		"L’invitation déclenche une notification visible")
 	_press(game, "Territoires")
@@ -248,6 +309,7 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 			var refusal := _find_label(game, "Trajet refusé par la vallée.")
 			_expect(refusal != null and refusal.autowrap_mode == TextServer.AUTOWRAP_OFF,
 				"Le refus est visible sur une ligne")
+			_expect(_find_button(game, "Choisir une autre case") != null, "Le refus de la vallée propose une autre cible")
 			await _expect_war_layout(game, "Composition de l’armée")
 			_press(game, "Envoyer")
 			city.strategy_data["units"]["garde"] = 19
@@ -293,6 +355,12 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_button(game, "Évacuer") != null, "Une parcelle très exposée offre l’évacuation pendant le siège")
 	if _find_button(game, "Voir le siège") != null:
 		_press(game, "Voir le siège")
+		var warning := _find_label(game, "Évacuer protège les habitants. Les bâtiments de la case seront perdus.")
+		var evacuate := _find_button(game, "Évacuer")
+		_expect(_find_label(game, "Siège : la production de cette case est arrêtée.") != null,
+			"La fiche explique l’effet économique du siège")
+		_expect(warning != null and evacuate != null and warning.get_parent() == evacuate.get_parent()
+			and warning.get_index() + 1 == evacuate.get_index(), "L’avertissement précède le bouton d’évacuation")
 		await _expect_war_layout(game, "Fiche du siège")
 		await _capture(screenshot_dir, "mobile-fiche-siege")
 		_press(game, "Ouvrir la bataille du siège")

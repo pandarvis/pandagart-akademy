@@ -75,11 +75,24 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 		"L’affectation utilise le même chemin serveur")
 	var assign_result := Actions.perform(seat_world, "assign_worker", ["serre"])
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, assign_result)
-	_press_worker(game, "Ajouter_serre")
+	# Tous les postes sont occupés : le bouton est grisé avec son motif. On envoie quand même l'ordre,
+	# comme le ferait une fiche restée à l'ancien état, pour vérifier que le refus du serveur s'affiche.
+	var full_button := game.find_child("Ajouter_serre", true, false) as Button
+	_expect(full_button != null and full_button.disabled, "Le bouton Ajouter est grisé quand tous les postes sont occupés")
+	if full_button != null:
+		full_button.pressed.emit()
 	var refusal_result := Actions.perform(seat_world, "assign_worker", ["serre"])
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, refusal_result)
 	_expect(not refusal_result.get("ok", true) and _find_label(game, "Tous les postes sont occupés.") != null,
 		"Le refus d’un ordre d’affectation en vallée apparaît dans la fiche")
+	game.navigate("marché")
+	var sale := ["aube", "bois", "sell", 0]
+	game.submit_order(["trade"] + sale)
+	var trade_refusal := Actions.perform(seat_world, "trade", sale)
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, trade_refusal)
+	var reason: String = trade_refusal.get("message", "")
+	_expect(not trade_refusal["ok"] and not reason.is_empty() and _find_label(game, reason) != null,
+		"Le marché en vallée affiche le motif transmis par le serveur pour une vente à zéro unité")
 	valley.orders.clear()
 	_press(game, "Territoires")
 	# Laisse les mesures différées des fiches de population se terminer avant la suite synchrone.

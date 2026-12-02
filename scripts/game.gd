@@ -11,6 +11,7 @@ const Valley = preload("res://scripts/valley_session.gd")
 const Territory = preload("res://scripts/territory.gd")
 const GameValley = preload("res://scripts/game_valley.gd")
 const BotChronicle = preload("res://scripts/bot_chronicle.gd")
+const AUTOSAVE_INTERVAL_MSEC := 15_000
 const Audio = preload("res://scripts/audio/audio_director.gd")
 
 
@@ -23,7 +24,11 @@ var absence: Dictionary = {}
 # The scene owns callbacks so a screen cannot retain itself.
 var live_updates: Array[Callable] = []
 var _clock := 0.0
-var _last_save := 0
+var _simulation_anchor := 0
+var _wall_anchor := 0
+var _clock_started_msec := 0
+var _paused_at_msec := -1
+var _last_save_msec := -1
 var _background := false
 var _built := false
 var _resource_open := ""
@@ -83,14 +88,16 @@ func _ready() -> void:
 	theme = Ui.theme()
 	demo_city = demo_city or CityDemo.requested()
 	if demo_city:
-		world = CityDemo.create_world(_timestamp())
+		var wall := _wall_timestamp()
+		_start_clock(wall, wall)
+		world = CityDemo.create_world(wall)
 		city.camera_offset = CityDemo.CAMERA_CENTER
 		city.camera_zoom = CityDemo.CAMERA_ZOOM
 	else:
 		store = Store.new(save_folder)
-		world = store.load_world(_timestamp())
+		_load_solo_clock()
 	Strategy.ensure(world)
-	Territory.prepare(world, _timestamp())
+	Territory.prepare(world, world.now)
 	for component in [shell, city, map, resource, population, heroes, units, market, expedition, battle,
 			campaigns, valley_screen, caravan, chronicle, research, forge, armory, workshop_controls,
 			settlement, tile, bot_city, deposit]:
@@ -133,7 +140,8 @@ func _process(delta: float) -> void:
 		render(true)
 	elif wars_changed and campaigns.is_viewing():
 		render(true)
-	if world.now - _last_save >= 15:
+	if not demo_city and not store.read_only and (not _save_ok or _last_save_msec < 0 \
+			or _monotonic_msec() - _last_save_msec >= AUTOSAVE_INTERVAL_MSEC):
 		_save()
 	shell.refresh_live()
 
@@ -158,6 +166,7 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED:
 			_background = true
+			_paused_at_msec = _monotonic_msec()
 			if is_instance_valid(city.stage):
 				city.stage.cancel_gesture()
 			if is_instance_valid(map.atlas):
@@ -169,6 +178,7 @@ func _notification(what: int) -> void:
 			SafeArea.apply(self)
 			if _remote_play:
 				return
+			_resume_clock()
 			_catch_up()
 			campaigns.sync_solo()
 			_save()
@@ -194,14 +204,54 @@ func _advance_world(timestamp: int, audible := true) -> Dictionary:
 
 
 func _save() -> void:
-	if _remote_play:
+	if _remote_play or demo_city:
 		return
-	_last_save = world.now
-	if not demo_city:
-		_save_ok = store.save(world)
+	# Enregistre le repère mural correspondant à la dernière seconde simulée.
+	var elapsed := _clock_elapsed_seconds()
+	var unsimulated := maxi(0, _simulation_anchor + elapsed - world.now)
+	_save_ok = store.save(world, _wall_anchor + elapsed - unsimulated)
+	if _save_ok:
+		_last_save_msec = _monotonic_msec()
+
+
+func _load_solo_clock() -> void:
+	var wall := _wall_timestamp()
+	world = store.load_world(wall)
+	_start_clock(world.now + store.offline_seconds(wall), wall)
+
+
+func _start_clock(simulation_time: int, wall_time: int) -> void:
+	_simulation_anchor = simulation_time
+	_wall_anchor = wall_time
+	_clock_started_msec = _monotonic_msec()
+	_paused_at_msec = -1
+
+
+func _resume_clock() -> void:
+	if _paused_at_msec < 0:
+		return
+	@warning_ignore("integer_division")
+	var paused_seconds := (_monotonic_msec() - _paused_at_msec) / 1000
+	if paused_seconds > Store.MAX_OFFLINE_SECONDS:
+		var elapsed := _clock_elapsed_seconds()
+		_start_clock(_simulation_anchor + elapsed - paused_seconds + Store.MAX_OFFLINE_SECONDS, _wall_anchor + elapsed)
+	_paused_at_msec = -1
 
 
 func _timestamp() -> int:
+	return _simulation_anchor + _clock_elapsed_seconds()
+
+
+func _clock_elapsed_seconds() -> int:
+	@warning_ignore("integer_division")
+	return (_monotonic_msec() - _clock_started_msec) / 1000
+
+
+func _monotonic_msec() -> int:
+	return Time.get_ticks_msec()
+
+
+func _wall_timestamp() -> int:
 	return int(Time.get_unix_time_from_system())
 
 
@@ -239,9 +289,9 @@ func _leave_valley() -> void:
 	valley_screen.reset()
 	if _remote_play:
 		_remote_play = false
-		world = store.load_world(_timestamp())
+		_load_solo_clock()
 		Strategy.ensure(world)
-		Territory.prepare(world, _timestamp())
+		Territory.prepare(world, world.now)
 		absence.clear()
 		_latest_completion = ""
 		_completion_until = 0
