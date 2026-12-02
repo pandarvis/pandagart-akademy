@@ -9,6 +9,7 @@ const HexAtlas = preload("res://scripts/hex_atlas.gd")
 const HexMap = preload("res://scripts/territory_map.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const Session = preload("res://scripts/valley_session.gd")
+const AppVersion = preload("res://scripts/app_version.gd")
 
 
 func _run() -> void:
@@ -46,8 +47,8 @@ func _verify_cold_reconnect(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Réessayer")
 	_expect(game._valley.state == "connecting", "Réessayer relance la connexion avec le profil mémorisé")
 	game._valley.fail("Cette vallée utilise une autre version de Pandagart.")
-	_expect(_find_label(game, "Mettez à jour le Mac mini et les deux iPhone avec la même version de Pandagart Akademy.") != null,
-		"Le refus de version indique les trois appareils à mettre à jour")
+	_expect(_find_label(game, "Le Mac mini utilise une version inconnue, cet iPhone %s. Mettez-les à jour ensemble." %
+		AppVersion.label()) != null, "Le refus d’un ancien Mac affiche la version connue de l’iPhone")
 	game._valley.fail("Le code ne correspond pas à cette cité.")
 	_expect(_find_label(game, "Le code ne correspond pas à cette cité.") != null, "Le refus est visible au retour à froid")
 	_press(game, "Corriger la connexion")
@@ -372,9 +373,10 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	var report := {"finished": [], "rivals": []}
 	valley.state = "connecting"
 	var threatened := city.snapshot()
+	# Rester à distance du changement de minute pendant le rendu de la fiche.
 	threatened["wars"] = {"attaque-alliee": {"status": "marching", "lead": "2:-2", "defender": "2",
 		"target": "1:1", "marches": [{"seat": "2:-2", "origin": "2:-2", "destination": "1:1",
-			"position": "2:0", "status": "marching", "arrival_at": city.now + 7200}]}}
+			"position": "2:0", "status": "marching", "arrival_at": city.now + 7230}]}}
 	valley._deliver(threatened, neighbor, atlas, report, {})
 	_press(game, "Territoires")
 	_press(game, "Votre vallée")

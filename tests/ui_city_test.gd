@@ -151,10 +151,13 @@ func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int
 			_expect(not report.visible and game.view == "territoires" and game.map.selected_cell == "1:0",
 				"L’action d’Iris ouvre le gisement attendu")
 			game.city.visit_site("futaie")
+			var city_rate_found := false
+			for caption: Label in game.shell.options.find_children("*", "Label", true, false):
+				if caption.text.begins_with("+145,6 bois/h"):
+					city_rate_found = true
 			var upgrade := _find_button(game.shell.footer, "Améliorer")
 			_press(game, "Bois")
-			_expect(upgrade != null and upgrade.disabled
-				and _find_label(game.shell.options, "+145,6 bois/h") != null
+			_expect(upgrade != null and upgrade.disabled and city_rate_found
 				and _find_label(game.shell._reserve_panel, "+145,6/h") != null,
 				"La Futaie et le détail du bandeau arrondissent le même débit, même si le chantier est inaccessible")
 			_press(game, "Population")
