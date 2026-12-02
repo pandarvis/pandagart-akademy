@@ -110,7 +110,7 @@ func _check_advice() -> void:
 	var without_supply: Array = Territory.zone_advice(world, BOURG)
 	_expect(not without_supply.is_empty() and without_supply[0].get("order") == ["specialty", BOURG, "vivres"],
 		"Si le grenier de la capitale est trop bas, le premier conseil propose la spécialité vivres")
-	_expect("5 h" in without_supply[0]["text"] and "6 vivres" in without_supply[0]["text"]
+	_expect("5 h" in without_supply[0]["text"] and "6 vivres" in without_supply[0]["text"]
 		and "+14 vivres/h" in without_supply[0]["text"],
 		"Le conseil urgent chiffre les vivres manquants et le gain de la spécialité")
 	world.resources["vivres"] = 60.0
@@ -119,7 +119,7 @@ func _check_advice() -> void:
 	if advice.size() < 3:
 		return
 	_expect(advice[0].get("order") == ["supply", BOURG], "Les vivres à cinq heures d’autonomie passent en premier")
-	_expect(advice[0]["text"] == "Il reste 5 h de vivres à Bourg d’essai 1:1. Envoyez 30 vivres depuis Pandagart. Arrivée dans 1 min 26 s.",
+	_expect(advice[0]["text"] == "Il reste 5 h de vivres à Bourg d’essai 1:1. Envoyez 30 vivres depuis Pandagart. Arrivée dans 1 min 26 s.",
 		"Le conseil d’envoi précise la réserve, le départ, la quantité et le trajet")
 	var staffing: Array = advice[1].get("order", [])
 	_expect(staffing.size() == 3 and staffing[0] == "workers" and int(staffing[2]) > 0,
@@ -137,11 +137,11 @@ func _check_advice() -> void:
 	var pending: Array = Territory.zone_advice(world, BOURG)
 	_expect(not pending.is_empty() and pending[0].get("focus") == BOURG,
 		"Un ravitaillement en cours est signalé sans proposer un doublon")
-	_expect("La caravane livrera 30 vivres dans 1 min 26 s." in pending[0]["text"],
+	_expect("La caravane livrera 30 vivres dans 1 min 26 s." in pending[0]["text"],
 		"Le bourg indique l’arrivée du ravitaillement en cours")
 	atlas["cities"][BOURG]["food"] = 0.1
 	var late: Array = Territory.zone_advice(world, BOURG)
-	_expect("46 s" in late[0]["text"] and "1 min 26 s" in late[0]["text"] and "après" in late[0]["text"],
+	_expect("46 s" in late[0]["text"] and "1 min 26 s" in late[0]["text"] and "après" in late[0]["text"],
 		"Une caravane en retard indique le délai avant la pénurie et celui avant l’arrivée")
 	atlas["cities"][BOURG]["food"] = 150.0
 	for id in ["2:0", "3:0"]:
@@ -211,7 +211,7 @@ func _check_territory_refusals() -> void:
 	var busy := Territory.perform(world, ["claim", "1:-1", BOURG])
 	_expect(busy["ok"], "Le bourg commence son rattachement")
 	var second := Territory.perform(world, ["claim", "2:1", BOURG])
-	_expect(not second["ok"] and second["message"] == "Bourg d’essai 1:1 rattache déjà Col des Veilleurs. Encore 28 s.",
+	_expect(not second["ok"] and second["message"] == "Bourg d’essai 1:1 rattache déjà Col des Veilleurs. Encore 28 s.",
 		"Le refus de rattachement cite la ville, le terrain en cours et le temps restant")
 	var reserved := Territory.perform(world, ["claim", "1:-1", "0:0"])
 	_expect(not reserved["ok"] and reserved["message"] ==

@@ -10,6 +10,8 @@ var _page := ""
 var _badge: Panel
 var _layout: Array = []
 var _meters: Array[Dictionary] = []
+var _target_prime := ""
+var _target_earned_id := ""
 
 
 func mount() -> void:
@@ -90,7 +92,9 @@ func refresh() -> bool:
 	return true
 
 
-func open_daily() -> void:
+func open_daily(target := "", earned_id := "") -> void:
+	_target_prime = target
+	_target_earned_id = earned_id
 	_page = "daily"
 	if context.view == "chronique":
 		context._resource_open = ""
@@ -138,19 +142,30 @@ func _daily(parent: VBoxContainer) -> void:
 	var ledger := _panel(parent, Ui.PANEL, Ui.EDGE)
 	var rows := Goals.daily_rows(game_world)
 	var day := str(int(Goals.state(game_world).get("day", -1)))
+	var target := _target_prime
+	var earned_id := _target_earned_id
+	_target_prime = ""
+	_target_earned_id = ""
 	for i in rows.size():
 		if i > 0:
 			ledger.add_child(Ui.rule())
-		_daily_row(ledger, rows[i], day)
+		var objective: Dictionary = rows[i]
+		var destination := _daily_row(ledger, objective, day)
+		var id: String = objective["id"]
+		var row_earned_id := id if "/" in id else day + "/" + id
+		if (not earned_id.is_empty() and earned_id == row_earned_id) or (earned_id.is_empty() and target == id):
+			_reveal_prime(destination)
 	if rows.is_empty():
 		ledger.add_child(Ui.label("Le conseil prépare vos objectifs.", 16, Ui.MUTED, false, true))
 	_quest(parent)
 
 
-func _daily_row(parent: VBoxContainer, objective: Dictionary, day: String) -> void:
-	parent.add_child(Ui.label(objective["label"], 21, Ui.TEXT, true, true))
+func _daily_row(parent: VBoxContainer, objective: Dictionary, day: String) -> VBoxContainer:
+	var entry := Ui.stack(7)
+	parent.add_child(entry)
+	entry.add_child(Ui.label(objective["label"], 21, Ui.TEXT, true, true))
 	var row := Ui.row(12)
-	parent.add_child(row)
+	entry.add_child(row)
 	var details := Ui.stack(4)
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(details)
@@ -165,6 +180,15 @@ func _daily_row(parent: VBoxContainer, objective: Dictionary, day: String) -> vo
 		var claim := action_button(row, "Réclamer", context.submit_order.bind(["goal_claim", objective["id"], day]), true)
 		claim.custom_minimum_size.y = 49
 		claim.accessibility_name = "%s. Réclamer %s" % [objective["label"], reward]
+	return entry
+
+
+func _reveal_prime(entry: Control) -> void:
+	var tree := context.get_tree()
+	await tree.process_frame
+	await tree.process_frame
+	if is_instance_valid(entry) and entry.is_inside_tree():
+		context.shell.scroll.ensure_control_visible(entry)
 
 
 func _quest(parent: VBoxContainer) -> void:

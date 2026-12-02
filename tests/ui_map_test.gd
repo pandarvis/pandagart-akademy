@@ -135,7 +135,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	_expect(recap != null and recap.get_parent().get_parent().get_theme_stylebox("panel") is StyleBoxTexture
 		and recap.get_theme_color("font_color") == Ui.INK,
 		"Après fermeture, la Chronique conserve le bilan en parchemin")
-	_press(game.shell.options, "Voir le bilan")
+	_press(game.shell.options, "Voir le bilan d’absence")
 	_expect(_find_label(game.chronicle.report_view, "Rattachement · Bois des Lanternes") != null,
 		"La carte de la Chronique rouvre le même bilan")
 	_press(game.chronicle.report_view, "Fermer")
@@ -241,7 +241,7 @@ func _verify_bourg_sheet(folder: String, screenshot_dir: String) -> void:
 		"Le contenu tient en largeur sans défilement horizontal")
 	var granary := sheet.find_child("VivresBourg", true, false) as Label
 	_expect(granary != null and granary.text.begins_with("Vivres : ")
-		and granary.text.contains("−7,84/h · vide dans") and _find_label(sheet, "12 habitants · 24 places · 0 postes occupés") != null,
+		and granary.text.contains("−7,8/h · vide dans") and _find_label(sheet, "12 habitants · 24 places · 0 postes occupés") != null,
 		"La fiche indique la population, le solde des vivres et leur autonomie")
 	_expect(_find_label(sheet, "Rapport de zone") != null and _find_label(sheet, "Gisements") != null
 		and _find_label(sheet, "Bois des Lanternes") != null

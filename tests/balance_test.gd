@@ -289,7 +289,7 @@ func _check_expedition_recharge() -> void:
 	var saved := World.new(first)
 	_expect(saved.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "Le seau vide survit à la sauvegarde")
 	Actions.advance(saved, first + 3 * HOUR - 1)
-	_expect("Prochain butin dans 1 s" in Format.cost(saved.expedition_reward("foret")), "Pas de recharge une seconde trop tôt")
+	_expect("Prochain butin dans 1 s" in Format.cost(saved.expedition_reward("foret")), "Pas de recharge une seconde trop tôt")
 	var boundary := World.new(saved.now)
 	_expect(boundary.restore(saved.snapshot()), "L’échéance est conservée à une seconde du retour du butin")
 	Actions.advance(boundary, first + 3 * HOUR)

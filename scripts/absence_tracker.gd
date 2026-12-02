@@ -7,6 +7,7 @@ const Territory = preload("res://scripts/territory.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
+const Strategy = preload("res://scripts/strategy.gd")
 const SAVE_KEY := "last_absence_report"
 const VALLEY_FILE := "absence_vallee.cfg"
 const CHECKPOINT_INTERVAL := 15
@@ -90,13 +91,17 @@ static func _claimable_objectives(world: World) -> Array:
 		var earned_id := id if "/" in id else "%d/%s" % [day, id]
 		rows.append({"earned_id": earned_id,
 			"title": "Une récompense gagnée pendant votre absence est à récupérer.",
-			"detail": objective["label"], "action": {"label": "Ouvrir le Conseil", "route": "objective", "target": id}})
+			"detail": objective["label"], "action": {"label": "Voir cette prime", "route": "objective",
+				"target": id, "earned_id": earned_id}})
 	return rows
 
 
 static func snapshot(world: World, atlas: Dictionary, seat: String, routes := [], wars := {},
 		in_valley := false, objectives: Variant = null) -> Dictionary:
 	var result := world.absence_snapshot()
+	result["battle_result"] = battle_result(Strategy.battle(world))
+	if result["battle_result"].is_empty():
+		result["battle_result"] = last_battle_result(world)
 	result["seat"] = seat
 	result["valley"] = in_valley
 	result["caravans"] = routes.duplicate(true)
@@ -134,6 +139,29 @@ static func snapshot(world: World, atlas: Dictionary, seat: String, routes := []
 			"expires_at": war.get("expires_at", 0), "marches": war.get("marches", []),
 			"reinforcements": war.get("reinforcements", [])}
 	result["places"] = places
+	return result
+
+
+static func last_battle_result(world: World) -> Dictionary:
+	var saved: Variant = world.strategy_data.get("last_battle_result")
+	return battle_result(saved) if saved is Dictionary else {}
+
+
+static func battle_result(encounter: Dictionary) -> Dictionary:
+	var site: String = encounter.get("site", "")
+	var report: Variant = encounter.get("report", encounter)
+	if (not report is Dictionary or not World.valid_number(report.get("duration_seconds"))
+			or not World.EXPEDITIONS.has(site)):
+		return {}
+	var duration := ceili(float(report.get("duration_seconds", 0)))
+	var at := int(encounter.get("at", encounter.get("finished_at", -1)))
+	var state: Dictionary = encounter.get("state", {})
+	if at < 0 and state.has("started_at"):
+		at = int(state["started_at"]) + duration
+	var result := {"site": site, "at": at, "duration": duration}
+	var reward: Variant = encounter.get("reward")
+	if reward is Dictionary:
+		result["reward"] = reward.duplicate()
 	return result
 
 
