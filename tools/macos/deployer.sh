@@ -13,6 +13,7 @@ server=1
 pull=1
 simulation=0
 agent=0
+retry_ios=0
 launch_app=0
 parse_options() {
     while (( $# )); do
@@ -22,6 +23,7 @@ parse_options() {
             --sans-git) pull=0 ;;
             --simulation) simulation=1 ;;
             --agent) agent=1 ;;
+            --reessai-ios) agent=1; retry_ios=1 ;;
             --lancer-ios) launch_app=1 ;;
             --aide|-h|--help)
                 printf 'Utilisation : bash tools/macos/deployer.sh [--sans-ios] [--sans-serveur] [--sans-git] [--simulation] [--lancer-ios]\n'
@@ -53,6 +55,9 @@ if (( simulation )); then
         printf 'Lire la configuration Apple locale et préparer une copie pour l’export iOS.\n'
         printf 'Exporter build/ios/Pandagart.xcodeproj et signer l’app avec xcodebuild en Debug.\n'
         printf 'Installer l’app sur chaque iPhone physique joignable.\n'
+        if (( agent )); then
+            printf 'Préserver les parties ouvertes et réessayer les iPhone en attente après 2 h, avant l’expiration du profil.\n'
+        fi
         if (( launch_app )); then printf 'Ouvrir l’app sur les iPhone mis à jour.\n'; fi
     fi
     printf 'Écrire le journal et le résumé du déploiement.\n'
@@ -199,23 +204,60 @@ record_device() {
     printf '%s — %s (%s)%s\n' "$result" "$name" "$identifier" "$detail" >> "$summary"
 }
 
+retry_profile_expired() {
+    (( retry_ios )) || return 1
+    local now
+    now=$(date +%s)
+    if (( now >= retry_expiry || (profile_expiry > 0 && now >= profile_expiry) )); then
+        printf 'Réessai iOS arrêté : le profil a expiré.\n' >> "$summary"
+        return 0
+    fi
+    return 1
+}
+
 install_on_iphones() {
     local id reachability name lock_state process_state
-    local updated=0 unreachable=0 deferred=0 failed=0
-    local details="$work/appareil.json"
+    local updated=0 unreachable=0 deferred=0 failed=0 locked=0
+    local details="$work/appareil.json" install_log="$work/installation.log"
+    local devices="$work/iphones" remaining="$work/suivants"
     printf 'Recherche des iPhone dans Xcode…\n'
     run_ios xcrun devicectl list devices --timeout 30 --json-output "$work/appareils.json" ||
         fail "Impossible d’obtenir la liste des appareils de Xcode."
-    coredevice_json liste "$work/appareils.json" > "$work/iphones" ||
+    coredevice_json liste "$work/appareils.json" > "$devices" ||
         fail "Impossible de lire la liste des appareils de Xcode."
 
+    if (( retry_ios )); then
+        # Un iPhone en attente peut avoir disparu de la liste depuis le dernier passage.
+        awk -F '\t' 'BEGIN { OFS = FS }
+            FILENAME == ARGV[1] { state[$1] = $2; name[$1] = $3; next }
+            { print $1, ($1 in state ? state[$1] : "absent"), ($1 in name ? name[$1] : $2) }
+        ' "$devices" "$work/a-reessayer" > "$work/iphones-en-attente"
+        devices="$work/iphones-en-attente"
+    fi
+    : > "$remaining"
     while IFS=$'\t' read -r id reachability name; do
-        rm -f -- "$details"
-        if [[ "$reachability" == indisponible ]] ||
-            ! run_ios xcrun devicectl device info lockState --device "$id" --timeout 20 --json-output "$details" ||
-            ! lock_state=$(coredevice_json verrou "$details") || [[ "$lock_state" != libre ]]; then
-            record_device 'Non joignable' "$name" "$id" ''
+        if [[ "$reachability" == non-associe ]]; then
+            record_device 'Non joignable' "$name" "$id" ' — associez l’iPhone dans Xcode'
             unreachable=$((unreachable + 1))
+            continue
+        fi
+        rm -f -- "$details"
+        if ! run_ios xcrun devicectl device info lockState --device "$id" --timeout 20 --json-output "$details" ||
+            ! lock_state=$(coredevice_json verrou "$details"); then
+            if [[ "$reachability" == absent ]]; then
+                record_device 'Non joignable' "$name" "$id" ' — vérifiez la connexion USB ou Wi-Fi'
+                unreachable=$((unreachable + 1))
+            else
+                record_device 'Reporté' "$name" "$id" ' — état de verrouillage indéterminé'
+                deferred=$((deferred + 1))
+            fi
+            printf '%s\t%s\n' "$id" "$name" >> "$remaining"
+            continue
+        fi
+        if [[ "$lock_state" == verrouille-depuis-demarrage ]]; then
+            record_device 'Verrouillé depuis le démarrage' "$name" "$id" " — Déverrouillez l'iPhone une fois depuis son redémarrage"
+            locked=$((locked + 1))
+            printf '%s\t%s\n' "$id" "$name" >> "$remaining"
             continue
         fi
 
@@ -223,20 +265,27 @@ install_on_iphones() {
             rm -f -- "$details"
             if ! run_ios xcrun devicectl device info processes --device "$id" --timeout 20 --json-output "$details" ||
                 ! process_state=$(coredevice_json processus "$details" "${app##*/}" "$app_executable"); then
-                record_device 'Reporté' "$name" "$id" ' — impossible de vérifier si le jeu tourne'
-                deferred=$((deferred + 1))
-                continue
+                if [[ "$lock_state" != verrouille ]]; then
+                    record_device 'Reporté' "$name" "$id" ' — impossible de vérifier si le jeu tourne'
+                    deferred=$((deferred + 1))
+                    printf '%s\t%s\n' "$id" "$name" >> "$remaining"
+                    continue
+                fi
+                process_state=arrete
             fi
             if [[ "$process_state" != arrete ]]; then
                 record_device 'Reporté' "$name" "$id" ' — jeu ouvert'
                 deferred=$((deferred + 1))
+                printf '%s\t%s\n' "$id" "$name" >> "$remaining"
                 continue
             fi
         fi
 
+        if retry_profile_expired; then return 1; fi
         printf 'Installation sur %s…\n' "$name"
-        if run_ios xcrun devicectl device install app --device "$id" --timeout 120 "$app"; then
+        if run_ios xcrun devicectl device install app --device "$id" --timeout 120 "$app" | tee "$install_log"; then
             updated=$((updated + 1))
+            printf '%s\n' "$id" >> "$work/mis-a-jour"
             if (( launch_app )) &&
                 ! run_ios xcrun devicectl device process launch --device "$id" --timeout 30 "$app_bundle"; then
                 record_device 'Mis à jour' "$name" "$id" ' — ouverture impossible'
@@ -244,21 +293,24 @@ install_on_iphones() {
             else
                 record_device 'Mis à jour' "$name" "$id" ''
             fi
+        elif coredevice_lock_error "$install_log"; then
+            record_device 'Verrouillé — à réessayer' "$name" "$id" " — Déverrouillez l'iPhone ou laissez-le en charge sur le Wi-Fi"
+            locked=$((locked + 1))
+            printf '%s\t%s\n' "$id" "$name" >> "$remaining"
         else
             record_device 'Installation échouée' "$name" "$id" ''
             failed=$((failed + 1))
+            printf '%s\t%s\n' "$id" "$name" >> "$remaining"
         fi
-    done < "$work/iphones"
+    done < "$devices"
 
-    if [[ ! -s "$work/iphones" ]]; then
+    mv -f -- "$remaining" "$work/a-reessayer" || fail "Impossible d’enregistrer les iPhone en attente."
+    if [[ ! -s "$devices" ]]; then
         printf 'Aucun iPhone physique détecté.\n' >> "$summary"
     fi
-    printf 'iPhone mis à jour : %d. Non joignables : %d. Reportés : %d. Erreurs : %d.\n' \
-        "$updated" "$unreachable" "$deferred" "$failed" >> "$summary"
-    if (( unreachable || failed || ! updated )); then
-        printf 'Déverrouille l’iPhone, même en Wi-Fi, puis relance le déploiement.\n' >> "$summary"
-    fi
-    (( updated > 0 && unreachable == 0 && deferred == 0 && failed == 0 ))
+    printf 'iPhone mis à jour : %d. Non joignables : %d. Reportés : %d. Erreurs : %d. Verrouillés : %d.\n' \
+        "$updated" "$unreachable" "$deferred" "$failed" "$locked" >> "$summary"
+    (( updated > 0 && unreachable == 0 && deferred == 0 && failed == 0 && locked == 0 ))
 }
 
 check_profile() {
@@ -270,9 +322,50 @@ check_profile() {
         return 1
     fi
     printf 'Expiration du profil iOS : %s (UTC).\n' "$expires" >> "$summary"
+    profile_expiry=$expires_epoch
     if (( expires_epoch <= $(date +%s) + 518400 )); then
         printf 'Xcode a fourni un profil qui expire avant le prochain passage de 6 jours. Il faut relancer la signature dès que le profil peut être renouvelé.\n' >> "$summary"
         return 1
+    fi
+}
+
+schedule_ios_retry() {
+    [[ -f "$work/a-reessayer" ]] || return 0
+    local report=${1:-1} due=$(( $(date +%s) + 7200 )) expiry=$retry_expiry next=$((retry_attempt + 1))
+    if (( profile_expiry > 0 && (expiry == 0 || profile_expiry < expiry) )); then
+        expiry=$profile_expiry
+    fi
+    if [[ ! -s "$work/a-reessayer" ]]; then
+        rm -f -- "$retry_file"
+    elif (( next > 6 )); then
+        if (( report )); then printf 'Réessais iOS terminés après 6 tentatives.\n' >> "$summary"; fi
+        rm -f -- "$retry_file"
+    elif (( due >= expiry )); then
+        if (( report )); then
+            printf 'Aucun réessai iOS dans 2 h : le profil aura expiré ou sa date d’expiration est inconnue.\n' >> "$summary"
+        fi
+        rm -f -- "$retry_file"
+    else
+        {
+            printf '%s %s %s\n' "$due" "$expiry" "$next" &&
+            cat "$work/a-reessayer"
+        } > "$work/reessai-ios" &&
+            mv -f -- "$work/reessai-ios" "$retry_file" || return 1
+        if (( report )); then printf 'Réessai iOS prévu dans 2 h (tentative %d/6).\n' "$next" >> "$summary"; fi
+    fi
+}
+
+clear_updated_ios_retries() {
+    [[ -s "$work/mis-a-jour" && -f "$retry_file" ]] || return 0
+    awk -F '\t' '
+        FILENAME == ARGV[1] { updated[$1] = 1; next }
+        FNR == 1 { schedule = $0; next }
+        !($1 in updated) { if (!remaining++) print schedule; print }
+    ' "$work/mis-a-jour" "$retry_file" > "$work/reessai-ios" || return 1
+    if [[ -s "$work/reessai-ios" ]]; then
+        mv -f -- "$work/reessai-ios" "$retry_file"
+    else
+        rm -f -- "$retry_file"
     fi
 }
 
@@ -280,6 +373,17 @@ finish_deployment() {
     local status=$? report="$work/rapport"
     trap - EXIT
     set +e
+    if (( ios )); then
+        if (( agent && ! explicit )); then
+            if ! schedule_ios_retry; then
+                printf 'Impossible de programmer le réessai iOS.\n' >> "$summary"
+                status=1
+            fi
+        elif ! clear_updated_ios_retries; then
+            printf 'Impossible d’actualiser les réessais iOS.\n' >> "$summary"
+            status=1
+        fi
+    fi
     if (( restore_presets )); then
         cp -- "$presets_backup" "$presets" && rm -f -- "$presets_backup" && presets_backup=
     fi
@@ -313,8 +417,35 @@ finish_deployment() {
 }
 
 [[ -f "$project_dir/project.godot" ]] || fail "Impossible de trouver project.godot."
-prepare_deploy_dirs
+if (( retry_ios )); then
+    [[ -f "$retry_file" ]] || exit 0
+    # Éviter de prendre le verrou du déploiement à chaque réveil de l’agent.
+    if IFS=' ' read -r retry_due _ < "$retry_file" &&
+        [[ "$retry_due" =~ ^[1-9][0-9]{0,11}$ ]] && (( $(date +%s) < retry_due )); then
+        exit 0
+    fi
+else
+    prepare_deploy_dirs
+fi
 lock_deployment "$script_dir/deployer.sh" "$@"
+retry_expiry=0
+retry_attempt=1
+profile_expiry=0
+if (( retry_ios )); then
+    [[ -f "$retry_file" ]] || exit 0
+    if ! IFS=' ' read -r retry_due retry_expiry retry_attempt < "$retry_file" ||
+        [[ ! "$retry_due" =~ ^[1-9][0-9]{0,11}$ || ! "$retry_expiry" =~ ^[1-9][0-9]{0,11}$ || ! "$retry_attempt" =~ ^[2-6]$ ]]; then
+        rm -f -- "$retry_file"
+        fail "Le réessai iOS enregistré est invalide."
+    fi
+    now=$(date +%s)
+    if (( now >= retry_expiry )); then
+        rm -f -- "$retry_file"
+        exit 0
+    fi
+    if (( now < retry_due )) || deployment_request attente; then exit 0; fi
+    prepare_deploy_dirs
+fi
 printf 'Journal du déploiement : %s\n' "$deploy_log"
 exec 9>&1
 exec >> "$deploy_log" 2>&1
@@ -334,7 +465,11 @@ trap finish_deployment EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if (( agent )); then
+if (( retry_ios )); then
+    tail -n +2 "$retry_file" > "$work/a-reessayer"
+    # Consommer cette tentative avant la compilation, même si le Mac s’arrête en cours de passage.
+    schedule_ios_retry 0 || fail "Impossible d’enregistrer la tentative iOS."
+elif (( agent )); then
     token=$(deployment_request prendre)
     if [[ -n "$token" ]]; then
         explicit=1
@@ -393,6 +528,7 @@ if (( ios )); then
     step="installation iOS"
     result=0
     check_profile || result=1
+    if retry_profile_expired; then exit 1; fi
     install_on_iphones || result=1
     exit "$result"
 fi
