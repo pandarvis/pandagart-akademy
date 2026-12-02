@@ -164,7 +164,12 @@ func _build_cold_reconnect() -> void:
 	margin.add_child(paper)
 	var content := Ui.stack(9)
 	paper.add_child(content)
-	content.add_child(Ui.label("Vallée à deux", 29, Ui.GOLD, true, true))
+	var heading := Ui.row(8)
+	content.add_child(heading)
+	var title := Ui.label("Vallée à deux", 29, Ui.GOLD, true, true)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(title)
+	context.tutorial.add_context_help(heading, "valley")
 	var seat := session.requested_seat()
 	var city: String = session._profile.get("city_name", "")
 	if city.is_empty():

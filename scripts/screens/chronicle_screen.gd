@@ -15,6 +15,7 @@ var report_view: ReportView
 
 func mount_report() -> void:
 	report_view = ReportView.new()
+	report_view.add_help = context.tutorial.add_context_help.bind("chronicle")
 	context.add_child(report_view)
 	report_view.refresh_invitations = _refresh_report_invitations
 	report_view.action_requested.connect(_follow_report_action)
@@ -78,7 +79,10 @@ func refresh() -> void:
 		description.add_child(Ui.label(event["detail"], 14, Ui.MUTED, false, true))
 		line.add_child(Ui.label(date, 12, Ui.SOFT))
 		context.shell.options.add_child(Ui.rule())
-	context.audio.add_settings_button(context.shell.options)
+	var settings := Ui.row(8)
+	context.shell.options.add_child(settings)
+	context.audio.add_settings_button(settings)
+	context.feedback.add_launcher(settings)
 
 
 func _add_report_card(report: Dictionary) -> void:

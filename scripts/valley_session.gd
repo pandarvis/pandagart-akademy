@@ -17,8 +17,9 @@ const TerritoryMigration = preload("res://scripts/territory_migration.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Activity = preload("res://scripts/valley_activity.gd")
 const Project = preload("res://scripts/valley_project.gd")
+const FeedbackTransfer = preload("res://scripts/feedback_transfer.gd")
 const PORT := 24422
-const PROTOCOL := 7
+const PROTOCOL := 8
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
@@ -43,6 +44,7 @@ var territory_map: Dictionary = {}
 var busy := false
 var last_received_time := ""
 var connection_path := ""
+var feedback: FeedbackTransfer
 var retry_delays_ms := PackedInt32Array([1000, 2000, 5000, 10000, 30000])
 var response_timeout_ms := HANDSHAKE_MS
 var _network: SceneMultiplayer
@@ -87,6 +89,10 @@ func _ready() -> void:
 	_network.server_disconnected.connect(_lost_connection)
 	_network.peer_connected.connect(_peer_arrived)
 	_network.peer_disconnected.connect(_peer_left)
+	# Garder les nouvelles RPC hors du nœud de connexion, dont la signature doit rester compatible.
+	feedback = FeedbackTransfer.new()
+	feedback.name = "Retours"
+	add_child(feedback)
 
 
 func _exit_tree() -> void:
@@ -128,6 +134,7 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 		push_warning(_recovery_notice)
 	_codes = codes
 	_hosting = true
+	feedback.server_folder = folder.path_join("retours")
 	_peer = peer
 	_network.multiplayer_peer = peer
 	return OK
@@ -452,6 +459,8 @@ func _clear_snapshot() -> void:
 
 func _close_peer() -> void:
 	_clear_resolver()
+	if is_instance_valid(feedback):
+		feedback.disconnected()
 	if _peer != null:
 		_network.multiplayer_peer = null
 		_peer.close()

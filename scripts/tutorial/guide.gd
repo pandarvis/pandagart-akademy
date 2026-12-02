@@ -19,6 +19,7 @@ var help_button: Button
 var input: LineEdit
 var error: Label
 var book: Book
+var _feedback_draft: Dictionary
 var normal_host: Container
 var last_display: Array
 var outline: Panel
@@ -62,9 +63,13 @@ func _help_button() -> Button:
 
 
 func add_deposit_help(row: Container) -> void:
+	add_context_help(row, "deposit")
+
+
+func add_context_help(row: Container, topic: String) -> void:
 	var button := _help_button()
-	button.accessibility_name = "%s · %s" % [Text.HELP, Text.PAGES.deposit[0]]
-	button.pressed.connect(open_help.bind("deposit"))
+	button.accessibility_name = "%s · %s" % [Text.HELP, Text.PAGES[topic][0]]
+	button.pressed.connect(open_help.bind(topic))
 	row.add_child(button)
 
 
@@ -475,6 +480,7 @@ func restart() -> void:
 
 func open_help(id: String) -> void:
 	if not is_instance_valid(book):
+		_feedback_draft = game.feedback.capture()
 		var focus := game.get_viewport().gui_get_focus_owner()
 		if focus != null:
 			return_focus = weakref(focus)
@@ -483,6 +489,7 @@ func open_help(id: String) -> void:
 		book.closed.connect(close_book)
 		book.restart_requested.connect(restart)
 		book.skip_requested.connect(skip)
+		book.feedback_requested.connect(func() -> void: game.feedback.present(_feedback_draft))
 	book.help(id)
 	if state.has("visits") and not state["visits"].get(id, false):
 		state["visits"][id] = true
@@ -495,6 +502,7 @@ func close_book() -> void:
 		game.remove_child(book)
 		book.queue_free()
 		book = null
+	_feedback_draft.clear()
 	if return_focus != null:
 		var former = return_focus.get_ref()
 		if is_instance_valid(former) and former.is_visible_in_tree():

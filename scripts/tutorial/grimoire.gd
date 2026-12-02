@@ -9,6 +9,7 @@ const Tech = preload("res://scripts/tech_catalog.gd")
 signal restart_requested
 signal skip_requested
 signal closed
+signal feedback_requested
 
 const GESTURES := {
 	"Faire travailler un habitant": "population",
@@ -47,6 +48,7 @@ func _ready() -> void:
 	body = Ui.stack(10)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(body)
+	_button(layout, "Envoyer un retour", func() -> void: feedback_requested.emit())
 	var footer := Ui.row(8)
 	layout.add_child(footer)
 	back = _button(footer, Text.BACK, _back)
@@ -62,7 +64,7 @@ func _back() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
+	if not get_parent().feedback.visible and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_back()
 
