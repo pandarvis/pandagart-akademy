@@ -10,6 +10,7 @@ const Format = preload("res://scripts/ui_format.gd")
 const DailyGoals = preload("res://scripts/daily_goals.gd")
 
 const BATTLE_LIMIT_SECONDS := 6 * 3600
+const GUIDED_GUARD_COUNT := 3
 const INVALID_ARMY := "Choisissez des unités disponibles et indiquez un nombre entier positif pour chacune."
 const ENCOUNTERS := {
 	"foret": {"enemy": "Esprits des Lanternes", "terrain": "foret", "units": {"cerf_lanterne": 2}},
@@ -213,7 +214,26 @@ static func reinforce_battle(world, id: String, count: int) -> Dictionary:
 
 
 static func close_battle(world) -> bool:
-	return battle(world).has("report") and world.strategy_data.erase("battle")
+	var encounter := battle(world)
+	if not encounter.has("report"):
+		return false
+	var summary := {}
+	for key in ["site", "report", "reward", "wounded_return", "finished_at", "legacy"]:
+		if encounter.has(key):
+			summary[key] = encounter[key]
+	world.strategy_data["last_battle_result"] = summary.duplicate(true)
+	return world.strategy_data.erase("battle")
+
+
+static func last_battle_result(world, site := "", finished_at := 0) -> Dictionary:
+	var summary: Variant = world.strategy_data.get("last_battle_result")
+	if not summary is Dictionary or not summary.has("report") or not valid_saved_battle({"battle": summary}):
+		return {}
+	if not site.is_empty() and summary["site"] != site:
+		return {}
+	if finished_at > 0 and summary.get("finished_at", 0) != finished_at:
+		return {}
+	return summary
 
 
 ## Met à jour la bataille et indique la seconde où la cité doit recevoir les
@@ -239,7 +259,7 @@ static func settle_battle(world) -> Dictionary:
 	var encounter := battle(world)
 	var report := Battle.report(encounter["state"])
 	var player: Dictionary = report["forces"]["attacker"]
-	return_troops(world, player["sources"][player["owner"]])
+	encounter["wounded_return"] = return_troops(world, player["sources"][player["owner"]])
 	var result := "Bataille indécise"
 	match report["winner"]:
 		"attacker":
@@ -254,6 +274,7 @@ static func settle_battle(world) -> Dictionary:
 	if report["winner"] != "attacker" and encounter.get("reward_reserved", false):
 		world.refund_expedition_reward()
 	encounter["report"] = report
+	encounter["finished_at"] = world.now
 	encounter.erase("reward_reserved")
 	var site: String = encounter["site"]
 	return world.record("combat", result + " · " + world.EXPEDITIONS[site]["name"],
@@ -401,14 +422,15 @@ static func release_war_hero(world, hero: String, war_id: String) -> void:
 		world.strategy_data.erase("war_heroes")
 
 
-static func return_troops(world, source: Dictionary) -> void:
+static func return_troops(world, source: Dictionary) -> Dictionary:
 	var stock: Dictionary = world.strategy_data["units"]
 	for id in source.get("survivors", {}):
 		stock[id] = int(stock.get(id, 0)) + int(source["survivors"][id])
 	var wounded := 0
 	for quantity in source.get("wounded", {}).values():
 		wounded += int(quantity)
-	world.receive_wounded(wounded)
+	var admitted: int = world.receive_wounded(wounded)
+	return {"admitted": admitted, "waiting": wounded - admitted}
 
 
 static func _migrate_combat(world) -> void:

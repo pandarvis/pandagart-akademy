@@ -98,20 +98,23 @@ static func lesson(game: Control, spec: Array, state: Dictionary) -> Array:
 			var study: Dictionary = Tech.TECHNOLOGIES[RESEARCH]
 			words %= [study["name"], Format.duration(study["duration"]), study["economic_effects"][0]["percent"]]
 		"recruit":
-			words %= Format.duration(Strategy.unit_status(world, GUARD)["seconds"])
+			words %= Strategy.GUIDED_GUARD_COUNT
 		"battle":
 			var hero := Strategy.hero_status(world, HERO)
 			var guard := Strategy.unit_status(world, GUARD)
+			var required := Strategy.GUIDED_GUARD_COUNT
+			if int(guard["count"]) < required and not guard["training"]:
+				return [Text.FORM_GUARDS % required, "Voir les unités"]
 			if hero["training"]:
 				return [Text.WAIT_HERO % Format.duration(int(hero["due_at"]) - world.now), ""]
 			if not hero["trained"]:
 				return [Text.HERO_TIP, "Voir Maëlys"]
 			if not hero["selected"]:
 				return ["Choisissez Maëlys comme chef sur sa fiche.", "Voir Maëlys"]
-			if guard["count"] == 0:
-				if guard["training"]:
-					return [Text.WAIT_GUARD % Format.duration(int(guard["due_at"]) - world.now), ""]
-				return ["Recrutez un garde pour accompagner Maëlys.", "Voir les unités"]
+			if int(guard["count"]) < required:
+				return [Text.WAIT_GUARD % [guard["count"], required,
+					Format.duration(int(guard["due_at"]) - world.now)], ""]
+			words %= [required, required]
 	return [words, action]
 
 
@@ -121,7 +124,7 @@ static func assignment_order(world: World) -> Array:
 		else "release_worker", "futaie"]
 
 
-static func visit(game: Control, step: String, target: String) -> void:
+static func visit(game: Control, step: String, target: String, action: String) -> void:
 	game.heroes.close_hero_gallery()
 	match step:
 		"upgrade": game.city.visit_site("futaie")
@@ -140,14 +143,15 @@ static func visit(game: Control, step: String, target: String) -> void:
 			game.city.visit_site("academie", "technologies")
 		"recruit": game.city.visit_site("academie", "unités")
 		"battle":
-			if Strategy.selected_hero(game.world) != HERO:
-				game.city.visit_site("academie", "héros")
-				game.heroes._open_hero_gallery(false)
-				game.heroes._open_hero_detail(HERO)
-			elif Strategy.unit_status(game.world, GUARD)["count"] == 0:
-				game.city.visit_site("academie", "unités")
-			else:
-				game.expedition.visit_lanterns()
+			match action:
+				"Voir Maëlys":
+					game.city.visit_site("academie", "héros")
+					game.heroes._open_hero_gallery(false)
+					game.heroes._open_hero_detail(HERO)
+				"Voir les unités":
+					game.city.visit_site("academie", "unités")
+				"Aller aux Lanternes":
+					game.expedition.visit_lanterns()
 		"caravan":
 			game.navigate("territoires")
 			game._resource_open = ""

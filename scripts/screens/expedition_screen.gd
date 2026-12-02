@@ -2,6 +2,7 @@ extends "res://scripts/screens/screen.gd"
 
 const Strategy = preload("res://scripts/strategy.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const Route = preload("res://scripts/tutorial/route.gd")
 
 
 var selected_expedition := "foret"
@@ -9,6 +10,7 @@ var _deployment := {}
 
 
 func visit_lanterns() -> void:
+	context.battle.close_last_result()
 	context.navigate("expéditions")
 	context._resource_open = ""
 	context.campaigns.clear_view()
@@ -26,6 +28,8 @@ func select_expedition(id: String) -> void:
 func refresh() -> void:
 	if context.campaigns.opened:
 		context.campaigns.refresh()
+		return
+	if context.battle.show_last_result():
 		return
 	if context.battle.has_battle():
 		context.battle.refresh()
@@ -56,7 +60,6 @@ func add_battle_entry(site: String) -> void:
 	var hero := Strategy.selected_hero(world)
 	var parent: VBoxContainer = context.shell.options
 	context.shell.entry(encounter["enemy"], context.battle.unit_list(encounter["units"]), "expéditions")
-	parent.add_child(Ui.label("Butin · " + Format.cost(world.expedition_reward(site)), 14, Ui.MOSS, false, true))
 	parent.add_child(Ui.rule())
 	parent.add_child(Ui.label("Votre armée", 27, Ui.TEXT, true))
 	context.heroes.add_hero_choice(parent, "Choisir un héros" if hero.is_empty() else "Changer de héros", true)
@@ -64,13 +67,37 @@ func add_battle_entry(site: String) -> void:
 	var available := Strategy.garrison(world)
 	for id: String in available:
 		_deployment_row(parent, selection, id, available[id])
+	var price := world.expedition_cost(site)
+	parent.add_child(Ui.label("Départ · " + Format.cost(price), 14, Ui.TEXT, false, true))
+	var loot := Ui.label("", 14, Ui.MOSS, false, true)
+	parent.add_child(loot)
+	loot.minimum_size_changed.connect(context.shell.queue_sheet_fit)
+	context.live_updates.append(_update_loot.bind(loot, site))
 	var blocker := func() -> String:
 		var message := Strategy.battle_blocker(game_world, site)
-		if message.is_empty() and selection.is_empty():
+		if not message.is_empty():
+			return message
+		if site == Route.ENCOUNTER and context.tutorial.guides_lanterns():
+			if Strategy.selected_hero(game_world) != Route.HERO:
+				return "Choisissez Maëlys pour mener la troupe."
+			if int(selection.get(Route.GUARD, 0)) < Strategy.GUIDED_GUARD_COUNT:
+				return "Choisissez au moins %s gardes pour les Lanternes." % Strategy.GUIDED_GUARD_COUNT
+		if selection.is_empty():
 			return "Choisissez au moins une unité."
-		return message
-	context.shell.priced_action(parent, "Engager le combat", world.expedition_cost(site), 0,
+		var missing := Format.missing_cost(price, game_world.resources)
+		return "" if missing.is_empty() else "Il manque " + Format.cost(missing)
+	context.shell.priced_action(parent, "Engager le combat", {}, 0,
 		["start_battle", site, selection], blocker, "")
+
+
+func _update_loot(label: Label, site: String) -> void:
+	var count: int = game_world._expedition_credits()["count"]
+	if count == 0:
+		label.text = "Départ sans butin. Votre prochain crédit arrive dans %s." % Format.duration(game_world.expedition_reward_wait())
+	else:
+		var loot := " et ".join(Format.cost(game_world.expedition_loot(site)).rsplit(" · ", true, 1))
+		label.text = "Butin si vous gagnez · %s. Crédits de butin : %s/%s. Un crédit est réservé au départ et rendu si vous ne gagnez pas." % [
+			loot, count, World.EXPEDITION_CREDIT_LIMIT]
 
 
 func _deployment_row(parent: Container, selection: Dictionary, id: String, maximum: int) -> void:

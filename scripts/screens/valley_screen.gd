@@ -6,6 +6,7 @@ const Report = preload("res://scripts/absence_report.gd")
 const Project = preload("res://scripts/valley_project.gd")
 const Activity = preload("res://scripts/valley_activity.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const TutorialText = preload("res://scripts/tutorial/texts.gd")
 const ACTIVITY_LIMIT := 4
 const CONNECTION_HELP := "Sur le Wi-Fi de la maison, demandez à la personne qui héberge la vallée l'adresse du Mac mini et le code de votre cité."
 const TIMEOUT_HELP := "Vérifiez que le Mac mini est éveillé et que Pandagart est autorisé à accéder au réseau local."
@@ -53,6 +54,8 @@ func refresh() -> void:
 		context.shell.options.add_child(Ui.label(session.message, 14, Ui.ALERT, false, true))
 	if _connection_timed_out:
 		context.shell.options.add_child(Ui.label(TIMEOUT_HELP, 14, Ui.MUTED, false, true))
+	if context._remote_play:
+		action_button(context.shell.options, "Revenir en solo", context._leave_valley)
 	if context._remote_play and connected:
 		var presence := "Alliée en ligne" if context._ally_summary.get("online", false) else "Alliée hors ligne"
 		var capital = context.caravan.ally_capital()
@@ -72,7 +75,7 @@ func refresh() -> void:
 		context.caravan._show_caravans()
 	if not context._remote_play and session.state in ["idle", "failed"]:
 		_add_form(context.shell.options)
-	if context._remote_play or session.state != "idle":
+	if not context._remote_play and session.state != "idle":
 		var leave := Ui.button("Changer de vallée / se déconnecter")
 		leave.pressed.connect(context._leave_valley)
 		context.shell.options.add_child(leave)
@@ -103,6 +106,7 @@ func _add_form(parent: Container) -> void:
 	address.text_changed.connect(func(value: String) -> void: _valley_address = value)
 	var code := _valley_field(parent, "Code de votre cité", _valley_code, true)
 	code.text_changed.connect(func(value: String) -> void: _valley_code = value)
+	parent.add_child(Ui.label(TutorialText.VALLEY_SWITCH, 15, Ui.TEXT, false, true))
 	action_button(parent, "Rejoindre la vallée", _join_valley, true)
 
 
