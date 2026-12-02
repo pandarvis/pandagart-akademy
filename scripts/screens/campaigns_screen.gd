@@ -433,6 +433,8 @@ func _show_campaign(id: String, war: Dictionary) -> void:
 		14, Ui.MUTED, false, true))
 	if can_join(war):
 		_add_invitation(parent, id, war)
+	elif war["status"] == "invited" and war["lead"] == context.territory_seat():
+		action_button(parent, "Retirer l'invitation", context.submit_order.bind(["guerre", "retirer", id]))
 	if incoming_raid_at(war) > 0:
 		var advice := "Préparez vos troupes. Dès le siège, vous pourrez renforcer ou évacuer la case."
 		if context._remote_play:
@@ -528,6 +530,7 @@ func _add_invitation(parent: Container, id: String, war: Dictionary) -> void:
 	parent.add_child(Ui.label("Invitation de %s" % war_camp(war["lead"]), 15, Ui.TEXT, false, true))
 	var countdown := war_pair(parent, "Expire dans", "")
 	var join := action_button(parent, "Rejoindre l’expédition", _compose_war.bind("rejoindre", id), true)
+	action_button(parent, "Décliner", context.submit_order.bind(["guerre", "decliner", id]))
 	var instruction := Ui.label("", 14, Ui.ALERT, false, true)
 	parent.add_child(instruction)
 	var valley := action_button(parent, "Ouvrir la vallée", _open_valley)

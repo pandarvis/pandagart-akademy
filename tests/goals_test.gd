@@ -19,8 +19,10 @@ func _run() -> void:
 		quit(1)
 		return
 	_test_daily(goals)
+	_test_expired_daily_reward(goals)
 	_test_action_progress(goals)
 	_test_midnight_progress(goals)
+	_test_valley_reward_rollover(goals)
 	_test_valley_caravan(goals)
 	_test_quests_and_title(goals)
 	_test_research_floor(goals)
@@ -59,10 +61,21 @@ func _test_daily(goals: GDScript) -> void:
 	var restored: World = Store.new(_test_folder).load_world(START + 7 * DAY)
 	_expect(goals.daily_rows(restored) == saved_rows and goals.has_reward(restored),
 		"Le tirage, la progression partielle et la réclamation survivent au chargement")
+	goals.sync(restored, 203, atlas, "1")
+	var retained: Array = goals.daily_rows(restored)
+	_expect(retained.size() == 4 and retained[3]["ready"] and goals.has_reward(restored),
+		"Seule la prime terminée non réclamée reste disponible après une absence")
+	var after_rollover := World.new(START)
+	_expect(after_rollover.restore(JSON.parse_string(JSON.stringify(restored.snapshot()))),
+		"Les primes reportées survivent à la sauvegarde")
+	_expect(Actions.perform(after_rollover, "goal_claim", [other["id"], "200"])["ok"]
+		and not Actions.perform(after_rollover, "goal_claim", [other["id"], "200"])["ok"]
+		and not Actions.perform(ally, "goal_claim", [other["id"], "200"])["ok"],
+		"Une prime est réclamable une seule fois par cité, date et objectif")
+	if retained.size() == 4:
+		_expect(Actions.perform(restored, "goal_claim", [retained[3]["id"], "203"])["ok"],
+			"Le tableau peut réclamer une prime datée avec le jour courant")
 	goals.sync(restored, 207, atlas, "1")
-	_expect(goals.daily_rows(restored).size() == 3 and not goals.has_reward(restored),
-		"Après une absence, seuls les trois objectifs du nouveau jour sont disponibles")
-	_expect(not Actions.perform(restored, "goal_claim", [other["id"], "200"])["ok"], "Une ancienne réclamation expire")
 	goals.sync(restored, 206, atlas, "1")
 	_expect(goals.state(restored)["day"] == 207, "Un recul d’horloge ne rouvre aucun jour")
 	_expect(Daily.day_at(DAY - 3601, 60) == 0 and Daily.day_at(DAY - 3600, 60) == 1,
@@ -72,6 +85,18 @@ func _test_daily(goals: GDScript) -> void:
 	goals.sync(late, 200, Territory.new_map(START), "1", 60)
 	_expect(goals.daily_rows(late).all(func(row: Dictionary) -> bool: return row["event"] != "construction"),
 		"Un chantier qui libère la file après minuit est écarté du tirage")
+
+
+func _test_expired_daily_reward(goals: GDScript) -> void:
+	var city := World.new(START)
+	var atlas := Territory.new_map(START)
+	Daily.open_day(city.academy_goals, 200, 1, [])
+	goals.note(city, "herbes", 120)
+	goals.sync(city, 207, atlas, "1")
+	_expect(goals.has_reward(city), "Une prime reste disponible le septième jour suivant")
+	goals.sync(city, 208, atlas, "1")
+	_expect(not goals.has_reward(city) and not Actions.perform(city, "goal_claim", ["herbes", "200"])["ok"],
+		"La prime est retirée après sept jours de report")
 
 
 func _test_action_progress(goals: GDScript) -> void:
@@ -115,9 +140,28 @@ func _test_midnight_progress(goals: GDScript) -> void:
 	_expect(goals.state(city)["day"] == 207 and rows[0]["id"] == "victory" and rows[0]["ready"],
 		"La victoire de minuit valide l’objectif du nouveau jour")
 	_expect(rows[1]["progress"] > 0 and not rows[1]["ready"] and rows[2]["progress"] > 0 and not rows[2]["ready"],
-		"La production après minuit compte et les récompenses manquées expirent")
+		"La production après minuit compte pour les cartes du nouveau jour")
 	_expect(report["seconds"] == 3720 and report["finished"].size() == 1, "Le bilan réunit les deux côtés de minuit")
 	_expect(report["rivals"].size() == 2, "La coupure de minuit conserve un bilan par rival")
+
+
+func _test_valley_reward_rollover(goals: GDScript) -> void:
+	var day := Daily.day_at(START, int(Time.get_time_zone_from_system()["bias"]))
+	var start := (day + 1) * DAY - int(Time.get_time_zone_from_system()["bias"]) * 60 - 30
+	var host := GameValley.new()
+	host.territory_map = Territory.new_map(start, true)
+	var first := World.new(start)
+	var second := World.new(start)
+	host._worlds = {1: first, 2: second}
+	for city in [first, second]:
+		Daily.open_day(city.academy_goals, day, 1, [])
+	goals.note(second, "herbes", 120)
+	host._advance_cities(start + 82 * 3600)
+	_expect(not Actions.perform(first, "goal_claim", ["herbes", str(day)])["ok"],
+		"La production des jours suivants ne termine pas une ancienne carte")
+	_expect(Actions.perform(second, "goal_claim", ["herbes", str(day)])["ok"],
+		"La prime déjà acquise reste réclamable dans la vallée après 82 heures")
+	host.free()
 
 
 func _test_valley_caravan(goals: GDScript) -> void:
@@ -126,17 +170,42 @@ func _test_valley_caravan(goals: GDScript) -> void:
 	var sender := World.new(START)
 	var ally := World.new(START)
 	host._worlds = {1: sender, 2: ally}
+	var day := Daily.day_at(START, int(Time.get_time_zone_from_system()["bias"]))
 	for city in [sender, ally]:
-		Daily.open_day(city.academy_goals, 200, 1, ["caravan"])
+		Daily.open_day(city.academy_goals, day, 1, ["caravan"])
 	var destination: String = host.territory_map["seats"]["2"]["capital"]
 	var invalid := host._exchange_order(1, [destination, {"bois": 150}, "invalid"], "invalid")
 	_expect(not invalid["ok"] and not goals.has_reward(sender), "Un envoi refusé ne valide pas l’objectif")
-	var dispatch := host._exchange_order(1, [destination, {"bois": 10}, "dispatch"], "dispatch")
-	_expect(dispatch["ok"] and goals.has_reward(sender) and not goals.has_reward(ally),
-		"Un envoi valide compte immédiatement pour la seule cité expéditrice")
-	_expect(Actions.perform(sender, "goal_claim", ["caravan", "200"])["ok"] and sender.resources["ecus"] == 5,
+	for index in 2:
+		var id := "symbolique-%s" % index
+		var small := host._exchange_order(1, [destination, {"bois": 10}, id], id)
+		_expect(small["ok"] and not goals.has_reward(sender), "Le départ ne valide pas l’objectif")
+		_deliver_goal_caravan(host)
+		_expect(not goals.has_reward(sender), "Les livraisons symboliques ne se cumulent pas")
+	var bourg: Dictionary = Territory._settlement("Bourg Lunaire", 0, 179.0, "2")
+	host.territory_map["cities"]["2:1"] = bourg
+	host.territory_map["tiles"]["2:1"] = Territory._plot("2:1", "prevot", 1)
+	sender.resources["vivres"] = 100.0
+	var capped := host._exchange_order(1, ["2:1", {"vivres": 30}, "surplus"], "surplus")
+	_expect(capped["ok"], "La caravane de vivres peut partir vers le bourg")
+	_deliver_goal_caravan(host)
+	_expect(bourg["food"] == 180.0 and not goals.has_reward(sender), "Le surplus rendu par le bourg ne compte pas")
+	sender.resources["fer"] = 8.0
+	var dispatch := host._exchange_order(1, [destination, {"bois": 12, "fer": 8}, "dispatch"], "dispatch")
+	_expect(dispatch["ok"] and not goals.has_reward(sender), "Vingt unités en route ne valident pas encore l’objectif")
+	_deliver_goal_caravan(host)
+	_expect(goals.has_reward(sender) and not goals.has_reward(ally), "Vingt unités livrées valident l’objectif de l’expéditrice")
+	_expect(Actions.perform(sender, "goal_claim", ["caravan", str(day)])["ok"] and sender.resources["ecus"] == 5,
 		"L’ordre partagé crédite la récompense dans le monde du serveur")
 	host.free()
+
+
+func _deliver_goal_caravan(host: GameValley) -> void:
+	if host._caravans.is_empty():
+		return
+	var caravan: Dictionary = host._caravans[0]
+	var previous := {1: host._worlds[1].snapshot(), 2: host._worlds[2].snapshot()}
+	host._advance_arrivals(caravan["due_at"], [caravan], previous)
 
 
 func _test_quests_and_title(goals: GDScript) -> void:
