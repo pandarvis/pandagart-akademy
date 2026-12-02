@@ -6,6 +6,7 @@ const Ui = preload("res://scripts/ui.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Report = preload("res://scripts/absence_report.gd")
 
+var add_help: Callable
 var refresh_invitations: Callable
 var _report: Dictionary
 var _close: Button
@@ -46,6 +47,8 @@ func _ready() -> void:
 	_title = Ui.label("Pendant votre absence", 34, Ui.TEXT, true, true)
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title)
+	if add_help.is_valid():
+		add_help.call(header)
 	_close = Ui.button("Fermer")
 	_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(_close)

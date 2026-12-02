@@ -1,0 +1,226 @@
+extends "res://tests/support/ui_test.gd"
+
+const World = preload("res://scripts/world.gd")
+const Session = preload("res://scripts/valley_session.gd")
+const Game = preload("res://scripts/game.gd")
+const GameScene = preload("res://main.tscn")
+const Feedback = preload("res://scripts/feedback.gd")
+const Store = preload("res://scripts/feedback_store.gd")
+
+class PreviousClient extends Session:
+	func _send_login() -> void:
+		rpc_id(1, "_login", 7, requested_seat(), _profile["device"] + ":" + _profile["code"])
+
+var _folder := "user://feedback-test-%s" % Time.get_ticks_usec()
+
+
+func _run() -> void:
+	var picture := Image.create_empty(1200, 1800, false, Image.FORMAT_RGB8)
+	picture.fill(Color.CORAL)
+	var png := Feedback.reduce_capture(picture)
+	var reduced := Image.new()
+	_expect(reduced.load_png_from_buffer(png) == OK and reduced.get_size() == Vector2i(780, 1170),
+		"La réduction PNG préserve les proportions et limite la largeur à 780 px")
+	_expect(picture.get_width() == 1200, "La réduction laisse la capture source intacte")
+	var noise := RandomNumberGenerator.new()
+	noise.seed = 123
+	var pixels := PackedByteArray()
+	pixels.resize(780 * 1688 * 3)
+	for i in pixels.size():
+		pixels[i] = noise.randi_range(0, 255)
+	var noisy := Image.create_from_data(780, 1688, false, Image.FORMAT_RGB8, pixels)
+	var small := Feedback.reduce_capture(noisy)
+	_expect(reduced.load_png_from_buffer(small) == OK and reduced.get_width() < 780 and small.size() < 400 * 1024,
+		"Un écran dense est redimensionné de nouveau pour rester sous 400 Kio")
+
+	var world := World.new(1700000000)
+	world.now += 2 * 86400
+	for i in World.MAX_LOG:
+		world.record("test", "Événement", "", world.now - i)
+	var reopened_world := World.new(world.now)
+	_expect(reopened_world.restore(world.snapshot()), "La partie se recharge après la rotation de la chronique")
+	world = reopened_world
+	for resource: String in ["bois", "herbes"]:
+		world.resources[resource] = world.storage_capacity(resource)
+	_expect(world.start_upgrade("futaie"), "Le chantier de la futaie est lancé")
+	_expect(world.start_research("sylviculture")["ok"], "La recherche de sylviculture est lancée")
+	var screen := {"view": "cité", "sheet": "futaie", "iris_step": "upgrade"}
+	var territory := {"work": {"0:0": {"tile": "1:0"}}, "research": {"tile": "0:0"}}
+	var draft := Feedback.describe(screen, "Ma cité", 0, world, Vector2i(1200, 1800), "iOS", "abc123", territory)
+	var report := Feedback.complete(draft, "  Ça bloque.\nAprès le toucher.  ", "Bug", 1700000100.25)
+	_expect(report["id"].length() == 32 and report["date"] == "2023-11-14T22:15:00.250000Z",
+		"Le retour porte un identifiant et une date UTC")
+	_expect(report["text"] == "Ça bloque.\nAprès le toucher." and report["category"] == "Bug" and report["context"] == screen,
+		"Le texte multiligne, la catégorie et le contexte d’Iris sont conservés")
+	_expect(report["version"] == "abc123" and report["platform"] == "iOS" and report["city"] == "Ma cité"
+		and report["seat"] == 0 and report["screen_size"] == {"width": 1200, "height": 1800},
+		"La version, l’appareil, la taille et la cité accompagnent le retour")
+	var summary: Dictionary = report["game"]
+	_expect(summary["day"] == 3 and summary["levels"] == world.levels and summary["reserves"] == world.resources
+		and summary["construction"].get("id") == "futaie" and summary["research"].get("id") == "sylviculture"
+		and summary["territory_work"] == territory["work"] and summary["territory_research"] == territory["research"],
+		"Le résumé contient le jour, les niveaux, les réserves et les travaux en cours")
+	world.resources["bois"] += 1
+	_expect(summary["reserves"]["bois"] != world.resources["bois"], "Le résumé reste figé après sa création")
+
+	var queue := Store.new(_folder.path_join("local"))
+	_expect(queue.enqueue(report, png) == OK, "Le retour solo est enregistré hors ligne")
+	_expect(DirAccess.get_files_at(_folder.path_join("local")).size() == 2, "La copie solo reste lisible en JSON et PNG")
+	var next: Dictionary = report.duplicate(true)
+	var remote_draft := Feedback.describe(screen, "Ma cité", 1, world, Vector2i(1200, 1800), "iOS", "abc123")
+	for i in range(1, 50):
+		next = Feedback.complete(remote_draft, "Retour %d" % i, "", 1700000100.25 + i)
+		_expect(queue.enqueue(next, png) == OK, "La file accepte le retour %d" % (i + 1))
+	var overflow: Dictionary = next.duplicate(true)
+	overflow["id"] = "ffffffffffffffffffffffffffffffff"
+	_expect(queue.enqueue(overflow, png) != OK, "La file s’arrête à 50 retours et conserve les plus anciens")
+	queue = Store.new(_folder.path_join("local"))
+	var first: Dictionary = queue.oldest()
+	_expect(first.get("report", {}).get("id") == report["id"], "Le retour le plus ancien est retrouvé après réouverture")
+	_expect(queue.acknowledge(report["id"]), "L’accusé retire le retour de la file")
+	_expect(queue.oldest().get("report", {}).get("text") == "Retour 1", "Le retour suivant passe en tête de file")
+
+	await _network_roundtrip(report, small)
+	await _check_interface(picture)
+	_remove_tree(_folder)
+	if _failures == 0:
+		print("OK — contenu, capture PNG, file FIFO et remise idempotente des retours")
+	quit(_failures)
+
+
+func _network_roundtrip(report: Dictionary, png: PackedByteArray) -> void:
+	var host_folder := _folder.path_join("vallee")
+	var client_folder := _folder.path_join("client")
+	var host := Session.new()
+	var client := Session.new()
+	root.add_child(host)
+	root.add_child(client)
+	var transfer: Node = client.get_node_or_null("Retours")
+	_expect(transfer != null, "La session active le transport de retours")
+	if transfer == null:
+		client.free()
+		host.free()
+		return
+	transfer.store = Store.new(client_folder)
+	transfer.store.enqueue(report, png)
+	var receipts: Array[String] = []
+	transfer.delivered.connect(receipts.append)
+	var port := 34000 + randi_range(0, 10000)
+	var codes := PackedStringArray(["retour-un", "retour-deux"])
+	var started := host.serve("127.0.0.1", port, host_folder, codes)
+	_expect(started == OK, "Le serveur ENet local démarre")
+	if started != OK:
+		client.free()
+		host.free()
+		return
+	var outdated := PreviousClient.new()
+	root.add_child(outdated)
+	outdated.join("127.0.0.1", port, 1, codes[0])
+	await _wait_for(func() -> bool: return outdated.state == "failed")
+	_expect(outdated.message == "Cette vallée utilise une autre version de Pandagart." and outdated.snapshot.is_empty(),
+		"Le client utilisant le protocole précédent reçoit le message de version")
+	outdated.free()
+	client.join("127.0.0.1", port, 2, codes[1])
+	var received := host_folder.path_join("retours")
+	var stem := received.path_join("2023-11-14T22-15-00.250000Z-cite2-" + report["id"])
+	var save := FileAccess.get_file_as_string(host_folder.path_join(Session.SAVE_FILE))
+	await _wait_for(func() -> bool: return transfer.store.oldest().is_empty())
+	_expect(client.state == "connected" and transfer.store.oldest().is_empty(), "La connexion vide automatiquement la file après accusé")
+	_expect(receipts == [report["id"]], "L’accusé permet de confirmer l’envoi du bon retour")
+	var stored: Variant = JSON.parse_string(FileAccess.get_file_as_string(stem + ".json"))
+	_expect(stored is Dictionary and stored.get("text") == report["text"] and stored.get("received_seat") == 2
+		and stored.get("seat") == 0, "Le JSON lisible conserve le contexte solo et le siège authentifié à la réception")
+	_expect(FileAccess.get_file_as_bytes(stem + ".png") == png, "Le PNG est rangé à côté du JSON")
+	_expect(FileAccess.get_file_as_string(host_folder.path_join(Session.SAVE_FILE)) == save,
+		"Le traitement du retour laisse la sauvegarde intacte")
+	client.free()
+	host.free()
+
+	host = Session.new()
+	client = Session.new()
+	root.add_child(host)
+	root.add_child(client)
+	transfer = client.get_node("Retours")
+	transfer.store = Store.new(client_folder)
+	var retry := report.duplicate(true)
+	retry["text"] = "Une seconde copie"
+	retry["date"] = "2023-11-14T22:16:00.250000Z"
+	transfer.store.enqueue(retry, png)
+	started = host.serve("127.0.0.1", port, host_folder, codes)
+	_expect(started == OK, "Le serveur peut reprendre après redémarrage")
+	if started == OK:
+		client.join("127.0.0.1", port, 1, codes[0])
+		await _wait_for(func() -> bool: return transfer.store.oldest().is_empty())
+		_expect(transfer.store.oldest().is_empty() and DirAccess.get_files_at(received).size() == 2,
+			"Le même identifiant reçoit un accusé sans doublon après redémarrage")
+		_expect(JSON.parse_string(FileAccess.get_file_as_string(stem + ".json")) == stored,
+			"Un nouvel envoi ne remplace jamais le premier retour")
+	client.free()
+	host.free()
+
+
+func _wait_for(condition: Callable) -> void:
+	var deadline := Time.get_ticks_msec() + 4000
+	while not condition.call() and Time.get_ticks_msec() < deadline:
+		await process_frame
+
+
+func _check_interface(picture: Image) -> void:
+	var game := GameScene.instantiate() as Game
+	_expect(game != null, "La scène du jeu se charge")
+	if game == null:
+		return
+	game.save_folder = _folder.path_join("jeu")
+	root.add_child(game)
+	var feedback_view: Node = game.get_node_or_null("FicheRetour")
+	_expect(feedback_view != null, "Le jeu monte la fiche de retour")
+	if feedback_view == null:
+		game.free()
+		return
+	game._valley.feedback.store = Store.new(_folder.path_join("fiche"))
+	game.navigate("chronique")
+	_press(game, "Envoyer un retour")
+	_expect(feedback_view.visible and feedback_view.find_child("TexteRetour", true, false) is TextEdit,
+		"La Chronique ouvre une fiche avec un champ multiligne")
+	_press(feedback_view, "Fermer")
+	game.navigate("cité")
+	await process_frame
+	_press(game, "?")
+	var help: Node = game.get_node("Grimoire")
+	if DisplayServer.get_name() == "headless":
+		game.tutorial._feedback_draft["image"] = picture
+	_press(help, "Envoyer un retour")
+	_expect(feedback_view.visible, "L’aide contextuelle permet d’ouvrir la fiche")
+	var input := feedback_view.find_child("TexteRetour", true, false) as TextEdit
+	var preview := feedback_view.find_child("CaptureRetour", true, false) as TextureRect
+	_expect(preview != null and preview.texture != null and input.virtual_keyboard_enabled,
+		"La fiche montre la vignette et autorise le clavier virtuel")
+	input.insert_text_at_caret("Après le toucher")
+	await process_frame
+	await process_frame
+	await _capture(_screenshot_dir(), "feedback-formulaire")
+	_press(feedback_view, "Envoyer")
+	_expect(_find_label(feedback_view, "Merci ! Il partira à la prochaine connexion à la vallée.") != null,
+		"L’interface confirme l’enregistrement hors connexion")
+	_expect(game._valley.feedback.store.oldest().get("report", {}).get("text") == input.text,
+		"Le texte saisi arrive dans la file persistante")
+	await _capture(_screenshot_dir(), "feedback-confirmation")
+	_press(feedback_view, "Fermer")
+	_press(help, "Envoyer un retour")
+	input.insert_text_at_caret("Une autre remarque")
+	await process_frame
+	await process_frame
+	_press(feedback_view, "Envoyer")
+	var waiting := _folder.path_join("fiche/en_attente")
+	_expect(DirAccess.get_files_at(waiting).size() == 4, "Deux retours depuis la même aide reçoivent des identifiants distincts")
+	_press(feedback_view, "Fermer")
+	game.tutorial.close_book()
+	game.free()
+
+
+func _remove_tree(folder: String) -> void:
+	for entry in DirAccess.get_directories_at(folder):
+		_remove_tree(folder.path_join(entry))
+	for entry in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder.path_join(entry))
+	DirAccess.remove_absolute(folder)

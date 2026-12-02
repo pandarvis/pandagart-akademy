@@ -17,6 +17,7 @@ const AbsenceTracker = preload("res://scripts/absence_tracker.gd")
 const AUTOSAVE_INTERVAL_MSEC := 15_000
 const RENDER_IDLE_DELAY := 0.5
 const Audio = preload("res://scripts/audio/audio_director.gd")
+const FeedbackSheet = preload("res://scripts/screens/feedback_sheet.gd")
 
 
 var save_folder := "user://"
@@ -83,6 +84,7 @@ var forge := preload("res://scripts/screens/forge_screen.gd").new()
 var armory := preload("res://scripts/screens/armory_screen.gd").new()
 var workshop_controls := preload("res://scripts/screens/workshop_controls.gd").new()
 var tutorial := preload("res://scripts/tutorial/guide.gd").new()
+var feedback: FeedbackSheet
 
 
 func _ready() -> void:
@@ -121,6 +123,8 @@ func _ready() -> void:
 	goals.mount()
 	tutorial.mount()
 	chronicle.mount_report()
+	feedback = FeedbackSheet.new()
+	add_child(feedback)
 	_built = true
 	get_viewport().size_changed.connect(_resize)
 	_resize()

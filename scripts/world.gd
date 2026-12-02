@@ -92,6 +92,7 @@ const FOUNDATION_ID := "foundation"
 const FOUNDATION_SAVE_TITLE := "Fondation de Pandagart"
 
 var now: int
+var founded_at: int
 var resources := STARTING_RESOURCES.duplicate()
 var population := STARTING_POPULATION
 # Une clé désigne un site précis : bâtiment de fondation, parcelle ou case q:r.
@@ -118,6 +119,7 @@ var _forged_items: Array[String] = []
 
 func _init(timestamp: int) -> void:
 	now = timestamp
+	founded_at = timestamp
 	for essence in TechCatalog.ESSENCES:
 		resources[essence] = 0.0
 	for lot in LOTS:
@@ -795,7 +797,7 @@ func absence_snapshot() -> Dictionary:
 
 
 func snapshot() -> Dictionary:
-	return {"now": now, "resources": resources.duplicate(), "levels": levels.duplicate(), "lots": lots.duplicate(),
+	return {"now": now, "founded_at": founded_at, "resources": resources.duplicate(), "levels": levels.duplicate(), "lots": lots.duplicate(),
 		"lot_levels": lot_levels.duplicate(), "mages": mages, "allegiance": allegiance, "jobs": jobs.duplicate(true),
 		"rivals": rivals.duplicate(true), "chronicle": chronicle.duplicate(true), "strategy": strategy_data.duplicate(true),
 		"population": population, "worker_assignments": worker_assignments(), "population_progress": _population_progress,
@@ -819,6 +821,9 @@ func restore(data: Dictionary) -> bool:
 	if not valid_number(data.get("now")) or not valid_number(data.get("mages")):
 		return false
 	if int(data["now"]) <= 0 or int(data["mages"]) < 1:
+		return false
+	var saved_foundation: Variant = data.get("founded_at", -1)
+	if not _integer_in_range(saved_foundation, -1, int(data["now"])):
 		return false
 	if not _valid_saved_expedition_state(saved_strategy, int(data["now"])):
 		return false
@@ -948,6 +953,7 @@ func restore(data: Dictionary) -> bool:
 		if _worker_total(restored_assignments) > restored_population:
 			return false
 	now = int(data["now"])
+	founded_at = int(saved_foundation)
 	resources = restored_resources
 	_acquired_technologies = restored_technologies
 	_research = restored_research
@@ -968,6 +974,8 @@ func restore(data: Dictionary) -> bool:
 			# Le Conseil des anciennes sauvegardes attend encore ce titre pour sa graine.
 			event["id"] = FOUNDATION_ID
 			event["title"] = FOUNDATION_SAVE_TITLE
+			if founded_at < 0 and event["at"] >= 0 and event["at"] <= now:
+				founded_at = int(event["at"])
 	strategy_data = saved_strategy.duplicate(true)
 	academy_goals = saved_goals.duplicate(true)
 	for key in ["convalescence", "expedition_credits"]:

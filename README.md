@@ -50,7 +50,7 @@ Clairval et le Val-du-Cerf rejoignent le Cercle de l’Aube, entre lumière et b
 
 Les prix et le réapprovisionnement d’un comptoir suivent les gisements que le royaume exploite sur la carte. La conquête de sa capitale ferme le comptoir et le retire des destinations du marché. Les caravanes déjà parties honorent leur contrat une seule fois à l’échéance, au prix convenu au départ.
 
-Le serveur écrit `carte-vallee.json` au format `SAVE_VERSION = 5` et lit aussi les versions 1 à 4. Une écriture atomique enregistre la carte (`map`), les deux cités (`worlds`), les caravanes (`exchange`) et les reçus d’ordres (`requests`). Les clients et le serveur utilisent `PROTOCOL = 7`. Les deux constantes de la vallée sont définies dans [valley_session.gd](scripts/valley_session.gd). La sauvegarde solo utilise `SAVE_VERSION = 1`, défini dans [world_store.gd](scripts/world_store.gd).
+Le serveur écrit `carte-vallee.json` au format `SAVE_VERSION = 5` et lit aussi les versions 1 à 4. Une écriture atomique enregistre la carte (`map`), les deux cités (`worlds`), les caravanes (`exchange`) et les reçus d’ordres (`requests`). Les clients et le serveur utilisent `PROTOCOL = 8`. Les deux constantes de la vallée sont définies dans [valley_session.gd](scripts/valley_session.gd). La sauvegarde solo utilise `SAVE_VERSION = 1`, défini dans [world_store.gd](scripts/world_store.gd).
 
 L’ordre réseau `send_order("caravane", [destination, cargo, request_id])` débite la capitale du siège authentifié dès le départ. `destination` est l’identifiant hexagonal `q:r` de la capitale ou d’un bourg de l’alliée. `cargo` associe des clés de `world.resources` à des quantités de type `int` strictement positives, avec un plafond de 100 unités au total. Un bourg accepte uniquement `vivres`. Le trajet dure 68 secondes plus 9 secondes par case de distance hexagonale entre la capitale de départ et la destination. Le serveur vérifie la place disponible à l’arrivée et renvoie le surplus. Il livre aussi quand le destinataire est hors ligne et inscrit le détail dans les deux chroniques.
 
@@ -110,9 +110,19 @@ Ouvrez ensuite `http://ADRESSE_IP_DU_PC:8765/` dans Safari sur l’iPhone connec
 
 Le préréglage **iOS** prépare le projet Xcode. Le [guide d’installation sur les deux iPhone](docs/ios.md) détaille la signature, l’autorisation du réseau local et la connexion à la vallée.
 
+## Retours de test
+
+Dans la **Chronique**, à côté de **Son**, ou depuis l’aide **?** de l’écran en cours, touchez **Envoyer un retour**. La fiche affiche une vignette de l’écran de jeu, un champ de texte multiligne pour la dictée iOS et une catégorie facultative. Chaque retour contient une capture PNG et un fichier JSON lisible avec le texte, le contexte et un résumé de la partie.
+
+Sur le Mac mini, les paires `<date>-cite<n>-<id>.json` et `.png` arrivent dans `~/Library/Application Support/Godot/app_userdata/Pandagart Akademy/vallee/retours/`. Si le serveur utilise un dossier personnalisé, elles arrivent dans son sous-dossier `retours/`. Le numéro de cité dans le nom du fichier correspond au siège connecté lors de l’envoi.
+
+L’app conserve jusqu’à 50 retours dans `user://retours/en_attente/` et les transmet du plus ancien au plus récent à la prochaine connexion. Elle les retire de la file après confirmation par le serveur. Quand la file est pleine, le formulaire garde la saisie et indique comment libérer de la place. En solo, une copie lisible reste aussi dans `user://retours/`.
+
+Le retour indique la version du projet ou le commit si le build renseigne `application/config/git_commit` ou la variable `PANDAGART_BUILD_COMMIT`.
+
 ## Vérifier
 
-Depuis le dossier du projet, lancez d’abord l’import, puis les 34 suites dans l’ordre de `mayhem.toml`. Remplacez `godot` par le chemin vers l’exécutable local si nécessaire.
+Depuis le dossier du projet, lancez d’abord l’import, puis les 35 suites dans l’ordre de `mayhem.toml`. Remplacez `godot` par le chemin vers l’exécutable local si nécessaire.
 
 ```text
 godot --headless --path . --import
@@ -150,6 +160,7 @@ godot --headless --path . --script res://tests/ui_valley_test.gd
 godot --headless --path . --script res://tests/audio_test.gd
 godot --headless --path . --script res://tests/absence_report_test.gd
 godot --headless --path . --script res://tests/playtest_test.gd
+godot --headless --path . --script res://tests/feedback_test.gd
 ```
 
 Les suites `game` et `ui_*` acceptent un dossier de captures après `--` en mode graphique. La suite `ui_city` capture notamment la Cité après une absence courte, au retour après 20 minutes et après fermeture du bilan.
