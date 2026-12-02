@@ -18,15 +18,15 @@ static func _open(director: Node, parent: Control) -> void:
 	director.add_child(panel)
 	var content := Ui.stack(8)
 	panel.add_child(content)
-	var music := _slider(content, "Volume musique", director.music_volume)
-	var effects := _slider(content, "Volume effets", director.effects_volume)
+	var music := _slider(content, "Musique", director.music_volume)
+	var effects := _slider(content, "Bruitages", director.effects_volume)
 	var mute := CheckButton.new()
-	mute.text = "Tout couper"
+	mute.text = "Couper les bruitages"
 	mute.custom_minimum_size.y = 44
-	mute.button_pressed = director.muted
+	mute.button_pressed = director.effects_muted
 	content.add_child(mute)
-	music.value_changed.connect(func(value: float) -> void: director.set_levels(value / 100, director.effects_volume, director.muted))
-	effects.value_changed.connect(func(value: float) -> void: director.set_levels(director.music_volume, value / 100, director.muted))
+	music.value_changed.connect(func(value: float) -> void: director.set_levels(value / 100, director.effects_volume, director.effects_muted))
+	effects.value_changed.connect(func(value: float) -> void: director.set_levels(director.music_volume, value / 100, director.effects_muted))
 	mute.toggled.connect(func(value: bool) -> void: director.set_levels(director.music_volume, director.effects_volume, value))
 	panel.confirmed.connect(panel.queue_free)
 	panel.canceled.connect(panel.queue_free)
