@@ -1,45 +1,39 @@
 extends RefCounted
 ## Relief, rivière, bois, chaussées et maçonnerie de rue du bourg des Lanternes.
-## Porté de ville/paysage.gd : les rues sont des rectangles centimétriques fusionnés en une chaussée
-## continue dont seules les arêtes extérieures reçoivent une bordure, interrompue aux seuils.
+## Porté de ville/paysage.gd. Lot 1 bis : les rues sont des rubans lissés qui suivent leur axe
+## (city_layout.gd), pavés dans le sens de la rue ; les places sont des dalles à contour irrégulier.
+## Les bordures courent le long des bords et s’interrompent aux carrefours et aux seuils.
 
 const Layout = preload("res://scripts/city_layout.gd")
 const PAVING = preload("res://scripts/city_paving.gdshader")
 const SECTOR_SIZE := 10.0
 const WOODS_SECTOR := 32.0
 # Le même lit relie les cultures, le quai de l’Estacade et le pont des Hauts.
-const RIVER := [Vector2(-54, -110), Vector2(-39, -69), Vector2(-27, -43), Vector2(-23, -34),
-	Vector2(-21.8, -25), Vector2(-24.4, -15), Vector2(-27.3, -4), Vector2(-26.1, 8),
-	Vector2(-26.6, 17), Vector2(-23.3, 22.9), Vector2(-16, 25.9), Vector2(-8, 25.1),
-	Vector2(0, 26.8), Vector2(7.5, 28), Vector2(16.5, 26), Vector2(24, 25.4),
-	Vector2(35, 28.7), Vector2(51, 26.1), Vector2(72, 32), Vector2(145, 42)]
+const RIVER := Layout.RIVER
 const WATER := "#426e76"
 const CURB := ["#aba298", "#a59d93", "#b6ab98"]
 const THRESHOLD_STONE := "#b9ad97"
+## Hauteur du dessus des chaussées ; chaque chaussée ouverte s’empile d’un cran au-dessus de la précédente.
+const DECK_HEIGHT := 0.042
+const DECK_STEP := 0.0012
 
 var m: Control
 var street := ShaderMaterial.new()
 var square := ShaderMaterial.new()
+## Poses de bordure du dernier réseau construit (polylignes au sol), pour les contrôles.
+var curb_runs: Array[PackedVector2Array] = []
 
 
 func _init(stage: Control) -> void:
 	m = stage
 	street.shader = PAVING
+	street.set_shader_parameter("along_street", true)
 	square.shader = PAVING
 	square.set_shader_parameter("parvis", true)
 
 
 static func river_distance(p: Vector2) -> float:
-	var nearest := INF
-	for k in range(1, RIVER.size()):
-		var a: Vector2 = RIVER[k - 1]
-		var b: Vector2 = RIVER[k]
-		# La boîte englobante évite les projections inutiles.
-		if p.x < minf(a.x, b.x) - 5 or p.x > maxf(a.x, b.x) + 5 or p.y < minf(a.y, b.y) - 5 or p.y > maxf(a.y, b.y) + 5:
-			continue
-		var point := Geometry2D.get_closest_point_to_segment(p, a, b)
-		nearest = minf(nearest, p.distance_to(point))
-	return nearest
+	return Layout.river_distance(p)
 
 
 static func _elevation(x: float, z: float, distance: float) -> float:
@@ -176,7 +170,8 @@ func woods(root: Node3D, leaves: Array[Material], trunk: Material, stone: Materi
 			if area.has_point(p):
 				reserve = true
 				break
-		if reserve:
+		# Aucun arbre sur une rue, même future, ni sur le front de ses maisons.
+		if reserve or not Layout.streets_near(p, 2.6).is_empty():
 			continue
 		var clump := sin(x * 0.23 + z * 0.35) + cos(z * 0.31 - x * 0.17)
 		if clump < -0.25 or (absf(x) < 23.5 and z > -32 and z < 36 and clump < 0.88):
@@ -195,7 +190,7 @@ func woods(root: Node3D, leaves: Array[Material], trunk: Material, stone: Materi
 		for i in ceili(a.distance_to(b) * 1.5):
 			var p := a.lerp(b, rng.randf()) + lateral * rng.randf_range(-2.2, 2.2)
 			var size := rng.randf_range(0.65, 1.4)
-			if absf(p.x) < 1.5 and absf(p.y - Layout.BRIDGE.z) < 3:
+			if (absf(p.x) < 1.5 and absf(p.y - Layout.BRIDGE.z) < 3) or not Layout.streets_near(p, 0.3).is_empty():
 				continue
 			var y := height_at(p.x, p.y)
 			if y > -0.48:
@@ -224,119 +219,366 @@ func woods(root: Node3D, leaves: Array[Material], trunk: Material, stone: Materi
 			group.add_child(instance)
 
 
-## Chaussée continue : la grille des arêtes de tous les rectangles ouverts est fusionnée en dalles.
-func road_network(paving: Node3D, masonry: Node3D, names: Array, level: int, doors: Array[Vector3]) -> void:
-	var paths: Array = []
+## Chaussées lissées : chaque rue ouverte devient un ruban cuit qui suit son axe, pavé dans le sens de
+## la rue (abscisse curviligne continue d’une rue à celle qui la prolonge) ; chaque place devient une
+## dalle à son contour. Les bordures suivent les bords sans cassure, s’ouvrent aux carrefours, aux
+## seuils et se referment au bout des impasses.
+func road_network(paving: Node3D, masonry: Node3D, names: Array, _level: int, doors: Array[Vector3]) -> void:
+	curb_runs.clear()
+	var thresholds: Array[Vector2] = []
+	for door in doors:
+		thresholds.append(Vector2(door.x, door.z))
+	var layers := _layers(names)
 	for name: String in names:
-		paths.append([Layout.STREETS[name][0], Layout.STREETS[name][2]])
-	var xs: Array[int] = []
-	var zs: Array[int] = []
-	for row: Array in paths:
-		var r: Rect2 = row[0]
-		for v in [roundi(r.position.x * 100), roundi(r.end.x * 100)]:
-			if not xs.has(v):
-				xs.append(v)
-		for v in [roundi(r.position.y * 100), roundi(r.end.y * 100)]:
-			if not zs.has(v):
-				zs.append(v)
-	xs.sort()
-	zs.sort()
-	var cells := {}
-	for j in zs.size() - 1:
-		for i in xs.size() - 1:
-			var mid := Vector2(xs[i] + xs[i + 1], zs[j] + zs[j + 1]) * 0.005
-			var kind := 0
-			for row: Array in paths:
-				if (row[0] as Rect2).has_point(mid):
-					kind = maxi(kind, row[1])
-			if kind:
-				cells[Vector2i(i, j)] = kind
-	var used := {}
-	for cell: Vector2i in cells:
-		if used.has(cell):
-			continue
-		var end_x := cell.x + 1
-		while cells.get(Vector2i(end_x, cell.y), 0) == cells[cell] and not used.has(Vector2i(end_x, cell.y)):
-			end_x += 1
-		var end_z := cell.y
-		var extend := true
-		while extend:
-			for i in range(cell.x, end_x):
-				if cells.get(Vector2i(i, end_z), 0) != cells[cell] or used.has(Vector2i(i, end_z)):
-					extend = false
-					break
-			if extend:
-				for i in range(cell.x, end_x):
-					used[Vector2i(i, end_z)] = true
-				end_z += 1
-		_deck(paving, xs[cell.x] * 0.01, zs[cell.y] * 0.01, (xs[end_x] - xs[cell.x]) * 0.01,
-			(zs[end_z] - zs[cell.y]) * 0.01, cells[cell])
-	# Bordures : seules les arêtes entre chaussée et terrain, interrompues aux seuils.
-	for horizontal: bool in [true, false]:
-		var across: Array[int] = xs if horizontal else zs
-		var along: Array[int] = zs if horizontal else xs
-		for j in along.size():
-			var run := -1
-			for i in across.size():
-				var p := Vector2i(i, j) if horizontal else Vector2i(j, i)
-				var previous := p - (Vector2i.DOWN if horizontal else Vector2i.RIGHT)
-				var exposed := cells.has(p) != cells.has(previous)
-				if exposed and run < 0:
-					run = i
-				if not exposed and run >= 0:
-					_curb(masonry, along[j] * 0.01, across[run] * 0.01, across[i] * 0.01, horizontal, doors)
-					run = -1
+		if Layout.is_square(name):
+			_square_deck(paving, name, layers[name])
+		else:
+			_ribbon(paving, name, layers[name])
+	for name: String in names:
+		_curbs(masonry, name, names, thresholds)
 	parvis(masonry)
-	_lamps(masonry, level)
+	_lamps(masonry, names)
+	_furniture(masonry, names)
 	if names.has("pont"):
 		bridge(masonry)
 
 
-func _deck(root: Node3D, x: float, z: float, w: float, d: float, kind: int) -> void:
-	var nx := ceili(w / 7.8)
-	var nz := ceili(d / 7.8)
-	for i in nx:
-		for j in nz:
-			var size := Vector3(w / nx, 0.13, d / nz)
-			var pos := Vector3(x + (i + 0.5) * size.x, -0.012, z + (j + 0.5) * size.z)
-			var part: MeshInstance3D = m._box(root, pos, size, "#958981")
-			part.material_override = square if kind == 2 else street
+## Hauteur de chaque chaussée : les places, puis les rues larges et longues passent au-dessus des
+## rues qui viennent s’y raccorder (aucun scintillement là où deux rubans se recouvrent).
+static func _layers(names: Array) -> Dictionary:
+	var order := names.duplicate()
+	order.sort_custom(func(a: String, b: String) -> bool:
+		return _layer_key(a) < _layer_key(b))
+	var layers := {}
+	for i in order.size():
+		layers[order[i]] = DECK_HEIGHT + DECK_STEP * i
+	return layers
 
 
-## Positions des interruptions de bordure sur une arête : seuils des portes ouvertes.
-static func curb_gaps(fixed: float, horizontal: bool, doors: Array[Vector3]) -> Array[float]:
-	var gaps: Array[float] = []
-	for door in doors:
-		var across := door.z if horizontal else door.x
-		if absf(across - fixed) < 0.32:
-			gaps.append(door.x if horizontal else door.z)
-	gaps.sort()
-	return gaps
+static func _layer_key(name: String) -> float:
+	if Layout.is_square(name):
+		return 1000.0 + Layout.path_length(name)
+	return Layout.street_width(name) * 100.0 + Layout.path_length(name)
 
 
-func _curb(root: Node3D, fixed: float, a: float, b: float, horizontal: bool, doors: Array[Vector3]) -> void:
-	if b - a < 0.08:
+## Ruban d’une rue, par tronçons d’environ 6 unités (la cuisson les range par secteur), avec ses joues.
+func _ribbon(root: Node3D, name: String, height: float) -> void:
+	var line := Layout.centerline(name)
+	var side := Layout.normals(name)
+	var arcs := Layout.arcs(name)
+	var half := Layout.street_width(name) * 0.5
+	var offset := Layout.arc_offset(name)
+	var start := 0
+	while start < line.size() - 1:
+		var finish := mini(start + 12, line.size() - 1)
+		var tool := SurfaceTool.new()
+		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in range(start, finish):
+			var a := i
+			var b := i + 1
+			var la := line[a] + side[a] * half
+			var ra := line[a] - side[a] * half
+			var lb := line[b] + side[b] * half
+			var rb := line[b] - side[b] * half
+			var ua := offset + arcs[a]
+			var ub := offset + arcs[b]
+			_quad(tool, [Vector3(la.x, height, la.y), Vector3(lb.x, height, lb.y), Vector3(rb.x, height, rb.y),
+				Vector3(ra.x, height, ra.y)], Vector3.UP, [Vector2(ua, half), Vector2(ub, half), Vector2(ub, -half),
+				Vector2(ua, -half)])
+			# Joues : le ruban ne laisse jamais voir le sol sous son bord, même au droit d’un seuil.
+			for edge: Array in [[la, lb, side[a]], [rb, ra, -side[a]]]:
+				var p: Vector2 = edge[0]
+				var q: Vector2 = edge[1]
+				var out: Vector2 = edge[2]
+				_quad(tool, [Vector3(p.x, height, p.y), Vector3(p.x, -0.08, p.y), Vector3(q.x, -0.08, q.y),
+					Vector3(q.x, height, q.y)], Vector3(out.x, 0, out.y), [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+		var piece := MeshInstance3D.new()
+		piece.mesh = tool.commit()
+		piece.material_override = street
+		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(piece)
+		start = finish
+
+
+## Dalle d’une place à son contour adouci, posée en diagonale (shader du parvis).
+func _square_deck(root: Node3D, name: String, height: float) -> void:
+	var ring := Layout.centerline(name)
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var triangles := Geometry2D.triangulate_polygon(ring)
+	for i in range(0, triangles.size(), 3):
+		var a := ring[triangles[i]]
+		var b := ring[triangles[i + 1]]
+		var c := ring[triangles[i + 2]]
+		# Face avant dans le sens horaire vu du ciel.
+		var rising := Vector3(b.x - a.x, 0, b.y - a.y).cross(Vector3(c.x - a.x, 0, c.y - a.y)).y > 0.0
+		var order: Array = [0, 2, 1] if rising else [0, 1, 2]
+		for k: int in order:
+			var p := ring[triangles[i + k]]
+			tool.set_normal(Vector3.UP)
+			tool.set_uv(p)
+			tool.add_vertex(Vector3(p.x, height, p.y))
+	var outward := _outward_sign(name)
+	var side := Layout.normals(name)
+	for i in ring.size():
+		var p := ring[i]
+		var q := ring[(i + 1) % ring.size()]
+		var out := side[i] * outward
+		var wall := [Vector3(p.x, height, p.y), Vector3(p.x, -0.08, p.y), Vector3(q.x, -0.08, q.y), Vector3(q.x, height, q.y)]
+		if out.dot(Vector2(-(q - p).y, (q - p).x)) < 0.0:
+			wall.reverse()
+		_quad(tool, wall, Vector3(out.x, 0, out.y), [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+	var piece := MeshInstance3D.new()
+	piece.mesh = tool.commit()
+	piece.material_override = square
+	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(piece)
+
+
+## Quadrilatère plan ; l’ordre des sommets est corrigé pour que la face regarde normal.
+static func _quad(tool: SurfaceTool, corners: Array, normal: Vector3, uvs: Array) -> void:
+	var a: Vector3 = corners[0]
+	var b: Vector3 = corners[1]
+	var c: Vector3 = corners[2]
+	var order := [0, 1, 2, 0, 2, 3]
+	# Godot dessine la face avant dans le sens horaire vu de face.
+	if (b - a).cross(c - a).dot(normal) > 0.0:
+		order = [0, 2, 1, 0, 3, 2]
+	for k: int in order:
+		tool.set_normal(normal)
+		tool.set_uv(uvs[k])
+		tool.add_vertex(corners[k])
+
+
+## Signe qui tourne la normale de Layout.normals vers l’extérieur d’une place.
+static func _outward_sign(name: String) -> float:
+	var ring := Layout.centerline(name)
+	var normal: Vector2 = Layout.normals(name)[0]
+	return -1.0 if Geometry2D.is_point_in_polygon(ring[0] + normal * 0.1, ring) else 1.0
+
+
+## Bords d’une chaussée : polylignes orientées et signe de leur normale extérieure, perp(t) = (t.y, −t.x).
+## Une rue a deux bords et deux bouts, une place son contour.
+static func _edges(name: String) -> Array:
+	var line := Layout.centerline(name)
+	var edges := []
+	if Layout.is_square(name):
+		var ring := PackedVector2Array(line)
+		ring.append(line[0])
+		edges.append([ring, _outward_sign(name)])
+		return edges
+	var side := Layout.normals(name)
+	var half := Layout.street_width(name) * 0.5
+	for sign: float in [1.0, -1.0]:
+		var edge := PackedVector2Array()
+		for i in line.size():
+			edge.append(line[i] + side[i] * half * sign)
+		edges.append([edge, sign])
+	var last := line.size() - 1
+	edges.append([PackedVector2Array([line[0] - side[0] * half, line[0] + side[0] * half]), 1.0])
+	edges.append([PackedVector2Array([line[last] + side[last] * half, line[last] - side[last] * half]), 1.0])
+	return edges
+
+
+static func _perp(along: Vector2) -> Vector2:
+	return Vector2(along.y, -along.x)
+
+
+## Bordures d’une chaussée : ses bords, découpés par les chaussées ouvertes qui la croisent ou la
+## prolongent et par les seuils des portes ; chaque morceau restant devient une pose continue.
+func _curbs(root: Node3D, name: String, names: Array, thresholds: Array[Vector2]) -> void:
+	var box := Layout.street_bounds(name).grow(0.3)
+	var cutters: Array[PackedVector2Array] = []
+	for other: String in names:
+		if other != name and Layout.street_bounds(other).intersects(box):
+			cutters.append(Layout.surface(other))
+	for door in thresholds:
+		if box.grow(Layout.CURB_GAP).has_point(door):
+			var disc := PackedVector2Array()
+			for i in 12:
+				disc.append(door + Vector2.from_angle(TAU * i / 12.0) * Layout.CURB_GAP)
+			cutters.append(disc)
+	for edge: Array in _edges(name):
+		var source: PackedVector2Array = edge[0]
+		var parts: Array = [source]
+		for cutter in cutters:
+			var kept: Array = []
+			for part: PackedVector2Array in parts:
+				kept.append_array(Geometry2D.clip_polyline_with_polygon(part, cutter))
+			parts = kept
+		for part: PackedVector2Array in parts:
+			if part.size() < 2:
+				continue
+			# Le découpage peut rendre un morceau à l’envers : on le remet dans le sens du bord.
+			var probe := Layout.closest_on_line(part[0], source)
+			var index := 1
+			var nearest := INF
+			for i in range(1, source.size()):
+				var d := probe.distance_squared_to(Geometry2D.get_closest_point_to_segment(probe, source[i - 1], source[i]))
+				if d < nearest:
+					nearest = d
+					index = i
+			if (part[1] - part[0]).dot(source[index] - source[index - 1]) < 0.0:
+				part.reverse()
+			_curb_run(root, _resample(part, 0.36), float(edge[1]))
+
+
+## Redécoupe une polyligne au pas donné (au plus).
+static func _resample(points: PackedVector2Array, step: float) -> PackedVector2Array:
+	var dense := PackedVector2Array([points[0]])
+	for i in range(1, points.size()):
+		var count := maxi(1, ceili(points[i - 1].distance_to(points[i]) / step))
+		for k in range(1, count + 1):
+			dense.append(points[i - 1].lerp(points[i], float(k) / count))
+	return dense
+
+
+## Pose continue de pierres de bordure (prismes de 0,13 × 0,087) le long d’une polyligne, en tronçons
+## de quelques unités ; trois teintes de pierre alternent sans joint visible dans les courbes.
+func _curb_run(root: Node3D, run: PackedVector2Array, sign: float) -> void:
+	var length := 0.0
+	for i in range(1, run.size()):
+		length += run[i - 1].distance_to(run[i])
+	if length < 0.06:
 		return
-	var cursor := a
-	for center in curb_gaps(fixed, horizontal, doors):
-		if center + Layout.CURB_GAP <= cursor or center - Layout.CURB_GAP >= b:
+	curb_runs.append(run)
+	var outs := PackedVector2Array()
+	for i in run.size():
+		var along := (run[mini(i + 1, run.size() - 1)] - run[maxi(i - 1, 0)]).normalized()
+		outs.append(_perp(along) * sign)
+	var buffers: Array = []
+	for k in CURB.size():
+		buffers.append([PackedVector3Array(), PackedVector3Array()])
+	var stone := 0
+	var span := 0.0
+	var i := 0
+	while i < run.size() - 1:
+		var j := mini(i + 2, run.size() - 1)
+		_stone(buffers[stone % CURB.size()], run, outs, i, j)
+		span += run[i].distance_to(run[j])
+		stone += 1
+		i = j
+		if span > 6.0 or i >= run.size() - 1:
+			for k in CURB.size():
+				var vertices: PackedVector3Array = buffers[k][0]
+				if vertices.is_empty():
+					continue
+				var arrays := []
+				arrays.resize(Mesh.ARRAY_MAX)
+				arrays[Mesh.ARRAY_VERTEX] = vertices
+				arrays[Mesh.ARRAY_NORMAL] = buffers[k][1]
+				var mesh := ArrayMesh.new()
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+				var piece := MeshInstance3D.new()
+				piece.mesh = mesh
+				piece.material_override = m._material(CURB[k], false)
+				piece.set_meta("curb", true)
+				root.add_child(piece)
+				buffers[k] = [PackedVector3Array(), PackedVector3Array()]
+			span = 0.0
+
+
+## Une pierre : dessus et deux joues le long des points from..to, têtes aux deux bouts.
+static func _stone(buffer: Array, run: PackedVector2Array, outs: PackedVector2Array, from: int, to: int) -> void:
+	var top := 0.10
+	var bottom := -0.035
+	var half := 0.065
+	var vertices: PackedVector3Array = buffer[0]
+	var normals: PackedVector3Array = buffer[1]
+	buffer[0] = null
+	buffer[1] = null
+	for k in range(from, to):
+		var ia := run[k] - outs[k] * half
+		var xa := run[k] + outs[k] * half
+		var ib := run[k + 1] - outs[k + 1] * half
+		var xb := run[k + 1] + outs[k + 1] * half
+		var o := (outs[k] + outs[k + 1]).normalized()
+		_face(vertices, normals, Vector3(ia.x, top, ia.y), Vector3(xa.x, top, xa.y), Vector3(xb.x, top, xb.y),
+			Vector3(ib.x, top, ib.y), Vector3.UP)
+		_face(vertices, normals, Vector3(xa.x, top, xa.y), Vector3(xa.x, bottom, xa.y), Vector3(xb.x, bottom, xb.y),
+			Vector3(xb.x, top, xb.y), Vector3(o.x, 0, o.y))
+		_face(vertices, normals, Vector3(ia.x, top, ia.y), Vector3(ia.x, bottom, ia.y), Vector3(ib.x, bottom, ib.y),
+			Vector3(ib.x, top, ib.y), Vector3(-o.x, 0, -o.y))
+	for end: Array in [[from, -1.0], [to, 1.0]]:
+		var k: int = end[0]
+		var along := (run[mini(k + 1, run.size() - 1)] - run[maxi(k - 1, 0)]).normalized() * float(end[1])
+		var ip := run[k] - outs[k] * half
+		var xp := run[k] + outs[k] * half
+		_face(vertices, normals, Vector3(ip.x, top, ip.y), Vector3(xp.x, top, xp.y), Vector3(xp.x, bottom, xp.y),
+			Vector3(ip.x, bottom, ip.y), Vector3(along.x, 0, along.y))
+	buffer[0] = vertices
+	buffer[1] = normals
+
+
+## Quadrilatère plan ajouté aux tableaux, tourné pour faire face à normal (sens horaire de face).
+static func _face(vertices: PackedVector3Array, normals: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3,
+		d: Vector3, normal: Vector3) -> void:
+	if (b - a).cross(c - a).dot(normal) > 0.0:
+		vertices.append_array(PackedVector3Array([a, c, b, a, d, c]))
+	else:
+		vertices.append_array(PackedVector3Array([a, b, c, a, c, d]))
+	for n in 6:
+		normals.append(normal)
+
+
+## Réverbères des rues ouvertes (positions tirées du plan, au bord de la bordure).
+func _lamps(root: Node3D, names: Array) -> void:
+	for spot: Array in Layout.lamp_spots():
+		if names.has(spot[1]):
+			lamp(root, spot[0].x, spot[0].y)
+
+
+## Mobilier des petites places ouvertes : puits, arbre, banc et lanterne.
+func _furniture(root: Node3D, names: Array) -> void:
+	for name: String in names:
+		if not Layout.is_square(name):
 			continue
-		_curb_stones(root, fixed, cursor, center - Layout.CURB_GAP, horizontal)
-		cursor = maxf(cursor, center + Layout.CURB_GAP)
-	_curb_stones(root, fixed, cursor, b, horizontal)
+		var place: Dictionary = Layout.STREETS[name]
+		if place.has("well"):
+			well(root, place["well"])
+		if place.has("tree"):
+			square_tree(root, place["tree"])
+		if place.has("bench"):
+			bench(root, place["bench"][0], place["bench"][1])
+		if place.has("lantern"):
+			lamp(root, place["lantern"].x, place["lantern"].y)
 
 
-func _curb_stones(root: Node3D, fixed: float, a: float, b: float, horizontal: bool) -> void:
-	if b - a < 0.08:
-		return
-	var count := ceili((b - a) / 1.44)
-	for i in count:
-		var length := (b - a) / count
-		var u := a + (i + 0.5) * length
-		var p := Vector3(u, 0.057, fixed) if horizontal else Vector3(fixed, 0.057, u)
-		var size := Vector3(length - 0.017, 0.087, 0.13) if horizontal else Vector3(0.13, 0.087, length - 0.017)
-		var stone: MeshInstance3D = m._box(root, p, size, CURB[i % 3])
-		stone.set_meta("curb", true)
+## Puits de place : margelle de pierre, eau sombre, deux montants, treuil et petit toit.
+func well(root: Node3D, at: Vector2) -> void:
+	var p := Vector3(at.x, 0.09, at.y)
+	m._cylinder(root, p + Vector3.UP * 0.17, 0.31, 0.34, 0.34, "#a1958b", 10)
+	m._cylinder(root, p + Vector3.UP * 0.345, 0.33, 0.33, 0.04, "#b9ad97", 10)
+	m._cylinder(root, p + Vector3.UP * 0.33, 0.24, 0.24, 0.02, WATER, 10)
+	for side: float in [-1, 1]:
+		m._box(root, p + Vector3(side * 0.27, 0.62, 0), Vector3(0.06, 0.62, 0.06), "#6b4f3d")
+	m._cylinder(root, p + Vector3(0, 0.78, 0), 0.05, 0.05, 0.52, "#a28461", 7).rotation.z = PI * 0.5
+	m._box(root, p + Vector3(0, 0.62, 0), Vector3(0.12, 0.13, 0.12), "#8a6a4e")
+	for side: float in [-1, 1]:
+		var roof: MeshInstance3D = m._box(root, p + Vector3(0, 1.0, side * 0.13), Vector3(0.72, 0.045, 0.32), "#984630")
+		roof.rotation.x = side * 0.62
+
+
+## Tilleul de place : tronc et trois houppiers dans les feuillages de la scène.
+func square_tree(root: Node3D, at: Vector2) -> void:
+	var p := Vector3(at.x, 0.09, at.y)
+	m._cylinder(root, p + Vector3.UP * 0.12, 0.22, 0.25, 0.08, "#a1958b", 8)
+	m._cylinder(root, p + Vector3.UP * 0.55, 0.06, 0.1, 1.1, "#665651", 7)
+	m._solid(root, p + Vector3(-0.08, 1.25, 0), Vector3(0.95, 0.85, 0.9), "#426957", 7)
+	m._solid(root, p + Vector3(0.16, 1.5, -0.05), Vector3(0.75, 0.7, 0.72), "#5c7a62", 7)
+	m._solid(root, p + Vector3(-0.14, 1.48, 0.12), Vector3(0.62, 0.55, 0.6), "#4d6c61", 7)
+
+
+## Banc de bois sur pieds de pierre, tourné de yaw degrés.
+func bench(root: Node3D, at: Vector2, yaw: float) -> void:
+	var seat := Node3D.new()
+	seat.position = Vector3(at.x, 0.09, at.y)
+	seat.rotation.y = deg_to_rad(yaw)
+	root.add_child(seat)
+	for side: float in [-1, 1]:
+		m._box(seat, Vector3(side * 0.3, 0.1, 0), Vector3(0.08, 0.2, 0.22), "#a1958b")
+	m._box(seat, Vector3(0, 0.22, 0), Vector3(0.8, 0.05, 0.26), "#a28461")
+	m._box(seat, Vector3(0, 0.38, -0.12), Vector3(0.8, 0.16, 0.04), "#8a6a4e")
 
 
 ## Seuil en pierre entre la porte et le bord de la chaussée, tourné comme la façade.
@@ -368,20 +610,6 @@ func parvis(root: Node3D) -> void:
 		m._box(root, Vector3(x + side * 0.24, 0.92, -1.68), Vector3(0.10, 0.10, 0.018), "#e9c07d").rotation.z = 0.785
 	for x: float in [-2.81, 2.81]:
 		lamp(root, x, 1.79)
-
-
-func _lamps(root: Node3D, level: int) -> void:
-	for p: Vector2 in [Vector2(-3.49, 4.53), Vector2(3.49, 6.05)]:
-		lamp(root, p.x, p.y)
-	var by_rank := {
-		2: [Vector2(-10.9, 6.12), Vector2(6.6, 4.45), Vector2(10.21, 2.15), Vector2(17.55, 7.94)],
-		3: [Vector2(-16.93, 6.21), Vector2(-15.1, 13.9), Vector2(-21.61, 19.11), Vector2(-0.99, 13.89), Vector2(12.99, 12.1)],
-		4: [Vector2(-6.91, -8.85), Vector2(14.56, -15.08), Vector2(3.8, -8.81)],
-	}
-	for rank: int in by_rank:
-		if rank <= level:
-			for p: Vector2 in by_rank[rank]:
-				lamp(root, p.x, p.y)
 
 
 ## Pont de la grande rue : tablier horizontal, parapets, piles et culées sur chaque berge.

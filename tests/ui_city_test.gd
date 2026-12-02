@@ -11,7 +11,6 @@ const Format = preload("res://scripts/ui_format.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Report = preload("res://scripts/absence_report.gd")
 const Layout = preload("res://scripts/city_layout.gd")
-const Streets = preload("res://scripts/city_streets.gd")
 
 
 ## La caméra a quitté le cadre d’accueil pour se poser sur le site demandé.
@@ -124,13 +123,10 @@ func _verify_city_levels(folder: String, screenshot_dir: String) -> void:
 		var reached: Array[String] = Layout.reachable_streets(stage.open_streets)
 		_expect(stage.open_streets == Layout.open_streets(level, doors) and reached.size() == stage.open_streets.size(),
 			"Niveau %s · toutes les rues ouvertes partent du parvis" % level)
-		var thresholds: Array[Vector3] = []
-		for id in doors:
-			thresholds.append(Layout.threshold(id))
 		for id in doors:
 			_expect(int(Layout.SITES[id]["rank"]) <= level, "Niveau %s · %s n’ouvre qu’à son rang" % [level, id])
 			_expect(Layout.threshold_served(id, reached), "Niveau %s · depuis le perron, la porte de %s est desservie" % [level, id])
-			_expect(_door_in_curb_gap(id, thresholds), "Niveau %s · le seuil de %s interrompt la bordure" % [level, id])
+			_expect(_door_in_curb_gap(stage, id), "Niveau %s · le seuil de %s interrompt la bordure" % [level, id])
 		_expect(stage.open_streets.has("pont") == (level == 5), "Niveau %s · le pont ouvre avec les Hauts" % level)
 		_expect(stage.find_child("Reseau", true, false) != null and stage.find_child("Quartiers", true, false) != null,
 			"Niveau %s · chaussées et quartiers sont posés" % level)
@@ -179,24 +175,21 @@ func _verify_city_levels(folder: String, screenshot_dir: String) -> void:
 	root.content_scale_size = previous_canvas
 
 
-## Le seuil du site tombe dans une interruption de la bordure du tronçon qui le dessert.
-func _door_in_curb_gap(id: String, thresholds: Array[Vector3]) -> bool:
+## Le seuil du site touche le bord du tronçon qui le dessert, dans une interruption de la bordure :
+## aucune pierre des bordures posées ne passe à moins de 0,3 du seuil.
+func _door_in_curb_gap(stage: Control, id: String) -> bool:
 	var door := Layout.threshold(id)
-	var lane: Rect2 = Layout.STREETS[Layout.access_street(id)][0]
-	var side := Layout.facing(id)
-	var horizontal := absf(side.y) > 0.5
-	var edge: float
-	if horizontal:
-		edge = lane.position.y if absf(door.z - lane.position.y) < absf(door.z - lane.end.y) else lane.end.y
-	else:
-		edge = lane.position.x if absf(door.x - lane.position.x) < absf(door.x - lane.end.x) else lane.end.x
-	if id == "academie":
-		edge = lane.position.y
-	var along := door.x if horizontal else door.z
-	for gap in Streets.curb_gaps(edge, horizontal, thresholds):
-		if absf(gap - along) < 0.01:
-			return true
-	return false
+	var point := Vector2(door.x, door.z)
+	if Layout.distance_to_street(point, Layout.access_street(id)) > Layout.THRESHOLD_TOLERANCE:
+		return false
+	var runs: Array = stage._streets.curb_runs
+	if runs.is_empty():
+		return false
+	for run: PackedVector2Array in runs:
+		for i in range(1, run.size()):
+			if point.distance_to(Geometry2D.get_closest_point_to_segment(point, run[i - 1], run[i])) < 0.3:
+				return false
+	return true
 
 
 func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
@@ -777,7 +770,7 @@ func _verify_finished_city(folder: String, screenshot_dir: String) -> void:
 		"La ville découverte repose sur un fond de vallée terrestre")
 	var academy: Node3D = game.city.stage._settlement["academie"]
 	var workshop: Node3D = game.city.stage._settlement["atelier"]
-	var parvis: Rect2 = Layout.STREETS["parvis"][0]
+	var parvis: Rect2 = Layout.street_bounds("parvis")
 	_expect(parvis.size.x > 5.8 and parvis.size.y > 3.9 and parvis.position.y >= Layout.footprint("academie").end.y
 		and parvis.end.y < Layout.footprint("atelier").position.y and academy.position.distance_to(workshop.position) > 7.0,
 		"La place respire entre l’académie et le quartier artisanal")

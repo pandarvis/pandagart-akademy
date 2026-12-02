@@ -159,6 +159,7 @@ func _check_expansion(world) -> void:
 
 ## Plan v2 : chaque porte ouverte est reliée au perron par la chaussée ou le parvis, à chaque niveau,
 ## y compris la desserte ponctuelle d’un lot occupé au-delà du niveau courant.
+## Lot 1 bis : rues courbes, carrefours en biais, places irrégulières ; aucune chaussée sur la rivière.
 func _check_city_plan() -> void:
 	var expected_keys: Array = World.BUILDINGS.keys() + World.LOTS.keys()
 	expected_keys.sort()
@@ -171,19 +172,32 @@ func _check_city_plan() -> void:
 			"Le site %s a un centre, un axe de façade, une emprise et une route" % id)
 		var expected_rank: int = World.LOT_REQUIREMENTS.get(id, 1)
 		_expect(int(site["rank"]) == expected_rank, "Le site %s s’ouvre au niveau de son terrain" % id)
-		var area := Layout.footprint(id)
+		var area := Layout.site_outline(id)
 		var door := Layout.threshold(id)
 		var segment := Layout.access_segment(id)
 		_expect(segment.size() == 2 and segment[0].is_equal_approx(door) and segment[0].distance_to(segment[1]) < 2.5,
 			"Le site %s a un segment de desserte court depuis son seuil" % id)
 		if id != "academie":
-			_expect(not area.has_point(Vector2(door.x, door.z)), "Le seuil de %s est devant la façade" % id)
-		for name: String in Layout.STREETS:
-			var lane: Rect2 = Layout.STREETS[name][0]
-			_expect(not area.grow(-0.08).intersects(lane), "L’emprise de %s ne mord pas sur %s" % [id, name])
+			_expect(not Geometry2D.is_point_in_polygon(Vector2(door.x, door.z), area), "Le seuil de %s est devant la façade" % id)
+			_expect(absf(Layout.distance_to_street(Vector2(door.x, door.z), Layout.access_street(id))) <= Layout.THRESHOLD_TOLERANCE,
+				"Le seuil de %s touche le bord de sa rue" % id)
+		_expect(not Layout.polygon_hits_streets(Layout.site_outline(id, -0.08), Layout.STREETS.keys()),
+			"L’emprise de %s ne mord sur aucune chaussée" % id)
+		_expect(Layout.polygon_river_distance(area) >= Layout.RIVER_CLEARANCE, "L’emprise de %s reste hors de la rivière" % id)
+		# Chaque parcelle reste dans son quartier : une clairière de son rang la découvre.
+		var center := Vector2(site["position"].x, site["position"].z)
+		var in_quarter := false
+		for zone: Array in Layout.UNLOCK_ZONES:
+			in_quarter = in_quarter or (int(zone[0]) == int(site["rank"]) and (zone[1] as Rect2).has_point(center))
+		_expect(in_quarter or id == "academie", "La parcelle %s reste dans son quartier" % id)
 		for other: String in Layout.SITES:
 			if other < id:
-				_expect(not area.intersects(Layout.footprint(other)), "Les emprises %s et %s sont distinctes" % [id, other])
+				_expect(not Quarters.overlaps(area, Layout.site_outline(other)), "Les emprises %s et %s sont distinctes" % [id, other])
+	for name: String in Layout.STREETS:
+		if name != "pont":
+			_expect(Layout.polygon_river_distance(Layout.surface(name)) >= Layout.RIVER_CLEARANCE,
+				"La rue %s longe la rivière sans y entrer" % name)
+		_expect(Layout.FLAT_LAND.encloses(Layout.street_bounds(name)), "La rue %s reste sur le replat du bourg" % name)
 	var lots_per_level := [5, 8, 11, 13, 15]
 	for level in range(1, 6):
 		var open: Array[String] = []
@@ -197,7 +211,7 @@ func _check_city_plan() -> void:
 		for id in open:
 			_expect(Layout.threshold_served(id, reached), "Niveau %s · la porte de %s rejoint le perron par la chaussée" % [level, id])
 		for name in names:
-			_expect(int(Layout.STREETS[name][1]) <= level, "Niveau %s · aucune rue future n’est ouverte (%s)" % [level, name])
+			_expect(Layout.street_rank(name) <= level, "Niveau %s · aucune rue future n’est ouverte (%s)" % [level, name])
 		# Une ancienne partie peut posséder un lot au-delà du niveau : sa desserte ponctuelle est tirée.
 		for id: String in Layout.SITES:
 			if int(Layout.SITES[id]["rank"]) <= level:
@@ -212,9 +226,77 @@ func _check_city_plan() -> void:
 				"Niveau %s · une desserte relie l’ancien lot %s au réseau" % [level, id])
 			var bounds := Layout.open_bounds(level, legacy)
 			_expect(bounds.encloses(Layout.footprint(id)), "Niveau %s · la caméra peut rejoindre l’ancien lot %s" % [level, id])
+	_check_organic_plan()
 	_check_decor()
 
 
+## Demande de Kévin : une ville organique, souple mais lisible. Rues courbes de largeurs variées,
+## carrefours en biais, impasses, petites places meublées ; l’axe Académie → grande rue → pont reste droit.
+func _check_organic_plan() -> void:
+	var curved := 0
+	var widths := {}
+	var dead_ends := 0
+	var places := 0
+	for name: String in Layout.STREETS:
+		if Layout.is_square(name):
+			var outline := Layout.centerline(name)
+			_expect(outline.size() > 8, "La place %s a un contour adouci" % name)
+			if name.begins_with("placette"):
+				places += 1
+				var place: Dictionary = Layout.STREETS[name]
+				_expect(place.has("well") or place.has("tree") or place.has("bench"), "La placette %s a son mobilier" % name)
+				for key: String in ["well", "tree", "lantern"]:
+					if place.has(key):
+						_expect(Geometry2D.is_point_in_polygon(place[key], outline), "Le mobilier %s de %s est sur la place" % [key, name])
+			continue
+		widths[snappedf(Layout.street_width(name), 0.01)] = true
+		var line := Layout.centerline(name)
+		var bend := 0.0
+		for point in line:
+			bend = maxf(bend, point.distance_to(Geometry2D.get_closest_point_to_segment(point, line[0], line[line.size() - 1])))
+		if bend > 0.3:
+			curved += 1
+		for end: Vector2 in [line[0], line[line.size() - 1]]:
+			var joined := false
+			for other: String in Layout.STREETS:
+				joined = joined or (other != name and Layout.distance_to_street(end, other) < -0.1)
+			if not joined:
+				dead_ends += 1
+	_expect(curved >= 20, "Les rues du bourg sont courbes (%d tracés)" % curved)
+	_expect(widths.size() >= 4, "Grande rue, rues, chemins et ruelles ont des largeurs différentes (%d)" % widths.size())
+	_expect(dead_ends >= 4, "Le bourg a ses impasses (%d bouts de rue)" % dead_ends)
+	_expect(places >= 2 and places <= 4, "Deux à quatre petites places aux carrefours (%d)" % places)
+	# Carrefours en biais : l’angle entre une rue et celle qu’elle rejoint s’écarte souvent de l’équerre.
+	var skewed := 0
+	for name: String in Layout.STREETS:
+		if Layout.is_square(name) or not Layout.STREETS[name].get("after", "").is_empty():
+			continue
+		var line := Layout.centerline(name)
+		var last := line.size() - 1
+		for end: Array in [[line[0], line[1] - line[0]], [line[last], line[last] - line[last - 1]]]:
+			var tip: Vector2 = end[0]
+			for other: String in Layout.STREETS:
+				if other == name or Layout.is_square(other) or Layout.distance_to_street(tip, other) > -0.1:
+					continue
+				var axis := Layout.centerline(other)
+				var best := INF
+				var along := Vector2.RIGHT
+				for i in range(1, axis.size()):
+					var d := tip.distance_to(Geometry2D.get_closest_point_to_segment(tip, axis[i - 1], axis[i]))
+					if d < best:
+						best = d
+						along = axis[i] - axis[i - 1]
+				if absf(rad_to_deg(absf((end[1] as Vector2).angle_to(along))) - 90.0) > 15.0:
+					skewed += 1
+	_expect(skewed >= 4, "Plusieurs carrefours sont en biais (%d)" % skewed)
+	# L’axe de l’Académie reste lisible : la grande rue et le pont tiennent dans un couloir étroit.
+	for name: String in ["grande_rue", "grande_rue_sud", "pont"]:
+		for point in Layout.centerline(name):
+			_expect(absf(point.x) < 0.9, "L’axe Académie → grande rue → pont reste clair (%s)" % name)
+
+
+## Décor des quartiers au rang V : logis et échoppes en nombre, repères à leur place ; aucune maison ni
+## arrière d’îlot ne chevauche une chaussée, une parcelle jouable, un repère, la rivière ou une voisine.
 func _check_decor() -> void:
 	var stage: Control = CityStage.new()
 	var quarters = Quarters.new(stage)
@@ -222,25 +304,46 @@ func _check_decor() -> void:
 	quarters.populate(root, 5, [])
 	var homes := 0
 	var shops := 0
-	var streets: Array[Rect2] = Layout.street_rects(Layout.STREETS.keys())
+	var streets: Array = Layout.STREETS.keys()
+	var reserved: Array[PackedVector2Array] = Quarters.reserved_areas()
+	var aligned := 0
+	var overlaps := 0
 	for house: Dictionary in quarters.houses:
 		if house["trade"]:
 			shops += 1
 		else:
 			homes += 1
 		# Emprise de la maison et de sa cour arrière (appentis, couches, étendoir), tournée comme la façade.
-		var size: Vector2 = house["size"]
-		var turn := Transform2D(-deg_to_rad(float(house["yaw"])), house["position"])
-		var area := Rect2(turn * Vector2(-size.x * 0.5, -size.y * 0.5 - 0.55), Vector2.ZERO)
-		for corner: Vector2 in [Vector2(size.x * 0.5, -size.y * 0.5 - 0.55), Vector2(-size.x * 0.5, size.y * 0.5),
-				Vector2(size.x * 0.5, size.y * 0.5)]:
-			area = area.expand(turn * corner)
-		area = area.grow(-0.05)
+		var plot: PackedVector2Array = Quarters.house_outlines(house)[0]
+		var clear := not Layout.polygon_hits_streets(plot, streets) and Layout.polygon_river_distance(plot) >= Layout.RIVER_CLEARANCE
 		for id: String in Layout.SITES:
-			_expect(not area.intersects(Layout.footprint(id)), "La maison de décor en %s laisse libre l’adresse %s" % [house["position"], id])
-		for lane in streets:
-			_expect(not area.intersects(lane), "La maison de décor en %s laisse la chaussée libre" % house["position"])
+			clear = clear and not Quarters.overlaps(plot, Layout.site_outline(id))
+		for area in reserved:
+			clear = clear and not Quarters.overlaps(plot, area)
+		_expect(clear, "La maison de décor en %s laisse libres chaussée, parcelles, repères et rivière" % house["position"])
+		# La maison regarde sa rue : façade tournée vers la chaussée, à quelques degrés près.
+		var facade := Vector2(sin(deg_to_rad(house["yaw"])), cos(deg_to_rad(house["yaw"])))
+		var front: Vector2 = house["position"] + facade * house["size"].y * 0.5
+		var axis := Layout.closest_on_line(front, Layout.centerline(house["street"]))
+		if Layout.is_square(house["street"]):
+			aligned += 1
+		elif facade.dot((axis - front).normalized()) > cos(deg_to_rad(12.0)) and Layout.distance_to_street(front, house["street"]) < 1.2:
+			aligned += 1
+	for yard: Dictionary in quarters.yards:
+		var area: PackedVector2Array = yard["outline"]
+		var clear := not Layout.polygon_hits_streets(area, streets) and Layout.polygon_river_distance(area) >= Layout.RIVER_CLEARANCE
+		for id: String in Layout.SITES:
+			clear = clear and not Quarters.overlaps(area, Layout.site_outline(id))
+		for house: Dictionary in quarters.houses:
+			clear = clear and not Quarters.overlaps(area, Quarters.house_outlines(house)[1])
+		_expect(clear, "L’arrière d’îlot (%s) en %s laisse libres chaussée, parcelles, maisons et rivière" % [yard["kind"], yard["position"]])
 	_expect(homes >= 80 and shops >= 15, "Les quartiers mûrs comptent des logis (%s) et des échoppes (%s) de décor" % [homes, shops])
+	_expect(aligned >= quarters.houses.size() * 0.95, "Les maisons suivent leur rue (%d sur %d)" % [aligned, quarters.houses.size()])
+	var kinds := {}
+	for yard: Dictionary in quarters.yards:
+		kinds[yard["kind"]] = true
+	_expect(quarters.yards.size() >= 30 and kinds.size() == 4,
+		"Vergers, potagers, appentis et haies comblent les arrières d’îlots (%d, %d sortes)" % [quarters.yards.size(), kinds.size()])
 	var marks: Dictionary = quarters.landmarks
 	var mill: Vector2 = marks.get("mill", [Vector2.ZERO])[0]
 	_expect(marks.get("fields", []).size() == 8 and mill.x < -10.0 and mill.y < -15.0, "Le moulin et huit champs bordent la rive nord-ouest")
@@ -461,14 +564,17 @@ func _check_house_variety() -> void:
 	again.populate(other, 5, [])
 	var same: bool = first.houses.size() == again.houses.size()
 	for i in mini(first.houses.size(), again.houses.size()):
-		same = same and first.houses[i]["look"] == again.houses[i]["look"]
-	_expect(same, "Le tirage des maisons est le même à chaque chargement")
+		same = same and first.houses[i]["look"] == again.houses[i]["look"] 			and first.houses[i]["position"] == again.houses[i]["position"] and first.houses[i]["yaw"] == again.houses[i]["yaw"]
+	same = same and first.yards.size() == again.yards.size()
+	for i in mini(first.yards.size(), again.yards.size()):
+		same = same and first.yards[i]["position"] == again.yards[i]["position"] and first.yards[i]["kind"] == again.yards[i]["kind"]
+	_expect(same, "Le tirage des maisons et des cours est le même à chaque chargement")
 	var partial = Quarters.new(kit)
 	var smaller := Node3D.new()
 	partial.populate(smaller, 3, [])
 	var stable := true
 	for i in partial.houses.size():
-		stable = stable and partial.houses[i]["look"] == first.houses[i]["look"]
+		stable = stable and partial.houses[i]["look"] == first.houses[i]["look"] 			and partial.houses[i]["position"] == first.houses[i]["position"]
 	_expect(stable, "Une maison garde son gabarit quand la cité s’agrandit")
 	var shapes := {}
 	var plasters := {}
@@ -505,19 +611,17 @@ func _check_house_variety() -> void:
 	for plaster: String in Palette.HOUSE_PLASTERS:
 		_expect(Palette.luminance(Color(plaster)) >= Palette.ROAD_VALUE + Palette.FACADE_CONTRAST,
 			"L’enduit %s se détache de la chaussée" % plaster)
+	# Emprises tournées comme les façades (la maison suit sa rue) : deux cours peuvent se toucher en
+	# angle de rue, deux maisons mitoyennes se touchent ; un logis n’entre jamais chez sa voisine.
+	var outlines: Array = []
+	for house: Dictionary in first.houses:
+		outlines.append(Quarters.house_outlines(house))
 	for i in houses:
-		var a: Dictionary = first.houses[i]
-		var half_a: Vector2 = a["size"] * 0.5
-		var plot_a := Quarters.envelope(a["position"], a["yaw"], half_a.x, half_a.y, half_a.y + Quarters.YARD).grow(-0.05)
-		var body_a := Quarters.envelope(a["position"], a["yaw"], half_a.x, half_a.y, half_a.y).grow(-0.05)
+		var a: Array = outlines[i]
 		for j in range(i + 1, houses):
-			var b: Dictionary = first.houses[j]
-			var half_b: Vector2 = b["size"] * 0.5
-			var plot_b := Quarters.envelope(b["position"], b["yaw"], half_b.x, half_b.y, half_b.y + Quarters.YARD).grow(-0.05)
-			var body_b := Quarters.envelope(b["position"], b["yaw"], half_b.x, half_b.y, half_b.y).grow(-0.05)
-			# Deux cours peuvent se toucher en angle de rue ; un logis n’entre jamais chez sa voisine.
-			_expect(not body_a.intersects(plot_b) and not body_b.intersects(plot_a),
-				"Les maisons en %s et %s restent chacune dans leur emprise" % [a["position"], b["position"]])
+			var b: Array = outlines[j]
+			_expect(not Quarters.overlaps(a[1], b[0]) and not Quarters.overlaps(b[1], a[0]),
+				"Les maisons en %s et %s restent chacune dans leur emprise" % [first.houses[i]["position"], first.houses[j]["position"]])
 	# Surfaces statiques cuites par secteur et par matériau.
 	kit.bake_sectors(root)
 	var sectors := 0
