@@ -6,6 +6,11 @@ const World = preload("res://scripts/world.gd")
 const Layout = preload("res://scripts/city_layout.gd")
 const CityStage = preload("res://scripts/city_stage.gd")
 const Quarters = preload("res://scripts/city_quarters.gd")
+const Kit = preload("res://scripts/city_kit.gd")
+const Trades = preload("res://scripts/city_trades.gd")
+const Signs = preload("res://scripts/city_signs.gd")
+const Palette = preload("res://scripts/city_palette.gd")
+const Architecture = preload("res://scripts/city_architecture.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Game = preload("res://main.tscn")
 const START := 1_800_000_000
@@ -34,6 +39,8 @@ func _initialize() -> void:
 	_check_expansion(world)
 	_check_city_plan()
 	_check_districts()
+	_check_trade_models()
+	_check_house_variety()
 	_check_construction()
 	_check_full_city()
 	_check_legacy_save()
@@ -360,3 +367,170 @@ func _expect(condition: bool, message: String) -> void:
 	if not condition:
 		failures += 1
 		printerr("ÉCHEC — ", message)
+
+
+## Lot 2 : chaque famille × niveau construit un modèle non vide, avec son enseigne de métier, cuit au kit
+## partagé (une surface par matériau), qui porte sa dominante et gagne de la géométrie à chaque rang.
+## Reprend le contrôle « --modeles-ville » de ville/verifier.gd sur les modèles du jeu.
+func _check_trade_models() -> void:
+	var kit := Kit.new()
+	var trades := Trades.new(kit)
+	var castle := Architecture.new(kit)
+	_expect(Trades.FAMILIES.size() == 13 and Palette.FAMILIES.size() == 13, "Le catalogue compte treize familles")
+	var emblems := {}
+	var variants := 0
+	for kind: String in Trades.FAMILIES:
+		var family: Dictionary = Palette.FAMILIES.get(kind, {})
+		_expect(not family.is_empty() and family["emblem"] == Signs.EMBLEMS.get(kind, ""),
+			"%s : la fiche de famille et l’enseigne annoncent le même signe" % kind)
+		emblems[family.get("emblem", "")] = true
+		var previous := 0
+		for rank in range(1, 6):
+			var root := Node3D.new()
+			if kind == "academie":
+				castle.academy(root)
+				trades.academy(root, rank)
+			else:
+				trades.plot(root, kind, rank, 0.0)
+			var sign := root.find_child("Enseigne", true, false) as Node3D
+			var model_top := _top(root, Transform3D.IDENTITY)
+			var sign_top := -INF if sign == null else _top(sign, _pose_in(root, sign))
+			_expect(sign != null and sign.get_meta(&"emblem", "") == family.get("emblem", "?"),
+				"%s %d : l’enseigne « %s » est posée" % [kind, rank, family.get("emblem", "?")])
+			# L’enseigne coiffe le modèle : elle tient le haut de la silhouette vue de loin (cheminée de la
+			# forge et flèches de l’Académie mises à part, elle en est le point le plus haut).
+			_expect(sign_top >= model_top * 0.85 and (kind in ["forge", "academie"] or sign_top >= model_top - 0.05),
+				"%s %d : l’enseigne est au faîte (%.2f / %.2f)" % [kind, rank, sign_top, model_top])
+			var baked := kit.bake(root)
+			var triangles := 0
+			var shared := true
+			var surfaces := 0
+			var tone_found := false
+			var tone := Color(family.get("tone", "#000000"))
+			for instance in baked:
+				for s in instance.mesh.get_surface_count():
+					surfaces += 1
+					shared = shared and Kit.surface_finish(instance.mesh, s) != &""
+					var arrays := instance.mesh.surface_get_arrays(s)
+					triangles += (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+					if not tone_found:
+						for color: Color in arrays[Mesh.ARRAY_COLOR]:
+							if color.is_equal_approx(tone):
+								tone_found = true
+								break
+			var leftovers := root.find_children("*", "MeshInstance3D", true, false).size() - baked.size()
+			_expect(triangles > 0 and baked.size() <= 2 and surfaces <= Kit.FINISHES.size() and shared and leftovers == 0,
+				"%s %d : un modèle non vide cuit au kit partagé (%d surfaces, %d pièces restantes)" % [kind, rank, surfaces, leftovers])
+			_expect(tone_found, "%s %d : la dominante %s est présente" % [kind, rank, family.get("tone", "?")])
+			_expect(triangles > previous, "%s %d : le rang ajoute du volume (%d triangles)" % [kind, rank, triangles])
+			previous = triangles
+			variants += 1
+			root.free()
+	_expect(variants == 65 and emblems.size() == 13, "Maquettes contrôlées : %d variantes, %d signes distincts" % [variants, emblems.size()])
+
+
+func _pose_in(root: Node3D, node: Node3D) -> Transform3D:
+	var pose := Transform3D.IDENTITY
+	var current: Node = node
+	while current != root and current is Node3D:
+		pose = (current as Node3D).transform * pose
+		current = current.get_parent()
+	return pose
+
+
+## Point le plus haut des pièces sous node, dans le repère où node a la pose donnée.
+func _top(node: Node3D, pose: Transform3D) -> float:
+	var top := -INF
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		top = (pose * (node as MeshInstance3D).mesh.get_aabb()).end.y
+	for child in node.get_children():
+		if child is Node3D:
+			top = maxf(top, _top(child, pose * (child as Node3D).transform))
+	return top
+
+
+## Demande de Kévin : les maisons de décor varient (gabarits, teintes, annexes, décalages) et le tirage
+## dépend de l’adresse seule : la même ville revient à chaque chargement.
+func _check_house_variety() -> void:
+	var kit := Kit.new()
+	var first = Quarters.new(kit)
+	var root := Node3D.new()
+	first.populate(root, 5, [])
+	var again = Quarters.new(kit)
+	var other := Node3D.new()
+	again.populate(other, 5, [])
+	var same: bool = first.houses.size() == again.houses.size()
+	for i in mini(first.houses.size(), again.houses.size()):
+		same = same and first.houses[i]["look"] == again.houses[i]["look"]
+	_expect(same, "Le tirage des maisons est le même à chaque chargement")
+	var partial = Quarters.new(kit)
+	var smaller := Node3D.new()
+	partial.populate(smaller, 3, [])
+	var stable := true
+	for i in partial.houses.size():
+		stable = stable and partial.houses[i]["look"] == first.houses[i]["look"]
+	_expect(stable, "Une maison garde son gabarit quand la cité s’agrandit")
+	var shapes := {}
+	var plasters := {}
+	var roofs := {}
+	var counts := {"appentis": 0, "jardin de côté": 0, "potager de cour": 0, "sans cheminée": 0,
+		"deux cheminées": 0, "deux niveaux": 0, "long pan": 0, "décalée": 0, "désaxée": 0, "colombages": 0}
+	var twins := 0
+	var previous: Array = []
+	for house: Dictionary in first.houses:
+		var look: Dictionary = house["look"]
+		shapes["%s-%s" % [look["storeys"], look["long"]]] = true
+		plasters[look["plaster"]] = true
+		roofs[look["roof"]] = true
+		counts["appentis"] += int(look["lean"] != 0.0)
+		counts["jardin de côté"] += int(look["garden"] == "side")
+		counts["potager de cour"] += int(look["garden"] == "rear")
+		counts["sans cheminée"] += int(look["chimneys"] == 0)
+		counts["deux cheminées"] += int(look["chimneys"] == 2)
+		counts["deux niveaux"] += int(look["storeys"] == 2)
+		counts["long pan"] += int(look["long"])
+		counts["décalée"] += int(absf(look["shift"]) > 0.05)
+		counts["désaxée"] += int(absf(look["tilt"]) > 1.0)
+		counts["colombages"] += int(look["timber"])
+		var signature := [look["plaster"], look["roof"], look["storeys"], look["long"]]
+		if signature == previous:
+			twins += 1
+		previous = signature
+	var houses: int = first.houses.size()
+	_expect(shapes.size() == 4, "Quatre gabarits : un ou deux niveaux, pignon sur rue ou long pan (%d)" % shapes.size())
+	_expect(plasters.size() >= 7 and roofs.size() >= 7, "Enduits (%d) et toitures (%d) variés" % [plasters.size(), roofs.size()])
+	for key: String in counts:
+		_expect(counts[key] >= houses / 12, "Variété des maisons · %s : %d sur %d" % [key, counts[key], houses])
+	_expect(twins < houses / 10, "Deux voisines sont rarement jumelles (%d)" % twins)
+	for plaster: String in Palette.HOUSE_PLASTERS:
+		_expect(Palette.luminance(Color(plaster)) >= Palette.ROAD_VALUE + Palette.FACADE_CONTRAST,
+			"L’enduit %s se détache de la chaussée" % plaster)
+	for i in houses:
+		var a: Dictionary = first.houses[i]
+		var half_a: Vector2 = a["size"] * 0.5
+		var plot_a := Quarters.envelope(a["position"], a["yaw"], half_a.x, half_a.y, half_a.y + Quarters.YARD).grow(-0.05)
+		var body_a := Quarters.envelope(a["position"], a["yaw"], half_a.x, half_a.y, half_a.y).grow(-0.05)
+		for j in range(i + 1, houses):
+			var b: Dictionary = first.houses[j]
+			var half_b: Vector2 = b["size"] * 0.5
+			var plot_b := Quarters.envelope(b["position"], b["yaw"], half_b.x, half_b.y, half_b.y + Quarters.YARD).grow(-0.05)
+			var body_b := Quarters.envelope(b["position"], b["yaw"], half_b.x, half_b.y, half_b.y).grow(-0.05)
+			# Deux cours peuvent se toucher en angle de rue ; un logis n’entre jamais chez sa voisine.
+			_expect(not body_a.intersects(plot_b) and not body_b.intersects(plot_a),
+				"Les maisons en %s et %s restent chacune dans leur emprise" % [a["position"], b["position"]])
+	# Surfaces statiques cuites par secteur et par matériau.
+	kit.bake_sectors(root)
+	var sectors := 0
+	var compact := true
+	for group in root.get_children():
+		sectors += 1
+		var instances := group.get_children()
+		var surfaces := 0
+		for instance: MeshInstance3D in instances:
+			surfaces += instance.mesh.get_surface_count()
+			for s in instance.mesh.get_surface_count():
+				compact = compact and Kit.surface_finish(instance.mesh, s) != &""
+		compact = compact and instances.size() <= 2 and surfaces <= Kit.FINISHES.size()
+	_expect(sectors > 4 and compact, "Le décor est cuit par secteur, une surface par matériau (%d secteurs)" % sectors)
+	for node: Node3D in [root, other, smaller]:
+		node.free()

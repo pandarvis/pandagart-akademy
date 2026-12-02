@@ -20,17 +20,22 @@ const ACADEMY_OUTLINE := [
 	AABB(Vector3(0.65, 0.60, -1.47), Vector3(1.40, 4.78, 1.43)),
 	AABB(Vector3(-0.94, 0.65, 0.78), Vector3(1.88, 1.52, 0.95)),
 ]
+## Atelier d’alchimie (abri à un pan et alambic, modèle du lot 2 au plus grand rang) et son enseigne.
 const SHOP_OUTLINE := [
-	AABB(Vector3(-0.93, 0, -0.67), Vector3(1.82, 1.55, 1.55)),
-	AABB(Vector3(0.26, 0, -0.64), Vector3(0.80, 1.94, 1.44)),
+	AABB(Vector3(-1.20, 0, -0.85), Vector3(2.40, 2.30, 1.70)),
+	AABB(Vector3(-0.75, 1.6, -0.25), Vector3(0.65, 1.30, 0.70)),
 ]
 const TRADER_POSITION := Layout.TRADER
-const TRADER_OUTLINE := [AABB(Vector3(-0.48, 0, -0.67), Vector3(0.97, 1.92, 1.54))]
+## Halle rayée du comptoir (halle du marché du prototype, réduite) : deux étals dos à dos.
+const TRADER_OUTLINE := [AABB(Vector3(-0.80, 0, -0.62), Vector3(1.60, 1.50, 1.24))]
+const TRADER_SCALE := Vector3(0.84, 0.92, 0.84)
+const TRADER_DYE := "#9c5d57"
 
-var _stage: Control
+## Dessinateur : la scène de la cité ou le kit des modèles (city_kit.gd), qui offrent les mêmes primitives.
+var _stage
 
 
-func _init(stage: Control) -> void:
+func _init(stage) -> void:
 	_stage = stage
 
 
@@ -156,22 +161,15 @@ func square(root: Node3D, origin: Vector3) -> void:
 	_stage._window_light(court, Vector3.UP * 1.03, SEA_GLASS, 0.29)
 
 
-func shops(root: Node3D) -> void:
-	var block := Node3D.new()
-	block.name = "RueDesOndes"
-	root.add_child(block)
-	_shop(_anchor(block, Vector3(-0.41, 0, -0.02), -0.14), 0.95, 1.41, "#a88979", "#5b4359", "#904d64")
-	_shop(_anchor(block, Vector3(0.47, 0, 0.06), -0.23), 0.91, 1.73, "#84958a", "#344554", "#327a78")
-	_bake(block)
-	_stage._window_light(root, Vector3(0, 0.69, 0.89), AMBER, 0.43)
-
-
-func trader(root: Node3D) -> void:
+## Comptoir des caravanes : la halle rayée du marché, posée au bord de la grande rue.
+## trades (city_trades.gd) la dessine avec le kit ; l’appelant la cuit.
+func trader(root: Node3D, trades) -> Node3D:
 	var counter := _anchor(root, TRADER_POSITION, Layout.TRADER_ANGLE)
 	counter.name = "ComptoirDesCaravanes"
-	_shop(counter, 0.75, 1.49, "#a38974", "#544a64", "#9c5d57")
-	_bake(counter)
-	_stage._window_light(counter, Vector3(0, 0.60, 0.95), AMBER, 0.32)
+	var hall := _anchor(counter, Vector3.ZERO)
+	hall.scale = TRADER_SCALE
+	trades.shop(hall, 2, TRADER_DYE)
+	return counter
 
 
 func conservatory(root: Node3D) -> void:
@@ -215,25 +213,6 @@ func stall(root: Node3D, origin: Vector3, angle: float, cloth: String) -> void:
 		_stage._solid(stand, Vector3(-0.30 + index * 0.26, 0.63, 0.15),
 			Vector3(0.16, 0.17, 0.18), ["#d5b67b", "#88bfb3", "#c3889c"][index], 10)
 	_bake(stand)
-
-
-func _shop(root: Node3D, width: float, height: float, plaster: String, roof: String, cloth: String) -> void:
-	_stage._box(root, Vector3(0, 0.06, 0.03), Vector3(width + 0.06, 0.14, 1.31), CUT_STONE)
-	_stage._box(root, Vector3(0, height * 0.5, 0), Vector3(width, height, 1.02), plaster)
-	_stage._box(root, Vector3(0, height - 0.25, 0.11), Vector3(width + 0.07, 0.46, 1.00), plaster)
-	_stage._roof(root, Vector3(0, height, 0.02), width + 0.15, 1.24, 0.48, roof, plaster)
-	_stage._chimney(root, Vector3(width * 0.30, height - 0.02, -0.20), "#776572")
-	for x: float in [-0.47, 0.47]:
-		_stage._box(root, Vector3(width * x, height * 0.51, 0.57), Vector3(0.066, height * 0.99, 0.12), "#524355")
-	_stage._box(root, Vector3(0, 0.91, 0.57), Vector3(width + 0.10, 0.091, 0.17), "#584657")
-	_lancet(root, Vector3(0, height - 0.25, 0.613), 0.24, 0.38, "#eecc9e")
-	_lancet(root, Vector3(-width * 0.22, 0.48, 0.57), 0.30, 0.36, AMBER)
-	_lancet(root, Vector3(width * 0.26, 0.38, 0.57), 0.23, 0.54, "#554958", false)
-	_stage._box(root, Vector3(-width * 0.22, 0.27, 0.627), Vector3(0.39, 0.08, 0.22), DARK_STONE)
-	_awning(root, Vector3(0, 0.88, 0.57), width * 1.06, 0.34, cloth)
-	_stage._box(root, Vector3(width * 0.38, 1.06, 0.67), Vector3(0.049, 0.043, 0.29), BRONZE)
-	var signboard := _stage._cylinder(root, Vector3(width * 0.38, 0.95, 0.81), 0.095, 0.095, 0.04, BRONZE, 8) as MeshInstance3D
-	signboard.rotation.x = PI / 2
 
 
 func _awning(root: Node3D, origin: Vector3, width: float, depth: float, color: String) -> void:
