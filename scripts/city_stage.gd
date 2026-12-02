@@ -719,8 +719,9 @@ func _input(event: InputEvent) -> void:
 		if joins_map or leaves_map:
 			var touch := event.duplicate() as InputEventScreenTouch
 			touch.position = get_global_transform_with_canvas().affine_inverse() * event.position
-			_track_touch(touch)
+			# Selecting the trader can remove this stage from the viewport.
 			get_viewport().set_input_as_handled()
+			_track_touch(touch)
 	elif event is InputEventScreenDrag and _touch_points.size() >= 2 and _touch_points.has(event.index):
 		var drag := event.duplicate() as InputEventScreenDrag
 		drag.position = get_global_transform_with_canvas().affine_inverse() * event.position
