@@ -3,6 +3,7 @@ extends RefCounted
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const RelicCatalog = preload("res://scripts/relic_catalog.gd")
 const TerritoryMap = preload("res://scripts/territory_map.gd")
+const DailyGoals = preload("res://scripts/daily_goals.gd")
 
 const BUILDINGS := {
 	"futaie": {"name": "Futaie", "description": "Des arbres enchantés fournissent le bois de la cité.", "resource": "bois", "rate": 78, "cost": {"bois": 30, "herbes": 12}, "duration": 45},
@@ -106,6 +107,8 @@ var jobs: Dictionary = {}
 var rivals: Dictionary = {}
 var chronicle: Array = []
 var strategy_data: Dictionary = {}
+var academy_goals: Dictionary = {}
+var _defer_rivals := false
 var _acquired_technologies: Array[String] = []
 var _research: Dictionary = {}
 var _forged_items: Array[String] = []
@@ -205,6 +208,7 @@ func start_research(id: String) -> Dictionary:
 	# L’arbre de la cité avance à une seconde par seconde réelle. Les bourgs accélèrent la cartographie territoriale.
 	var due_at := now + int(spec["duration"])
 	_research = {"id": id, "start": now, "end": due_at}
+	DailyGoals.note(academy_goals, "research", 1)
 	return {"ok": true, "message": "Recherche lancée · " + spec["name"], "due_at": due_at}
 
 
@@ -695,7 +699,7 @@ func advance_to(timestamp: int, advance_territory: Callable = Callable()) -> Dic
 		advance_territory.call(_advance_production.bind(report))
 	_advance_production(timestamp, report)
 
-	for id in FACTIONS:
+	for id in FACTIONS if not _defer_rivals else {}:
 		var rival: Dictionary = rivals[id]
 		var due: int = rival["next"]
 		if due > now:
@@ -758,7 +762,7 @@ func snapshot() -> Dictionary:
 		"population": population, "worker_assignments": worker_assignments(), "population_progress": _population_progress,
 		"unhoused_wounded": maxi(0, population - housing_capacity()),
 		"acquired_technologies": acquired_technologies(), "research": research_in_progress(),
-		"forged_items": forged_items()}
+		"forged_items": forged_items(), "academy_goals": academy_goals.duplicate(true)}
 
 
 func restore(data: Dictionary) -> bool:
@@ -769,6 +773,9 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var saved_strategy: Variant = data.get("strategy", {})
 	if not saved_strategy is Dictionary:
+		return false
+	var saved_goals: Variant = data.get("academy_goals", {})
+	if not DailyGoals.valid(saved_goals):
 		return false
 	if not valid_number(data.get("now")) or not valid_number(data.get("mages")):
 		return false
@@ -918,6 +925,7 @@ func restore(data: Dictionary) -> bool:
 	rivals = data["rivals"].duplicate(true)
 	chronicle = data["chronicle"].duplicate(true)
 	strategy_data = saved_strategy.duplicate(true)
+	academy_goals = saved_goals.duplicate(true)
 	for key in ["convalescence", "expedition_credits"]:
 		if strategy_data.has(key):
 			var state: Dictionary = strategy_data[key]
@@ -987,6 +995,8 @@ func _schedule(category: String, id: String, price: Dictionary, duration: int) -
 	if jobs.has(category) or not spend(price):
 		return false
 	jobs[category] = {"id": id, "start": now, "end": now + duration}
+	if category == "construction":
+		DailyGoals.note(academy_goals, "construction", 1)
 	return true
 
 
@@ -1026,6 +1036,8 @@ func _produce_until(timestamp: int) -> void:
 			if resource != "vivres":
 				var current := float(resources[resource])
 				resources[resource] = minf(current + hours * rates[resource], maxf(current, storage_capacity(resource)))
+				if not academy_goals.is_empty() and resource in DailyGoals.HARVESTS:
+					DailyGoals.note(academy_goals, resource, hours * rates[resource])
 		# Une réserve héritée ou livrée au-delà du plafond reste disponible.
 		stock = clampi(stock + balance * seconds, 0, maxi(stock, storage))
 		now += seconds
@@ -1102,6 +1114,7 @@ func _finish(category: String, id: String) -> Dictionary:
 			mages += 1
 			return _log("académie", "Un mage a terminé sa formation", "%s mages sont prêts à partir." % mages, now)
 		"expédition":
+			DailyGoals.note(academy_goals, "victory", 1)
 			if not jobs[category].get("reward_reserved", true):
 				return _log("expédition", "Retour des mages · " + EXPEDITIONS[id]["name"], "Expédition sans butin.", now)
 			var reward := expedition_loot(id)
