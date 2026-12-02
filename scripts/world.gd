@@ -304,6 +304,23 @@ func receive_wounded(count: int) -> void:
 	record("population", "Retour des blessés", "%s blessés en convalescence." % waiting["count"])
 
 
+static func bourg_housing_capacity(level: int) -> int:
+	return 12 + 12 * level
+
+
+func receive_bourg_wounded(count: int, settlement: Dictionary, level: int) -> void:
+	var population := int(settlement["population"])
+	var admitted := mini(maxi(0, count), maxi(0, bourg_housing_capacity(level) - population))
+	settlement["population"] = population + admitted
+	if count <= admitted:
+		return
+	var waiting: Dictionary = settlement.get("convalescence", {"count": 0, "next_at": now + SECONDS_PER_HOUR})
+	waiting["count"] = int(waiting["count"]) + count - admitted
+	settlement["convalescence"] = waiting
+	record("population", "Retour des blessés",
+		"%s blessés en convalescence à %s." % [waiting["count"], settlement["name"]])
+
+
 func _admit_convalescents(waiting: Dictionary, report: Dictionary) -> void:
 	var admitted := mini(int(waiting["count"]), maxi(0, housing_capacity() - population))
 	admitted = mini(admitted, floori(resources["vivres"]))

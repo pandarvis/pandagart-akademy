@@ -102,6 +102,7 @@ static func advance(state: Dictionary, seconds: float) -> Dictionary:
 			"marching":
 				for trip in _outbound(state):
 					spent = maxi(spent, March.advance_ms(trip, remaining))
+				_advance_reinforcements(state, spent)
 				_add_time(state, spent)
 				if _outbound(state).all(func(trip: Dictionary) -> bool: return trip["status"] == "arrived"):
 					_reach_target(state)
@@ -142,6 +143,7 @@ static func open_siege(state: Dictionary, tiles: Dictionary) -> void:
 static func recall(state: Dictionary, at_ms: int) -> void:
 	for trip: Dictionary in _outbound(state):
 		state["retreats"].append(March.return_from(trip, trip["army"], at_ms))
+	_recall_reinforcements(state, at_ms)
 	state["result"] = {"outcome": "recalled", "winner": "", "ownership_change": {}}
 	_update_return_status(state)
 
@@ -155,6 +157,8 @@ static func next_event_ms(state: Dictionary, limit: int) -> int:
 			for trip: Dictionary in trips:
 				if trip["status"] == "marching":
 					next = mini(next, March.next_step_ms(trip))
+			if state["status"] == "marching":
+				next = _reinforcement_step(state, next)
 		"besieging":
 			var battle: Dictionary = state["battle"]
 			var before := _siege_elapsed(state)
@@ -180,16 +184,18 @@ static func zone_penalty(state: Dictionary) -> Dictionary:
 
 ## Le défenseur ou ses alliés déploient des unités depuis une case accessible.
 ## Les frais ou retraits de troupes sont gérés par l’appelant. Le trajet est
-## figé à l’envoi et évite les cases ennemies. Les renforts arrivés rejoignent
-## une bataille encore active, après les frappes de la même milliseconde.
+## figé à l’envoi et évite les cases ennemies. Les renforts préventifs attendent
+## l’assaut sur place. En cours de siège, les frappes de la même milliseconde
+## précèdent les arrivées.
 static func send_reinforcement(state: Dictionary, origin: String, army: Dictionary, tiles: Dictionary,
 		trip := {}) -> bool:
-	if state.get("status") != "besieging":
+	var status: String = state.get("status", "")
+	if status not in ["marching", "besieging"] or state["defender"].is_empty():
 		return false
-	var force: Dictionary = state["battle"]["forces"]["defender"]
-	var friendly: Array = force["allies"] + [force["owner"]]
+	var force: Dictionary = state["battle"]["forces"]["defender"] if status == "besieging" else state["defender"]
+	var friendly: Array = force.get("allies", []) + [force["owner"]]
 	var owner: String = army.get("owner", "")
-	if owner not in friendly or not _has_combatants(army.get("units", {}), force["context"]):
+	if owner not in friendly or not _has_combatants(army.get("units", {}), force.get("context", {})):
 		return false
 	var cost := func(id: String) -> int:
 		if id != state["target"] and _hostile(tiles, id, friendly):
@@ -202,7 +208,8 @@ static func send_reinforcement(state: Dictionary, origin: String, army: Dictiona
 			return false
 		order = March.begin(path, army, cost, _clock_ms(state))
 	state["reinforcements"].append({"status": "marching", "march": order})
-	_enroll_arrivals(state)
+	if status == "besieging":
+		_enroll_arrivals(state)
 	return true
 
 
@@ -266,6 +273,7 @@ static func _arrive(state: Dictionary) -> void:
 	var battle := Battle.begin(attacker, state["defender"], terrain, started_at)
 	state["battle"] = battle
 	state["status"] = "besieging"
+	_enroll_opening_reinforcements(state)
 	if contingents.size() > 1:
 		var partner: Dictionary = contingents[1]
 		if battle["status"] == "active":
@@ -279,11 +287,31 @@ static func _arrive(state: Dictionary) -> void:
 		_finish_battle(state)
 
 
-static func _battle_step(state: Dictionary, limit: int) -> int:
+static func _enroll_opening_reinforcements(state: Dictionary) -> void:
+	var battle: Dictionary = state["battle"]
+	if battle["status"] == "active":
+		_enroll_arrivals(state)
+	elif battle["winner"] == "attacker" and state["reinforcements"].any(func(order: Dictionary) -> bool:
+			return order["status"] == "marching" and order["march"]["status"] == "arrived"):
+		# La garnison vide a clos le combat à sa création. Les renforts présents
+		# peuvent encore prendre position avant la première frappe.
+		battle["status"] = "active"
+		battle["winner"] = ""
+		if not _enroll_arrivals(state):
+			battle["status"] = "finished"
+			battle["winner"] = "attacker"
+
+
+static func _reinforcement_step(state: Dictionary, limit: int) -> int:
 	var step := limit
 	for reinforcement in state["reinforcements"]:
-		if reinforcement["status"] == "marching":
+		if reinforcement["status"] == "marching" and reinforcement["march"]["status"] == "marching":
 			step = mini(step, March.next_step_ms(reinforcement["march"]))
+	return step
+
+
+static func _battle_step(state: Dictionary, limit: int) -> int:
+	var step := _reinforcement_step(state, limit)
 	if state.has("battle_limit_ms"):
 		step = mini(step, int(state["battle_limit_ms"]) - _siege_elapsed(state))
 	return step
@@ -309,9 +337,7 @@ static func _advance_battle(state: Dictionary, limit: int) -> int:
 	if state.has("siege_elapsed_ms"):
 		state["siege_elapsed_ms"] = int(state["siege_elapsed_ms"]) + spent
 	_add_time(state, spent)
-	for reinforcement in state["reinforcements"]:
-		if reinforcement["status"] == "marching":
-			March.advance_ms(reinforcement["march"], spent)
+	_advance_reinforcements(state, spent)
 	if state.has("battle_limit_ms") and _siege_elapsed(state) >= int(state["battle_limit_ms"]):
 		battle["status"] = "finished"
 	if battle["status"] == "finished":
@@ -321,13 +347,22 @@ static func _advance_battle(state: Dictionary, limit: int) -> int:
 	return spent
 
 
-static func _enroll_arrivals(state: Dictionary) -> void:
+static func _advance_reinforcements(state: Dictionary, spent: int) -> void:
+	for reinforcement in state["reinforcements"]:
+		if reinforcement["status"] == "marching":
+			March.advance_ms(reinforcement["march"], spent)
+
+
+static func _enroll_arrivals(state: Dictionary) -> bool:
+	var enrolled := false
 	for reinforcement in state["reinforcements"]:
 		var order: Dictionary = reinforcement["march"]
 		if reinforcement["status"] == "marching" and order["status"] == "arrived":
 			var army: Dictionary = order["army"]
 			var joined := Battle.reinforce(state["battle"], "defender", army["owner"], army["units"])
 			reinforcement["status"] = "joined" if joined else "rejected"
+			enrolled = enrolled or joined
+	return enrolled
 
 
 static func _finish_battle(state: Dictionary) -> void:
@@ -357,13 +392,17 @@ static func _finish_battle(state: Dictionary) -> void:
 			if state.get("defer_arrival", false) or not returning["units"].is_empty() or not returning["wounded"].is_empty():
 				var path: Dictionary = _outbound(state)[i] if state.has("marches") else state["march"]
 				state["retreats"].append(March.return_from(path, returning, _clock_ms(state)))
-	for reinforcement in state["reinforcements"]:
-		if reinforcement["status"] in ["marching", "blocked"]:
-			var order: Dictionary = reinforcement["march"]
-			state["retreats"].append(March.return_from(order, order["army"], _clock_ms(state)))
-			reinforcement["status"] = "recalled"
+	_recall_reinforcements(state, _clock_ms(state))
 	state["result"] = {"outcome": outcome, "winner": winner, "ownership_change": ownership_change}
 	_update_return_status(state)
+
+
+static func _recall_reinforcements(state: Dictionary, at_ms: int) -> void:
+	for reinforcement in state["reinforcements"]:
+		if reinforcement["status"] in ["marching", "blocked", "rejected"]:
+			var order: Dictionary = reinforcement["march"]
+			state["retreats"].append(March.return_from(order, order["army"], at_ms))
+			reinforcement["status"] = "recalled"
 
 
 static func _update_return_status(state: Dictionary) -> void:

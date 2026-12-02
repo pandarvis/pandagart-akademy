@@ -101,6 +101,8 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 				or not settlement.get("hungry", false) is bool:
 			push_warning("Carte territoriale · effectifs ou réserves invalides pour %s." % city_id)
 			return false
+		if settlement.has("convalescence") and not _valid_bourg_convalescence(atlas, city_id, settlement):
+			return false
 	for id in atlas["tiles"]:
 		var plot: Variant = atlas["tiles"][id]
 		if not id is String or not Map.valid(id) or not plot is Dictionary or not atlas["cities"].has(plot.get("city")):
@@ -209,6 +211,19 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 			if not battle is Dictionary or (not battle.is_empty() and not Battle.valid_saved_state(battle)):
 				return false
 	return WarMap.valid_save(atlas)
+
+
+static func _valid_bourg_convalescence(atlas: Dictionary, city_id: String, settlement: Dictionary) -> bool:
+	var player: Variant = atlas["seats"].get(settlement["seat"])
+	var waiting: Variant = settlement["convalescence"]
+	if not player is Dictionary or city_id == player.get("capital") or not waiting is Dictionary:
+		return false
+	var count: Variant = waiting.get("count")
+	var due: Variant = waiting.get("next_at")
+	var at: Variant = player.get("at")
+	return World.valid_number(count) and count >= 1 and count <= 9_007_199_254_740_991 and floorf(count) == count \
+		and World.valid_number(due) and floorf(due) == due and World.valid_number(at) \
+		and due > at and due <= at + World.SECONDS_PER_HOUR
 
 
 static func _valid_order(order: Variant, progress: String) -> bool:
@@ -952,11 +967,18 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 	var academy := world.building_level("academie")
 	var upgrade: Dictionary = world.jobs.get("construction", {})
 	var level_at := int(upgrade.get("end", 0)) if upgrade.get("id") == "academie" else 0
+	var recovering := {}
+	for id: String in data["cities"]:
+		var settlement: Dictionary = data["cities"][id]
+		if settlement["seat"] == seat and settlement.has("convalescence"):
+			recovering[id] = settlement
 	while current < timestamp:
 		if level_at > 0 and current >= level_at:
 			academy += 1
 			level_at = 0
 		var next := mini(timestamp, int(data["population_at"]))
+		for settlement: Dictionary in recovering.values():
+			next = mini(next, int(settlement["convalescence"]["next_at"]))
 		if level_at > current:
 			next = mini(next, level_at)
 		var rates := {}
@@ -993,6 +1015,7 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 		produce_to.call(next)
 		current = next
 		_finish_orders(world, data, current, events)
+		_admit_bourg_convalescents(data, recovering, current, events)
 		world.sync_deposit_workers()
 		if current >= int(data["population_at"]):
 			# L'influence lit la population de la cité aux mêmes échéances, même hors ligne.
@@ -1131,10 +1154,34 @@ static func _economy(world: World, data: Dictionary) -> Dictionary:
 			continue
 		var rank := int(data["tiles"][id]["level"])
 		var flow := _bourg_food_flow(data, id, settlement["specialty"], deposit_food.get(id, 0.0))
-		flow["housing"] = 12 + 12 * rank
+		flow["housing"] = World.bourg_housing_capacity(rank)
 		flow["capacity"] = _food_capacity(rank)
 		economy[id] = flow
 	return economy
+
+
+static func _admit_bourg_convalescents(data: Dictionary, recovering: Dictionary, at: int,
+		events: Array[Dictionary]) -> void:
+	for id: String in recovering.keys():
+		var settlement: Dictionary = recovering[id]
+		var waiting: Dictionary = settlement["convalescence"]
+		if int(waiting["next_at"]) > at:
+			continue
+		var population := int(settlement["population"])
+		var housing := World.bourg_housing_capacity(int(data["tiles"][id]["level"]))
+		var admitted := mini(int(waiting["count"]), mini(maxi(0, housing - population), floori(settlement["food"])))
+		if admitted > 0:
+			settlement["population"] = population + admitted
+			settlement["food"] = float(settlement["food"]) - admitted
+			waiting["count"] = int(waiting["count"]) - admitted
+			events.append({"category": "population", "title": "Accueil de blessés", "at": at,
+				"detail": "%s blessés ont rejoint %s · %s blessés en convalescence." % [
+					admitted, settlement["name"], waiting["count"]]})
+		if waiting["count"] == 0:
+			settlement.erase("convalescence")
+			recovering.erase(id)
+		else:
+			waiting["next_at"] = at + World.SECONDS_PER_HOUR
 
 
 static func bourg_food_estimates(world: World, atlas: Dictionary, seat: String) -> Dictionary:

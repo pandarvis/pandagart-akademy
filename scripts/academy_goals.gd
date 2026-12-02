@@ -42,13 +42,12 @@ static func sync(world: World, day: int, atlas: Dictionary, seat: String, second
 				founded_at = int(event["at"])
 				break
 		Daily.open_day(saved, day, ("%s/%s" % [capital, founded_at]).hash(), _eligible(world, atlas, seconds_left))
-		saved["won"] = world.chronicle.any(_past_victory)
 	elif day > saved["day"]:
 		Daily.open_day(saved, day, int(saved["seed"]), _eligible(world, atlas, seconds_left))
 	if not saved["won"]:
-		saved["won"] = atlas.get("wars", {}).values().any(func(campaign: Dictionary) -> bool:
-			return seat in [campaign["lead"], campaign["invited"]] and not campaign["invited"].is_empty() \
-				and campaign["state"].get("result", {}).get("outcome") == "victory")
+		saved["won"] = world.chronicle.any(_past_victory) \
+			or atlas.get("wars", {}).values().any(func(campaign: Dictionary) -> bool:
+				return seat in WarMap.council_victors(campaign))
 	saved["bourgs"] = mini(BOURGS_REQUIRED, _count_bourgs(atlas, seat))
 	if not saved["attained"] and progression(world, atlas, seat)["rank"] == 3:
 		saved["attained"] = true
@@ -58,7 +57,7 @@ static func _past_victory(event: Dictionary) -> bool:
 	var title: String = event["title"]
 	return (event["category"] == "combat" and title.begins_with("Victoire · ")) \
 		or (event["category"] == "expédition" and title.begins_with("Retour des mages · ")) \
-		or (event["category"] == "guerre" and title == WarMap.JOINT_VICTORY)
+		or (event["category"] == "guerre" and (event.get("lair_victory") == true or title == WarMap.JOINT_VICTORY))
 
 
 static func _eligible(world: World, atlas: Dictionary, seconds_left: int) -> Array[String]:

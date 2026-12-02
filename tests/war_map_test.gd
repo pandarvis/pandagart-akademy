@@ -32,6 +32,11 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_solo()
+	_test_lair_credit_on_reconquest()
+	_test_lair_credit_after_target_change()
+	_test_bourg_wounded()
+	_test_preventive_reinforcement(false)
+	_test_preventive_reinforcement(true)
 	_test_invalid_march_rows()
 	_test_conquered_market()
 	_test_defeat_return()
@@ -49,6 +54,7 @@ func _run() -> void:
 func _test_solo() -> void:
 	var world := World.new(START)
 	_prepare_army(world, 20)
+	Daily.open_day(world.academy_goals, 200, 1, ["victory"])
 	for index in World.EXPEDITION_CREDIT_LIMIT:
 		world.reserve_expedition_reward()
 	world.resources["cristaux"] = world.storage_capacity("cristaux")
@@ -79,6 +85,10 @@ func _test_solo() -> void:
 		and Strategy.army(world)["garde"] > 8, "L’armée assiège le repaire puis rentre avec son bilan")
 	_expect(world.resources["cristaux"] == world.storage_capacity("cristaux"),
 		"La victoire partie sans crédit ne livre pas de butin même quand le seau s’est rechargé")
+	_expect(world.academy_goals["won"] and Goals.daily_rows(world)[0]["ready"]
+		and stepped.academy_goals["won"] and Goals.daily_rows(stepped)[0]["ready"],
+		"La victoire solo sur l’Atlas crédite le Conseil au règlement, y compris après rechargement")
+	_test_legacy_solo_victory(world, id)
 	_expect(finished == Territory.state(stepped)["wars"][id]
 		and Strategy.army(world) == Strategy.army(stepped) and world.population == stepped.population,
 		"Deux jours de rattrapage donnent le même bilan, les mêmes troupes et la même population")
@@ -87,6 +97,143 @@ func _test_solo() -> void:
 			"Le rattrapage conserve le stock de " + resource)
 	DirAccess.remove_absolute(folder.path_join("a.json"))
 	DirAccess.remove_absolute(folder)
+
+
+func _test_legacy_solo_victory(world: World, id: String) -> void:
+	for source in ["campagne", "chronique"]:
+		var legacy := world.snapshot()
+		legacy.erase("academy_goals")
+		if source == "campagne":
+			legacy["chronicle"] = legacy["chronicle"].filter(func(entry: Dictionary) -> bool:
+				return entry.get("war_id") != id)
+		else:
+			legacy["strategy"][Territory.KEY]["wars"].erase(id)
+		var restored := World.new(START)
+		_expect(restored.restore(JSON.parse_string(JSON.stringify(legacy))), "L’ancien Conseil se recharge")
+		Goals.sync(restored, 201, Territory.map_state(restored), "1")
+		_expect(restored.academy_goals["won"], "Le Conseil restauré reconnaît la victoire via la " + source)
+
+
+func _test_lair_credit_on_reconquest() -> void:
+	var city := World.new(START)
+	_prepare_army(city, 80)
+	var atlas := Territory.map_state(city)
+	atlas["tiles"]["2:0"] = _plot("0:0", "scierie")
+	_expect(WarMap._transfer(atlas, {"1": city}, {"tile": "2:0", "from_owner": "1", "to_owner": "2:-2"}),
+		"Le bot prend une exploitation sur une ancienne case de repaire")
+	var order := Actions.perform(city, "guerre", ["envoyer", "2:0", {"garde": 80}])
+	_expect(order["ok"], "La reconquête de l’ancienne case de repaire peut partir")
+	if not order["ok"]:
+		return
+	_expect(city.strategy_data.get("expedition_credits", {}).get("count", World.EXPEDITION_CREDIT_LIMIT)
+		== World.EXPEDITION_CREDIT_LIMIT, "Une reconquête de case bot ne réserve pas de butin de repaire")
+	# Une marche enregistrée avant le correctif peut déjà avoir réservé un crédit à tort.
+	var arrival: int = order["arrival_at"]
+	Actions.advance(city, arrival - 1)
+	city.strategy_data.erase("expedition_credits")
+	for index in World.EXPEDITION_CREDIT_LIMIT:
+		city.reserve_expedition_reward()
+	atlas["wars"][order["war_id"]]["reward_reservations"] = {"1": true}
+	var restored := World.new(START)
+	_expect(restored.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "La réservation historique se recharge")
+	Actions.advance(restored, arrival + 2 * HOUR)
+	var battle: Dictionary = Territory.state(restored)["wars"][order["war_id"]]
+	_expect(battle["result"].get("outcome") == "victory", "La reconquête bot est gagnée")
+	_expect(restored.strategy_data["expedition_credits"]["count"] == 1,
+		"Un crédit réservé à tort est rendu au règlement d’une victoire sans butin")
+
+
+func _test_lair_credit_after_target_change() -> void:
+	var world := World.new(START)
+	_prepare_army(world, 40)
+	var atlas := Territory.map_state(world)
+	var order := Actions.perform(world, "guerre", ["envoyer", "2:0", {"garde": 25}])
+	_expect(order["ok"] and world.strategy_data["expedition_credits"]["count"] == World.EXPEDITION_CREDIT_LIMIT - 1,
+		"Le départ vers un vrai repaire réserve un crédit")
+	if not order["ok"]:
+		return
+	for index in World.EXPEDITION_CREDIT_LIMIT - 1:
+		world.reserve_expedition_reward()
+	atlas["bot_tiles"]["2:0"] = "2:-2"
+	var arrival: int = order["arrival_at"]
+	Actions.advance(world, arrival)
+	var recharged := floori(float(arrival - START) / World.EXPEDITION_RECHARGE)
+	_expect(Territory.state(world)["wars"][order["war_id"]]["result"].get("outcome") == "recalled"
+		and world.strategy_data["expedition_credits"]["count"] == recharged + 1,
+		"La prise de la cible par un bot pendant la marche rend le crédit")
+
+
+func _test_bourg_wounded() -> void:
+	var city := World.new(START)
+	Strategy.ensure(city)
+	var atlas := Territory.map_state(city)
+	var site := "1:1"
+	atlas["tiles"][site] = _plot(site, "prevot")
+	atlas["cities"][site] = Territory._settlement("Bourg du Gué", 24, 180.0, "1")
+	var capital_population := city.population
+	WarMap._return_defenders(atlas, city, "1", site, {"survivors": {}, "wounded": {"garde": 2}})
+	_expect(atlas["cities"][site]["population"] == 24 and city.population == capital_population,
+		"Deux blessés restent hors des 24 logements du bourg plein")
+	var restored := World.new(START)
+	_expect(restored.restore(JSON.parse_string(JSON.stringify(city.snapshot()))),
+		"Le bourg plein se recharge après le règlement de la bataille")
+	var resumed := Territory.map_state(restored)
+	_expect(Territory.valid_map(resumed, ["1"]), "La carte restaure la convalescence du bourg")
+	Actions.advance(restored, START + HOUR)
+	_expect(resumed["cities"][site]["population"] == 24, "L’attente se poursuit tant que le bourg est plein")
+	resumed["cities"][site]["population"] = 23
+	Actions.advance(restored, START + 2 * HOUR)
+	_expect(resumed["cities"][site]["population"] == 24, "Un blessé occupe la place libérée dans son bourg")
+	resumed["tiles"][site]["level"] = 2
+	Actions.advance(restored, START + 3 * HOUR)
+	_expect(resumed["cities"][site]["population"] == 25, "Le second blessé rejoint son bourg agrandi")
+	Actions.advance(restored, START + 4 * HOUR)
+	_expect(resumed["cities"][site]["population"] == 25, "La reprise ne réintègre aucun blessé deux fois")
+
+
+func _test_preventive_reinforcement(late: bool) -> void:
+	var at := RAID_AT
+	var atlas := Territory.new_map(at, true)
+	var defender := World.new(at)
+	var ally := World.new(at)
+	_prepare_army(defender, 0)
+	_prepare_army(ally, 10)
+	var worlds := {"1": defender, "2": ally}
+	var target := "1:1" if late else "2:1"
+	atlas["kingdoms"]["2:-2"]["aggressiveness"] = 1.0
+	atlas["bot_tiles"]["2:1" if late else "2:0"] = "2:-2"
+	atlas["tiles"][target] = _plot("0:0", "ferme")
+	WarMap.launch_bot_raids(atlas, worlds, at, {"1": [], "2": []})
+	var wars := WarMap.seat_view(atlas, "2")
+	_expect(wars.size() == 1, "Une armée bot marche vers le site sans garnison")
+	if wars.is_empty():
+		return
+	var id: String = wars.keys()[0]
+	var impact: int = wars[id]["marches"][0]["arrival_at"]
+	if late:
+		Actions.advance_map(worlds, impact - 1, atlas)
+	var order := WarMap.perform(atlas, worlds, "2", ["renfort", id, {"garde": 2}])
+	_expect(order.get("ok", false), "L’alliée peut lancer des renforts pendant la marche ennemie")
+	if not order["ok"]:
+		return
+	var arrival: int = order["arrival_at"]
+	_expect((arrival > impact) == late and Strategy.army(ally)["garde"] == 8,
+		"Le départ réserve les renforts et donne une échéance comparable à celle de l’assaut")
+	_expect(("Vos renforts arriveront après l\u0027assaut." in order["message"]) == late,
+		"Le message d’envoi prévient si les renforts arriveront après l’assaut (%s · %s)" % [late, order["message"]])
+	atlas = JSON.parse_string(JSON.stringify(atlas))
+	_expect(Territory.valid_map(atlas, ["1", "2"]), "La marche préventive est sauvegardable")
+	Actions.advance_map(worlds, impact, atlas)
+	var war: Dictionary = WarMap.seat_view(atlas, "2")[id]
+	var forces: Dictionary = war["battle"].get("forces", {}).get("defender", {})
+	var sources: Dictionary = forces.get("sources", {})
+	if late:
+		_expect(war["result"].get("outcome") == "victory" and not sources.has("2")
+			and Strategy.army(ally)["garde"] == 10, "L’assaut sans garnison rappelle les renforts en retard")
+	else:
+		_expect(war["status"] == "besieging" and forces.get("owner") == "1"
+			and sources.get("2", {}).get("reinforcements") == {"garde": 2},
+			"Les renforts arrivés à temps ouvrent une bataille et restent attribués à l’alliée")
 
 
 func _test_invalid_march_rows() -> void:
@@ -266,6 +413,8 @@ func _test_allied_crossing() -> void:
 	var lead := World.new(START)
 	var ally := World.new(START)
 	var worlds := {"1": lead, "2": ally}
+	for city: World in [lead, ally]:
+		Daily.open_day(city.academy_goals, 200, 1, ["victory"])
 	_prepare_army(ally, 40)
 	_expect(Territory.perform_on_map(lead, atlas, "1", ["claim", "1:1", "0:0"])["ok"], "Les Prés du Gué sont rattachables")
 	Actions.advance_map(worlds, START + HOUR, atlas)
@@ -287,6 +436,14 @@ func _test_allied_crossing() -> void:
 	_expect(campaign["status"] == "finished" and campaign["result"].get("outcome") == "victory"
 		and not returns.is_empty() and crossing in returns[0]["path"],
 		"Le rattachement allié sur la marche laisse l’armée gagner et rentrer par cette case")
+	_expect(ally.academy_goals["won"] and Goals.daily_rows(ally)[0]["ready"]
+		and not lead.academy_goals["won"] and not Goals.daily_rows(lead)[0]["ready"],
+		"En vallée, le Conseil compte la victoire solo uniquement pour la cité attaquante")
+	Daily.open_day(ally.academy_goals, 201, 1, ["victory"])
+	Goals.sync(ally, 201, atlas, "2")
+	Actions.advance_map(worlds, ally.now + HOUR, atlas)
+	_expect(ally.academy_goals["won"] and not Goals.daily_rows(ally)[0]["ready"],
+		"Une victoire déjà réglée ne remplit pas la carte du lendemain")
 	_expect(not Territory.perform_on_map(ally, atlas, "2", ["claim", crossing, "2:2"])["ok"]
 		and not WarMap.perform(atlas, worlds, "2", ["envoyer", crossing, {"garde": 1}])["ok"],
 		"La case alliée ne peut être ni rattachée ni attaquée")

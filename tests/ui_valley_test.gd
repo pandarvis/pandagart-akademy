@@ -359,6 +359,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	Strategy.ensure(city)
 	city.resources["bois"] = 150.0
 	city.resources["vivres"] = 150.0
+	city.strategy_data["units"]["garde"] = 10
 	var atlas := Territory.new_map(city.now, true)
 	atlas["cities"]["1:1"] = atlas["cities"]["2:2"].duplicate()
 	atlas["cities"]["1:1"].merge({"name": "Bourg du Gué", "population": 10, "food": 19.6}, true)
@@ -386,6 +387,16 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	await _capture(screenshot_dir, "couple-votre-vallee")
 	_press(game, "Voir la marche")
 	_expect(game.campaigns.selected_campaign == "attaque-alliee", "L’alerte ouvre la campagne exacte")
+	_press(game, "Envoyer des renforts")
+	var reinforcement_date: String = game.campaigns.war_date(city.now + 3600)
+	var late_warning := "Vos renforts arriveront après l\u0027assaut."
+	_expect(_find_label(game.shell.options, "Arrivée prévue · " + reinforcement_date) != null
+		and _find_label(game.shell.options, late_warning) == null,
+		"La composition préventive annonce la date et laisse partir les renforts à temps")
+	threatened["wars"]["attaque-alliee"]["marches"][0]["arrival_at"] = city.now + 60
+	valley._deliver(threatened, neighbor, atlas, report, {})
+	_expect(_find_label(game.shell.options, late_warning) != null,
+		"La composition prévient l’alliée si les renforts arriveront après l’assaut")
 	game.navigate("territoires")
 	_press(game, "Votre vallée")
 	threatened["wars"]["attaque-alliee"]["status"] = "besieging"
