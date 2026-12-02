@@ -29,8 +29,15 @@ func action_button(parent: Container, text: String, pressed: Callable, primary :
 	return button
 
 
-func footer_action(title: String, pressed: Callable, blocker := Callable()) -> Button:
-	var command := Fiche.footer_button(context.shell.footer, title, pressed)
+func destination_link(parent: Container, text: String, pressed: Callable, full_row := false) -> Button:
+	var link := Fiche.link(text, pressed, full_row)
+	parent.add_child(link)
+	return link
+
+
+func footer_action(title: String, pressed: Callable, blocker := Callable(), seconds := -1) -> Button:
+	var duration := Fiche.duration_chip(seconds) if seconds >= 0 else null
+	var command := Fiche.footer_button(context.shell.footer, title, pressed, duration)
 	if blocker.is_valid():
 		var reason := Fiche.words("", "caption", Fiche.RED)
 		context.shell.footer.add_child(reason)

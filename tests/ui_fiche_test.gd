@@ -7,6 +7,8 @@ const Goals = preload("res://scripts/academy_goals.gd")
 const Fiche = preload("res://scripts/ui_fiche.gd")
 const Daily = preload("res://scripts/daily_goals.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
+const Ui = preload("res://scripts/ui.gd")
+const Motion = Ui.Motion
 
 
 func _run() -> void:
@@ -18,6 +20,7 @@ func _run() -> void:
 		root.size = dimensions
 		await process_frame
 		_expect(root.size == dimensions, "Dimensions de la fenêtre · %s" % dimensions)
+		await _verify_components(dimensions.x, destination)
 		var game := Game.instantiate()
 		game.save_folder = _test_folder.path_join(str(dimensions.x))
 		root.add_child(game)
@@ -27,7 +30,211 @@ func _run() -> void:
 		await _verify_pages(game, dimensions.x, destination)
 		await _verify_world_pages(game, dimensions.x, destination)
 		game.free()
+	await _verify_motion()
 	await _finish("ui_fiche", ["390", "430"])
+
+
+func _verify_components(width: int, destination: String) -> void:
+	var panel := Ui.panel(Ui.parchment(16, 12))
+	root.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel.offset_left = 18
+	panel.offset_right = -18
+	panel.offset_top = -72
+	panel.offset_bottom = -72
+	var content := Ui.stack(8)
+	panel.add_child(content)
+	var heading := Fiche.header("Construire la Scierie du Val sur le Clos des Lanternes", "Devis",
+		Fiche.ACADEMY, Callable())
+	content.add_child(heading)
+	var title := heading.find_child("Titre", true, false) as Label
+	var body := Fiche.words("Les premiers postes ouvrent à la livraison.")
+	content.add_child(body)
+	var price := {"bois": 65, "ambre_de_lisiere": 15, "herbes": 12}
+	var stocks := {"bois": 105, "ambre_de_lisiere": 1, "herbes": 72}
+	var quote := Fiche.quote(price, stocks)
+	content.add_child(quote)
+	var wood := quote.get_node("Couts/bois") as Control
+	var amber := quote.get_node("Couts/ambre_de_lisiere") as Control
+	var herbs := quote.get_node("Couts/herbes") as Control
+	var secondary := Fiche.button("Changer de bâtiment")
+	secondary.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	content.add_child(secondary)
+	var link := Fiche.link("Voir le chantier")
+	content.add_child(link)
+	var footer := Ui.stack(0)
+	content.add_child(footer)
+	var duration := Fiche.duration_chip(85)
+	var command := Fiche.footer_button(footer, "Construire la Scierie du Val", Callable(), duration)
+	Fiche.availability(command, "Manque 14 ambres")
+	for frame in range(5):
+		await process_frame
+	var points := root.get_final_transform().get_scale().y
+	_expect(absf(title.get_theme_font_size("font_size") * points - 21.0) <= 0.6,
+		"Titre de 21 pt aux deux formats")
+	_expect(absf(body.get_theme_font_size("font_size") * points - 15.0) <= 0.6,
+		"Corps de 15 pt aux deux formats")
+	var close := heading.get_node("Fermer") as Button
+	_expect(title.get_line_count() >= 2 and title.get_global_rect().end.x <= close.get_global_rect().position.x,
+		"Un titre long reste lisible et ne recouvre pas la fermeture")
+	for button: Button in [close, secondary, link, command]:
+		var target := (root.get_final_transform() * button.get_global_transform_with_canvas()) * Rect2(Vector2.ZERO, button.size)
+		_expect(target.size.x >= 44 and target.size.y >= 44, "Cible de 44 pt · " + button.accessibility_name)
+	_expect(is_equal_approx(_paint_height(command) * points, 38.0)
+		and is_equal_approx(_paint_height(secondary) * points, 36.0)
+		and is_equal_approx(_paint_height(close) * points, 36.0), "Commande visible 38/36 pt dans sa cible")
+	_expect(link.icon == Ui.image("arrow") and link.get_theme_stylebox("normal").border_width_left == 0,
+		"Le lien porte un chevron et le bouton secondaire garde son contour")
+	var enough := wood.find_child("Valeur", true, false) as Label
+	var short := amber.find_child("Valeur", true, false) as Label
+	var missing := amber.find_child("Manque", true, false) as Label
+	_expect(enough.text.replace(" ", "") == "105/65" and enough.get_theme_color("font_color") == Fiche.GREEN,
+		"Les stocks suffisants sont verts")
+	_expect(short.text.replace(" ", "") == "1/15" and short.get_theme_color("font_color") == Fiche.RED
+		and missing.visible and missing.text == "Manque 14", "La pastille chiffre le manque en garance")
+	_expect(is_equal_approx(wood.position.y, herbs.position.y)
+		and is_equal_approx(amber.position.y, herbs.position.y)
+		and absf(wood.size.y * points - 46.0) <= 1.0
+		and absf(amber.size.y * points - 62.0) <= 1.0, "Trois pastilles de même rang, hauteur selon le stock · %s %s %s" % [
+			wood.get_rect(), amber.get_rect(), herbs.get_rect()])
+	var time_label := duration.find_child("Valeur", true, false) as Label
+	var duration_label := duration.find_child("Libelle", true, false) as Label
+	var location := duration.get_global_rect()
+	_expect(duration_label.text == "Durée" and time_label.text == "1 min 25 s"
+		and absf(time_label.get_theme_font_size("font_size") * points - 16.0) <= 0.6
+		and (location.size * points).distance_to(Vector2(112, 38)) <= 1.0
+		and location.end.x < command.get_global_rect().position.x
+		and absf(location.get_center().y - command.get_global_rect().get_center().y) * points <= 1.0,
+		"Pastille de durée centrée à gauche de l’ordre bloqué · %s %s" % [location, command.get_global_rect()])
+	await _capture(destination, "lot-a-devis-%s" % width, true)
+	Fiche.update_duration(duration, 70, true)
+	Fiche.availability(command, "")
+	for frame in range(3):
+		await process_frame
+	_expect(duration_label.text == "Restant" and time_label.text == "1 min 10 s"
+		and duration.get_global_rect().is_equal_approx(location), "Le temps restant garde la place de la durée")
+	Fiche.update_duration(duration, 0)
+	_expect(time_label.text == "Immédiat", "Une fabrication sans délai affiche Immédiat")
+	stocks["ambre_de_lisiere"] = 20
+	stocks["bois"] = 12345678
+	Fiche.update_quote(quote, price, stocks)
+	_expect(not missing.visible and short.get_theme_color("font_color") == Fiche.GREEN,
+		"Un changement de stock met à jour la même pastille")
+	_expect(enough.text == "12345678 / 65", "Les grands stocks restent exacts")
+	Fiche.update_quote(quote, {"herbes": 12, "bois": 10000000000, "fer": 4}, stocks)
+	for frame in range(4):
+		await process_frame
+	var iron := quote.get_node("Couts/fer") as Control
+	_expect(herbs.get_index() == 0 and wood.get_index() == 1 and quote.get_node_or_null("Couts/ambre_de_lisiere") == null
+		and wood.get_global_rect().end.x <= quote.get_global_rect().end.x and iron.position.y > herbs.position.y,
+		"Le devis garde l’ordre et replie les montants longs")
+	panel.free()
+
+
+func _paint_height(button: Button) -> float:
+	var style := button.get_theme_stylebox("normal") as StyleBoxFlat
+	return button.size.y + style.expand_margin_top + style.expand_margin_bottom
+
+
+func _step_tween(node: Node, channel: StringName, seconds: float) -> void:
+	var tween := node.get_meta(channel, null) as Tween if node.has_meta(channel) else null
+	_expect(tween != null, "Transition présente · " + channel)
+	if tween != null:
+		tween.pause()
+		tween.custom_step(seconds)
+
+
+func _verify_motion() -> void:
+	var reduced := [false]
+	Motion.set_reduce_motion_reader(func() -> bool: return reduced[0])
+	var host := Control.new()
+	root.add_child(host)
+	host.size = root.get_visible_rect().size
+	var opener := Fiche.button("Ouvrir") as Motion.SoftButton
+	host.add_child(opener)
+	opener.position = Vector2(20, 30)
+	opener.size = opener.get_combined_minimum_size()
+	var sheet := Motion.DetailSheet.new()
+	sheet.mount(host, Ui.box(Fiche.PAPER))
+	host.add_child(sheet)
+	sheet.position = Vector2(20, 220)
+	sheet.size = Vector2(300, 240)
+	var counter := Fiche.counter("Bois")
+	host.add_child(counter)
+	var gauge := Ui.progress_bar()
+	host.add_child(gauge)
+	gauge.max_value = 1.0
+	var resting := sheet.global_position
+	if Motion.has_movement():
+		sheet.present(true)
+		_expect(is_equal_approx(sheet.surface.global_position.y, resting.y + sheet.size.y),
+			"Ouverture depuis le bas du feuillet")
+		_step_tween(sheet, &"_ui_sheet", 0.18)
+		_expect(is_equal_approx(sheet.surface.global_position.y, resting.y - 3.0), "Un dépassement de 3 pt à 180 ms")
+		_step_tween(sheet, &"_ui_sheet", 0.041)
+		sheet.begin_drag()
+		sheet.drag_by(32.0)
+		_expect(is_equal_approx(sheet.surface.global_position.y, resting.y + 32.0)
+			and not sheet.should_dismiss(32.0, 0.0) and sheet.should_dismiss(17.0, 700.0),
+			"Le feuillet suit le doigt, avec seuil et vitesse au lâcher")
+		sheet.present(false, opener)
+		_expect(sheet.surface.get_mouse_filter_with_override() == Control.MOUSE_FILTER_IGNORE
+			and root.gui_get_focus_owner() == opener, "La sortie coupe le toucher et rend le focus immédiatement")
+		_step_tween(sheet, &"_ui_sheet", 0.06)
+		var closing := sheet.surface.global_position
+		sheet.present(true)
+		_expect(sheet.surface.global_position.is_equal_approx(closing), "La réouverture repart de la position de sortie")
+		_step_tween(sheet, &"_ui_sheet", 0.23)
+		_expect(sheet.surface.visible and sheet.surface.global_position.is_equal_approx(resting), "La sortie précédente ne masque pas la fiche rouverte")
+		var target := opener.get_global_rect()
+		opener.button_down.emit()
+		_step_tween(opener, &"_ui_press", 0.071)
+		_expect(is_equal_approx(opener.paint_scale, 0.96) and opener.get_global_rect().is_equal_approx(target),
+			"La pression réduit le dessin et garde la cible")
+		opener.button_up.emit()
+		_step_tween(opener, &"_ui_press", 0.101)
+		counter.set_total(105)
+		_expect(Fiche.gain(host, "+12 bois", Vector2(80, 320), Vector2(60, 80)), "Une livraison peut déclencher un vol")
+		var flight := host.get_child(-1) as Control
+		_expect(flight.get_mouse_filter_with_override() == Control.MOUSE_FILTER_IGNORE, "Le gain ignore le toucher")
+		counter.set_total(117, "", Motion.GAIN_COUNTER_DELAY)
+		_step_tween(counter, &"_ui_counter", 0.04)
+		_expect(is_zero_approx(counter._roll), "Le roulement attend le début du vol")
+		_step_tween(counter, &"_ui_counter", 0.08)
+		_expect(counter._roll > 0.0 and counter._roll < 1.0 and counter.total == 117, "Le compteur roule vers le total confirmé")
+		counter.set_total(98)
+		_step_tween(counter, &"_ui_counter", 0.03)
+		Motion.gauge(gauge, 0.9)
+		_step_tween(gauge, &"_ui_gauge", 0.06)
+		_expect(gauge.value > 0.0 and gauge.value < 0.9, "La jauge lisse la mesure confirmée")
+		sheet.present(false)
+		_step_tween(sheet, &"_ui_sheet", 0.06)
+		reduced[0] = true
+		_step_tween(sheet, &"_ui_sheet", 0.01)
+		_step_tween(counter, &"_ui_counter", 0.01)
+		_step_tween(gauge, &"_ui_gauge", 0.01)
+		_step_tween(flight, &"_ui_flight", 0.01)
+		_expect(not sheet.surface.visible and is_equal_approx(counter._roll, 1.0)
+			and is_equal_approx(gauge.value, 0.9) and flight.is_queued_for_deletion(),
+			"Activer le mouvement réduit termine les transitions en cours")
+	reduced[0] = true
+	_expect(not Motion.has_movement(), "Préférence système de mouvement réduit")
+	sheet.present(true)
+	_expect(sheet.surface.global_position.is_equal_approx(resting) and is_zero_approx(sheet.surface.modulate.a),
+		"En réduit, le feuillet s’ouvre sur place")
+	_step_tween(sheet, &"_ui_sheet", 0.081)
+	_expect(is_equal_approx(sheet.surface.modulate.a, 1.0), "Fondu réduit en 80 ms")
+	sheet.begin_drag()
+	sheet.drag_by(96.0)
+	_expect(sheet.surface.global_position.is_equal_approx(resting), "En réduit, le geste conserve la géométrie")
+	opener.button_down.emit()
+	_expect(is_equal_approx(opener.paint_scale, 1.0), "En réduit, l’appui garde l’échelle")
+	counter.set_total(10000, "10 k", Motion.GAIN_COUNTER_DELAY)
+	_expect(is_equal_approx(counter._roll, 1.0) and counter.accessibility_name == "Bois · 10000"
+		and not Fiche.gain(host, "+12 bois", Vector2.ZERO, Vector2.ONE), "En réduit, total exact et immédiat sans vol")
+	Motion.set_reduce_motion_reader()
+	host.free()
 
 
 func _verify_pages(game: Control, width: int, destination: String) -> void:
@@ -211,6 +418,8 @@ func _verify_reading_pages(game: Control, width: int) -> void:
 
 func _verify_sheet(game: Control, screen: String, expected: int, destination: String, width: int) -> void:
 	var surface: Control = game.shell.sheet.surface
+	if DisplayServer.get_name() != "headless" and game.shell.sheet.progress < 1.0:
+		await create_timer(0.23).timeout
 	await _verify_surface(surface, game.shell.scroll, screen, expected, width)
 	_expect(game.shell.on_paper, "En-tête de feuillet · " + screen)
 	var dock := game.find_child("NavigationRail", true, false) as Control
