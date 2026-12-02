@@ -22,6 +22,9 @@ func _run() -> void:
 	_check_rename_and_expansion()
 	_check_report()
 	_check_advice()
+	_check_local_supply_overflow()
+	_check_bourg_farm()
+	_check_territory_refusals()
 	await _check_valley()
 	if failures == 0:
 		print("OK — nom, influence, rapport et conseils des bourgs par siège")
@@ -107,12 +110,17 @@ func _check_advice() -> void:
 	var without_supply: Array = Territory.zone_advice(world, BOURG)
 	_expect(not without_supply.is_empty() and without_supply[0].get("order") == ["specialty", BOURG, "vivres"],
 		"Si le grenier de la capitale est trop bas, le premier conseil propose la spécialité vivres")
+	_expect("5 h" in without_supply[0]["text"] and "6 vivres" in without_supply[0]["text"]
+		and "+14 vivres/h" in without_supply[0]["text"],
+		"Le conseil urgent chiffre les vivres manquants et le gain de la spécialité")
 	world.resources["vivres"] = 60.0
 	var advice: Array = Territory.zone_advice(world, BOURG)
 	_expect(advice.size() >= 3 and advice.size() <= 4, "Les conseils prioritaires tiennent en quatre entrées")
 	if advice.size() < 3:
 		return
 	_expect(advice[0].get("order") == ["supply", BOURG], "Les vivres à cinq heures d’autonomie passent en premier")
+	_expect(advice[0]["text"] == "Il reste 5 h de vivres à Bourg d’essai 1:1. Envoyez 30 vivres depuis Pandagart. Arrivée dans 1 min 26 s.",
+		"Le conseil d’envoi précise la réserve, le départ, la quantité et le trajet")
 	var staffing: Array = advice[1].get("order", [])
 	_expect(staffing.size() == 3 and staffing[0] == "workers" and int(staffing[2]) > 0,
 		"Les habitants sans poste déclenchent un conseil d’affectation")
@@ -129,17 +137,96 @@ func _check_advice() -> void:
 	var pending: Array = Territory.zone_advice(world, BOURG)
 	_expect(not pending.is_empty() and pending[0].get("focus") == BOURG,
 		"Un ravitaillement en cours est signalé sans proposer un doublon")
+	_expect("La caravane livrera 30 vivres dans 1 min 26 s." in pending[0]["text"],
+		"Le bourg indique l’arrivée du ravitaillement en cours")
+	atlas["cities"][BOURG]["food"] = 0.1
+	var late: Array = Territory.zone_advice(world, BOURG)
+	_expect("46 s" in late[0]["text"] and "1 min 26 s" in late[0]["text"] and "après" in late[0]["text"],
+		"Une caravane en retard indique le délai avant la pénurie et celui avant l’arrivée")
 	atlas["cities"][BOURG]["food"] = 150.0
 	for id in ["2:0", "3:0"]:
 		atlas["tiles"][id] = _plot(BOURG)
 	var well_fed: Array = Territory.zone_advice(world, BOURG)
 	_expect(well_fed.any(func(item: Dictionary) -> bool: return item.get("order") == ["specialty", BOURG, "bois"]),
 		"Trois forêts riches et une réserve suffisante motivent la spécialité bois")
+	_expect(well_fed.any(func(item: Dictionary) -> bool:
+		return item.get("order") == ["specialty", BOURG, "bois"] and "+50 %" in item["text"] and "vivres/h" in item["text"]),
+		"Le conseil de spécialité bois chiffre son bénéfice et son bilan vivrier")
 	Territory.perform(world, ["specialty", BOURG, "vivres"])
 	atlas["cities"][BOURG]["food"] = 31.0
 	var dependent_on_food: Array = Territory.zone_advice(world, BOURG)
 	_expect(not dependent_on_food.any(func(item: Dictionary) -> bool: return item.get("order") == ["specialty", BOURG, "bois"]),
 		"Le bois n’est pas conseillé si ce changement provoquerait une pénurie en moins de six heures")
+
+
+func _check_local_supply_overflow() -> void:
+	var world := World.new(START)
+	var atlas := Territory.map_state(world)
+	_add_bourg(atlas, BOURG, "1")
+	var bourg: Dictionary = atlas["cities"][BOURG]
+	bourg["population"] = 0
+	bourg["food"] = 179.0
+	world.resources["vivres"] = 60.0
+	_expect(Territory.perform(world, ["supply", BOURG])["ok"] and world.resources["vivres"] == 30.0,
+		"I03 · la caravane débite son chargement au départ")
+	var events := Territory.advance(world, START + 86)
+	_expect(bourg["food"] == 180.0 and is_equal_approx(world.resources["vivres"], 59.0 + 6.0 * 86.0 / 3600.0),
+		"I03 · le bourg garde un vivre et la capitale récupère les vingt-neuf autres")
+	_expect(events.any(func(event: Dictionary) -> bool:
+		return "1 vivre livré" in event["detail"] and "29 rapportés à Pandagart" in event["detail"]),
+		"I03 · la chronique distingue les quantités livrées et rapportées")
+
+
+func _check_bourg_farm() -> void:
+	var world := World.new(START)
+	var atlas := Territory.map_state(world)
+	atlas["tiles"][BOURG] = _plot("0:0")
+	_expect(Territory.perform(world, ["build", BOURG, "prevot"])["ok"], "I04 · la fondation du Gué démarre")
+	Territory.advance(world, START + 60)
+	var farm := "2:1"
+	_expect(Territory.perform(world, ["claim", farm, BOURG])["ok"], "I04 · le Gué rattache la Prairie Lunaire")
+	Territory.advance(world, START + 120)
+	_expect(Territory.perform(world, ["build", farm, "ferme"])["ok"], "I04 · le Gué construit une ferme")
+	Territory.advance(world, START + 160)
+	_expect(Territory.perform(world, ["workers", farm, "1"])["ok"], "I04 · un habitant travaille à la ferme du Gué")
+	var bourg: Dictionary = atlas["cities"][BOURG]
+	bourg["food"] = 40.0
+	_expect(is_equal_approx(Territory.food(world, BOURG)["made"], 15.2)
+		and Territory.food(world, "0:0")["made"] == 18.0 and world.food_balance_per_hour() == 6.0,
+		"I04 · les douze vivres par heure de la ferme reviennent au Gué")
+	_expect(Territory.zone_report(world, BOURG)["food"]["hours"] == INF
+		and Territory.zone_advice(world, BOURG)[0].get("order") != ["supply", BOURG],
+		"I04 · le rapport et les conseils lisent le solde excédentaire du Gué")
+	var capital_stock: float = world.resources["vivres"]
+	Territory.advance(world, START + 1960)
+	_expect(is_equal_approx(bourg["food"], 42.08) and is_equal_approx(world.resources["vivres"], capital_stock + 3.0),
+		"I04 · le rattrapage crédite chaque grenier de sa propre récolte")
+
+
+func _check_territory_refusals() -> void:
+	var world := World.new(START)
+	var atlas := Territory.map_state(world)
+	_add_bourg(atlas, BOURG, "1")
+	atlas["tiles"]["1:0"] = _plot(BOURG, "scierie", 1)
+	var busy := Territory.perform(world, ["claim", "1:-1", BOURG])
+	_expect(busy["ok"], "Le bourg commence son rattachement")
+	var second := Territory.perform(world, ["claim", "2:1", BOURG])
+	_expect(not second["ok"] and second["message"] == "Bourg d’essai 1:1 rattache déjà Col des Veilleurs. Encore 28 s.",
+		"Le refus de rattachement cite la ville, le terrain en cours et le temps restant")
+	var reserved := Territory.perform(world, ["claim", "1:-1", "0:0"])
+	_expect(not reserved["ok"] and reserved["message"] ==
+		"Bourg d’essai 1:1 rattache déjà ce terrain. Choisissez une autre case marquée d'un point doré.",
+		"Le refus pour une case réservée nomme la ville et indique comment repérer une autre case")
+	_expect(Territory.building_blocker(world, "upgrade", "1:0") ==
+		"Pour passer au niveau 2, améliorez d'abord l’Académie de Pandagart.",
+		"Le refus d’amélioration cite l’Académie quand elle limite le bourg")
+	world.levels["academie"] = 2
+	_expect(Territory.building_blocker(world, "upgrade", "1:0") ==
+		"Pour passer au niveau 2, améliorez d'abord la Maison du prévôt de Bourg d’essai 1:1.",
+		"Le refus d’amélioration cite la Maison du prévôt quand elle limite le bourg")
+	atlas["tiles"]["1:0"]["damaged"] = true
+	_expect(Territory.building_blocker(world, "upgrade", "1:0") == "Réparez le bâtiment avant de l'améliorer.",
+		"Le refus d’amélioration d’une exploitation endommagée indique la réparation")
 
 
 func _check_valley() -> void:

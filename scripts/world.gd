@@ -137,7 +137,8 @@ func production_rates(include_deposits := false, ignore_war := false) -> Diction
 			if include_deposits:
 				var output := _deposit_output(id, workers)
 				for resource in output:
-					rates[resource] += output[resource] * (1.0 if ignore_war else TerritoryMap.production_multiplier(atlas, id))
+					if resource != "vivres" or atlas["tiles"][id]["city"] == capital:
+						rates[resource] += output[resource] * (1.0 if ignore_war else TerritoryMap.production_multiplier(atlas, id))
 			continue
 		var spec := _site_spec(id, lots)
 		var level := building_level(id)

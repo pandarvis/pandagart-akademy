@@ -833,18 +833,18 @@ func _deliver_caravan(caravan: Dictionary, reports: Dictionary) -> void:
 	var city: Dictionary = territory_map["cities"][destination]
 	var recipient: World = _worlds[to]
 	var cargo: Dictionary = caravan["cargo"]
+	var detail: String
 	if destination == _capital(to):
+		var goods := PackedStringArray()
 		for resource in cargo:
 			recipient.resources[resource] += cargo[resource]
+			goods.append("%s × %s" % [cargo[resource], recipient.resource_name(resource)])
 		city["food"] = recipient.resources["vivres"]
+		var departure: String = territory_map["cities"][caravan["origin"]]["name"]
+		detail = "Livraison depuis %s · %s." % [departure, ", ".join(goods)]
 	else:
-		city["food"] += cargo["vivres"]
-	var goods := PackedStringArray()
-	for resource in cargo:
-		goods.append("%s × %s" % [cargo[resource], recipient.resource_name(resource)])
-	var departure: String = territory_map["cities"][caravan["origin"]]["name"]
+		detail = Territory.deliver_bourg_food(_worlds[from], territory_map, caravan["origin"], destination, cargo["vivres"])
 	var title := "Caravane arrivée · %s" % city["name"]
-	var detail := "Livraison depuis %s · %s." % [departure, ", ".join(goods)]
 	for player in [from, to]:
 		reports[player]["finished"].append(_worlds[player].record("commerce", title, detail, caravan["due_at"]))
 

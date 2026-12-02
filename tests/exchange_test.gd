@@ -84,6 +84,7 @@ func _check_exchange() -> void:
 	_expect(first.snapshot["resources"]["fer"] == 32 and second.snapshot["resources"]["fer"] == 18,
 		"Répéter l’ordre après livraison préserve les deux stocks")
 	await _check_bourg()
+	await _check_bourg_overflow()
 
 
 func _check_refusals() -> void:
@@ -147,11 +148,35 @@ func _check_bourg() -> void:
 	_expect(second.territory_map["cities"]["2:1"]["food"] == after, "Une actualisation ne redélivre pas les vivres")
 
 
+func _check_bourg_overflow() -> void:
+	var bourg: Dictionary = host.territory_map["cities"]["2:1"]
+	bourg["population"] = 0
+	bourg["food"] = 179.0
+	await _refresh(first)
+	var before := float(first.snapshot["resources"]["vivres"])
+	var accepted := await _order(first, "caravane", ["2:1", {"vivres": 30}, "surplus"])
+	if not _expect(accepted.get("ok") == true and is_equal_approx(first.snapshot["resources"]["vivres"], before - 30.0),
+			"I03 · la capitale débite trente vivres pour la livraison au bourg allié"):
+		return
+	var due: int = accepted["due_at"]
+	host.clock = due
+	await _refresh(second)
+	await _refresh(first)
+	_expect(second.territory_map["cities"]["2:1"]["food"] == 180.0
+		and is_equal_approx(first.snapshot["resources"]["vivres"], before - 1.0 + 6.0 * 95.0 / 3600.0),
+		"I03 · le grenier allié est plafonné dès l’arrivée et le surplus revient à l’expéditeur")
+	for client in [first, second]:
+		_expect(client.snapshot["chronicle"].any(func(event: Dictionary) -> bool:
+			return event["at"] == due and "1 vivre livré" in event["detail"] and "29 rapportés à Pandagart" in event["detail"]),
+			"I03 · les deux chroniques indiquent les vivres livrés et rendus")
+
+
 func _seed_valley() -> bool:
 	if not _expect(DirAccess.make_dir_recursive_absolute(folder) == OK, "Le dossier de test est créé"):
 		return false
 	var sender := World.new(START)
 	sender.resources["fer"] = 50.0
+	sender.resources["vivres"] = 60.0
 	var atlas := Territory.new_map(START, true)
 	atlas["cities"]["2:1"] = {"seat": "2", "name": "Bourg Lunaire", "population": 12, "food": 150.0, "specialty": "equilibre"}
 	atlas["tiles"]["2:1"] = {"city": "2:1", "building": "prevot", "level": 1}

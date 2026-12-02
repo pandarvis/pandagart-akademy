@@ -27,6 +27,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_check_distribution()
 	_check_workers()
+	_check_damaged_assignment()
 	_check_offline()
 	_check_legacy_save()
 	await _check_valley()
@@ -108,6 +109,30 @@ func _check_workers() -> void:
 	crowded.population = 7
 	_expect(not crowded.assign_workers(farm, 2) and crowded.assign_workers(farm, 1),
 		"Le nombre d’habitants libres limite l’affectation même si la ferme a des postes")
+
+
+func _check_damaged_assignment() -> void:
+	var world := World.new(START)
+	var farm := "0:1"
+	var atlas := Territory.map_state(world)
+	_expect(Territory.perform(world, ["workers", farm, "1"])["ok"], "M03 · la ferme accueille un habitant avant le raid")
+	atlas["tiles"][farm]["damaged"] = true
+	var available := world.free_workers()
+	var result := Territory.perform(world, ["workers", farm, "1"])
+	var message := "Cette exploitation est endommagée. Réparez-la avant d'y affecter un habitant."
+	_expect(not result["ok"] and result["message"] == message and world.free_workers() == available,
+		"M03 · le site endommagé refuse une nouvelle affectation avec le motif de réparation")
+	var city_result := Actions.perform(world, "assign_worker", [farm])
+	_expect(not city_result["ok"] and city_result.get("message") == message,
+		"M03 · l’ordre d’affectation de la cité applique le même refus au gisement")
+	_expect(Territory.deposit(world, farm)["workers"] == 1 and Territory.deposit(world, farm)["production"] == 0.0,
+		"M03 · l’effectif précédent reste visible pendant l’arrêt de la production")
+	_expect(Territory.perform(world, ["workers", farm, "-1"])["ok"] and world.free_workers() == available + 1,
+		"M03 · retirer l’habitant du site endommagé reste possible")
+	_expect(Territory.perform(world, ["repair", farm])["ok"], "M03 · la réparation de la ferme démarre")
+	Territory.advance(world, START + 120)
+	_expect(Territory.perform(world, ["workers", farm, "1"])["ok"] and Territory.deposit(world, farm)["production"] == 10.0,
+		"M03 · la ferme réparée accepte de nouveau un habitant et produit")
 
 
 func _check_offline() -> void:
