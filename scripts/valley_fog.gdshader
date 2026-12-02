@@ -7,7 +7,7 @@ uniform vec2 ground_down;
 uniform float density = 0.975;
 uniform vec4 mist_color : source_color = vec4(0.13, 0.16, 0.24, 1.0);
 uniform vec4 mist_highlight : source_color = vec4(0.39, 0.44, 0.54, 1.0);
-const int MAX_CLEARINGS = 20;
+const int MAX_CLEARINGS = 32;
 uniform vec4 clearings[MAX_CLEARINGS];
 uniform int clearing_count;
 

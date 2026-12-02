@@ -3,6 +3,9 @@ extends "res://tests/support/muted_scene_tree.gd"
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 
 const World = preload("res://scripts/world.gd")
+const Layout = preload("res://scripts/city_layout.gd")
+const CityStage = preload("res://scripts/city_stage.gd")
+const Quarters = preload("res://scripts/city_quarters.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Game = preload("res://main.tscn")
 const START := 1_800_000_000
@@ -29,6 +32,7 @@ func _initialize() -> void:
 		return
 
 	_check_expansion(world)
+	_check_city_plan()
 	_check_districts()
 	_check_construction()
 	_check_full_city()
@@ -144,6 +148,106 @@ func _check_expansion(world) -> void:
 		var detail: String = report["finished"][0]["detail"]
 		for lot in group:
 			_expect(world.lot_unlocked(lot) and detail.contains(World.LOTS[lot]), "La fin du chantier révèle et annonce %s" % lot)
+
+
+## Plan v2 : chaque porte ouverte est reliée au perron par la chaussée ou le parvis, à chaque niveau,
+## y compris la desserte ponctuelle d’un lot occupé au-delà du niveau courant.
+func _check_city_plan() -> void:
+	var expected_keys: Array = World.BUILDINGS.keys() + World.LOTS.keys()
+	expected_keys.sort()
+	var plan_keys: Array = Layout.SITES.keys()
+	plan_keys.sort()
+	_expect(plan_keys == expected_keys and plan_keys.size() == 15, "Le plan garde les quinze clés de sites des sauvegardes")
+	for id: String in Layout.SITES:
+		var site: Dictionary = Layout.SITES[id]
+		_expect(site.has("position") and site.has("facade") and site.has("footprint") and site.has("route"),
+			"Le site %s a un centre, un axe de façade, une emprise et une route" % id)
+		var expected_rank: int = World.LOT_REQUIREMENTS.get(id, 1)
+		_expect(int(site["rank"]) == expected_rank, "Le site %s s’ouvre au niveau de son terrain" % id)
+		var area := Layout.footprint(id)
+		var door := Layout.threshold(id)
+		var segment := Layout.access_segment(id)
+		_expect(segment.size() == 2 and segment[0].is_equal_approx(door) and segment[0].distance_to(segment[1]) < 2.5,
+			"Le site %s a un segment de desserte court depuis son seuil" % id)
+		if id != "academie":
+			_expect(not area.has_point(Vector2(door.x, door.z)), "Le seuil de %s est devant la façade" % id)
+		for name: String in Layout.STREETS:
+			var lane: Rect2 = Layout.STREETS[name][0]
+			_expect(not area.grow(-0.08).intersects(lane), "L’emprise de %s ne mord pas sur %s" % [id, name])
+		for other: String in Layout.SITES:
+			if other < id:
+				_expect(not area.intersects(Layout.footprint(other)), "Les emprises %s et %s sont distinctes" % [id, other])
+	var lots_per_level := [5, 8, 11, 13, 15]
+	for level in range(1, 6):
+		var open: Array[String] = []
+		for id: String in Layout.SITES:
+			if int(Layout.SITES[id]["rank"]) <= level:
+				open.append(id)
+		_expect(open.size() == lots_per_level[level - 1], "Le niveau %s ouvre %s adresses" % [level, lots_per_level[level - 1]])
+		var names := Layout.open_streets(level, open)
+		var reached := Layout.reachable_streets(names)
+		_expect(reached.size() == names.size(), "Niveau %s · toute rue ouverte part du parvis" % level)
+		for id in open:
+			_expect(Layout.threshold_served(id, reached), "Niveau %s · la porte de %s rejoint le perron par la chaussée" % [level, id])
+		for name in names:
+			_expect(int(Layout.STREETS[name][1]) <= level, "Niveau %s · aucune rue future n’est ouverte (%s)" % [level, name])
+		# Une ancienne partie peut posséder un lot au-delà du niveau : sa desserte ponctuelle est tirée.
+		for id: String in Layout.SITES:
+			if int(Layout.SITES[id]["rank"]) <= level:
+				continue
+			var legacy: Array = open.duplicate()
+			legacy.append(id)
+			var spurs := Layout.spur_streets(level, legacy)
+			var with_spur := Layout.reachable_streets(Layout.open_streets(level, legacy))
+			var already_served := Layout.threshold_served(id, Layout.open_streets(level, open))
+			_expect((already_served or not spurs.is_empty())
+				and Layout.threshold_served(id, with_spur) and with_spur.size() == Layout.open_streets(level, legacy).size(),
+				"Niveau %s · une desserte relie l’ancien lot %s au réseau" % [level, id])
+			var bounds := Layout.open_bounds(level, legacy)
+			_expect(bounds.encloses(Layout.footprint(id)), "Niveau %s · la caméra peut rejoindre l’ancien lot %s" % [level, id])
+	_check_decor()
+
+
+func _check_decor() -> void:
+	var stage: Control = CityStage.new()
+	var quarters = Quarters.new(stage)
+	var root := Node3D.new()
+	quarters.populate(root, 5, [])
+	var homes := 0
+	var shops := 0
+	var streets: Array[Rect2] = Layout.street_rects(Layout.STREETS.keys())
+	for house: Dictionary in quarters.houses:
+		if house["trade"]:
+			shops += 1
+		else:
+			homes += 1
+		# Emprise de la maison et de sa cour arrière (appentis, couches, étendoir), tournée comme la façade.
+		var size: Vector2 = house["size"]
+		var turn := Transform2D(-deg_to_rad(float(house["yaw"])), house["position"])
+		var area := Rect2(turn * Vector2(-size.x * 0.5, -size.y * 0.5 - 0.55), Vector2.ZERO)
+		for corner: Vector2 in [Vector2(size.x * 0.5, -size.y * 0.5 - 0.55), Vector2(-size.x * 0.5, size.y * 0.5),
+				Vector2(size.x * 0.5, size.y * 0.5)]:
+			area = area.expand(turn * corner)
+		area = area.grow(-0.05)
+		for id: String in Layout.SITES:
+			_expect(not area.intersects(Layout.footprint(id)), "La maison de décor en %s laisse libre l’adresse %s" % [house["position"], id])
+		for lane in streets:
+			_expect(not area.intersects(lane), "La maison de décor en %s laisse la chaussée libre" % house["position"])
+	_expect(homes >= 80 and shops >= 15, "Les quartiers mûrs comptent des logis (%s) et des échoppes (%s) de décor" % [homes, shops])
+	var marks: Dictionary = quarters.landmarks
+	var mill: Vector2 = marks.get("mill", [Vector2.ZERO])[0]
+	_expect(marks.get("fields", []).size() == 8 and mill.x < -10.0 and mill.y < -15.0, "Le moulin et huit champs bordent la rive nord-ouest")
+	for field: Rect2 in marks.get("fields", []):
+		_expect(field.get_center().x < 2.0 and field.get_center().y < -15.0, "Chaque champ est au nord-ouest")
+	_expect(marks.get("kilns", []).size() == 2 and marks.get("crane", []).size() == 1
+		and (marks["crane"][0] as Vector2).y > 12.0 and (marks["crane"][0] as Vector2).x < -15.0, "Les fours et la grue tiennent le quai des Forges")
+	var gate: Vector2 = marks.get("gateway", [Vector2.ZERO])[0]
+	_expect(gate.y > Layout.BRIDGE.z and absf(gate.x) < 0.5, "La porte des Hauts ouvre au sud du pont")
+	_expect(not marks.get("gardens", []).is_empty(), "Les maisons des Hauts ont leurs jardinets")
+	for garden: Vector2 in marks.get("gardens", []):
+		_expect(garden.y > Layout.BRIDGE.z, "Les jardinets sont au sud du pont")
+	root.free()
+	stage.free()
 
 
 func _check_districts() -> void:

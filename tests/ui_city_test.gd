@@ -10,6 +10,16 @@ const Fiche = preload("res://scripts/ui_fiche.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Report = preload("res://scripts/absence_report.gd")
+const Layout = preload("res://scripts/city_layout.gd")
+const Streets = preload("res://scripts/city_streets.gd")
+
+
+## La caméra a quitté le cadre d’accueil pour se poser sur le site demandé.
+func _framed_on(stage: Control, id: String) -> bool:
+	var site: Vector3 = Layout.SITES[id]["position"]
+	var offset: Vector3 = stage.camera_offset()
+	return Vector2(offset.x - site.x, offset.z - site.z).length() < 2.0 \
+		and offset.distance_to(stage.home_center) > 2.5
 
 
 func _run() -> void:
@@ -20,6 +30,7 @@ func _run() -> void:
 	if "--opening-only" in OS.get_cmdline_user_args():
 		await _finish("parcelles et fiches de bâtiment", ["fondation", "fiches-430", "fiches-390"])
 		return
+	await _verify_city_levels(_test_folder.path_join("niveaux"), screenshot_dir)
 	await _verify_compact_hud(_test_folder.path_join("bandeau"))
 	await _verify_city(screenshot_dir)
 	await _verify_absence_return(_test_folder.path_join("absence-courte"), screenshot_dir, 120)
@@ -32,7 +43,7 @@ func _run() -> void:
 	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_refused_order(_test_folder.path_join("refus"))
 	await _verify_edge_to_edge(screenshot_dir)
-	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "bandeau", "plan-complet", "refus", "conseil", "touchers",
+	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "niveaux", "niveaux-ancienne", "bandeau", "plan-complet", "refus", "conseil", "touchers",
 		"absence-courte", "absence-longue", "absence-trois-heures"])
 
 
@@ -83,6 +94,109 @@ func _verify_opening(screenshot_dir: String) -> void:
 	game.free()
 	root.size = previous_size
 	root.content_scale_size = previous_canvas
+
+
+## Recette du lot 1 de la ville v2 : à chaque niveau de l’Académie, depuis le perron, chaque porte ouverte
+## est reliée par la chaussée ou le parvis ; seuils dans les interruptions de bordure ; pont au niveau V ;
+## une ancienne partie garde la desserte de son lot occupé au-delà du niveau courant.
+func _verify_city_levels(folder: String, screenshot_dir: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(430, 932)
+	root.content_scale_size = Vector2i(430, 932)
+	var game := Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	_press(game, "Jouer sans le guide")
+	var stage = game.city.stage
+	_expect(stage.accessible_sites().has("academie") and stage._settlement["futaie"].get_meta("building") == ""
+		and stage._settlement["serre"].get_meta("building") == "", "La partie commence avec la seule Académie")
+	for level in range(1, 6):
+		game.world.levels["academie"] = level
+		for lot in game.CityDemo.BUILDING_PLAN:
+			if level > 1 and game.world.lot_unlocked(lot) and game.world.lots[lot].is_empty():
+				game.world.lots[lot] = game.CityDemo.BUILDING_PLAN[lot]
+				game.world.lot_levels[lot] = 1
+		game.render(true)
+		var doors: Array[String] = stage.accessible_sites()
+		var reached: Array[String] = Layout.reachable_streets(stage.open_streets)
+		_expect(stage.open_streets == Layout.open_streets(level, doors) and reached.size() == stage.open_streets.size(),
+			"Niveau %s · toutes les rues ouvertes partent du parvis" % level)
+		var thresholds: Array[Vector3] = []
+		for id in doors:
+			thresholds.append(Layout.threshold(id))
+		for id in doors:
+			_expect(int(Layout.SITES[id]["rank"]) <= level, "Niveau %s · %s n’ouvre qu’à son rang" % [level, id])
+			_expect(Layout.threshold_served(id, reached), "Niveau %s · depuis le perron, la porte de %s est desservie" % [level, id])
+			_expect(_door_in_curb_gap(id, thresholds), "Niveau %s · le seuil de %s interrompt la bordure" % [level, id])
+		_expect(stage.open_streets.has("pont") == (level == 5), "Niveau %s · le pont ouvre avec les Hauts" % level)
+		_expect(stage.find_child("Reseau", true, false) != null and stage.find_child("Quartiers", true, false) != null,
+			"Niveau %s · chaussées et quartiers sont posés" % level)
+		stage.reset_camera()
+		await _capture(screenshot_dir, "ville-niveau-%s-perron" % level)
+		stage.set_camera_view(Layout.OVERVIEW_CENTER, stage.MAX_ZOOM)
+		await _capture(screenshot_dir, "ville-niveau-%s-plan" % level)
+	# Zoom maximal sur les raccords : marches du parvis, seuils de la traverse, place, pont et culées.
+	for view: Array in [["parvis", Vector3(0, 0, -0.4)], ["traverse", Vector3(0, 0, 5.3)],
+			["marche", Vector3(14.0, 0, 5.0)], ["forges", Vector3(-16.0, 0, 13.0)], ["pont", Layout.BRIDGE]]:
+		stage.set_camera_view(view[1], stage.MIN_ZOOM)
+		_expect(is_equal_approx(stage.camera.size, stage.MIN_ZOOM) and stage.camera_offset().distance_to(view[1]) < 0.01,
+			"Le zoom maximal atteint %s" % view[0])
+		await _capture(screenshot_dir, "ville-zoom-%s" % view[0])
+	game.free()
+
+	# Ancienne partie : un lot du rang II occupé alors que l’Académie est revenue au niveau I.
+	var legacy := CityFixture.established(int(Time.get_unix_time_from_system()))
+	legacy.lots["belvedere"] = "jardin"
+	legacy.lot_levels["belvedere"] = 1
+	folder += "-ancienne"
+	_expect(Store.new(folder).save(legacy), "Une ancienne partie avec un lot avancé s’enregistre")
+	game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	stage = game.city.stage
+	_expect(int(game.world.levels["academie"]) == 1 and stage.accessible_sites().has("belvedere"), "L’ancien lot reste accessible")
+	var spurs := Layout.spur_streets(1, stage.accessible_sites())
+	_expect(spurs.has("place_marche") and spurs.has("traverse_marche") and not stage.open_streets.has("traverse_rives")
+		and Layout.threshold_served("belvedere", Layout.reachable_streets(stage.open_streets)),
+		"Une desserte ponctuelle relie l’ancien lot au parvis sans ouvrir tout le rang")
+	var uncovered := true
+	var site: Vector3 = Layout.SITES["belvedere"]["position"]
+	for clearing: Vector4 in stage.fog_clearings():
+		var offset := (Vector2(site.x, site.z) - Vector2(clearing.x, clearing.y)) / Vector2(clearing.z, clearing.w)
+		if offset.length_squared() < 0.65:
+			uncovered = false
+	_expect(not uncovered, "Le voile s’ouvre sur l’ancien lot et son chemin")
+	stage.focus_site("belvedere")
+	_expect(_framed_on(stage, "belvedere"), "La caméra peut rejoindre l’ancien lot")
+	await _capture(screenshot_dir, "ville-ancienne-partie")
+	game.free()
+	root.size = previous_size
+	root.content_scale_size = previous_canvas
+
+
+## Le seuil du site tombe dans une interruption de la bordure du tronçon qui le dessert.
+func _door_in_curb_gap(id: String, thresholds: Array[Vector3]) -> bool:
+	var door := Layout.threshold(id)
+	var lane: Rect2 = Layout.STREETS[Layout.access_street(id)][0]
+	var side := Layout.facing(id)
+	var horizontal := absf(side.y) > 0.5
+	var edge: float
+	if horizontal:
+		edge = lane.position.y if absf(door.z - lane.position.y) < absf(door.z - lane.end.y) else lane.end.y
+	else:
+		edge = lane.position.x if absf(door.x - lane.position.x) < absf(door.x - lane.end.x) else lane.end.x
+	if id == "academie":
+		edge = lane.position.y
+	var along := door.x if horizontal else door.z
+	for gap in Streets.curb_gaps(edge, horizontal, thresholds):
+		if absf(gap - along) < 0.01:
+			return true
+	return false
 
 
 func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
@@ -654,7 +768,7 @@ func _verify_finished_city(folder: String, screenshot_dir: String) -> void:
 	for id in World.LOT_BUILDINGS:
 		_expect(id in buildings, "Un bâtiment de chaque type est présent dans la démo · " + id)
 	_expect(_find_label(game, "Ville de démonstration") != null, "La ville de test est identifiée dans le jeu")
-	_expect(game.city.stage.camera.size < 35.0 and game.city.stage.camera.size > game.city.stage.DEFAULT_ZOOM
+	_expect(game.city.stage.camera.size < game.city.stage.MAX_ZOOM * 0.5 and game.city.stage.camera.size > game.city.stage.DEFAULT_ZOOM
 		and not game.city.stage.is_camera_offset(), "La démonstration s’ouvre sur une vue d’ensemble rapprochée")
 	var final_mist: Variant = game.city.stage._fog_material.get_shader_parameter("density")
 	_expect(final_mist is float and final_mist < 0.065, "La brume devient légère quand toute la cité est découverte")
@@ -663,7 +777,10 @@ func _verify_finished_city(folder: String, screenshot_dir: String) -> void:
 		"La ville découverte repose sur un fond de vallée terrestre")
 	var academy: Node3D = game.city.stage._settlement["academie"]
 	var workshop: Node3D = game.city.stage._settlement["atelier"]
-	_expect(academy.position.distance_to(workshop.position) > 8.2, "La place respire entre l’académie et le quartier artisanal")
+	var parvis: Rect2 = Layout.STREETS["parvis"][0]
+	_expect(parvis.size.x > 5.8 and parvis.size.y > 3.9 and parvis.position.y >= Layout.footprint("academie").end.y
+		and parvis.end.y < Layout.footprint("atelier").position.y and academy.position.distance_to(workshop.position) > 7.0,
+		"La place respire entre l’académie et le quartier artisanal")
 	await _capture(screenshot_dir, "mobile-plan-complet")
 	_press_site(game, "academie")
 	_expect(game.shell.sheet.visible, "Les bâtiments de la ville finie restent interactifs")
@@ -886,7 +1003,7 @@ func _verify_city(screenshot_dir: String) -> void:
 	if visit_serre != null:
 		_expect_touch_style(visit_serre)
 		visit_serre.pressed.emit()
-		_expect(game.city.selected_site == "serre" and game.city.stage.camera_offset().x > 4.0,
+		_expect(game.city.selected_site == "serre" and _framed_on(game.city.stage, "serre"),
 			"Le raccourci centre la caméra sur la serre en lisière")
 		_press(game, "Fermer")
 		game.city.stage.reset_camera()
@@ -903,6 +1020,9 @@ func _verify_city(screenshot_dir: String) -> void:
 	_expect(building_site.icon is CompressedTexture2D and building_site.icon.resource_path.ends_with("/chantier.svg")
 		and building_face != null and is_zero_approx(building_face.bg_color.a), "Le chantier en relief s’affiche sur la parcelle libre")
 	if screenshot_dir != "":
+		# La borne du prochain palier est au bord du marché : la caméra la rejoint avant le toucher.
+		game.city.stage.focus_site("belvedere")
+		_expect(locked_lot.visible and _framed_on(game.city.stage, "belvedere"), "La caméra rejoint la borne du prochain palier")
 		var lock_center := locked_lot.get_global_rect().get_center()
 		_atlas_finger(0, true, lock_center)
 		_atlas_finger(0, false, lock_center)
@@ -910,6 +1030,7 @@ func _verify_city(screenshot_dir: String) -> void:
 			"Le toucher sur le cadenas ouvre la condition d’accès de la parcelle")
 		if game.shell.sheet.visible:
 			_press(game, "Fermer")
+		game.city.stage.reset_camera()
 		var site_center := building_site.get_global_rect().get_center()
 		_atlas_finger(0, true, site_center)
 		_atlas_finger(0, false, site_center)
@@ -969,7 +1090,7 @@ func _verify_city(screenshot_dir: String) -> void:
 	_press(game, "Fermer")
 	game.city.stage.reset_camera()
 	_press(game, "Suivre")
-	_expect(game.city.selected_site == "futaie" and game.shell.sheet.visible and game.city.stage.camera_offset().x < -4.0,
+	_expect(game.city.selected_site == "futaie" and game.shell.sheet.visible and _framed_on(game.city.stage, "futaie"),
 		"Suivre le chantier ramène la caméra sur la futaie")
 	_press(game, "Fermer")
 	_press(game, "Herbes")

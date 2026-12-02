@@ -24,7 +24,7 @@ const SHOP_OUTLINE := [
 	AABB(Vector3(-0.93, 0, -0.67), Vector3(1.82, 1.55, 1.55)),
 	AABB(Vector3(0.26, 0, -0.64), Vector3(0.80, 1.94, 1.44)),
 ]
-const TRADER_POSITION := Vector3(-1.44, -0.03, 3.06) * Layout.SPACING
+const TRADER_POSITION := Layout.TRADER
 const TRADER_OUTLINE := [AABB(Vector3(-0.48, 0, -0.67), Vector3(0.97, 1.92, 1.54))]
 
 var _stage: Control
@@ -167,7 +167,7 @@ func shops(root: Node3D) -> void:
 
 
 func trader(root: Node3D) -> void:
-	var counter := _anchor(root, TRADER_POSITION, 0.21)
+	var counter := _anchor(root, TRADER_POSITION, Layout.TRADER_ANGLE)
 	counter.name = "ComptoirDesCaravanes"
 	_shop(counter, 0.75, 1.49, "#a38974", "#544a64", "#9c5d57")
 	_bake(counter)
