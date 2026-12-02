@@ -28,14 +28,23 @@ coredevice_json() {
                 my $name = $device->{deviceProperties}{name} // "";
                 $name =~ s/[[:cntrl:]]/ /g;
                 $name = "iPhone" if $name eq "";
-                my $paired = ($connection->{pairingState} // "") eq "paired";
-                print "$id\t", ($paired ? "associe" : "indisponible"), "\t$name\n";
+                my $reachability = "associe";
+                if (($connection->{pairingState} // "") ne "paired") {
+                    $reachability = "non-associe";
+                } elsif (($connection->{tunnelState} // "") eq "unavailable") {
+                    $reachability = "absent";
+                }
+                print "$id\t$reachability\t$name\n";
             }
         } elsif ($action eq "verrou") {
             die "État de verrouillage manquant.\n"
                 unless JSON::PP::is_bool($result->{passcodeRequired})
                     && JSON::PP::is_bool($result->{unlockedSinceBoot});
-            print (!$result->{passcodeRequired} && $result->{unlockedSinceBoot} ? "libre\n" : "verrouille\n");
+            if (!$result->{unlockedSinceBoot}) {
+                print "verrouille-depuis-demarrage\n";
+            } else {
+                print $result->{passcodeRequired} ? "verrouille\n" : "libre\n";
+            }
         } elsif ($action eq "processus") {
             die "Liste des processus manquante.\n" unless ref($result->{runningProcesses}) eq "ARRAY";
             for my $process (@{$result->{runningProcesses}}) {
@@ -52,4 +61,12 @@ coredevice_json() {
             print "arrete\n";
         }
     ' "$@"
+}
+
+coredevice_lock_error() {
+    # devicectl affiche aussi les causes imbriquées, dont celle du montage de l’image développeur.
+    LC_ALL=C grep -Eiq \
+        -e '(device|iphone|screen) (is |was )?(still )?(passcode[ -])?locked' \
+        -e 'DeviceLocked|PasscodeRequired|0xe80000e2' \
+        -e 'unlock (the |your )?(device|iphone)|appareil (est )?(encore )?verrouillé' "$1"
 }

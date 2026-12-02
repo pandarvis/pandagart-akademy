@@ -3,17 +3,17 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.pandagart.deploiement</string>
+    <string>@LABEL@</string>
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
         <string>@SCRIPT@</string>
-        <string>--agent</string>
+        <string>@MODE@</string>
     </array>
     <key>LimitLoadToSessionType</key>
     <string>Aqua</string>
     <key>StartInterval</key>
-    <integer>518400</integer>
+    <integer>@INTERVAL@</integer>
     <key>StandardOutPath</key>
     <string>@LOG@</string>
     <key>StandardErrorPath</key>

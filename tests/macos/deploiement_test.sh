@@ -187,12 +187,18 @@ xcodebuild() {
 security() { :; }
 
 date() {
+    local now=${MAINTENANT:-}
+    if [[ "${EXPIRER_PENDANT_VERIF:-0}" == 1 ]] && grep -q '^info processes verrouille$' "$trace"; then
+        now=1700007300
+    fi
     if [[ "$1" == -j ]]; then
         if [[ "${PROFIL_COURT:-0}" == 1 ]]; then
-            command date +%s
+            printf '%s\n' "${now:-$(command date +%s)}"
         else
-            printf '4102444800\n'
+            printf '%s\n' "${EXPIRATION:-4102444800}"
         fi
+    elif [[ "$1" == +%s && -n "$now" ]]; then
+        printf '%s\n' "$now"
     else
         command date "$@"
     fi
@@ -200,11 +206,16 @@ date() {
 
 xcrun() {
     if [[ "$2 $3" == 'list devices' ]]; then
-        cat <<'JSON' > "${!#}"
+        local pairing=unpaired
+        if [[ "${TOUS_DISPONIBLES:-0}" == 1 ]]; then pairing=paired; fi
+        cat <<JSON > "${!#}"
 {"info":{"outcome":"success"},"result":{"devices":[
   {"identifier":"jeu-ouvert","deviceProperties":{"name":"iPhone de Kévin"},"hardwareProperties":{"productType":"iPhone16,1","udid":"00008130-001C24A42E92801C"},"connectionProperties":{"pairingState":"paired","tunnelState":"connected"}},
-  {"identifier":"hors-ligne","deviceProperties":{"name":"iPhone verrouillé"},"hardwareProperties":{"productType":"iPhone16,2","udid":"00008130-001C24A42E92802C"},"connectionProperties":{"pairingState":"paired","tunnelState":"unavailable"}},
+  {"identifier":"hors-ligne","deviceProperties":{"name":"iPhone absent"},"hardwareProperties":{"productType":"iPhone16,2","udid":"00008130-001C24A42E92802C"},"connectionProperties":{"pairingState":"paired","tunnelState":"unavailable"}},
   {"identifier":"wifi","deviceProperties":{"name":"iPhone salon"},"hardwareProperties":{"productType":"iPhone15,1","udid":"00008130-001C24A42E92803C"},"connectionProperties":{"pairingState":"paired","transportType":"localNetwork","tunnelState":"disconnected"}},
+  {"identifier":"verrouille","deviceProperties":{"name":"iPhone verrouillé"},"hardwareProperties":{"productType":"iPhone16,3","udid":"00008130-001C24A42E92805C"},"connectionProperties":{"pairingState":"paired","tunnelState":"connected"}},
+  {"identifier":"redemarre","deviceProperties":{"name":"iPhone redémarré"},"hardwareProperties":{"productType":"iPhone16,4","udid":"00008130-001C24A42E92806C"},"connectionProperties":{"pairingState":"paired","tunnelState":"connected"}},
+  {"identifier":"non-associe","deviceProperties":{"name":"iPhone à associer"},"hardwareProperties":{"productType":"iPhone16,5","udid":"00008130-001C24A42E92807C"},"connectionProperties":{"pairingState":"$pairing"}},
   {"identifier":"simulateur","hardwareProperties":{"productType":"iPhone16,1","udid":"12345678-9123-4567-8912-345678912345"},"connectionProperties":{"pairingState":"paired"}},
   {"identifier":"tablette","hardwareProperties":{"productType":"iPad14,3","udid":"00008130-001C24A42E92804C"},"connectionProperties":{"pairingState":"paired"}}
 ]}}
@@ -214,14 +225,34 @@ JSON
     printf '%s %s %s\n' "$3" "$4" "$6" >> "$trace"
     case "$3 $4" in
         'info lockState')
-            local locked=false
-            if [[ "$6" == hors-ligne && "${TOUS_DISPONIBLES:-0}" == 0 ]]; then locked=true; fi
-            printf '{"info":{"outcome":"success"},"result":{"passcodeRequired":%s,"unlockedSinceBoot":true}}\n' "$locked" > "${!#}" ;;
+            local locked=false since_boot=true
+            if [[ "${TOUS_DISPONIBLES:-0}" == 0 ]]; then
+                case "$6" in
+                    hors-ligne) return 1 ;;
+                    verrouille) locked=true ;;
+                    redemarre) since_boot=false ;;
+                esac
+            fi
+            printf '{"info":{"outcome":"success"},"result":{"passcodeRequired":%s,"unlockedSinceBoot":%s}}\n' "$locked" "$since_boot" > "${!#}" ;;
         'info processes')
             local executable='file:///usr/libexec/some-process'
-            if [[ "$6" == jeu-ouvert ]]; then executable='file:///private/Containers/Pandagart.app/Pandagart'; fi
+            if [[ "$6" == jeu-ouvert && "${JEU_FERME:-0}" == 0 ]]; then
+                executable='file:///private/Containers/Pandagart.app/Pandagart'
+            fi
+            if [[ ( "$6" == verrouille && "${TOUS_DISPONIBLES:-0}" == 0 ) ||
+                  ( "$6" == wifi && "${PROCESSUS_WIFI_ILLISIBLE:-0}" == 1 ) ]]; then return 1; fi
             printf '{"info":{"outcome":"success"},"result":{"runningProcesses":[{"processIdentifier":961},{"executable":"%s"}]}}\n' "$executable" > "${!#}" ;;
-        'install app') [[ "$6" != jeu-ouvert || "${TOUS_DISPONIBLES:-0}" == 1 ]] ;;
+        'install app')
+            if [[ "$6" == verrouille ]]; then
+                if [[ "${MAINTENANT:-}" == 1700036000 ]]; then
+                    if [[ ! -e "$retry" ]]; then printf 'Dernière tentative déjà consommée\n' >> "$trace"; fi
+                fi
+                case "${INSTALL_VERROUILLE:-ok}" in
+                    verrou) printf 'The operation failed because the device was still locked. (com.apple.dt.CoreDeviceError error 10003)\n' >&2; return 1 ;;
+                    signature) printf 'The provisioning profile is invalid.\n' >&2; return 1 ;;
+                esac
+            fi
+            [[ "$6" != jeu-ouvert || "${TOUS_DISPONIBLES:-0}" == 1 ]] ;;
         'process launch') : ;;
         *) return 1 ;;
     esac
@@ -233,6 +264,8 @@ launcher="$fixture_project/tools/macos/lancer-deploiement.sh"
 logs="$HOME/Library/Logs/Pandagart"
 state="$logs/deploiement-dernier.txt"
 log="$logs/deploiement.log"
+export retry="$HOME/Library/Application Support/Pandagart/deploiement/reessai-ios"
+export MAINTENANT=1700000000
 
 if PROFIL_COURT=1 bash "$deployer" --agent; then
     printf 'Le déploiement avec des iPhone ignorés doit être signalé comme incomplet.\n' >&2
@@ -240,13 +273,66 @@ if PROFIL_COURT=1 bash "$deployer" --agent; then
 fi
 rapport=$(cat "$state")
 verifier "$rapport" 'Reporté — iPhone de Kévin (jeu-ouvert) — jeu ouvert'
-verifier "$rapport" 'Non joignable — iPhone verrouillé (hors-ligne)'
+verifier "$rapport" 'Non joignable — iPhone absent (hors-ligne)'
+verifier "$rapport" 'Non joignable — iPhone à associer (non-associe)'
+verifier "$rapport" 'Verrouillé depuis le démarrage — iPhone redémarré (redemarre)'
+verifier "$rapport" "Déverrouillez l'iPhone une fois depuis son redémarrage"
+verifier "$rapport" 'Mis à jour — iPhone verrouillé (verrouille)'
 verifier "$rapport" 'Mis à jour — iPhone salon (wifi)'
 verifier "$rapport" 'expire avant le prochain passage'
-verifier "$rapport" 'Déverrouille l’iPhone, même en Wi-Fi'
+[[ ! -e "$retry" ]]
 commandes=$(cat "$trace")
 [[ "$commandes" != *pull* && "$commandes" != *bootout* && "$commandes" != *'install app jeu-ouvert'* ]]
 [[ "$commandes" != *tablette* && "$commandes" != *simulateur* ]]
+[[ "$commandes" != *'install app redemarre'* && "$commandes" != *'info lockState non-associe'* ]]
+verifier "$commandes" "$(printf '%s\n' 'info processes verrouille' 'install app verrouille')"
+
+if INSTALL_VERROUILLE=signature PROCESSUS_WIFI_ILLISIBLE=1 bash "$deployer" --agent; then exit 1; fi
+rapport=$(cat "$state")
+verifier "$rapport" 'Installation échouée — iPhone verrouillé (verrouille)'
+verifier "$rapport" 'Reporté — iPhone salon (wifi) — impossible de vérifier si le jeu tourne'
+verifier "$(cat "$retry")" 'verrouille'
+
+if INSTALL_VERROUILLE=verrou bash "$deployer" --agent; then exit 1; fi
+rapport=$(cat "$state")
+verifier "$rapport" 'Verrouillé — à réessayer'
+verifier "$rapport" "Déverrouillez l'iPhone ou laissez-le en charge sur le Wi-Fi"
+verifier "$rapport" 'tentative 2/6'
+verifier "$(head -n 1 "$retry")" '1700007200 4102444800 2'
+
+: > "$trace"
+MAINTENANT=1700007199 bash "$deployer" --reessai-ios
+[[ ! -s "$trace" && $(cat "$state") == "$rapport" ]]
+for attempt in 2 3 4 5 6; do
+    if MAINTENANT=$((1700000000 + (attempt - 1) * 7200)) INSTALL_VERROUILLE=verrou \
+        bash "$deployer" --reessai-ios; then exit 1; fi
+done
+[[ ! -e "$retry" && $(grep -c '^install app verrouille$' "$trace") == 5 ]]
+verifier "$(cat "$trace")" 'Dernière tentative déjà consommée'
+[[ $(cat "$trace") != *'install app wifi'* && $(cat "$trace") != *pull* && $(cat "$trace") != *bootout* ]]
+MAINTENANT=1700043200 bash "$deployer" --reessai-ios
+[[ $(grep -c '^install app verrouille$' "$trace") == 5 ]]
+
+if EXPIRATION=1700007200 INSTALL_VERROUILLE=verrou bash "$deployer" --agent; then exit 1; fi
+[[ ! -e "$retry" ]]
+if EXPIRATION=1700007300 INSTALL_VERROUILLE=verrou bash "$deployer" --agent; then exit 1; fi
+[[ -s "$retry" ]]
+: > "$trace"
+MAINTENANT=1700007300 bash "$deployer" --reessai-ios
+[[ ! -s "$trace" && ! -e "$retry" ]]
+
+if EXPIRATION=1700007300 INSTALL_VERROUILLE=verrou bash "$deployer" --agent; then exit 1; fi
+: > "$trace"
+if MAINTENANT=1700007200 EXPIRER_PENDANT_VERIF=1 bash "$deployer" --reessai-ios; then exit 1; fi
+verifier "$(cat "$state")" 'Réessai iOS arrêté : le profil a expiré.'
+[[ $(cat "$trace") != *'install app verrouille'* && ! -e "$retry" ]]
+
+if INSTALL_VERROUILLE=verrou bash "$deployer" --agent; then exit 1; fi
+: > "$trace"
+MAINTENANT=1700007200 TOUS_DISPONIBLES=1 JEU_FERME=1 bash "$deployer" --reessai-ios
+verifier "$(cat "$state")" 'Mis à jour — iPhone verrouillé (verrouille)'
+[[ $(cat "$trace") != *'lockState wifi'* && ! -e "$retry" ]]
+unset MAINTENANT
 
 sed 's/app_store_team_id=""/app_store_team_id="ZZ99ZZZZZZ"/; s/export_filter="all_resources"/export_filter="customized"/' \
     "$fixture_project/presets-base" > "$fixture_project/export_presets.cfg"
@@ -287,9 +373,12 @@ if grep -Eq 'AB12CDE345|ZZ99ZZZZZZ|code<un|code>deux' "$log" "$state" "$fixture_
     exit 1
 fi
 
+if INSTALL_VERROUILLE=verrou bash "$deployer" --agent; then exit 1; fi
+[[ -s "$retry" ]]
 sortie=$(TOUS_DISPONIBLES=1 bash "$deployer" --sans-serveur --sans-git --lancer-ios)
-verifier "$sortie" 'iPhone mis à jour : 3. Non joignables : 0. Reportés : 0. Erreurs : 0.'
+verifier "$sortie" 'iPhone mis à jour : 6. Non joignables : 0. Reportés : 0. Erreurs : 0.'
 verifier "$(cat "$trace")" 'process launch wifi'
+[[ ! -e "$retry" ]]
 
 : > "$trace"
 if IOS_PLIST_BUILD=1 bash "$deployer" --sans-serveur --sans-git; then
@@ -318,8 +407,12 @@ verifier "$(cat "$trace")" "$(printf '%s\n' \
     'bootout com.pandagart.deploiement' 'sleep 0.5' 'sleep 0.5' 'sleep 0.5' \
     'bootstrap com.pandagart.deploiement' 'sleep 1' 'bootstrap com.pandagart.deploiement')"
 agent="$HOME/Library/LaunchAgents/com.pandagart.deploiement.plist"
+retry_agent="$HOME/Library/LaunchAgents/com.pandagart.deploiement.reessai-ios.plist"
 verifier "$(cat "$agent")" '<integer>518400</integer>'
 verifier "$(cat "$agent")" "$deployer"
+verifier "$(cat "$retry_agent")" '<string>--reessai-ios</string>'
+verifier "$(cat "$retry_agent")" '<integer>60</integer>'
+verifier "$(cat "$trace")" 'bootstrap com.pandagart.deploiement.reessai-ios'
 
 : > "$trace"
 if sortie=$(BOOTOUT_POLLS=31 bash "$installer" 2>&1); then
@@ -332,7 +425,8 @@ verifier "$sortie" 'toujours chargé après 15 secondes'
 printf 'loaded\n' > "$launch_state/com.pandagart.deploiement"
 
 bash "$fixture_project/tools/macos/desinstaller-deploiement.sh"
-[[ ! -e "$agent" && -f "$state" && -f "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist" ]]
+[[ ! -e "$agent" && ! -e "$retry_agent" && ! -e "$retry" && -f "$state" &&
+   -f "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist" ]]
 
 : > "$trace"
 printf '5 37 5 37 5 0\n' > "$launch_state/codes"
