@@ -64,6 +64,7 @@ func _check_clock() -> void:
 func _check_solo_restart() -> void:
 	var folder := "res://build/playtest/solo-%s" % Time.get_ticks_usec()
 	var game := Solo.new()
+	game.goals.setup(game)
 	game._clock_speed = 1000
 	game.store = Store.new(folder)
 	game._load_solo_clock()

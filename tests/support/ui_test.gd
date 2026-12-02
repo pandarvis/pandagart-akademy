@@ -73,10 +73,15 @@ func _atlas_finger(index: int, pressed: bool, point: Vector2) -> void:
 
 
 func _touch_button(button: Button) -> void:
-	var center := button.get_global_transform_with_canvas() * (button.size * 0.5)
+	_touch_at(button.get_global_transform_with_canvas() * (button.size * 0.5))
+
+
+func _touch_at(point: Vector2) -> void:
+	# Input.parse_input_event takes window coordinates, while GUI geometry uses the canvas.
+	var window_point := root.get_final_transform() * point
 	for down in [true, false]:
 		var touch := InputEventScreenTouch.new()
-		touch.position = root.get_final_transform() * center
+		touch.position = window_point
 		touch.window_id = root.get_window_id()
 		touch.pressed = down
 		Input.parse_input_event(touch)

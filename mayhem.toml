@@ -32,6 +32,7 @@ commands = [
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/bot_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/war_map_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/balance_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/goals_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/tutorial_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/next_step_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_army_test.gd",
@@ -42,6 +43,7 @@ commands = [
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_research_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/ui_valley_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/audio_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/absence_report_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/playtest_test.gd"
 ]
 

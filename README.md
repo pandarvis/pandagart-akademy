@@ -123,10 +123,12 @@ godot --headless --path . --script res://tests/war_test.gd
 godot --headless --path . --script res://tests/bot_test.gd
 godot --headless --path . --script res://tests/war_map_test.gd
 godot --headless --path . --script res://tests/balance_test.gd
+godot --headless --path . --script res://tests/goals_test.gd
 godot --headless --path . --script res://tests/forge_test.gd
 godot --headless --path . --script res://tests/reconnect_test.gd
 godot --headless --path . --script res://tests/tutorial_test.gd
 godot --headless --path . --script res://tests/audio_test.gd
+godot --headless --path . --script res://tests/absence_report_test.gd
 godot --headless --path . --script res://tests/playtest_test.gd
 ```
 

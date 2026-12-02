@@ -5,10 +5,12 @@ const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Goals = preload("res://scripts/academy_goals.gd")
 const ARITY := {"upgrade": 1, "build": 2, "train_mage": 0, "pledge": 1, "patrol": 1,
 	"train_hero": 1, "select_hero": 1, "train_unit": 1, "trade": 4,
 	"start_battle": 1, "battle_reinforce": 2, "end_battle": 0, "assign_worker": 1, "release_worker": 1,
-	"research": 1, "forge": 1, "equip_artifact": 2, "equip_weapon": 2}
+	"research": 1, "forge": 1, "equip_artifact": 2, "equip_weapon": 2,
+	"goal_claim": 2, "academy_quest": 1, "academy_ceremony": 0}
 
 
 static func advance(world: World, timestamp: int, atlas := {}, seat := "1") -> Dictionary:
@@ -118,6 +120,8 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 		"assign_worker": return _assign_worker(world, args[0])
 		"research": return world.start_research(args[0])
 		"forge": return world.forge(args[0])
+		"goal_claim", "academy_quest", "academy_ceremony":
+			return Goals.perform(world, command, args)
 		"equip_artifact": return Strategy.equip_artifact(world, args[0], args[1])
 		"equip_weapon": return Strategy.equip_weapon(world, args[0], args[1])
 		"release_worker":
