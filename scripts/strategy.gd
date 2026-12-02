@@ -7,6 +7,7 @@ const Catalog = preload("res://scripts/army_catalog.gd")
 const RelicCatalog = preload("res://scripts/relic_catalog.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const DailyGoals = preload("res://scripts/daily_goals.gd")
 
 const BATTLE_LIMIT_SECONDS := 6 * 3600
 const INVALID_ARMY := "Choisissez des unités disponibles et indiquez un nombre entier positif pour chacune."
@@ -243,6 +244,7 @@ static func settle_battle(world) -> Dictionary:
 	match report["winner"]:
 		"attacker":
 			result = "Victoire"
+			DailyGoals.note(world.academy_goals, "victory", 1)
 			if encounter.get("reward_reserved", true):
 				encounter["reward"] = world.expedition_loot(encounter["site"])
 			for resource in encounter["reward"]:

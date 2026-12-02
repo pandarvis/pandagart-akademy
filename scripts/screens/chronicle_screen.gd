@@ -27,7 +27,10 @@ func open_last_report() -> void:
 
 
 func refresh() -> void:
+	if context.goals.refresh():
+		return
 	context.shell.heading("Chronique", "%s · %s" % [context.capital_name(), game_world.city_stage()])
+	context.goals.add_chronicle_links(context.shell.options)
 	var latest: Dictionary = context.resume_report.last_report
 	if not latest.is_empty():
 		_add_report_card(latest)
