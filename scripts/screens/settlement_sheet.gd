@@ -2,6 +2,7 @@ extends "res://scripts/screens/screen.gd"
 
 const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const SafeArea = preload("res://scripts/safe_area.gd")
 
 
 var _settlement_view: PanelContainer
@@ -24,6 +25,7 @@ var _rename_row: HBoxContainer
 var _rename_input: LineEdit
 var _rename_submit: Button
 var _rename_waiting := false
+var _keyboard_inset := 0
 
 
 func mount() -> void:
@@ -109,13 +111,18 @@ func place_war_notice(notice: Control, home_anchor: Control) -> void:
 		parent.move_child(notice, anchor.get_index() + 1)
 
 
+func fit_safe_area() -> void:
+	var insets: Vector4i = context.safe_insets
+	insets.w = maxi(0, insets.w - _keyboard_inset)
+	_settlement_view.offset_bottom = -_keyboard_inset
+	_settlement_view.add_theme_stylebox_override("panel", Ui.parchment(24, 21, insets))
+
+
 func fit_keyboard(height: int) -> void:
-	if not is_open():
-		return
-	var scale_y = context.get_viewport().get_screen_transform().get_scale().y
-	var inset := maxf(0.0, height / scale_y + context.offset_bottom)
-	if _settlement_view.offset_bottom != -inset:
-		_settlement_view.offset_bottom = -inset
+	var inset := SafeArea.keyboard_inset(context.get_viewport(), height) if is_open() else 0
+	if _keyboard_inset != inset:
+		_keyboard_inset = inset
+		fit_safe_area()
 
 
 func present(id: String, keep_scroll: bool) -> void:

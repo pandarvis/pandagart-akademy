@@ -14,14 +14,28 @@ static func margins(safe_area: Rect2, canvas_size: Vector2, canvas_to_screen := 
 		ceili(trailing.x), ceili(trailing.y))
 
 
-static func apply(root: Control) -> void:
-	if not OS.has_feature("mobile"):
-		return
-	var viewport := root.get_viewport()
-	var insets := margins(Rect2(DisplayServer.get_display_safe_area()), viewport.get_visible_rect().size,
-		viewport.get_screen_transform())
-	root.offset_left = insets.x
-	root.offset_top = insets.y
-	root.offset_right = -insets.z
-	root.offset_bottom = -insets.w
-	root.clip_contents = insets != Vector4i.ZERO
+static func viewport_margins(viewport: Viewport, simulated_area := Rect2()) -> Vector4i:
+	var safe_area := simulated_area
+	if not safe_area.has_area() and OS.has_feature("mobile"):
+		safe_area = Rect2(DisplayServer.get_display_safe_area())
+	if not safe_area.has_area():
+		return Vector4i.ZERO
+	# Le transform Godot s’arrête aux coordonnées de la fenêtre native.
+	var canvas_to_display := viewport.get_screen_transform()
+	canvas_to_display.origin += Vector2(viewport.get_tree().root.position)
+	return margins(safe_area, viewport.get_visible_rect().size, canvas_to_display)
+
+
+static func bounds(canvas_size: Vector2, insets: Vector4i) -> Rect2:
+	return Rect2(Vector2(insets.x, insets.y), canvas_size - Vector2(insets.x + insets.z, insets.y + insets.w))
+
+
+static func keyboard_inset(viewport: Viewport, height: int) -> int:
+	return ceili(height / viewport.get_screen_transform().get_scale().y)
+
+
+static func apply(control: Control, insets: Vector4i) -> void:
+	control.offset_left = insets.x
+	control.offset_top = insets.y
+	control.offset_right = -insets.z
+	control.offset_bottom = -insets.w

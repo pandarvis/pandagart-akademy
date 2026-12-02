@@ -5,6 +5,7 @@ signal market_selected
 signal ground_selected
 
 const Ui = preload("res://scripts/ui.gd")
+const SafeArea = preload("res://scripts/safe_area.gd")
 const FRONTIER_LOCK := "res://assets/cadenas.svg"
 const CONSTRUCTION_SIGN := "res://assets/chantier.svg"
 const VALLEY_FOG = preload("res://scripts/valley_fog.gdshader")
@@ -26,6 +27,10 @@ const VALLEY_FLOOR := -1.45
 
 
 var selected := ""
+var safe_insets := Vector4i.ZERO:
+	set(value):
+		safe_insets = value
+		_place_markers()
 var lots: Dictionary = {}
 var lot_access: Dictionary = {}
 var lot_requirements: Dictionary = {}
@@ -675,6 +680,7 @@ func _create_marker(id: String) -> void:
 func _place_markers() -> void:
 	if camera == null or _viewport.size.x < 2 or _viewport.size.y < 2:
 		return
+	var safe := SafeArea.bounds(size, safe_insets)
 	for id in _markers:
 		var marker: Button = _markers[id]
 		var point: Vector3 = SITES[id]["position"] + Vector3.UP * float(SITES[id]["size"]) * 0.48
@@ -683,9 +689,10 @@ func _place_markers() -> void:
 		var screen := camera.unproject_position(point) * size / Vector2(_viewport.size)
 		marker.size = marker.get_combined_minimum_size()
 		var position_on_screen := (screen - marker.size * 0.5).round()
-		marker.position = Vector2(clampf(position_on_screen.x, 8.0, maxf(8.0, size.x - marker.size.x - 8.0)), position_on_screen.y)
+		marker.position = Vector2(clampf(position_on_screen.x, safe.position.x + 8.0,
+			maxf(safe.position.x + 8.0, safe.end.x - marker.size.x - 8.0)), position_on_screen.y)
 		marker.visible = (_site_accessible(id) or _next_frontier(id)) and screen.x >= 20.0 and screen.x <= size.x - 20.0 \
-			and screen.y >= 68.0 and screen.y <= size.y - 70.0
+			and screen.y >= 68.0 and screen.y <= size.y - 70.0 and safe.encloses(marker.get_rect())
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -823,6 +830,8 @@ func _end_pan(at: Vector2) -> void:
 		return
 	_pressed = false
 	if _dragging or camera == null:
+		return
+	if safe_insets != Vector4i.ZERO and not SafeArea.bounds(size, safe_insets).has_point(at):
 		return
 	if _double_tap:
 		reset_camera()

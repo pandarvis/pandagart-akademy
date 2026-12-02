@@ -310,13 +310,14 @@ static func panel(style: StyleBox) -> PanelContainer:
 	return result
 
 
-static func parchment(horizontal := 24, vertical := 24) -> StyleBoxTexture:
+static func parchment(horizontal := 24, vertical := 24, insets := Vector4i.ZERO) -> StyleBoxTexture:
 	var style := StyleBoxTexture.new()
 	style.texture = PARCHMENT
 	style.draw_center = true
 	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 		style.set_texture_margin(side, 24)
-		style.set_content_margin(side, horizontal if side in [SIDE_LEFT, SIDE_RIGHT] else vertical)
+		var padding := horizontal if side in [SIDE_LEFT, SIDE_RIGHT] else vertical
+		style.set_content_margin(side, padding + insets[side])
 	return style
 
 

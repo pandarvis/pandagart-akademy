@@ -190,7 +190,8 @@ func _verify_title(captures: String) -> void:
 	var art := title.find_child("IllustrationTitre", true, false) as TextureRect
 	var enter := _find_button(title, "Entrer à l’Académie")
 	_expect(art != null and art.texture.resource_path.ends_with("/academie-crepuscule.svg")
-		and art.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED, "Le titre cadre l’illustration originale")
+		and art.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		and art.get_global_rect() == root.get_visible_rect(), "L’illustration originale du titre couvre toute la vue")
 	var to_phone := root.get_final_transform()
 	_expect(enter != null and (to_phone * enter.get_global_rect()).size.y >= 44
 		and Rect2(44, 550, 302, 210).encloses(to_phone * enter.get_global_rect()), "La commande tient dans la zone libre du titre")

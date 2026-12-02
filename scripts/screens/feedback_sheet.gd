@@ -187,15 +187,12 @@ func _process(_delta: float) -> void:
 
 
 func _fit() -> void:
-	var viewport := get_viewport()
-	var bounds := viewport.get_visible_rect().size
-	var transform := viewport.get_screen_transform()
-	var safe := SafeArea.margins(Rect2(DisplayServer.get_display_safe_area()), bounds, transform) \
-		if OS.has_feature("mobile") else Vector4i.ZERO
-	var keyboard := 0.0
+	var insets: Vector4i = _game.safe_insets
+	var keyboard := 0
 	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
-		keyboard = DisplayServer.virtual_keyboard_get_height() / transform.get_scale().y
-	var available := Rect2(Vector2(safe.x, safe.y), bounds - Vector2(safe.x + safe.z, safe.y + maxf(safe.w, keyboard)))
+		keyboard = SafeArea.keyboard_inset(get_viewport(), DisplayServer.virtual_keyboard_get_height())
+	insets.w = maxi(insets.w, keyboard)
+	var available := SafeArea.bounds(get_viewport().get_visible_rect().size, insets)
 	_panel.size = Vector2(minf(available.size.x - 24, 420), minf(available.size.y - 20, 550))
 	_panel.position = (available.get_center() - _panel.size / 2.0).round()
 	if keyboard != _keyboard_height:

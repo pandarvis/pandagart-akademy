@@ -100,6 +100,7 @@ func mount_stage(parent: Control) -> void:
 	if not settlement.visibility_changed.is_connected(_release_closed_settlement):
 		settlement.visibility_changed.connect(_release_closed_settlement)
 	atlas = HexAtlas.new()
+	atlas.safe_insets = context.safe_insets
 	atlas.sync(context.territory_map(), context.territory_seat(), selected_cell)
 	atlas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	atlas.location_selected.connect(select_cell)

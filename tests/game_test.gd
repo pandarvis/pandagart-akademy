@@ -72,6 +72,10 @@ func _verify_motion(game: Control) -> void:
 
 
 func _verify_orchestration(screenshot_dir: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		# Le pilote headless démarre avec une fenêtre carrée, indépendamment du format Windows.
+		root.size = Vector2i(ProjectSettings.get_setting("display/window/size/window_width_override"),
+			ProjectSettings.get_setting("display/window/size/window_height_override"))
 	var game = Game.instantiate()
 	game.save_folder = _test_folder
 	root.add_child(game)

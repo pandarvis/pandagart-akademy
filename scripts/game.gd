@@ -21,6 +21,8 @@ const FeedbackSheet = preload("res://scripts/screens/feedback_sheet.gd")
 
 
 var save_folder := "user://"
+var simulated_safe_area := Rect2()
+var safe_insets := Vector4i.ZERO
 var demo_city := false
 var world: World
 var store: Store
@@ -238,7 +240,7 @@ func _notification(what: int) -> void:
 			RenderingServer.render_loop_enabled = _render_loop_was_enabled
 			_wake_rendering()
 			_background = false
-			SafeArea.apply(self)
+			_update_safe_area()
 			if _remote_play:
 				return
 			var elapsed := floori((_monotonic_msec() - _paused_at_msec) / 1000.0) if _paused_at_msec >= 0 else 0
@@ -524,8 +526,25 @@ func _update_valley_absence(routes: Array, wars: Dictionary, report: Dictionary)
 
 
 func _resize() -> void:
-	SafeArea.apply(self)
+	_update_safe_area()
 	render(true)
+
+
+func _update_safe_area() -> void:
+	var insets := SafeArea.viewport_margins(get_viewport(), simulated_safe_area)
+	if safe_insets == insets:
+		return
+	safe_insets = insets
+	shell.fit_safe_area()
+	settlement.fit_safe_area()
+	valley_screen.fit_safe_area()
+	heroes.fit_safe_area()
+	tutorial.fit_safe_area()
+	SafeArea.apply(chronicle.report_view, insets)
+	if is_instance_valid(city.stage):
+		city.stage.safe_insets = insets
+	if is_instance_valid(map.atlas):
+		map.atlas.safe_insets = insets
 
 
 func navigate(next: String) -> void:

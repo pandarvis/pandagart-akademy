@@ -23,10 +23,92 @@ func _run() -> void:
 	await _verify_finished_city(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_refused_order(_test_folder.path_join("refus"))
+	await _verify_edge_to_edge(screenshot_dir)
 	_finish("ui_city", ["bandeau", "plan-complet", "refus", "conseil", "touchers", "absence-courte", "absence-longue", "absence-trois-heures"])
 
 
+func _verify_edge_to_edge(screenshot_dir: String) -> void:
+	_expect(root.content_scale_aspect == Window.CONTENT_SCALE_ASPECT_EXPAND,
+		"Le projet remplit les écrans de rapports différents")
+	var previous_size := root.size
+	var density := 3 if DisplayServer.get_name() == "headless" else 1
+	for phone: Vector3i in [Vector3i(430, 932, 59), Vector3i(390, 844, 47)]:
+		root.size = Vector2i(phone.x, phone.y) * density
+		await process_frame
+		var safe_pixels := Rect2(0, phone.z * density, phone.x * density, (phone.y - phone.z - 34) * density)
+		var safe_screen := Rect2(Vector2(root.position) + safe_pixels.position, safe_pixels.size)
+		var game = Game.instantiate()
+		game.demo_city = true
+		game.simulated_safe_area = safe_screen
+		root.add_child(game)
+		game.set_process(false)
+		await process_frame
+		await process_frame
+		var to_window := root.get_final_transform()
+		var window := Rect2(Vector2.ZERO, Vector2(root.size))
+		var model := "%s × %s" % [phone.x, phone.y]
+		_expect((to_window * game.city.stage.get_global_rect()).grow(1.0).encloses(window),
+			"Le rendu 3D occupe toute la fenêtre · " + model)
+		var dock := game.find_child("NavigationBackground", true, false) as Control
+		_expect(dock != null and dock.visible and (to_window * dock.get_global_rect()).grow(1.0)
+			.encloses(Rect2(0, window.end.y - 34 * density, window.size.x, 34 * density)),
+			"Le fond des onglets couvre la zone de la barre d’accueil · " + model)
+		for button: Button in game.shell._tab_buttons.values():
+			_expect(safe_pixels.encloses(to_window * button.get_global_rect()),
+				"L’onglet reste en zone sûre · " + button.name + " · " + model)
+		_expect(safe_pixels.encloses(to_window * game.shell._resource_bar.get_global_rect()),
+			"Les réserves restent sous l’encoche · " + model)
+		for marker: Button in game.city.stage._markers.values():
+			if marker.visible:
+				_expect(safe_pixels.encloses(to_window * marker.get_global_rect()),
+					"Le repère %s reste en zone sûre · %s" % [marker.name, model])
+		await _capture_edges(screenshot_dir, "bord-a-bord-cite-%s" % phone.x)
+		game.city.select_site("futaie")
+		await process_frame
+		await process_frame
+		await _capture_edges(screenshot_dir, "bord-a-bord-futaie-%s" % phone.x)
+		_expect(game.shell.sheet.visible and safe_pixels.encloses(to_window * game.shell.sheet.surface.get_global_rect()),
+			"La fiche de la futaie reste entre l’encoche et la barre d’accueil · " + model)
+		game.navigate("territoires")
+		await process_frame
+		await process_frame
+		_expect((to_window * game.map.atlas.get_global_rect()).grow(1.0).encloses(window),
+			"La carte occupe toute la fenêtre · " + model)
+		await _capture_edges(screenshot_dir, "bord-a-bord-carte-%s" % phone.x)
+		game.map.select_cell("0:0")
+		await process_frame
+		await process_frame
+		_expect(safe_pixels.encloses(to_window * game.settlement._settlement_close.get_global_rect()),
+			"Fermer la fiche de la capitale reste accessible · " + model)
+		_expect((to_window * game.settlement._settlement_view.get_global_rect()).grow(1.0).encloses(window),
+			"Le parchemin de la capitale se prolonge jusqu’aux bords · " + model)
+		await _capture_edges(screenshot_dir, "bord-a-bord-fiche-%s" % phone.x)
+		game.free()
+	root.size = previous_size
+
+
+func _capture_edges(folder: String, filename: String) -> void:
+	if folder.is_empty():
+		return
+	await _capture(folder, filename)
+	var image := Image.load_from_file(folder.path_join(filename + ".png"))
+	_expect(image != null and image.get_size() == root.size, "La capture couvre chaque pixel · " + filename)
+	if image == null:
+		return
+	for y in [0, image.get_height() - 1]:
+		var has_color := false
+		for x in image.get_width():
+			if image.get_pixel(x, y).v > 0.02:
+				has_color = true
+				break
+		_expect(has_color, "Le bord rendu a une couleur de décor · %s (y=%d)" % [filename, y])
+
+
 func _verify_compact_hud(folder: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = Vector2i(390, 844)
 	var city := World.new(int(Time.get_unix_time_from_system()))
 	_expect(Store.new(folder).save(city), "La cité du bandeau est sauvegardée")
 	var game = Game.instantiate()
@@ -70,6 +152,8 @@ func _verify_compact_hud(folder: String) -> void:
 	_expect(detail != null and detail.is_visible_in_tree() and not game.settlement.is_open(),
 		"Voir les réserves depuis le bilan quitte la fiche de cité et ouvre la réserve")
 	game.free()
+	root.size = previous_size
+	root.content_scale_size = previous_canvas
 
 
 func _swipe_reserves(point: Vector2) -> void:

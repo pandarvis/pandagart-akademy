@@ -53,6 +53,7 @@ func _open_hero_gallery(choosing: bool) -> void:
 		_hero_gallery = HeroGallery.new()
 		context.add_child(_hero_gallery)
 		_hero_gallery.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		fit_safe_area()
 		_hero_gallery.hero_opened.connect(_open_hero_detail)
 		_hero_gallery.back_requested.connect(_back_from_heroes)
 	_choosing_hero = choosing
@@ -60,6 +61,11 @@ func _open_hero_gallery(choosing: bool) -> void:
 	_editing_artifact = false
 	context._feedback = ""
 	context.render(true)
+
+
+func fit_safe_area() -> void:
+	if is_instance_valid(_hero_gallery):
+		_hero_gallery.add_theme_stylebox_override("panel", Ui.parchment(24, 21, context.safe_insets))
 
 
 func _open_hero_detail(id: String) -> void:

@@ -339,6 +339,7 @@ func workshop_navigation() -> void:
 
 func mount_stage(parent: Control) -> void:
 	stage = CityStage.new()
+	stage.safe_insets = context.safe_insets
 	if context.demo_city:
 		stage.home_center = CityDemo.CAMERA_CENTER
 		stage.home_zoom = CityDemo.CAMERA_ZOOM

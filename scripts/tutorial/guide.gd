@@ -620,6 +620,7 @@ func open_help(id: String) -> void:
 			return_focus = weakref(focus)
 		book = Book.new()
 		game.add_child(book)
+		fit_safe_area()
 		book.closed.connect(close_book)
 		book.restart_requested.connect(restart)
 		book.skip_requested.connect(skip)
@@ -630,6 +631,11 @@ func open_help(id: String) -> void:
 		_persist()
 	if id == _visit_topic:
 		_dismiss_visit()
+
+
+func fit_safe_area() -> void:
+	if is_instance_valid(book):
+		book.add_theme_stylebox_override("panel", Ui.parchment(24, 21, game.safe_insets))
 
 
 func close_book() -> void:
