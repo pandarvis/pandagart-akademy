@@ -7,6 +7,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
 const HexMap = preload("res://scripts/territory_map.gd")
+const WarMap = preload("res://scripts/war_map.gd")
 
 
 func _run() -> void:
@@ -234,8 +235,9 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 			and not rename.editable and _find_label(game, "Bourg du Gué") != null,
 			"Le renommage est transmis et attend le nom du serveur")
 		var duplicate := Territory.perform_on_map(seat_world, atlas, "2", ["rename", "1:1", "pandagart"])
-		valley._deliver(seat_world.snapshot(), neighbor, atlas, report, duplicate)
-		_expect(not duplicate["ok"] and rename.editable and _find_label(game, duplicate["message"]) != null,
+		var duplicate_message := "Ce nom est déjà utilisé. Choisissez-en un autre."
+		valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": false, "message": duplicate_message})
+		_expect(not duplicate["ok"] and rename.editable and _find_label(game, duplicate_message) != null,
 			"Un doublon en vallée affiche le refus du serveur et réactive la saisie")
 		rename.text = "Haute Rive"
 		_press(game, "Valider")
@@ -295,6 +297,12 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	valley.status_changed.connect(game._valley_status_changed)
 	_press(game, "Territoires")
 	_press(game, "Jouer à deux")
+	_verify_valley_form(game)
+	valley.state = "failed"
+	valley.message = "Le serveur refuse ce siège. Choisissez Cité 1 ou Cité 2."
+	valley.status_changed.emit()
+	_expect(_find_label(game.shell.options, "Choisissez Cité 1 ou Cité 2.") != null,
+		"Un refus de connexion parle de la cité dans le formulaire")
 	_expect(_find_button(game, "Envoyer une caravane") == null
 		and _find_label(game, "Caravanes en route") == null, "Les caravanes entre alliées sont absentes du solo")
 
@@ -312,6 +320,22 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
 	_press(game, "Territoires")
 	_press(game, "Votre vallée")
+	var options: Control = game.shell.options
+	_expect(_find_label(options, "En ligne") != null, "La fiche Vallée affiche son propre état En ligne")
+	game.submit_order(["upgrade", "academie"])
+	valley.state = "retrying"
+	valley.status_changed.emit()
+	options = game.shell.options
+	var interrupted := "Connexion interrompue. Attendez le retour de l'état En ligne, puis vérifiez l’activité de votre cité avant de refaire l'action."
+	var interrupted_label := _find_label(options, interrupted)
+	_expect(_find_label(options, "Hors ligne") != null and interrupted_label != null
+		and interrupted_label.autowrap_mode != TextServer.AUTOWRAP_OFF,
+		"Une coupure affiche Hors ligne et indique où vérifier l’ordre")
+	valley.state = "connecting"
+	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
+	_expect(_find_label(game.shell.options, "En ligne") != null
+		and _find_label(game.shell.options, "Hors ligne") == null, "Le premier instantané rétablit l’état En ligne")
+	valley.orders.clear()
 	var compose := _find_button(game, "Envoyer une caravane")
 	_expect(compose != null, "Votre vallée ouvre l’envoi à l’alliée")
 	if compose == null:
@@ -356,6 +380,8 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 			submit.pressed.emit()
 			submit.pressed.emit()
 			_expect(submit.disabled and valley.orders.size() == 1, "Le double appui ne lance qu’un ordre en attente")
+			_expect(_find_label(game.caravan.footer, "La vallée confirme l’envoi…") != null,
+				"Le formulaire indique que la vallée confirme l’envoi")
 			if not valley.orders.is_empty():
 				var order: Array = valley.orders.front()
 				var request_id: String = order[1][2]
@@ -364,21 +390,32 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 					"L’ordre contient la destination, le chargement entier et l’identifiant client")
 				valley.state = "failed"
 				valley.status_changed.emit()
-				_press(game, "Votre vallée")
+				var interrupted_caravan := "Connexion interrompue. Attendez le retour de l'état En ligne, puis vérifiez « Caravanes en route » avant de refaire l'action."
+				_expect(_find_label(game.caravan.footer, interrupted_caravan) != null,
+					"L’envoi incertain indique où vérifier le trajet")
+				_press(game, "Voir les caravanes en route")
+				_expect(_find_label(game.shell.options, "Caravanes en route") != null,
+					"Le formulaire ouvre le suivi des caravanes pendant la coupure")
 				valley.state = "connecting"
 				valley._deliver(city.snapshot(), neighbor, atlas, report, {})
 				_expect(valley.orders.size() == 1, "La reconnexion ne réexpédie pas la caravane sans un nouvel appui")
-				_press(game, "Envoyer une caravane")
-				_press(game, "Envoyer")
+				_press(game, "Reprendre le même envoi")
+				_press(game, "Renvoyer le même chargement")
 				_expect(valley.orders.size() == 2 and valley.orders.back() == order,
 					"La reprise manuelle conserve le chargement et son identifiant")
-				var refusal := "Les ressources à la capitale sont insuffisantes."
+				var refusal := "Il vous manque 25 bois à la capitale. Réduisez le chargement avec −."
 				valley._deliver(city.snapshot(), neighbor, atlas, report,
 					{"ok": false, "request_id": request_id, "message": refusal})
-				var feedback := _find_label(game, refusal)
-				_expect(feedback != null and feedback.autowrap_mode == TextServer.AUTOWRAP_OFF,
-					"Le refus du serveur apparaît sur une ligne après reconnexion")
-				_expect(_find_label(game, refusal) != null, "Le formulaire reprend le chargement refusé")
+				await process_frame
+				await process_frame
+				await process_frame
+				var feedback := _find_label(game.caravan.footer, refusal)
+				_expect(feedback != null and feedback.autowrap_mode != TextServer.AUTOWRAP_OFF
+					and feedback.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
+					and feedback.get_line_count() > 1 and feedback.get_visible_line_count() == feedback.get_line_count()
+					and feedback.get_global_rect().position.y >= submit.get_global_rect().end.y
+					and game.get_viewport_rect().encloses(feedback.get_global_rect()),
+					"Le refus entier est lisible sur plusieurs lignes sous le bouton en 390 × 844")
 				_press(game, "Envoyer")
 				_expect(valley.orders.size() == 3 and valley.orders.back() == order,
 					"Un nouvel appui sur le même chargement réutilise la demande")
@@ -458,6 +495,66 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Chronique")
 	_expect(game.caravan._caravan_arrivals.is_empty() and _find_label(game, "Caravane arrivée · Bourg du Gué") != null,
 		"L’expéditeur retrouve la livraison dans la chronique sans notification")
+	valley.connection_path = folder.path_join("profil-activite.cfg")
+	var profile := ConfigFile.new()
+	profile.set_value("vallee", "device", "telephone-principal")
+	_expect(profile.save(valley.connection_path) == OK, "Le profil de la visite est disponible")
+	_press(game, "Territoires")
+	_press(game, "Votre vallée")
+	_press(game, "Retour aux territoires")
+	city.now += 1
+	city.record("guerre", "Invitation à une expédition commune", HexMap.title("4:3"))
+	city.record("guerre", "Invitation à une expédition commune", HexMap.title("4:4"))
+	city.record("guerre", "Départ de l’expédition commune", HexMap.title("4:4"))
+	city.record("guerre", "Invitation à une expédition commune", HexMap.title("4:2"))
+	city.record("commerce", "Caravane arrivée · Pandagart", "Livraison depuis Lunargent · 5 × Bois.")
+	data = city.snapshot()
+	data["wars"] = {
+		"alliee": {"status": "invited", "lead": "2", "invited": "1", "target": "4:2",
+			"expires_at": city.now + WarMap.INVITATION_SECONDS},
+		"alliee-acceptee": {"status": "marching", "lead": "2", "invited": "1", "target": "4:4", "marches": []},
+		"joueuse": {"status": "invited", "lead": "1", "invited": "2", "target": "4:3",
+			"expires_at": city.now + WarMap.INVITATION_SECONDS},
+	}
+	atlas = atlas.duplicate(true)
+	atlas["cities"]["0:0"]["name"] = "Pandagart rénovée"
+	valley._deliver(data, neighbor, atlas, report, {})
+	_press(game, "Votre vallée")
+	var activity: Control = game.shell.options
+	var activity_text := "• Caravane reçue à Pandagart · 5 × Bois.\n• Expédition commune proposée · " + HexMap.title("4:2")
+	activity_text += "\n• Expédition commune proposée · " + HexMap.title("4:4")
+	_expect(_find_label(activity, "Depuis votre dernière visite") != null and _find_label(activity, activity_text) != null,
+		"La visite résume l’arrivée avant renommage et les propositions de l’alliée, y compris après acceptation")
+	_press(game, "Chronique")
+	_press(game, "Territoires")
+	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de votre alliée.") != null,
+		"Le retour par la barre de navigation commence une nouvelle visite")
+	_press(game, "Retour aux territoires")
+	game.valley_screen.reset()
+	_press(game, "Votre vallée")
+	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de votre alliée.") != null,
+		"La visite suivante retrouve les nouvelles déjà lues dans le profil")
+	DirAccess.remove_absolute(valley.connection_path + ".activity")
+	DirAccess.remove_absolute(valley.connection_path)
 	game.free()
 	root.content_scale_size = canvas
 	root.size = window
+
+
+func _verify_valley_form(game: Control) -> void:
+	var options: VBoxContainer = game.shell.options
+	var instruction := _find_label(options, "Choisissez la cité indiquée avec votre code")
+	var first := _find_button(options, "Cité 1")
+	var second := _find_button(options, "Cité 2")
+	var address_label := _find_label(options, "Adresse IP du Mac mini")
+	var code_label := _find_label(options, "Code de votre cité")
+	var fields := options.find_children("*", "LineEdit", true, false)
+	_expect(instruction != null and first != null and second != null and address_label != null and code_label != null
+		and instruction.get_index() < first.get_parent().get_index()
+		and first.get_parent().get_index() < address_label.get_parent().get_index()
+		and address_label.get_parent().get_index() < code_label.get_parent().get_index(),
+		"Le formulaire présente les cités puis l’adresse IP et le code")
+	_expect(fields.size() == 2 and fields[0].placeholder_text == "par exemple 192.168.1.20"
+		and fields[0].accessibility_name == "Adresse IP du Mac mini"
+		and fields[1].secret and fields[1].accessibility_name == "Code de votre cité",
+		"L’exemple d’adresse est visible et la saisie du code est masquée")

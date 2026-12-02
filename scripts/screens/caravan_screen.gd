@@ -24,6 +24,7 @@ var footer: VBoxContainer
 var _caravan_total: Label
 var _caravan_submit: Button
 var _caravan_feedback: Label
+var _caravan_tracking: Button
 
 
 func ally_capital() -> String:
@@ -35,7 +36,8 @@ func city_name(id: String) -> String:
 
 
 func add_send_button(parent: Container, destination := "") -> void:
-	var button := Ui.button("Envoyer une caravane", true)
+	var resuming := not _caravan_manifest.is_empty() and not _caravan_transport_error.is_empty()
+	var button := Ui.button("Reprendre le même envoi" if resuming else "Envoyer une caravane", true)
 	button.disabled = session.state != "connected"
 	button.pressed.connect(_open_caravan.bind(destination))
 	parent.add_child(button)
@@ -233,9 +235,12 @@ func _send_caravan() -> void:
 	_caravan_transport_error = ""
 	if not session.send_order("caravane", _caravan_manifest):
 		_caravan_waiting = false
-		if not retry:
-			_caravan_manifest = []
-		_caravan_transport_error = Valley.OFFLINE_ORDER if session.state != "connected" else "L’envoi n’a pas abouti. Réessayez."
+		if session.state != "connected":
+			_caravan_transport_error = _interrupted_caravan_message()
+		else:
+			if not retry:
+				_caravan_manifest = []
+			_caravan_transport_error = "L’envoi n’a pas abouti. Réessayez."
 	for update in context.live_updates:
 		update.call()
 	update_footer()
@@ -336,7 +341,7 @@ func update_time() -> void:
 
 func _caravan_feedback_text() -> String:
 	if _caravan_waiting:
-		return "Envoi en cours…"
+		return "La vallée confirme l’envoi…"
 	if not _caravan_transport_error.is_empty():
 		return _caravan_transport_error
 	if not _caravan_result.get("ok", true):
@@ -349,11 +354,12 @@ func update_footer() -> void:
 		return
 	_caravan_total.text = "%s / %s" % [_caravan_load(), Valley.CARAVAN_CAPACITY]
 	_caravan_total.accessibility_name = "Chargement · " + _caravan_total.text
+	_caravan_submit.text = "Renvoyer le même chargement" if not _caravan_manifest.is_empty() and not _caravan_waiting else "Envoyer"
 	_caravan_submit.disabled = _caravan_waiting or session.state != "connected" or session.busy or _caravan_cargo.is_empty()
 	_caravan_feedback.text = _caravan_feedback_text()
 	_caravan_feedback.visible = not _caravan_feedback.text.is_empty()
 	_caravan_feedback.add_theme_color_override("font_color", Ui.MUTED if _caravan_waiting else Ui.ALERT)
-	Ui.single_line(_caravan_feedback)
+	_caravan_tracking.visible = not _caravan_waiting and not _caravan_manifest.is_empty()
 
 
 func mount_notice(shell: VBoxContainer) -> void:
@@ -379,9 +385,13 @@ func mount_footer(sheet_content: VBoxContainer) -> void:
 	_caravan_submit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_caravan_submit.pressed.connect(_send_caravan)
 	caravan_actions.add_child(_caravan_submit)
-	_caravan_feedback = Ui.label("", 14, Ui.ALERT)
+	_caravan_feedback = Ui.label("", 14, Ui.ALERT, false, true)
 	_caravan_feedback.hide()
 	footer.add_child(_caravan_feedback)
+	_caravan_tracking = Ui.button("Voir les caravanes en route")
+	_caravan_tracking.hide()
+	_caravan_tracking.pressed.connect(func() -> void: context.valley_screen.open())
+	footer.add_child(_caravan_tracking)
 
 
 func reset() -> void:
@@ -397,8 +407,12 @@ func reset() -> void:
 
 func connection_lost() -> void:
 	if _caravan_waiting:
-		_caravan_transport_error = "Envoi non confirmé. Vérifiez les caravanes ou réessayez."
+		_caravan_transport_error = _interrupted_caravan_message()
 	_caravan_waiting = false
+
+
+func _interrupted_caravan_message() -> String:
+	return context.interrupted_order_message("« Caravanes en route »")
 
 
 func matches_reply(result: Dictionary) -> bool:

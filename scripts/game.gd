@@ -8,6 +8,7 @@ const CityDemo = preload("res://scripts/city_demo.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Valley = preload("res://scripts/valley_session.gd")
+const INTERRUPTED_ORDER_PREFIX := "Connexion interrompue."
 const Territory = preload("res://scripts/territory.gd")
 const GameValley = preload("res://scripts/game_valley.gd")
 const BotChronicle = preload("res://scripts/bot_chronicle.gd")
@@ -308,19 +309,40 @@ func _leave_valley() -> void:
 func _valley_status_changed() -> void:
 	if _built:
 		if _valley.state != "connected":
+			if _valley.message == Valley.INVALID_SEAT:
+				_valley.message = "Choisissez Cité 1 ou Cité 2."
 			tutorial.clear_pending()
 			settlement.finish_rename(false)
 			_valley_reconnecting = _remote_play
 			caravan.connection_lost()
 			if _remote_order_pending:
 				_remote_order_pending = false
+				_feedback = interrupted_order_message(_order_check_location(_remote_audio_order))
 				_remote_audio_order.clear()
 				campaigns.order_pending = false
 				_order_failed = true
-				_feedback = "Ordre non confirmé. Vérifiez le dernier état reçu après la reconnexion."
 			render(true)
 		else:
 			shell.update_status()
+
+
+func interrupted_order_message(location: String) -> String:
+	return INTERRUPTED_ORDER_PREFIX + " Attendez le retour de l'état En ligne, puis vérifiez %s avant de refaire l'action." % location
+
+
+func _order_check_location(order: Array) -> String:
+	match order.front() if not order.is_empty() else "":
+		"territoire": return "la fiche du territoire concerné"
+		"guerre", "start_battle", "battle_reinforce": return "les expéditions"
+		"trade": return "les caravanes du comptoir"
+	return "l’activité de votre cité"
+
+
+func _wrap_interrupted_feedback(label: Label) -> void:
+	if label.text.begins_with(INTERRUPTED_ORDER_PREFIX):
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		label.tooltip_text = ""
 
 
 func _receive_valley(response: Dictionary) -> void:
@@ -511,6 +533,10 @@ func render(keep_scroll: bool) -> void:
 				"marché": market.refresh()
 				"expéditions": expedition.refresh()
 				"chronique": chronicle.refresh()
+		if _feedback.begins_with(INTERRUPTED_ORDER_PREFIX):
+			for label: Label in shell.options.find_children("*", "Label", true, false):
+				_wrap_interrupted_feedback(label)
+			live_updates.append(_wrap_interrupted_feedback.bind(shell._sheet_feedback))
 		var room := 280.0 if view == "cité" else (540.0 if view == "chronique" else 460.0)
 		var battle_sheet := view == "expéditions" and _resource_open.is_empty() and not campaigns.opened and battle.has_battle()
 		if battle_sheet or composing_war or campaigns.opened or workshop:
@@ -611,7 +637,8 @@ func submit_order(order: Array, feedback := "") -> void:
 		else:
 			_order_failed = true
 			if _valley.state != "connected":
-				_feedback = _valley.message if _valley.state == "failed" else Valley.OFFLINE_ORDER
+				if not _feedback.begins_with(INTERRUPTED_ORDER_PREFIX):
+					_feedback = _valley.message if _valley.state == "failed" else Valley.OFFLINE_ORDER
 			elif _valley.busy:
 				_feedback = "Un autre ordre est en cours."
 			else:
