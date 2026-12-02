@@ -211,10 +211,11 @@ func _test_valley_caravan(goals: GDScript) -> void:
 
 
 func _deliver_goal_caravan(host: GameValley) -> void:
-	for caravan: Dictionary in host._caravans:
-		if not caravan.get("returning", false):
-			host._advance_arrivals(caravan["due_at"], [caravan])
-			return
+	var outgoing := host._caravans.filter(func(entry: Dictionary) -> bool: return not entry.get("returning", false))
+	if outgoing.is_empty():
+		return
+	var caravan: Dictionary = outgoing[0]
+	host._advance_arrivals(caravan["due_at"], [caravan])
 
 
 func _test_quests_and_title(goals: GDScript) -> void:

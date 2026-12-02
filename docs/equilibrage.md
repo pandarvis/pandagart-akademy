@@ -58,7 +58,7 @@ L’arbre passe de 12 à 20 recherches. Les 12 premières conservent leurs effet
 | Économie | Ententes des gisements | 17 j | +8 % de production pour les trois essences |
 | Militaire | Serment des compagnies | 20 j | +1 d’initiative et +5 % de défense aux unités de ligne, accès à l’Étendard des compagnies |
 
-Il y a quatre filons par essence, deux près de chaque capitale. Un poste produit 0,04 essence par heure et par point de qualité avant bonus. Sur un filon de qualité 2, un ouvrier extrait donc 1,92 unité par jour. Chaque filon propose autant de postes que sa qualité. Exploiter davantage de postes ou prendre un second filon accélère l’équipement et les recherches qui consomment les mêmes stocks.
+La carte compte quatre filons d’ambre, six de givre et quatre de foudre, répartis à parts égales entre les deux capitales. Un poste produit 0,04 essence par heure et par point de qualité avant bonus. Sur un filon de qualité 2, un ouvrier extrait donc 1,92 unité par jour. Chaque filon propose autant de postes que sa qualité. Exploiter davantage de postes ou prendre un second filon accélère l’équipement et les recherches qui consomment les mêmes stocks.
 
 Le Prisme d’ambre demande 8 ambres. Le Sceau des Lanternes en demande 15 ainsi que 9 givres. La Cuirasse des trois veines et l’Étendard des compagnies utilisent les trois essences et des ressources de la capitale. Les deux recettes s’ouvrent à la fin de leur recherche respective. Chaque objet peut être forgé une fois par cité.
 
@@ -75,7 +75,9 @@ Un héros formé porte un artefact à la fois et garde son équipement en campag
 
 L’audit relève l’état avant la visite du matin à J1, J7, J30, J60, J90 et J120. Il sonde aussi la disponibilité des actions utiles au moins une fois par heure et après les visites. Une nuit de dix heures sans jouer laisse tourner l’économie. L’attente mesurée porte sur la disponibilité d’une action pendant cette période. Les manques comptent les ressources sous le prix du chantier prioritaire à une visite où la file urbaine est libre. Les investissements comptabilisent les débits de la visite hors ventes et hors entretien courant de la population.
 
-## Mesures
+## Mesures de l’audit de référence
+
+Ces relevés précèdent l’ajout des deux filons de proximité.
 
 Les temps sont écoulés depuis la fondation. Dans les deux parcours, l’attente observée entre deux actions utiles est d’au plus une heure. Le minimum de vivres à la capitale est de 24 unités à quatre visites et de 17,1 à six visites. Aucun habitant n’est parti et le bourg n’a connu aucune pénurie.
 
@@ -101,6 +103,22 @@ Les valeurs doubles suivent l’ordre quatre puis six visites par jour. Le nombr
 Le relevé de J7 précède la forge du matin à six visites. À J30, les deux cités ont forgé le Prisme, le Sceau et l’Estoc. À J60, elles ont ajouté l’Arc, la Montre et le Vitrail. La Cuirasse et l’Étendard suivent après la fin des chantiers urbains.
 
 Chaque ressource finance au moins une action avant J60 et une autre après. Sur 120 jours, chaque parcours investit au total 4 600 vivres, 595 fers, 170 ambres, 168 givres et 159 foudres. Les stocks d’essences relevés restent sous un tiers du plafond de 105 unités de l’académie au niveau 5.
+
+## Deuxième test grandeur nature
+
+Les quatre filons de givre d’origine sont à 15 et 18 cases de la capitale la plus proche. Il faut relier une suite de cases libres et affecter des ouvriers. Les royaumes concurrents peuvent fermer une route. Les comptoirs ne vendent pas le givre. La Distillation des prismes en demande 5 et ouvre la branche économique longue. Le Pavois de scories en demande 6 et ouvre la branche militaire longue. L’arbre complet en coûte 95, auxquels peuvent s’ajouter le Vitrail des serments (16) et les travaux ou équipements facultatifs.
+
+L’Éboulis du Givre et la Croupe des Scories ajoutent chacun un filon de qualité 2 à six cases de leur capitale. Les deux postes naturels fournissent ensemble 3,84 givres par jour. Il faut toujours rattacher le terrain, puis prélever des ouvriers sur le reste de l’économie. Une carrière augmente le nombre de postes. Les quatre filons d’origine, les coûts en givre et les durées des études sont conservés.
+
+Les huit cités simulées ont 105 givres en réserve à J60, le plafond de production au niveau 5. Les journaux signalent encore des manques ponctuels avant que les filons soient exploités ou que le stock couvre le prochain achat.
+
+Le robot 24 h/24 du premier passage trouvait peu d’ordres pendant les chantiers urbains et le manque de givre prolongeait l’attente après la fin des bâtiments. En rejouant sa politique sur 60 jours, la plus longue attente atteint 555 h 45. La politique actuelle exploite les files indépendantes de la carte. Quand ses ordres prioritaires sont bloqués, elle améliore une ferme, une scierie ou une carrière, répare une exploitation ou la protège par un fortin ou une tour. Quand les améliorations locales sont épuisées, la capitale ou un bourg peut rattacher un terrain productif pour le prochain projet. Le robot espace ces préparatifs d’au moins huit heures et journalise chaque ordre accepté.
+
+Les préparatifs mobilisent les ressources et les files territoriales existantes. Ils ne donnent aucun crédit de recherche. Le titre de Grand Maître exige l’arbre complet, dont les huit études longues totalisent 93 jours sur la file unique de la capitale. Le seuil des 30 jours tient même si toutes les ressources sont disponibles dès la fondation.
+
+Sur 60 jours, le profil 24 h/24 effectue 178 préparatifs. Quand les premiers chantiers territoriaux s’épuisent vers J41, le relais de la capitale fournit douze rattachements et 45 améliorations supplémentaires. La plus longue attente mesurée est de 7 h 55, sous le seuil de 12 h.
+
+Avec les nouveaux filons, l’audit à quatre visites forge le Prisme d’ambre à J16 et 14 h, le Sceau des Lanternes à J25 et termine les recherches à J111. À six visites, ces jalons arrivent à J15 et 8 h, J23 et 5 h, puis J109 et 11 h. Les dates et les attentes de chacun des robots à J60 figurent dans les résultats. [Résultats du test grandeur nature](playtest/resultats.md)
 
 ```text
 godot --headless --path . --script res://tools/economy_audit.gd
