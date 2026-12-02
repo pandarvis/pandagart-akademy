@@ -8,6 +8,8 @@ const SafeArea = preload("res://scripts/safe_area.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Actions = preload("res://scripts/city_actions.gd")
+const AcademyGoals = preload("res://scripts/academy_goals.gd")
+const DailyGoals = preload("res://scripts/daily_goals.gd")
 const Valley = preload("res://scripts/valley_session.gd")
 const INTERRUPTED_ORDER_PREFIX := "Connexion interrompue."
 const Territory = preload("res://scripts/territory.gd")
@@ -61,6 +63,7 @@ var _remote_snapshot_tick := 0
 @onready var audio: Audio = get_node("/root/AudioDirector")
 var _audio_detail := ""
 var _remote_audio_order: Array = []
+var _hero_counter_focus := false
 
 var shell := preload("res://scripts/interface_shell.gd").new()
 var city := preload("res://scripts/screens/city_screen.gd").new()
@@ -142,6 +145,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not _built or _background:
 		return
+	shell.refresh_motion_preference()
 	_update_render_power(delta)
 	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
 		var keyboard := DisplayServer.virtual_keyboard_get_height()
@@ -170,7 +174,7 @@ func _process(delta: float) -> void:
 	if not demo_city and not store.read_only and (not _save_ok or _last_save_msec < 0 \
 			or _monotonic_msec() - _last_save_msec >= AUTOSAVE_INTERVAL_MSEC):
 		_save()
-	shell.refresh_live()
+	shell.refresh_live(true)
 	goals.update_display()
 
 
@@ -178,6 +182,7 @@ func _input(event: InputEvent) -> void:
 	if _built and not _background and (event is InputEventScreenTouch or event is InputEventScreenDrag
 			or event is InputEventMouse or event.is_pressed()):
 		_wake_rendering()
+		shell.handle_drawer_gesture(event)
 		shell.dismiss_reserve_outside(event)
 
 
@@ -228,6 +233,7 @@ func _notification(what: int) -> void:
 			OS.low_processor_usage_mode = true
 			_background = true
 			_paused_at_msec = _monotonic_msec()
+			shell.cancel_drawer_gesture()
 			if is_instance_valid(city.stage):
 				city.stage.cancel_gesture()
 			if is_instance_valid(map.atlas):
@@ -236,10 +242,13 @@ func _notification(what: int) -> void:
 			_save()
 			if _remote_play:
 				resume_report.flush_valley(save_folder)
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			shell.cancel_drawer_gesture()
 		NOTIFICATION_APPLICATION_RESUMED:
 			RenderingServer.render_loop_enabled = _render_loop_was_enabled
 			_wake_rendering()
 			_background = false
+			shell.refresh_motion_preference()
 			_update_safe_area()
 			if _remote_play:
 				return
@@ -269,10 +278,50 @@ func _catch_up(elapsed := 0) -> void:
 
 func _advance_world(timestamp: int, audible := true) -> Dictionary:
 	var population_before := world.population
+	var pending_shipments: Array = world.strategy_data["shipments"]
+	var battle_before := Strategy.battle(world).has("report")
 	var report: Dictionary = goals.advance_daily(timestamp, _wall_timestamp())
-	if audible and world.population > population_before:
-		audio.play_effect("habitant")
+	if audible:
+		if world.population > population_before:
+			audio.play_effect("habitant")
+		_show_completed_gains(pending_shipments, battle_before)
 	return report
+
+
+func _show_completed_gains(shipments: Array, had_battle_report: bool) -> void:
+	for job: Dictionary in shipments:
+		if job in world.strategy_data["shipments"] or int(job["due_at"]) > world.now:
+			continue
+		if job["side"] == "buy":
+			shell.queue_confirmed_gains({job["good"]: job["quantity"]})
+		else:
+			shell.queue_confirmed_gains({"ecus": job["total"]})
+	var battle_state := Strategy.battle(world)
+	if not had_battle_report and battle_state.has("report"):
+		shell.queue_confirmed_gains(battle_state.get("reward", {}))
+
+
+func _show_order_gain(order: Array, result: Dictionary) -> void:
+	if order.size() < 2 or order[0] not in ["goal_claim", "academy_quest"] or not result.get("ok", false):
+		return
+	var spec := {}
+	var id := String(order[1])
+	match order[0]:
+		"goal_claim":
+			spec = DailyGoals.CATALOG.get(id.rsplit("/", true, 1)[-1], {})
+		"academy_quest":
+			for quest: Dictionary in AcademyGoals.QUESTS:
+				if quest["id"] == id:
+					spec = quest
+					break
+	if not spec.is_empty():
+		# L’accusé de l’Académie indique la prime versée, même si l’instantané contient aussi de la production.
+		var line: String = String(result.get("message", "")).strip_edges().rsplit("\n", true, 1)[-1]
+		var quantity := line.get_slice(" ", 0)
+		if quantity.begins_with("+") and quantity.substr(1).is_valid_int():
+			var credited := int(quantity)
+			if credited > 0 and credited <= int(spec["amount"]):
+				shell.queue_confirmed_gains({spec["good"]: credited}, true)
 
 
 func _save() -> void:
@@ -461,6 +510,8 @@ func _receive_valley(response: Dictionary) -> void:
 	var target := World.new(_timestamp()) if first else world
 	var population_before := target.population
 	var previous_chronicle := world.chronicle.duplicate()
+	var previous_shipments: Array = world.strategy_data["shipments"]
+	var reconnecting := _valley_reconnecting
 	if not target.restore(data):
 		_valley.fail("La vallée a envoyé une sauvegarde illisible.")
 		return
@@ -495,6 +546,14 @@ func _receive_valley(response: Dictionary) -> void:
 		map.camera_state = Vector3.ZERO
 	else:
 		_update_valley_absence(routes, wars, response["report"])
+		if not reconnecting:
+			_show_completed_gains(previous_shipments, previous_battle.has("report"))
+			_show_order_gain(_remote_audio_order, result)
+			for entry: Dictionary in world.chronicle:
+				var delivery: Dictionary = entry.get("delivery", {})
+				if not delivery.is_empty() and not delivery.get("bourg", false) \
+						and int(delivery["to_seat"]) == _valley_seat and entry not in previous_chronicle:
+					shell.queue_confirmed_gains(delivery["delivered"])
 		caravan.note_arrivals(previous_chronicle)
 		if target.population > population_before:
 			audio.play_effect("habitant")
@@ -515,7 +574,7 @@ func _receive_valley(response: Dictionary) -> void:
 		if redraw or resume_report.pending:
 			render(not followed_caravan and not followed_war)
 		else:
-			shell.refresh_live()
+			shell.refresh_live(true)
 	chronicle.present_pending_report()
 
 
@@ -532,10 +591,11 @@ func _resize() -> void:
 
 func _update_safe_area() -> void:
 	var insets := SafeArea.viewport_margins(get_viewport(), simulated_safe_area)
-	if safe_insets == insets:
-		return
+	var changed := safe_insets != insets
 	safe_insets = insets
 	shell.fit_safe_area()
+	if not changed:
+		return
 	settlement.fit_safe_area()
 	valley_screen.fit_safe_area()
 	heroes.fit_safe_area()
@@ -555,8 +615,10 @@ func navigate(next: String) -> void:
 			dismiss_details()
 		return
 	shell.close_reserve()
+	_hero_counter_focus = false
 	heroes.close_hero_gallery()
 	campaigns.clear_view()
+	shell.begin_tab_change()
 	view = next
 	caravan.opened = false
 	city.inspecting = false
@@ -595,10 +657,17 @@ func dismiss_details() -> void:
 
 
 func _select_resource(id: String) -> void:
+	if id == "héros":
+		shell.close_reserve()
+		_hero_counter_focus = true
+		heroes._open_hero_gallery(false)
+		return
 	if id != "population":
 		shell.select_reserve(id)
 		return
 	shell.close_reserve()
+	if _resource_open != id:
+		shell.remember_sheet_caller(shell._counter_buttons[id], false)
 	_feedback = ""
 	_resource_open = "" if _resource_open == id else id
 	render(false)
@@ -622,7 +691,6 @@ func render(keep_scroll: bool) -> void:
 	var paper := _resource_open.is_empty() or _resource_open == "population"
 	var back := _resource_open.is_empty() and (composing_war or campaigns.opened or workshop
 		or population.can_return_from_deposit())
-	shell.prepare_sheet(paper, back, composing or composing_war)
 	var settlement_id := ""
 	if view == "territoires" and not composing and not composing_war and not map.cell_only and not valley_screen.opened and _resource_open.is_empty():
 		if territory_map()["cities"].has(map.selected_cell):
@@ -631,9 +699,18 @@ func render(keep_scroll: bool) -> void:
 	settlement.place_war_notice(campaigns.notice, caravan.arrival_notice)
 	shell.frame.visible = settlement_id.is_empty()
 	caravan.footer.visible = composing
-	shell.sheet.present(not _resource_open.is_empty() or (view == "cité" and city.inspecting)
+	var wanted := (not _resource_open.is_empty() or (view == "cité" and city.inspecting)
 		or (view == "territoires" and settlement_id.is_empty() and (composing or composing_war or valley_screen.opened or not map.selected_cell.is_empty()))
 		or view in ["marché", "expéditions", "chronique"])
+	var destination := shell.detail_key() if wanted else ""
+	var changed_destination := destination != shell.sheet_context
+	if wanted:
+		shell.prepare_sheet(paper, back, composing or composing_war)
+	if changed_destination:
+		shell.reset_drawer()
+	if wanted and not had_sheet and not keep_scroll:
+		shell.remember_sheet_caller(former_focus, false)
+	shell.sheet.present(wanted)
 	if shell.sheet.visible:
 		if shell.options != null:
 			shell.scroll.remove_child(shell.options)
@@ -665,23 +742,26 @@ func render(keep_scroll: bool) -> void:
 			if view == "cité" and not composing_war and _resource_open.is_empty():
 				room = city.sheet_height()
 		shell.sheet_ceiling = room
-		shell.scroll.custom_minimum_size.y = 156.0 if paper or view == "cité" else room
-		if paper or (battle_sheet and Strategy.battle_active(world)):
-			shell.options.minimum_size_changed.connect(shell.queue_sheet_fit)
-		shell.queue_sheet_fit(population.take_scroll(old_scroll) if _resource_open == "population" else old_scroll)
+		shell.options.minimum_size_changed.connect(shell.queue_sheet_fit)
+		var restore_scroll := 0 if changed_destination else old_scroll
+		shell.queue_sheet_fit(population.take_scroll(restore_scroll) if _resource_open == "population" else restore_scroll)
 		if not focus_name.is_empty():
 			var focus := shell.options.find_child(String(focus_name), true, false) as Control
 			if focus != null:
 				_restore_fiche_focus.call_deferred(weakref(focus))
-		var context := shell.detail_key()
-		if had_sheet and context != shell.sheet_context:
-			Ui.Motion.reveal_detail(shell.options)
-		shell.sheet_context = context
+		if had_sheet and changed_destination:
+			shell.reveal_destination()
+	shell.sheet_context = destination
 	shell.sync_navigation()
 	heroes.refresh_hero_gallery()
+	if _hero_counter_focus and not is_instance_valid(heroes._hero_gallery):
+		_hero_counter_focus = false
+		shell._counter_buttons["héros"].grab_focus()
 	_sync_audio(settlement_id)
 	shell.refresh_live()
 	tutorial.refresh()
+	if had_sheet and not wanted:
+		shell.restore_sheet_caller()
 
 
 func _restore_fiche_focus(previous: WeakRef) -> void:
@@ -785,6 +865,7 @@ func submit_order(order: Array, feedback := "") -> void:
 	var report := _advance_world(_timestamp())
 	_note_completion(report)
 	var result := Territory.perform(world, order.slice(1)) if territorial_order else Actions.perform(world, order[0], order.slice(1))
+	_show_order_gain(order, result)
 	audio.order_result(order, result)
 	var followed_war := false
 	if war_order:

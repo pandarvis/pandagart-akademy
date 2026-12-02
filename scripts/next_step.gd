@@ -112,3 +112,26 @@ static func _claimable_tile(data: Dictionary) -> String:
 
 static func _advice(action: String, button: String, text: String, target := "") -> Dictionary:
 	return {"action": action, "button": button, "text": text, "target": target}
+
+
+static func compact(advice: Dictionary, world: World) -> PackedStringArray:
+	var caption := "Prochaine étape"
+	var destination: String = advice["button"]
+	var target: String = advice["target"]
+	match advice["action"]:
+		"build":
+			caption = "Iris · Une parcelle à construire"
+			destination = "Voir la parcelle libre"
+		"upgrade":
+			caption = "Iris · Aucun chantier en cours"
+			var site := target if World.BUILDINGS.has(target) else target + "/" + String(world.lots[target])
+			var name := world.construction_name(site)
+			var article := "la " if name == "Futaie" or name == "Serre lunaire" else ""
+			destination = "Voir " + article + name
+		"expedition":
+			caption = "Iris · Expédition disponible"
+		"research", "survey":
+			caption = "Iris · Recherche disponible"
+		"claim":
+			caption = "Iris · Un terrain à revendiquer"
+	return PackedStringArray([caption, destination])

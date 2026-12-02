@@ -249,6 +249,8 @@ class NavigationButton extends SoftButton:
 
 
 class DetailSheet extends Control:
+	signal closed
+
 	var surface: PanelContainer
 	var progress := 0.0
 	var _frame := Rect2()
@@ -276,6 +278,7 @@ class DetailSheet extends Control:
 	func present(wanted: bool, restore_focus: Control = null) -> void:
 		if wanted == visible:
 			return
+		Transition.cancel(self, &"_ui_sheet")
 		if not wanted:
 			_track_slot()
 		visible = wanted
@@ -284,15 +287,24 @@ class DetailSheet extends Control:
 		surface.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED if wanted else Control.FOCUS_BEHAVIOR_DISABLED
 		surface.set_meta("exiting", not wanted)
 		if wanted:
-			surface.show()
-			_track_slot()
-			_track_slot.call_deferred()
-		elif is_instance_valid(restore_focus) and restore_focus.is_visible_in_tree():
+			_show_sheet(opening_from_closed)
+			return
+		if is_instance_valid(restore_focus) and restore_focus.is_visible_in_tree():
 			restore_focus.grab_focus()
+		_animate_presentation(false)
+
+	func _show_sheet(opening_from_closed: bool) -> void:
+		surface.show()
+		_track_slot()
+		_track_slot.call_deferred()
+		_animate_presentation(true, opening_from_closed)
+
+	func _animate_presentation(wanted: bool, opening_from_closed := false) -> void:
 		var done := func() -> void:
 			if not wanted:
 				surface.hide()
 				_offset = 1.0
+				closed.emit()
 		if not Transition.has_movement():
 			_offset = 0.0
 			var opacity := 0.0 if opening_from_closed else surface.modulate.a
@@ -306,7 +318,7 @@ class DetailSheet extends Control:
 		_draw_at(start, opacity)
 		if wanted:
 			Transition.run(self, &"_ui_sheet", 0.22, func(t: float) -> void:
-				var overshoot := -3.0 / maxf(1.0, _frame.size.y * Transition._screen_points(self))
+				var overshoot := -3.0 / maxf(1.0, _sheet_rect().size.y * Transition._screen_points(self))
 				var first := 0.18 / 0.22
 				var y: float = (Tween.interpolate_value(start, overshoot - start, t / first, 1.0,
 					Tween.TRANS_CUBIC, Tween.EASE_OUT) if t < first else
@@ -328,7 +340,7 @@ class DetailSheet extends Control:
 			_draw_at(clampf(_offset + delta_points / travel, -1.0, 1.0), 1.0)
 
 	func should_dismiss(distance_points: float, speed_points: float) -> bool:
-		var threshold := minf(96.0, _frame.size.y * Transition._screen_points(self) * 0.24)
+		var threshold := minf(96.0, _sheet_rect().size.y * Transition._screen_points(self) * 0.24)
 		return distance_points >= threshold or (distance_points >= 16.0 and speed_points >= 700.0)
 
 	func settle() -> void:
@@ -355,13 +367,19 @@ class DetailSheet extends Control:
 	func _draw_at(offset: float, opacity: float) -> void:
 		_offset = offset
 		progress = minf(clampf(1.0 - offset, 0.0, 1.0), opacity)
-		surface.size = _frame.size
-		surface.global_position = _frame.position + Vector2(0.0, _frame.size.y * offset)
+		var rect := _sheet_rect()
+		surface.size = rect.size
+		surface.global_position = rect.position + Vector2(0.0, rect.size.y * offset)
 		surface.modulate.a = opacity
+
+	func _sheet_rect() -> Rect2:
+		return _frame
 
 
 class RollingCounter extends Control:
 	var total := 0
+	var text: String:
+		get: return _caption
 	var face: Font = ThemeDB.fallback_font
 	var font_size := 15
 	var tint := Color.WHITE
@@ -422,20 +440,35 @@ class RollingCounter extends Control:
 			Callable(), Tween.TRANS_CUBIC, Tween.EASE_OUT, delay)
 
 	func _get_minimum_size() -> Vector2:
-		var columns := maxi(_outgoing.length(), _caption.length()) if _roll < 1.0 else _caption.length()
-		return Vector2(_advance() * columns, ceilf(face.get_height(font_size)))
+		var width := text_width(_caption)
+		if _roll < 1.0:
+			var after := _caption.lpad(_outgoing.length())
+			width = 0.0
+			for col in _outgoing.length():
+				width += maxf(_advance(_outgoing[col]), _advance(after[col]))
+		return Vector2(width, ceilf(face.get_height(font_size)))
 
-	func _advance() -> float:
-		return ceilf(face.get_string_size("0", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
+	func text_width(caption: String) -> float:
+		var width := 0.0
+		for glyph in caption:
+			width += _advance(glyph)
+		return width
+
+	func _advance(glyph: String) -> float:
+		return ceilf(face.get_string_size("0" if glyph.is_valid_int() else glyph,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
 
 	func _draw() -> void:
-		var advance := _advance()
 		var line := size.y
 		var y := (line - face.get_height(font_size)) * 0.5 + face.get_ascent(font_size)
 		var count := _outgoing.length() if _roll < 1.0 else _caption.length()
 		var after := _caption.lpad(count)
-		for col in count:
-			var x := size.x - (count - col) * advance
+		var x := size.x
+		for col in range(count - 1, -1, -1):
+			var advance := _advance(after[col])
+			if _roll < 1.0:
+				advance = maxf(advance, _advance(_outgoing[col]))
+			x -= advance
 			if _roll >= 1.0:
 				_draw_glyph(after[col], x, y, advance)
 			elif _outgoing[col] == after[col]:
