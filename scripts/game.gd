@@ -541,7 +541,12 @@ func _receive_valley(response: Dictionary) -> void:
 		_update_valley_absence(routes, wars, response["report"])
 		_latest_completion = ""
 		_completion_until = 0
+		var already_in_city := view == "cité"
 		navigate("cité")
+		if already_in_city:
+			# La cité était déjà à l’écran : elle se redessine sur l’instantané accepté (parcelles,
+			# chantiers, niveaux et accès), sans attendre le prochain ordre.
+			render(false)
 		tutorial.refresh()
 		map.camera_state = Vector3.ZERO
 	else:

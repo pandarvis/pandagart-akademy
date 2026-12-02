@@ -52,6 +52,19 @@ const LEAF_DARK := "#426957"
 const LEAF_LIGHT := "#5c7a62"
 const LEAF_MID := "#4d6c61"
 const VALLEY_FLOOR := -0.065
+## Lot 3 : les services et dépendances sans famille dessinée prennent la silhouette de la maison ou
+## de la forge (aucune règle ne change : seul l’habit du lot).
+const SERVICE_DRESS := {"mur": "forge", "caserne": "forge", "infirmerie": "maison", "ecurie": "maison"}
+## Halo du voile autour des bornes du prochain anneau (rayon au sol, en unités) : la borne reste
+## lisible dans la brume, qui ne s’ouvre pas pour autant.
+const HALO_CAPACITY := 6 # Matches MAX_HALOS in valley_fog.gdshader.
+const HALO_RADIUS := 1.05
+## Le cartouche guidé de la fondation ne s’affiche qu’à hauteur de rue.
+const GUIDE_WIDTH := 26.0
+## Matériaux du kit de chantier (ville/parcelles.gd).
+const STAKE := "#71554e"
+const CORD := "#ddcba2"
+const BRASS := "#c9a477"
 
 
 var selected := ""
@@ -118,6 +131,18 @@ var _double_tap := false
 var _finger := -1
 var _touch_points: Dictionary = {}
 var _pinch_distance := 0.0
+## Cartouche guidé de la fondation : un seul, sur le site que désigne le guide (vide : aucun).
+var guide_site := ""
+var guide_caption := ""
+var _guide: Button
+var _fog_rect: ColorRect
+## Voile retiré au dernier niveau de l’Académie.
+var _veil_retired := false
+## Préparations hors de l’image de transition : {clé: {"steps": [Callable], "next": int, "finish": Callable}}.
+## Au déblocage d’un anneau, les nouveaux modules (Académie, réseau) se construisent ici, hors de
+## l’arbre, sous le budget de BUILD_BUDGET par image, puis remplacent les anciens d’un bloc.
+var _jobs: Dictionary = {}
+var _unlocking := false
 
 
 func _ready() -> void:
@@ -139,7 +164,9 @@ func _ready() -> void:
 	_fog_material = ShaderMaterial.new()
 	_fog_material.shader = VALLEY_FOG
 	fog.material = _fog_material
+	fog.name = "Voile"
 	add_child(fog)
+	_fog_rect = fog
 	_field = Node3D.new()
 	_viewport.add_child(_field)
 	_architecture = Architecture.new(self)
@@ -160,6 +187,7 @@ func _ready() -> void:
 		_settlement[id] = site
 		_sync_site(site, id)
 		_create_marker(id)
+	_create_guide()
 	for index in 4:
 		_add_walker(index)
 	var ring := TorusMesh.new()
@@ -179,13 +207,15 @@ func _ready() -> void:
 func synchronize() -> void:
 	if not is_node_ready() and _field == null:
 		return
+	# Un anneau s’ouvre sous les yeux du joueur : ses nouveaux modules se préparent hors de cette image.
+	_unlocking = _district_level > 0 and academy_level() > _district_level and is_inside_tree() and is_visible_in_tree()
 	for id in SITES:
 		var point: Node3D = _settlement[id]
 		_sync_site(point, id)
 		var marker: Button = _markers[id]
 		var is_empty_lot: bool = point.get_meta("building") == ""
 		var locked := not _site_accessible(id)
-		point.visible = not locked
+		_show_site_state(point, id, locked)
 		var icon: Texture2D
 		var in_relief := false
 		if id == active_site:
@@ -218,24 +248,157 @@ func synchronize() -> void:
 		_walkers[i].visible = i < mages + 1
 
 
+## Accorde un site au modèle : affectation réelle du lot (ou bâtiment de fondation), rang et travaux.
+## Chaque site porte « Parcelle » (sol préparé ou bâtiment à son rang), « Echafaudage » pendant des
+## travaux, « Panneau » sur un sol libre et « Borne » quand il appartient à l’anneau suivant. Seuls
+## les enfants dont l’état change sont reconstruits : le reste de la cité ne bouge pas.
 func _sync_site(point: Node3D, id: String) -> void:
-	var building: String = lots.get(id, id if levels.get(id, 1) > 0 else "")
-	var is_building := building.is_empty() and id == active_site
+	var building: String = lots.get(id, id if int(levels.get(id, 1)) > 0 else "")
+	var work := not active_site.is_empty() and id == active_site
 	var rank := site_rank(id)
-	if point.get_meta("building", "?") == building and point.get_meta("building_work", false) == is_building \
-			and point.get_meta("rank", 0) == rank:
-		return
-	for part in point.get_children():
-		_magic.erase(part)
-		point.remove_child(part)
-		part.queue_free()
-	point.set_meta("building", building)
-	point.set_meta("building_work", is_building)
-	point.set_meta("rank", rank)
+	var model_key := "%s|%d" % [building, rank]
+	if point.get_meta("model_key", "") != model_key:
+		point.set_meta("model_key", model_key)
+		point.set_meta("building", building)
+		point.set_meta("rank", rank)
+		var yaw := point.rotation.y
+		if _unlocking and point.has_node("Parcelle"):
+			# Le module se prépare hors de l’arbre, sous budget ; l’ancien reste à l’image jusque-là.
+			var holder := Node3D.new()
+			holder.name = "Parcelle"
+			_queue_job("site:" + id, [_fill_parcel.bind(holder, id, building, rank, yaw)],
+				_install_parcel.bind(point, holder), holder)
+		else:
+			_drop_job("site:" + id)
+			var holder := Node3D.new()
+			holder.name = "Parcelle"
+			_fill_parcel(holder, id, building, rank, yaw)
+			_install_parcel(point, holder)
+	var scaffold := "" if not work else ("chantier" if building.is_empty() else "amelioration")
+	var scaffold_key := "%s|%s|%d" % [scaffold, building, rank]
+	if point.get_meta("scaffold_key", "?") != scaffold_key:
+		point.set_meta("scaffold_key", scaffold_key)
+		point.set_meta("scaffold", scaffold)
+		var old := point.get_node_or_null("Echafaudage")
+		if old != null:
+			point.remove_child(old)
+			old.queue_free()
+		if not scaffold.is_empty():
+			var frame := Node3D.new()
+			frame.name = "Echafaudage"
+			if scaffold == "chantier":
+				_scaffold(frame)
+			else:
+				_upgrade_scaffold(frame, id)
+			_kit.bake(frame)
+			point.add_child(frame)
+	point.set_meta("building_work", work)
+
+
+## Remplit le contenant d’une parcelle (hors de l’arbre si besoin) : sol préparé ou bâtiment au rang.
+func _fill_parcel(holder: Node3D, _id: String, building: String, rank: int, yaw: float) -> void:
 	if building.is_empty():
-		_prepared_plot(point, is_building)
+		_prepared_plot(holder)
+		_kit.bake(holder)
 	else:
-		_build_site(point, building, rank)
+		_build_site(holder, building, rank, yaw)
+
+
+func _install_parcel(point: Node3D, holder: Node3D) -> void:
+	var old := point.get_node_or_null("Parcelle")
+	if old != null:
+		for part in old.find_children("*", "MeshInstance3D", true, false):
+			_magic.erase(part)
+		point.remove_child(old)
+		old.queue_free()
+	point.add_child(holder)
+	point.move_child(holder, 0)
+	holder.visible = _site_accessible(String(point.name).trim_prefix("Site_"))
+
+
+## Les quatre états d’une adresse : verrouillée (borne de l’anneau suivant dans la brume, sinon rien),
+## libre (sol préparé, cordeau et panneau), chantier (échafaudage) et bâtie (modèle à son rang).
+func _show_site_state(point: Node3D, id: String, locked: bool) -> void:
+	var building: String = point.get_meta("building", "")
+	var work: bool = point.get_meta("building_work", false)
+	point.visible = true
+	var parcel := point.get_node_or_null("Parcelle") as Node3D
+	if parcel != null:
+		parcel.visible = not locked
+	var frame := point.get_node_or_null("Echafaudage") as Node3D
+	if frame != null:
+		frame.visible = not locked
+	var sign_wanted := not locked and building.is_empty() and not work
+	var signpost := point.get_node_or_null("Panneau") as Node3D
+	if sign_wanted and signpost == null:
+		signpost = _signpost(point)
+	if signpost != null:
+		signpost.visible = sign_wanted
+	var marker_wanted := locked and _next_frontier(id)
+	var borne := point.get_node_or_null("Borne") as Node3D
+	if marker_wanted and borne == null:
+		borne = _borne(point)
+	if borne != null:
+		borne.visible = marker_wanted
+	point.set_meta("state", "verrouillee" if locked else ("chantier" if work else ("libre" if building.is_empty() else "batie")))
+
+
+## État affiché d’une adresse : « verrouillee », « libre », « chantier » ou « batie ».
+func site_state(id: String) -> String:
+	return String((_settlement[id] as Node3D).get_meta("state", ""))
+
+
+## Préparations en attente (modules d’un anneau qui s’ouvre).
+func pending_builds() -> int:
+	return _jobs.size()
+
+
+## orphan : le module en préparation hors de l’arbre, libéré si une préparation plus récente le remplace.
+func _queue_job(key: String, steps: Array, finish: Callable, orphan: Node3D) -> void:
+	_drop_job(key)
+	_jobs[key] = {"steps": steps, "next": 0, "finish": finish, "orphan": orphan}
+
+
+func _drop_job(key: String) -> void:
+	if not _jobs.has(key):
+		return
+	var orphan: Node3D = _jobs[key]["orphan"]
+	_jobs.erase(key)
+	if is_instance_valid(orphan) and not orphan.is_inside_tree():
+		for part in orphan.find_children("*", "MeshInstance3D", true, false):
+			_magic.erase(part)
+		orphan.free()
+
+
+## Avance les préparations sous le budget de l’image (au moins une étape par image).
+func _advance_jobs(budget: int) -> void:
+	var started := Time.get_ticks_usec()
+	var ran := false
+	while not _jobs.is_empty():
+		if ran and Time.get_ticks_usec() - started > budget:
+			return
+		var key: String = _jobs.keys()[0]
+		var job: Dictionary = _jobs[key]
+		var steps: Array = job["steps"]
+		if int(job["next"]) < steps.size():
+			(steps[int(job["next"])] as Callable).call()
+			job["next"] = int(job["next"]) + 1
+			ran = true
+		if int(job["next"]) >= steps.size():
+			_jobs.erase(key)
+			(job["finish"] as Callable).call()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for key: String in _jobs.keys():
+			_drop_job(key)
+
+
+## Termine sur-le-champ les préparations en attente.
+func flush_builds() -> void:
+	while not _jobs.is_empty():
+		_advance_jobs(1 << 30)
 
 
 ## Rang du modèle posé sur un site (1 à 5) : niveau du bâtiment de fondation ou du lot occupé.
@@ -244,22 +407,107 @@ func site_rank(id: String) -> int:
 	return clampi(level, 1, 5)
 
 
-func _prepared_plot(point: Node3D, in_progress: bool) -> void:
-	# Sol préparé à l’emprise de la parcelle (2,37 × 1,96), piquets aux angles.
-	_foundation(point, Vector3(2.25, 0.13, 1.86), "#807d74")
-	_box(point, Vector3(0, 0.08, 0), Vector3(2.02, 0.12, 1.64), "#a68b69")
-	for x in [-0.99, 0.99]:
-		for z in [-0.80, 0.80]:
-			_box(point, Vector3(x, 0.17, z), Vector3(0.10, 0.24, 0.10), "#614b38")
-	if not in_progress:
-		return
-	for x in [-0.63, 0.63]:
-		for z in [-0.42, 0.42]:
-			_box(point, Vector3(x, 0.48, z), Vector3(0.12, 0.78, 0.12), "#71503a")
-		_box(point, Vector3(x, 0.64, 0), Vector3(0.13, 0.12, 0.96), "#ad8458")
-	_box(point, Vector3(0, 0.66, -0.42), Vector3(1.38, 0.10, 0.15), "#ad8458")
-	for y in [0.19, 0.28, 0.37]:
-		_box(point, Vector3(0.2, y, 0.12), Vector3(0.69, 0.08, 0.42), "#ae9781")
+## Sol préparé à l’emprise de la parcelle (2,37 × 1,96) : piquets aux angles, cordeau, sillons.
+## Kit de chantier de ville/parcelles.gd (état « À construire » de maquettes/quatre-etats.png).
+func _prepared_plot(root: Node3D) -> void:
+	_box(root, Vector3(0, -0.013, 0), Vector3(2.40, 0.112, 1.90), "#a18e78")
+	for x: float in [-1.12, 1.12]:
+		for z: float in [-0.89, 0.89]:
+			_box(root, Vector3(x, 0.13, z), Vector3(0.085, 0.29, 0.085), STAKE)
+		_box(root, Vector3(x, 0.17, 0), Vector3(0.018, 0.021, 1.77), CORD)
+	for z: float in [-0.89, 0.89]:
+		_box(root, Vector3(0, 0.17, z), Vector3(2.24, 0.021, 0.018), CORD)
+	for i in 4:
+		_box(root, Vector3(-0.72 + i * 0.48, 0.048, -0.13), Vector3(0.13, 0.02, 1.04), "#98826a")
+
+
+## Panneau « + » d’un sol libre : la face gravée regarde la caméra, même sur la rive opposée.
+func _signpost(point: Node3D) -> Node3D:
+	var signpost := Node3D.new()
+	signpost.name = "Panneau"
+	signpost.position = Vector3(0.78, 0, 0.72)
+	signpost.rotation.y = -point.rotation.y + 0.36
+	_box(signpost, Vector3.UP * 0.23, Vector3(0.080, 0.46, 0.075), STAKE)
+	_box(signpost, Vector3.UP * 0.46, Vector3(0.49, 0.35, 0.078), "#785e47")
+	_box(signpost, Vector3(0, 0.46, 0.043), Vector3(0.39, 0.27, 0.016), "#dcc298")
+	for dims: Vector3 in [Vector3(0.17, 0.040, 0.015), Vector3(0.040, 0.17, 0.015)]:
+		_box(signpost, Vector3(0, 0.46, 0.055), dims, "#485852")
+	_kit.bake(signpost)
+	point.add_child(signpost)
+	return signpost
+
+
+## Borne de frontière du prochain anneau : fût de pierre et cadenas de laiton, dans la brume.
+func _borne(point: Node3D) -> Node3D:
+	var borne := Node3D.new()
+	borne.name = "Borne"
+	borne.rotation.y = -point.rotation.y
+	_cylinder(borne, Vector3.UP * 0.27, 0.15, 0.20, 0.53, "#837d87", 6)
+	var badge := Node3D.new()
+	badge.position = Vector3(0, 0.61, 0)
+	badge.rotation.y = 0.36
+	borne.add_child(badge)
+	var loop := TorusMesh.new()
+	loop.inner_radius = 0.097
+	loop.outer_radius = 0.15
+	loop.rings = 12
+	loop.ring_segments = 5
+	_mesh(badge, Vector3.UP * 0.12, loop, BRASS, false).rotation.x = PI / 2
+	_box(badge, Vector3.ZERO, Vector3(0.34, 0.24, 0.14), BRASS)
+	_box(badge, Vector3(0, 0.01, 0.076), Vector3(0.043, 0.10, 0.018), STAKE)
+	_kit.bake(borne)
+	point.add_child(borne)
+	return borne
+
+
+## Chantier d’un bâtiment neuf : socle, échafaudage contreventé, platelages, échelle et bois livré.
+func _scaffold(root: Node3D) -> void:
+	_box(root, Vector3(0, 0.15, -0.08), Vector3(1.65, 0.23, 1.17), "#b6a48c")
+	for x: float in [-0.92, 0.92]:
+		for z: float in [-0.61, 0.61]:
+			_box(root, Vector3(x, 0.69, z), Vector3(0.09, 1.36, 0.09), STAKE)
+		_box(root, Vector3(x, 1.02, 0), Vector3(0.27, 0.076, 1.44), "#bb966d")
+	for z: float in [-0.61, 0.61]:
+		_box(root, Vector3(0, 1.22, z), Vector3(1.94, 0.075, 0.075), STAKE)
+		_box(root, Vector3(0, 0.72, z), Vector3(2.09, 0.075, 0.075), "#a78361").rotation.z = 0.50
+	for i in 3:
+		_box(root, Vector3(-0.58, 0.22 + i * 0.085, 0.81), Vector3(0.73, 0.078, 0.15), "#bc9874")
+	_ladder(root, Vector3(0.5, 0.53, 0.77), 1.20)
+
+
+## Amélioration en cours : un échafaudage contre la façade sur rue, à la hauteur du modèle, qui
+## laisse voir le bâtiment au rang qu’il occupe encore.
+func _upgrade_scaffold(root: Node3D, id: String) -> void:
+	var plot: Vector2 = SITES[id]["footprint"]
+	var academy := id == "academie"
+	var half := plot.x * 0.5 - (0.30 if academy else 0.10)
+	var front := plot.y * 0.5 + (0.05 if academy else -0.02)
+	var height := 2.6 if academy else 1.15 + 0.12 * site_rank(id)
+	var posts := 4 if academy else 3
+	for i in posts:
+		var x := lerpf(-half, half, float(i) / float(posts - 1))
+		for z: float in [front, front - 0.34]:
+			_box(root, Vector3(x, height * 0.5, z), Vector3(0.07, height, 0.07), STAKE)
+	for level: float in [0.42, 0.78]:
+		_box(root, Vector3(0, height * level, front - 0.17), Vector3(half * 2.0 + 0.2, 0.06, 0.40), "#bb966d")
+		_box(root, Vector3(0, height * level + 0.24, front), Vector3(half * 2.0 + 0.1, 0.05, 0.05), "#a78361")
+	var brace := _box(root, Vector3(0, height * 0.6, front + 0.02), Vector3(half * 2.0, 0.05, 0.05), "#a78361")
+	brace.rotation.z = atan2(height * 0.55, half * 2.0)
+	_ladder(root, Vector3(half * 0.45, height * 0.24, front + 0.12), height * 0.5)
+	for i in 3:
+		_box(root, Vector3(-half * 0.55, 0.06 + i * 0.075, front + 0.30), Vector3(0.62, 0.07, 0.14), "#bc9874")
+
+
+func _ladder(root: Node3D, at: Vector3, length: float) -> void:
+	var ladder := Node3D.new()
+	ladder.position = at
+	ladder.rotation.x = -0.24
+	root.add_child(ladder)
+	for x: float in [-0.12, 0.12]:
+		_box(ladder, Vector3(x, 0, 0), Vector3(0.043, length, 0.048), "#ceb089")
+	var rungs := maxi(3, roundi(length / 0.24))
+	for i in rungs:
+		_box(ladder, Vector3(0, -length * 0.36 + i * length * 0.72 / float(rungs - 1), 0), Vector3(0.25, 0.042, 0.048), STAKE)
 
 
 func _site_accessible(id: String) -> bool:
@@ -296,11 +544,16 @@ func _sync_palette() -> void:
 	var animate := _palette_level >= 0 and Ui.Motion.has_movement()
 	_palette_level = level
 	_all_lots_open = all_open
+	# Au dernier niveau de l’Académie, le voile se retire tout à fait (et sa surface cesse d’être dessinée).
+	_veil_retired = level == Palette.LEVELS.size() - 1
+	if not _veil_retired:
+		_fog_rect.visible = true
 	var colors: Dictionary = Palette.LEVELS[level]
 	var leaf: Color = colors["leaf"]
 	var leaf_highlight: Color = colors["leaf_highlight"]
+	var mist: float = 0.0 if _veil_retired else (Palette.CLEAR_DENSITY if all_open else float(colors["density"]))
 	var properties := [
-		[_fog_material, "shader_parameter/density", Palette.CLEAR_DENSITY if all_open else colors["density"]],
+		[_fog_material, "shader_parameter/density", mist],
 		[_fog_material, "shader_parameter/mist_color", colors["mist"]],
 		[_fog_material, "shader_parameter/mist_highlight", colors["mist_highlight"]],
 		[_ground_material, "shader_parameter/soil_color", colors["soil"]],
@@ -323,6 +576,16 @@ func _sync_palette() -> void:
 			_palette_transition.tween_property(property[0], property[1], property[2], 0.95)
 		else:
 			property[0].set_indexed(property[1], property[2])
+	if _veil_retired:
+		if animate:
+			_palette_transition.chain().tween_callback(func() -> void: _fog_rect.visible = not _veil_retired)
+		else:
+			_fog_rect.visible = false
+
+
+## Le voile est retiré (dernier niveau de l’Académie) : plus de brume ni de surface de voile.
+func veil_retired() -> bool:
+	return _veil_retired and not _fog_rect.visible
 
 
 func _refresh_fog() -> void:
@@ -339,6 +602,21 @@ func _refresh_fog() -> void:
 	_fog_material.set_shader_parameter("ground_down", Vector2(down.x, down.z))
 	_fog_material.set_shader_parameter("clearings", clearings)
 	_fog_material.set_shader_parameter("clearing_count", count)
+	var halos := fog_halos()
+	var halo_count := mini(halos.size(), HALO_CAPACITY)
+	halos.resize(HALO_CAPACITY)
+	_fog_material.set_shader_parameter("halos", halos)
+	_fog_material.set_shader_parameter("halo_count", halo_count)
+
+
+## Halos du voile : une borne par site de l’anneau suivant reste lisible dans la brume (centre, rayons).
+func fog_halos() -> PackedVector4Array:
+	var halos := PackedVector4Array()
+	for id in SITES:
+		if not _site_accessible(id) and _next_frontier(id):
+			var at: Vector3 = SITES[id]["position"]
+			halos.append(Vector4(at.x, at.z, HALO_RADIUS, HALO_RADIUS))
+	return halos
 
 
 ## Clairières du voile : îlots et corridors du rang de l’Académie, puis chaque lot ouvert au-delà
@@ -408,36 +686,45 @@ func _sync_network() -> void:
 		return
 	_network_key = key
 	open_streets = Layout.open_streets(level, doors)
-	if _network != null:
-		_field.remove_child(_network)
-		_network.queue_free()
-	_network = Node3D.new()
-	_network.name = "Reseau"
-	_field.add_child(_network)
+	var network := Node3D.new()
+	network.name = "Reseau"
 	var paving := Node3D.new()
 	paving.name = "Chaussee"
-	_network.add_child(paving)
+	network.add_child(paving)
 	var masonry := Node3D.new()
 	masonry.name = "Maconnerie"
-	_network.add_child(masonry)
+	network.add_child(masonry)
 	var thresholds: Array[Vector3] = []
+	var slabs: Array[String] = []
 	for id in doors:
 		thresholds.append(Layout.threshold(id))
 		if id != "academie":
-			_streets.threshold_slab(masonry, id)
+			slabs.append(id)
 	if _trader_open():
 		thresholds.append(Layout.TRADER_THRESHOLD)
-	_streets.road_network(paving, masonry, open_streets, level, thresholds)
-	Streets.bake_sectors(paving)
+	var steps: Array[Callable] = [func() -> void:
+		for id in slabs:
+			_streets.threshold_slab(masonry, id)]
+	steps.append_array(_streets.road_network_steps(paving, masonry, open_streets.duplicate(), level, thresholds))
+	steps.append(Streets.bake_sectors.bind(paving))
 	# Bordures, seuils, réverbères et mobilier : cuits au kit partagé (une surface par matériau et par secteur).
-	_kit.bake_sectors(masonry)
+	steps.append(_kit.bake_sectors.bind(masonry))
+	if _unlocking and _network != null:
+		# Le réseau du nouvel anneau se prépare hors de l’arbre, sur plusieurs images ; l’ancien reste
+		# à l’image le temps que le voile se lève.
+		_queue_job("reseau", steps, _install_network.bind(network), network)
+	else:
+		_drop_job("reseau")
+		for step: Callable in steps:
+			step.call()
+		_install_network(network)
 	var district_key := "%d|%s" % [level, ",".join(Layout.spur_streets(level, doors))]
 	if district_key == _district_key:
 		return
 	var previous := _district_level
 	_district_key = district_key
 	_district_level = level
-	complete_age_transition()
+	_complete_shift()
 	# Le passage d’âge ne se joue qu’en jeu, quand l’Académie monte d’un rang sous les yeux du joueur :
 	# jamais au chargement (première pose) ni quand la cité est cachée.
 	if previous > 0 and level > previous and is_inside_tree() and is_visible_in_tree():
@@ -455,6 +742,14 @@ func _sync_network() -> void:
 		_bake_cell(_district, cell, cells[cell])
 
 
+func _install_network(network: Node3D) -> void:
+	if _network != null:
+		_field.remove_child(_network)
+		_network.queue_free()
+	_network = network
+	_field.add_child(_network)
+
+
 ## Âge affiché de la ville (1 hameau … 5 cité).
 func city_age() -> int:
 	return Ages.age_of(_district_level)
@@ -465,8 +760,8 @@ func age_transition_active() -> bool:
 
 
 ## Pièces du décor du niveau, rangées par case de cuisson (case de leur ancre) : {case: [Callable]}.
-func _district_cells(level: int) -> Dictionary:
-	_quarters.select(level, open_streets)
+func _district_cells(level: int, streets: Array[String] = open_streets) -> Dictionary:
+	_quarters.select(level, streets)
 	var cells := {}
 	for item: Dictionary in _quarters.items():
 		var at: Vector2 = item["at"]
@@ -497,10 +792,9 @@ static func _cell_reach(cell: Vector2i) -> float:
 ## Ouvre le passage d’âge : le nouveau décor se construit par cases, hors du chemin de synchronisation,
 ## pendant que la caméra recule ; puis chaque case bascule quand l’onde partie de l’Académie l’atteint.
 ## Mouvement réduit : pas de caméra ni d’onde, un simple fondu quand tout est prêt.
+## Lot 3 : le choix des pièces du nouvel âge (15 à 60 ms) se fait à l’image suivante, hors de l’image
+## de transition (_prepare_shift).
 func _begin_age_shift(from: int, to: int) -> void:
-	var cells := _district_cells(to)
-	var order: Array = cells.keys()
-	order.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return _cell_reach(a) < _cell_reach(b))
 	var reach := 1.0
 	var old_groups := {}
 	for group: Node in _district.get_children():
@@ -508,19 +802,34 @@ func _begin_age_shift(from: int, to: int) -> void:
 		var parts := String(group.name).split("_")
 		if parts.size() == 3:
 			reach = maxf(reach, _cell_reach(Vector2i(int(parts[1]), int(parts[2]))))
-	for cell: Vector2i in order:
-		reach = maxf(reach, _cell_reach(cell))
 	var next_district := Node3D.new()
 	next_district.name = "QuartiersSuivants"
 	_field.add_child(next_district)
 	var moving := Ui.Motion.has_movement()
-	_shift = {"from": Ages.age_of(from), "to": Ages.age_of(to), "time": 0.0, "cells": cells, "order": order,
-		"built": {}, "swapped": {}, "old_groups": old_groups, "reach": reach + Kit.SECTOR_SIZE,
-		"next": next_district, "moving": moving, "camera": moving, "zoom": camera.size, "fading": false, "tweens": []}
+	_shift = {"from": Ages.age_of(from), "to": Ages.age_of(to), "time": 0.0, "cells": {}, "order": [],
+		"built": {}, "swapped": {}, "old_groups": old_groups, "reach": reach,
+		"next": next_district, "moving": moving, "camera": moving, "zoom": camera.size, "fading": false, "tweens": [],
+		"level": to, "streets": open_streets.duplicate(), "prepared": false}
 	if moving:
 		_streets.set_ground(to, from, 0.0)
 	else:
 		_streets.set_ground(from)
+
+
+## Choisit les pièces du nouvel âge et l’ordre de l’onde (une fois par passage).
+func _prepare_shift() -> void:
+	if _shift.get("prepared", true):
+		return
+	var cells := _district_cells(int(_shift["level"]), _shift["streets"])
+	var order: Array = cells.keys()
+	order.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return _cell_reach(a) < _cell_reach(b))
+	var reach: float = _shift["reach"]
+	for cell: Vector2i in order:
+		reach = maxf(reach, _cell_reach(cell))
+	_shift["cells"] = cells
+	_shift["order"] = order
+	_shift["reach"] = reach + Kit.SECTOR_SIZE
+	_shift["prepared"] = true
 
 
 func _build_shift_cell(cell: Vector2i) -> void:
@@ -561,6 +870,9 @@ func _advance_age_shift(delta: float) -> void:
 		complete_age_transition()
 		return
 	_shift["time"] = float(_shift["time"]) + delta
+	if not _shift["prepared"]:
+		_prepare_shift()
+		return
 	var time: float = _shift["time"]
 	var built: Dictionary = _shift["built"]
 	var order: Array = _shift["order"]
@@ -629,10 +941,17 @@ func _fade_age_shift() -> void:
 			_finish_age_shift())
 
 
-## Termine sur-le-champ un passage d’âge en cours (nouveau rang, cité cachée, capture).
+## Termine sur-le-champ un passage d’âge en cours et les préparations de l’anneau ouvert (cité cachée,
+## capture, contrôles).
 func complete_age_transition() -> void:
+	flush_builds()
+	_complete_shift()
+
+
+func _complete_shift() -> void:
 	if _shift.is_empty():
 		return
+	_prepare_shift()
 	for cell: Vector2i in _shift["order"]:
 		if not _shift["swapped"].has(cell):
 			_swap_cell(cell, false)
@@ -770,7 +1089,7 @@ func _make_terrain() -> void:
 		_architecture.stall(_street_stalls, Vector3(-3.95, -0.01, z), PI * 0.5, "#67547e" if z < 0.0 else "#73517a")
 
 
-func _build_site(root: Node3D, id: String, rank := 1) -> void:
+func _build_site(root: Node3D, id: String, rank := 1, yaw := 0.0) -> void:
 	rank = clampi(rank, 1, 5)
 	if id == "academie":
 		# Le château du jeu, enrichi à chaque rang (horloges, vitraux, tourelles, lanterne de faîte).
@@ -780,9 +1099,13 @@ func _build_site(root: Node3D, id: String, rank := 1) -> void:
 		_academy_trades.academy(details, rank)
 		_architecture._bake(details)
 		return
-	if Trades.FAMILIES.has(id):
-		# Les familles du bourg : modèle du lot 2 sur sa parcelle, cuit au kit de matériaux.
-		_trades.plot(root, id, rank, root.rotation.y)
+	var family: String = SERVICE_DRESS.get(id, id)
+	if Trades.FAMILIES.has(family):
+		# Les familles du bourg : modèle du lot 2 sur sa parcelle, cuit au kit de matériaux. Les services
+		# sans famille propre (mur, caserne, infirmerie, écurie) portent l’habit de la forge ou de la maison.
+		var model := _trades.plot(root, family, rank, yaw)
+		root.set_meta(&"family", family)
+		model.set_meta(&"building", id)
 		_kit.bake(root)
 		return
 	_district_building(root, id)
@@ -793,7 +1116,8 @@ func _build_site(root: Node3D, id: String, rank := 1) -> void:
 	_architecture.bake_parts(root, parts)
 
 
-## Services et dépendances qui gardent leur silhouette du jeu en attendant le lot 3.
+## Anciennes silhouettes des services : le jeu les habille désormais en maison ou en forge (SERVICE_DRESS) ;
+## le prototype de référence (ville/parcelles.gd) les lit encore ici.
 func _district_building(root: Node3D, building: String) -> void:
 	_foundation(root, Vector3(1.82, 0.18, 1.54))
 	match building:
@@ -922,6 +1246,11 @@ func _add_walker(index: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if not _jobs.is_empty():
+		if is_visible_in_tree() and RenderingServer.render_loop_enabled:
+			_advance_jobs(BUILD_BUDGET)
+		else:
+			flush_builds()
 	if not _shift.is_empty():
 		_advance_age_shift(delta)
 	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
@@ -956,10 +1285,57 @@ func _create_marker(id: String) -> void:
 	_markers[id] = marker
 
 
+## Cartouche guidé de la fondation (« +  Futaie ») : un seul, au-dessus du site que désigne le guide.
+## Comme les repères, il laisse passer le geste ; un toucher dessus ouvre la fiche du site.
+func _create_guide() -> void:
+	_guide = Ui.button("")
+	_guide.name = "CartoucheGuide"
+	_guide.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_guide.custom_minimum_size = Vector2(86, 40)
+	_guide.add_theme_font_size_override("font_size", 15)
+	var face := Ui.box(Ui.HUD, Ui.GOLD, 12, 10, 5)
+	Ui.button_surfaces(_guide, face, face)
+	_guide.add_theme_color_override("font_color", Ui.GOLD)
+	_guide.pressed.connect(func() -> void:
+		if not guide_site.is_empty():
+			site_selected.emit(guide_site))
+	_guide.hide()
+	add_child(_guide)
+
+
+func refresh_guide() -> void:
+	if camera != null and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2:
+		_place_guide(SafeArea.bounds(size, safe_insets))
+
+
+func guide_visible() -> bool:
+	return _guide != null and _guide.visible
+
+
+func _place_guide(safe: Rect2) -> void:
+	if _guide == null:
+		return
+	var shown := SITES.has(guide_site) and selected.is_empty() and _site_accessible(guide_site) \
+		and visible_width() < GUIDE_WIDTH and guide_site != active_site
+	if shown:
+		_guide.text = guide_caption
+		_guide.accessibility_name = "Guide · " + guide_caption.trim_prefix("+").strip_edges()
+		_guide.size = _guide.get_combined_minimum_size()
+		var marker: Button = _markers[guide_site]
+		var point: Vector3 = SITES[guide_site]["position"] + Vector3.UP * float(SITES[guide_site]["size"]) * 0.48
+		var screen := camera.unproject_position(point) * size / Vector2(_viewport.size)
+		var above := screen - Vector2(_guide.size.x * 0.5, marker.size.y * 0.5 + _guide.size.y + 4.0)
+		_guide.position = Vector2(clampf(above.x, safe.position.x + 8.0,
+			maxf(safe.position.x + 8.0, safe.end.x - _guide.size.x - 8.0)), above.y).round()
+		shown = above.y >= 68.0 and screen.y <= size.y - 70.0 and safe.encloses(_guide.get_rect())
+	_guide.visible = shown
+
+
 func _place_markers() -> void:
 	if camera == null or _viewport.size.x < 2 or _viewport.size.y < 2:
 		return
 	var safe := SafeArea.bounds(size, safe_insets)
+	_place_guide(safe)
 	for id in _markers:
 		var marker: Button = _markers[id]
 		var point: Vector3 = SITES[id]["position"] + Vector3.UP * float(SITES[id]["size"]) * 0.48
@@ -1123,6 +1499,9 @@ func _end_pan(at: Vector2) -> void:
 		return
 	if _double_tap:
 		reset_camera()
+		return
+	if guide_visible() and _guide.get_rect().has_point(at):
+		site_selected.emit(guide_site)
 		return
 	var landmark := _landmark_at(at)
 	if landmark == "comptoir":

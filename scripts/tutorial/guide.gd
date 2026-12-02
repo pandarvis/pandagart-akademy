@@ -238,6 +238,9 @@ func refresh() -> void:
 	_place_help()
 	if is_instance_valid(book):
 		game.move_child(book, -1)
+	# Le cartouche guidé de la fondation (ville v2, lot 3) suit l’étape d’Iris.
+	if game.get("city") != null:
+		game.city.refresh_guide()
 
 
 func _update_card() -> void:
