@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/support/muted_scene_tree.gd"
 
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 

@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/support/muted_scene_tree.gd"
 ## Aperçu : godot --path . --script res://tools/hero_sheet.gd
 ## Export : godot --path . --script res://tools/hero_sheet.gd -- --export
 

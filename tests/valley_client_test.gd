@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/support/muted_scene_tree.gd"
 ## Client d’essai pour le serveur lancé dans un processus séparé.
 
 const Game = preload("res://main.tscn")

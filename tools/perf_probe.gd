@@ -1,4 +1,4 @@
-extends SceneTree
+extends "res://tests/support/muted_scene_tree.gd"
 ## Profil reproductible en portrait, avec le même scénario en headless et en GL Compatibility.
 
 const Atlas = preload("res://scripts/hex_atlas.gd")

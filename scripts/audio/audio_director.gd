@@ -146,6 +146,8 @@ func set_levels(music: float, effects: float, mute_effects: bool) -> void:
 
 
 func _apply_mix() -> void:
+	if OS.get_environment("PANDAGART_MUET") == "1":
+		AudioServer.set_bus_mute(0, true)
 	_bus_gain("Musique", music_volume)
 	_bus_gain("Effets", effects_volume, effects_muted)
 
