@@ -4,50 +4,44 @@ const Format = preload("res://scripts/ui_format.gd")
 
 
 var _population_deposit_ids: Array = []
+var _deposit_return_scroll := -1
+var _opened_deposit := ""
+var _staffing_focus := ""
 
 
 func refresh() -> void:
-	context.shell.sheet_title.text = "Population"
-	var panel := Ui.panel(Ui.box(Ui.SURFACE, Ui.LINE, 12, 10, 8))
-	context.shell.options.add_child(panel)
+	context.shell.heading("Population", "", "", Ui.RESOURCE_EMBLEMS["population"])
+	var body: VBoxContainer = context.shell.options
 	var summary := Ui.stack(4)
-	panel.add_child(summary)
-	var measures := Ui.row(8)
-	summary.add_child(measures)
-	var residents := Ui.stack(2)
-	residents.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	measures.add_child(residents)
-	var inhabitants := Ui.label("", 19)
-	var housing := Ui.label("", 13, Ui.MUTED)
-	var available := Ui.label("", 14, Ui.MOSS)
+	body.add_child(summary)
+	var inhabitants := Fiche.words("", "number")
+	var housing := Fiche.words("", "caption", Fiche.SECONDARY)
+	var available := Fiche.words("", "body", Fiche.GREEN)
 	for label in [inhabitants, housing, available]:
-		residents.add_child(label)
-	var food := Ui.stack(1)
-	measures.add_child(food)
-	food.add_child(Ui.label("Solde de vivres", 13, Ui.MUTED))
-	var balance := Ui.label("", 19)
-	var reserves := Ui.label("", 13, Ui.ALERT)
-	food.add_child(balance)
-	food.add_child(reserves)
-	var warning := Ui.label("Sans vivres, des habitants partent toutes les 6 h.", 13, Ui.ALERT, false, true)
+		summary.add_child(label)
+	var food := Fiche.fact("Solde de vivres", "")
+	summary.add_child(food)
+	var balance := food.get_node("Valeur") as Label
+	var reserves := Fiche.words("", "caption", Fiche.RED)
+	summary.add_child(reserves)
+	var warning := Fiche.words("Sans vivres, des habitants partent toutes les 6 h.", "caption", Fiche.RED)
 	summary.add_child(warning)
-	var wounded := Ui.label("", 15, Ui.TEXT, false, true)
-	var recovery := Ui.label("Chaque heure, la cité accueille les blessés selon les places libres et les vivres disponibles, à raison d’une unité de vivres par personne.",
-		13, Ui.MUTED, false, true)
+	var wounded := Fiche.words("")
+	var recovery := Fiche.words("Chaque heure, la cité accueille les blessés selon les places libres et les vivres disponibles, à raison d’une unité de vivres par personne.",
+		"caption", Fiche.SECONDARY)
 	summary.add_child(wounded)
 	summary.add_child(recovery)
 	context.live_updates.append(func() -> void:
 		inhabitants.text = "%s habitants" % game_world.population
 		housing.text = "%s places de logement" % game_world.housing_capacity()
-		var free_workers := game_world.free_workers()
-		available.text = "1 habitant libre" if free_workers == 1 else "%s habitants libres" % free_workers
+		available.text = "%s libre%s" % [Format.residents(game_world.free_workers()), "" if game_world.free_workers() == 1 else "s"]
 		var net := game_world.food_balance_per_hour()
 		balance.text = "%s vivres/h" % Format.signed(net)
 		var waiting := int(game_world.strategy_data.get("convalescence", {}).get("count", 0))
 		wounded.visible = waiting > 0
 		recovery.visible = wounded.visible
 		wounded.text = "1 blessé en convalescence" if waiting == 1 else "%s blessés en convalescence" % waiting
-		balance.add_theme_color_override("font_color", Ui.ALERT if net < 0 else (Ui.MOSS if net > 0 else Ui.TEXT))
+		balance.add_theme_color_override("font_color", Fiche.RED if net < 0 else (Fiche.GREEN if net > 0 else Fiche.INK))
 		reserves.visible = net < 0
 		warning.visible = net < 0 and game_world.population > World.MIN_POPULATION
 		if net < 0:
@@ -55,87 +49,97 @@ func refresh() -> void:
 			var time := "< 0,1" if hours > 0.0 and hours < 0.1 else ("%.1f" % hours).replace(".", ",")
 			reserves.text = "Réserves : %s h" % time)
 
-	context.shell.options.add_child(Ui.label("Main-d’œuvre", 24, Ui.TEXT, true))
+	body.add_child(Fiche.words("Main-d’œuvre", "section"))
 	for site in World.BUILDINGS.keys() + World.LOTS.keys():
 		var slots := game_world.worker_slots(site)
 		if slots > 0:
-			_add_worker_row(site, slots)
-	context.shell.options.add_child(Ui.rule())
-	context.shell.options.add_child(Ui.label("Gisements", 24, Ui.TEXT, true))
+			_add_worker_row(body, site, slots)
+	body.add_child(Fiche.rule())
+	body.add_child(Fiche.words("Gisements", "section"))
 	var deposits := _exploited_deposits()
 	_population_deposit_ids = deposits.keys()
 	_population_deposit_ids.sort()
 	if deposits.is_empty():
-		context.shell.options.add_child(Ui.label("Aucun gisement exploité.", 13, Ui.MUTED))
-		var visit := Ui.button("Voir les gisements sur la carte", false, "territoires")
-		visit.pressed.connect(context.map.focus_cell_details.bind(""))
-		context.shell.options.add_child(visit)
+		body.add_child(Fiche.words("Aucun gisement exploité.", "caption", Fiche.SECONDARY))
+		action_button(body, "Voir les gisements sur la carte", open_deposit.bind(""), false, true)
 	for id in _population_deposit_ids:
 		context.deposit.refresh(id, deposits[id], true)
-		var deposit_row := context.shell.options.get_child(-1) as Control
-		var assign := deposit_row.find_child("Ajouter_" + id.replace(":", "_"), true, false) as Button
-		if assign != null:
-			_add_assignment_reason(assign.get_parent().get_parent(), assign, id)
+
+
+func open_deposit(id: String) -> void:
+	_deposit_return_scroll = context.shell.scroll.scroll_vertical
+	_opened_deposit = id
+	context.map.focus_cell_details(id)
+
+
+func can_return_from_deposit() -> bool:
+	return not _opened_deposit.is_empty() and context.view == "territoires" and context.map.selected_cell == _opened_deposit \
+		and not context.caravan.opened and not context.campaigns.opened and context.campaigns.order_action.is_empty()
+
+
+func take_scroll(fallback: int) -> int:
+	if _deposit_return_scroll < 0:
+		return fallback
+	var saved := _deposit_return_scroll
+	_deposit_return_scroll = -1
+	_opened_deposit = ""
+	return saved
+
+
+func submit_staffing(order: Array) -> void:
+	var territorial: bool = order[0] == "territoire"
+	var site: String = order[2] if territorial else order[1]
+	var adding: bool = order[3] == "1" if territorial else order[0] == "assign_worker"
+	_staffing_focus = ("Ajouter_" if adding else "Retirer_") + site.replace(":", "_")
+	context.submit_order(order)
+
+
+func has_staffing_focus() -> bool:
+	return context._resource_open == "population" and not _staffing_focus.is_empty()
+
+
+func reveal_staffing_control() -> void:
+	if _staffing_focus.is_empty():
+		return
+	var button := context.shell.options.find_child(_staffing_focus, true, false) as Button
+	if button != null:
+		context.shell.scroll.ensure_control_visible(button)
+	if not context._remote_order_pending:
+		_staffing_focus = ""
 
 
 func _exploited_deposits() -> Dictionary:
-	return Territory.exploited_deposits(game_world, "", Territory.seat_view(context.territory_map(), context.territory_seat()))
+	return Territory.exploited_deposits(game_world, "", territory_data())
 
 
-func _add_worker_row(site: String, slots: int) -> void:
+func _add_worker_row(body: VBoxContainer, site: String, slots: int) -> void:
 	var spec: Dictionary = World.BUILDINGS.get(site, World.LOT_BUILDINGS.get(game_world.lots.get(site, ""), {}))
-	var panel := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 10, 8, 5))
-	context.shell.options.add_child(panel)
-	var line := Ui.row(6)
-	panel.add_child(line)
-	var description := Ui.stack(1)
-	description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.add_child(description)
-	description.add_child(Ui.label(spec["name"], 16, Ui.TEXT, false, true))
-	var staffing := Ui.label("", 13, Ui.MUTED)
-	description.add_child(staffing)
-	var production := Ui.label("", 13, Ui.MOSS, false, true)
-	description.add_child(production)
-	var release := Ui.worker_button(site, spec["name"], -1)
-	release.set_meta("guide_order", ["release_worker", site])
-	release.pressed.connect(context.submit_order.bind(["release_worker", site]))
-	var assign := Ui.worker_button(site, spec["name"], 1)
-	assign.set_meta("guide_order", ["assign_worker", site])
-	assign.pressed.connect(context.submit_order.bind(["assign_worker", site]))
-	for button in [release, assign]:
-		line.add_child(button)
-	_add_assignment_reason(description, assign, site)
-	context.live_updates.append(func() -> void:
+	var read_state := func() -> Dictionary:
 		var workers: int = game_world.worker_assignments().get(site, 0)
-		staffing.text = "%s / %s postes" % [workers, slots]
-		release.disabled = workers == 0
-		production.text = _worker_production(site, spec, workers, slots))
+		return post_state(workers, slots, _worker_production(site, spec, workers, slots))
+	body.add_child(Fiche.post(site, spec["name"], ["release_worker", site], ["assign_worker", site],
+		submit_staffing, read_state, context.live_updates, Ui.RESOURCE_EMBLEMS.get(spec.get("resource", ""))))
 
 
-func _add_assignment_reason(parent: Container, assign: Button, site: String) -> void:
-	var reason := Ui.label("", 13, Ui.MUTED, false, true)
-	parent.add_child(reason)
-	context.live_updates.append(func() -> void:
-		var workers: int = game_world.worker_assignments().get(site, 0)
-		reason.text = ""
-		if workers >= game_world.worker_slots(site):
-			reason.text = "Tous les postes sont occupés."
-		elif game_world.free_workers() == 0:
-			reason.text = "Aucun habitant libre."
-		assign.disabled = not reason.text.is_empty()
-		reason.visible = assign.disabled)
+func post_state(workers: int, slots: int, output: String) -> Dictionary:
+	var reason := "Tous les postes sont occupés." if workers >= slots else ""
+	if reason.is_empty() and game_world.free_workers() <= 0:
+		reason = "Aucun habitant libre."
+	var network_reason: String = context.shell.action_reason([])
+	if not network_reason.is_empty():
+		reason = network_reason
+	return {"used": workers, "slots": slots, "output": output, "reason": reason,
+		"pending": not network_reason.is_empty()}
 
 
 func _worker_production(site: String, spec: Dictionary, workers: int, slots: int) -> String:
 	var outputs := PackedStringArray()
+	var factor: float = context.city.production_factor()
 	if spec.has("resource"):
 		var id: String = spec["resource"]
-		# Ventile le rendement de World.production_rates() pour un seul site.
-		var level := pow(game_world.building_level(site), World.PRODUCTION_LEVEL_EXPONENT)
-		var staffing := pow(float(workers) / slots, World.PRODUCTION_STAFFING_EXPONENT)
-		var rate: float = spec["rate"] * level * staffing
-		rate *= game_world.production_multipliers().get(id, 1.0)
+		var rate: float = context.city.production_rate(spec, game_world.building_level(site), float(workers) / slots, factor)
 		outputs.append("%s %s/h" % [Format.rate(rate), World.RESOURCE_NAMES[id].to_lower()])
 	if spec.has("food_per_worker"):
-		outputs.append("%s vivres/h" % (workers * int(spec["food_per_worker"])))
+		var bonus: float = game_world.production_multipliers().get("vivres", 1.0)
+		outputs.append("%s vivres/h" % Format.rate(workers * int(spec["food_per_worker"]) * factor * bonus))
 	return " · ".join(outputs)

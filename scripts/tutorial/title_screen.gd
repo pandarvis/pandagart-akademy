@@ -4,16 +4,27 @@ const Ui = preload("res://scripts/ui.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
 const Valley = preload("res://scripts/valley_session.gd")
+const AppVersion = preload("res://scripts/app_version.gd")
+const WhatsNew = preload("res://scripts/whats_new.gd")
+const WhatsNewCard = preload("res://scripts/screens/whats_new_card.gd")
 const CITY := "res://main.tscn"
 const ILLUSTRATION = preload("res://assets/titre/academie-crepuscule.svg")
 const COMMAND_AREA := Rect2(44, 550, 302, 210)
 
+var news_settings_path := WhatsNew.SETTINGS_PATH
+var valley_connection_path := "user://" + Valley.CONNECTION_FILE
 var _enter: Button
+var _version: Label
 
 
 func _ready() -> void:
-	var returning_to_valley := not OS.has_feature("web") and FileAccess.file_exists("user://" + Valley.CONNECTION_FILE)
-	if "--serve" in OS.get_cmdline_user_args() or CityDemo.requested() or returning_to_valley:
+	var returning_to_valley := not OS.has_feature("web") and FileAccess.file_exists(valley_connection_path)
+	if "--serve" in OS.get_cmdline_user_args() or CityDemo.requested():
+		_open_city.call_deferred()
+		return
+	var news := WhatsNew.new(news_settings_path)
+	var notes := news.pending(AppVersion.marketing(), AppVersion.build())
+	if returning_to_valley and notes.is_empty():
 		_open_city.call_deferred()
 		return
 	theme = Ui.theme()
@@ -31,9 +42,16 @@ func _ready() -> void:
 	_enter.custom_minimum_size = Vector2(49, 56)
 	_enter.pressed.connect(_open_city)
 	add_child(_enter)
+	_version = Ui.label("Version " + AppVersion.label(), 13, Ui.MUTED)
+	_version.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(_version)
+	_version.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	resized.connect(_place_button)
 	_place_button()
 	_enter.grab_focus()
+	if not notes.is_empty():
+		_show_news.call_deferred(news, notes, returning_to_valley)
 
 
 func _place_button() -> void:
@@ -41,14 +59,36 @@ func _place_button() -> void:
 	var factor := minf(size.x / original.x, size.y / original.y)
 	var origin := (size - original * factor) / 2.0
 	var available := Rect2(origin + COMMAND_AREA.position * factor, COMMAND_AREA.size * factor)
+	var bottom := 10.0
 	if OS.has_feature("mobile"):
 		var insets := SafeArea.margins(Rect2(DisplayServer.get_display_safe_area()), size,
 			get_viewport().get_screen_transform())
 		var safe := Rect2(insets.x, insets.y, size.x - insets.x - insets.z, size.y - insets.y - insets.w)
 		available = available.intersection(safe)
+		bottom = maxf(bottom, insets.w + 4)
+	_version.offset_left = 0
+	_version.offset_right = 0
+	_version.offset_bottom = -bottom
+	_version.offset_top = -bottom - _version.get_combined_minimum_size().y
 	var button_size := Vector2(minf(available.size.x, 270), _enter.get_combined_minimum_size().y)
 	_enter.size = button_size
 	_enter.position = available.get_center() - button_size / 2.0
+
+
+func _show_news(news: WhatsNew, notes: Array, returning_to_valley: bool) -> void:
+	var card := WhatsNewCard.new(notes)
+	add_child(card)
+	var close := func() -> void:
+		if news.remember(AppVersion.marketing(), AppVersion.build()) != OK:
+			push_warning("Impossible de mémoriser les nouveautés vues sur cet appareil.")
+		card.queue_free()
+		if returning_to_valley:
+			_open_city.call_deferred()
+		else:
+			_enter.grab_focus.call_deferred()
+	card.confirmed.connect(close)
+	card.canceled.connect(close)
+	card.popup_centered(Vector2i(mini(350, int(size.x) - 32), mini(420, int(size.y) - 32)))
 
 
 func _open_city() -> void:

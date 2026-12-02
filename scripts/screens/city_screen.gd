@@ -1,17 +1,19 @@
 extends "res://scripts/screens/screen.gd"
 
 const CityStage = preload("res://scripts/city_stage.gd")
+const WorldMap = preload("res://scripts/territory_map.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
 const BUILDING_ICONS := {"futaie": "bois", "serre": "herbes", "atelier": "atelier", "academie": "academie"}
 const Format = preload("res://scripts/ui_format.gd")
 const NextStep = preload("res://scripts/next_step.gd")
-const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const SCREENS := {"technologies": "Recherches", "forge": "Forge", "armurerie": "Armurerie"}
 
 
 var selected_site := "futaie"
 var academy_mode := "bâtiment"
 var inspecting := false
+var _academy_history: Array[Dictionary] = []
+var _lot_choice := {}
 var stage: CityStage
 var camera_offset := Vector3.ZERO
 var camera_zoom := CityStage.DEFAULT_ZOOM
@@ -69,9 +71,8 @@ func _open_next_step() -> void:
 		"upgrade":
 			visit_site(target)
 		"research":
-			context.research._branch = TechCatalog.TECHNOLOGIES[target]["branch"]
+			context.research.select_study(target)
 			visit_site("academie", "technologies")
-			context.research._open_prerequisite(target)
 		"survey":
 			visit_site("academie", "recherche")
 		"expedition":
@@ -99,28 +100,48 @@ func sync_stage() -> void:
 
 
 func select_site(id: String, mode := "") -> void:
+	var previous := academy_mode
+	var back: Dictionary = {}
+	if id != "academie" or not inspecting or selected_site != "academie" or not context._resource_open.is_empty():
+		_academy_history.clear()
 	if id == "academie":
-		if not mode.is_empty():
+		if mode == "bâtiment" and workshop_open() and not _academy_history.is_empty():
+			back = _academy_history.pop_back()
+			academy_mode = back["mode"]
+		elif not mode.is_empty():
 			academy_mode = mode
 		elif selected_site != id:
 			academy_mode = "bâtiment"
+	var same: bool = inspecting and selected_site == id and previous == academy_mode and context._resource_open.is_empty()
 	selected_site = id
 	inspecting = true
 	context._resource_open = ""
 	context._feedback = ""
-	context.render(true)
+	context.render(same)
+	if not back.is_empty():
+		context.shell.queue_sheet_fit(back["scroll"])
+
+
+func open_academy_detail(mode: String) -> void:
+	_academy_history.append({"mode": academy_mode, "scroll": context.shell.scroll.scroll_vertical})
+	select_site("academie", mode)
 
 
 func workshop_open() -> bool:
 	return context.view == "cité" and inspecting and context._resource_open.is_empty() and selected_site == "academie" \
-		and SCREENS.has(academy_mode)
+		and (SCREENS.has(academy_mode) or academy_mode in ["formation", "recherche"])
 
 
 func visit_site(id: String, mode := "") -> void:
+	_academy_history.clear()
 	if context.view != "cité":
 		context.navigate("cité")
 	stage.focus_site(id)
 	select_site(id, mode)
+
+
+func sheet_height() -> float:
+	return 590.0 if selected_site == "academie" or World.LOTS.has(selected_site) else 450.0
 
 
 func refresh() -> void:
@@ -134,8 +155,14 @@ func refresh() -> void:
 			"technologies": context.research.refresh()
 			"forge": context.forge.refresh()
 			"armurerie": context.armory.refresh()
+			"formation": _show_training()
+			"recherche":
+				context.shell.heading("Cartographie runique", "", "Académie", Fiche.ACADEMY)
+				context.research.show_territorial()
 		return
-	context.shell.heading(spec["name"], spec["description"])
+	var level := game_world.building_level(id)
+	var icon: Texture2D = Fiche.ACADEMY if id == "academie" else (Fiche.GREENHOUSE if id == "serre" else Ui.image(BUILDING_ICONS[id]))
+	context.shell.heading(spec["name"], "", "Niveau %s" % level, icon)
 	if id == "academie":
 		academy_tabs()
 		match academy_mode:
@@ -145,33 +172,67 @@ func refresh() -> void:
 			"unités":
 				context.units.refresh()
 				return
-			"recherche":
-				context.research.show_territorial()
-				return
-		workshop_navigation()
-	_add_site_construction(id)
-	var level := game_world.building_level(id)
-	var can_upgrade := level < World.MAX_BUILDING_LEVEL
-	var effect := "+2 places pour la formation" if can_upgrade else ""
-	if spec.has("resource"):
-		var rate := float(spec["rate"]) * pow(float(level), World.PRODUCTION_LEVEL_EXPONENT)
-		effect = "%s %s/h" % [Format.signed(rate), game_world.resource_name(spec["resource"]).to_lower()]
-		if can_upgrade:
-			var next_rate := float(spec["rate"]) * pow(float(level + 1), World.PRODUCTION_LEVEL_EXPONENT)
-			effect += " · %s au niveau %s" % [Format.signed(next_rate), level + 1]
-	var entry = context.shell.entry("Niveau %s" % level, effect, BUILDING_ICONS[id])
-	_city_upgrade_action(entry, id)
-
+	var body: VBoxContainer = context.shell.options
+	body.add_child(Fiche.words(spec["description"]))
 	if id == "academie":
-		context.shell.options.add_child(Ui.rule())
+		var capacity := game_world.mage_capacity()
+		var value := "%s → %s" % [capacity, capacity + 2] if level < World.MAX_BUILDING_LEVEL else str(capacity)
+		body.add_child(Fiche.fact("Places de formation", value, Fiche.GREEN))
+	else:
+		_show_yield(body, id, spec, level)
+	_city_upgrade_action(body, id)
+	if id == "academie":
+		action_button(body, "Former un mage", open_academy_detail.bind("formation"), false, true)
+		workshop_navigation()
+		action_button(body, "Recherche", open_academy_detail.bind("recherche"), false, true)
+
+
+func _show_yield(body: VBoxContainer, id: String, spec: Dictionary, level: int) -> void:
+	if not spec.has("resource"):
+		return
+	var resource: String = spec["resource"]
+	var resource_name := game_world.resource_name(resource).to_lower()
+	var current := Fiche.fact("Rendement actuel", "")
+	body.add_child(current)
+	var actual := current.get_node("Valeur") as Label
+	var forecast: Label
+	if level < World.MAX_BUILDING_LEVEL:
+		var row := Fiche.fact("À effectif complet", "", Fiche.GREEN)
+		body.add_child(row)
+		forecast = row.get_node("Valeur")
+	context.live_updates.append(func() -> void:
+		var slots := maxi(1, game_world.worker_slots(id))
+		var workers: int = game_world.worker_assignments().get(id, 0)
+		var factor := production_factor()
+		var rate := production_rate(spec, level, float(workers) / slots, factor)
+		actual.text = "%s %s/h" % [Format.signed(rate), resource_name]
+		if forecast != null:
+			var full := production_rate(spec, level, 1.0, factor)
+			var next := production_rate(spec, level + 1, 1.0, factor)
+			forecast.text = "%s → %s/h" % [Format.rate(full), Format.rate(next)])
+
+
+func production_factor() -> float:
+	var atlas: Dictionary = context.territory_map()
+	var capital: String = atlas.get("seats", {}).get(context.territory_seat(), {}).get("capital", "")
+	return WorldMap.production_multiplier(atlas, capital)
+
+
+func production_rate(spec: Dictionary, level: int, staffing: float, factor: float) -> float:
+	var bonus: float = game_world.production_multipliers().get(spec["resource"], 1.0)
+	return float(spec["rate"]) * pow(level, World.PRODUCTION_LEVEL_EXPONENT) \
+		* pow(staffing, World.PRODUCTION_STAFFING_EXPONENT) * factor * bonus
+
+
+func _show_training() -> void:
+	context.shell.heading("Former un mage", "", "Académie", Fiche.ACADEMY)
+	var body: VBoxContainer = context.shell.options
+	body.add_child(Fiche.fact("Mages formés", "%s / %s places" % [game_world.mages, game_world.mage_capacity()]))
+	if game_world.jobs.has("formation"):
 		context.shell.add_job("formation", "Formation en cours")
-		var trained := "1 mage formé" if game_world.mages == 1 else "%s mages formés" % game_world.mages
-		context.shell.entry("Former à l’académie", "%s sur %s places" % [trained, game_world.mage_capacity()], "academie")
-		context.shell.priced_action(context.shell.options, "Former un mage", World.TRAINING_COST, game_world.training_duration(), ["train_mage"],
-			_training_blocker, "Un apprenti commence sa formation.")
-		var research := Ui.button("Recherche", false, "academie")
-		research.pressed.connect(select_site.bind("academie", "recherche"))
-		context.shell.options.add_child(research)
+	else:
+		context.shell.priced_action(body, "Former un mage", World.TRAINING_COST, game_world.training_duration(),
+			["train_mage"], _training_blocker, "Un apprenti commence sa formation.")
 
 
 func _show_lot() -> void:
@@ -180,48 +241,60 @@ func _show_lot() -> void:
 		context.shell.heading(World.LOTS[lot], game_world.lot_district(lot) + " · Sous la brume")
 		context.shell.entry("Académie niveau %s" % World.LOT_REQUIREMENTS[lot],
 			"La brume se lèvera quand l’académie atteindra ce niveau.", "lock")
-		var academy := Ui.button("Voir l’académie", true)
-		context.shell.options.add_child(academy)
-		academy.pressed.connect(visit_site.bind("academie"))
+		action_button(context.shell.options, "Voir l’académie", visit_site.bind("academie"), false, true)
 		return
 	context.shell.heading(World.LOTS[lot] if game_world.lots[lot].is_empty() else World.LOT_BUILDINGS[game_world.lots[lot]]["name"],
 		game_world.lot_district(lot) if game_world.lots[lot].is_empty() else World.LOTS[lot])
-	_add_site_construction(lot)
 	if not game_world.lots[lot].is_empty():
 		var built: Dictionary = World.LOT_BUILDINGS[game_world.lots[lot]]
-		var icon: String = built.get("resource", "cité")
 		var level := game_world.building_level(lot)
-		var summary: String = built["description"]
-		if built.has("resource"):
-			summary = "%s %s/h · %s" % [Format.signed(float(built["rate"]) * pow(float(level), World.PRODUCTION_LEVEL_EXPONENT)),
-				game_world.resource_name(built["resource"]).to_lower(), built["description"]]
-		var entry = context.shell.entry("Niveau %s" % level, summary, icon)
+		var entry = context.shell.entry("Niveau %s" % level, built["description"], built.get("resource", "cité"))
+		_show_yield(entry, lot, built, level)
 		_city_upgrade_action(entry, lot)
 		if game_world.lots[lot] == "marche":
-			context.market.add_market_link(context.shell.options, context.market.market_city)
+			action_button(context.shell.options, "Ouvrir le marché", context.navigate.bind("marché"), false, true)
+		return
+	if _add_site_construction(lot):
 		return
 	var choices := game_world.available_buildings(lot)
-	if choices.is_empty() and game_world.jobs.get("construction", {}).get("id", "").get_slice("/", 0) != lot:
-		context.shell.options.add_child(Ui.label("Aucun bâtiment disponible ici à ce niveau.", 15, Ui.MUTED, false, true))
+	var body: VBoxContainer = context.shell.options
+	if choices.is_empty():
+		body.add_child(Fiche.words("Aucun bâtiment disponible ici à ce niveau."))
+		return
+	var selected: String = _lot_choice.get(lot, "")
+	if selected not in choices:
+		selected = choices[0]
 	for id in choices:
-		var spec: Dictionary = World.LOT_BUILDINGS[id]
-		var productivity: String = spec["description"]
-		if spec.has("resource"):
-			productivity = "%s %s/h · %s" % [Format.signed(spec["rate"]), game_world.resource_name(spec["resource"]).to_lower(), productivity]
-		var entry = context.shell.entry(spec["name"], productivity, spec.get("resource", "cité"))
-		context.shell.priced_action(entry, "Construire", spec["cost"], spec["duration"], ["build", lot, id],
-			_construction_blocker.bind(lot), "Le chantier est lancé sur ce terrain.")
-		context.shell.options.add_child(Ui.rule())
+		context.workshop_controls.choice(body, "Batiment_" + id, World.LOT_BUILDINGS[id]["name"],
+			id == selected, _select_lot_building.bind(lot, id))
+	var spec: Dictionary = World.LOT_BUILDINGS[selected]
+	body.add_child(Fiche.words(spec["description"]))
+	if spec.has("resource"):
+		body.add_child(Fiche.fact("À effectif complet", "%s %s/h" % [Format.signed(spec["rate"]),
+			game_world.resource_name(spec["resource"]).to_lower()]))
+	context.shell.priced_action(body, "Construire", spec["cost"], spec["duration"], ["build", lot, selected],
+		_construction_blocker.bind(lot), "Le chantier est lancé sur ce terrain.")
 
 
-func _add_site_construction(id: String) -> void:
-	if game_world.jobs.has("construction") and String(game_world.jobs["construction"]["id"]).get_slice("/", 0) == id:
-		context.shell.add_job("construction", "Chantier en cours")
+func _select_lot_building(lot: String, id: String) -> void:
+	_lot_choice[lot] = id
+	context._feedback = ""
+	context.render(true)
+
+
+func _add_site_construction(id: String) -> bool:
+	var job: Dictionary = game_world.jobs.get("construction", {})
+	if String(job.get("id", "")).get_slice("/", 0) != id:
+		return false
+	context.shell.add_job("construction", game_world.construction_name(job["id"]) + " en chantier")
+	return true
 
 
 func _city_upgrade_action(parent: VBoxContainer, id: String) -> void:
+	if _add_site_construction(id):
+		return
 	if game_world.building_level(id) >= World.MAX_BUILDING_LEVEL:
-		parent.add_child(Ui.label("Niveau maximum", 15, Ui.MOSS))
+		parent.add_child(Fiche.words("Niveau maximum", "body", Fiche.GREEN))
 		return
 	context.shell.priced_action(parent, "Améliorer", game_world.upgrade_cost(id), game_world.upgrade_duration(id), ["upgrade", id],
 		_construction_blocker.bind(id), "Le chantier est lancé.")
@@ -245,7 +318,7 @@ func _training_blocker() -> String:
 
 
 func academy_tabs() -> void:
-	_choose_row(context.shell.options, {"bâtiment": "Bâtiment", "héros": "Héros", "unités": "Unités"},
+	context.workshop_controls.tabs(context.shell.options, {"bâtiment": "Bâtiment", "héros": "Héros", "unités": "Unités"},
 		academy_mode, _select_academy_tab)
 
 
@@ -255,22 +328,13 @@ func _select_academy_tab(tab: String) -> void:
 	context.render(false)
 
 
-func _choose_row(parent: Container, values: Dictionary, active: String, select: Callable) -> void:
-	var row := Ui.row(5)
-	parent.add_child(row)
-	for id in values:
-		var button := Ui.button(values[id], id == active)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_size_override("font_size", 14)
-		row.add_child(button)
-		button.pressed.connect(select.bind(id))
-
-
 func workshop_navigation() -> void:
-	var row := Ui.row(5)
-	context.shell.options.add_child(row)
+	var links := Ui.row(3)
+	context.shell.options.add_child(links)
 	for id in SCREENS:
-		context.workshop_controls.tab(row, SCREENS[id], academy_mode == id, select_site.bind("academie", id))
+		var link := action_button(links, SCREENS[id], open_academy_detail.bind(id), false, true)
+		link.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		Ui.button_surfaces(link, Ui.box(Fiche.SOFT, Fiche.RULE, 7, 4, 3), Ui.box(Fiche.PAPER, Fiche.RULE, 7, 4, 3))
 
 
 func mount_stage(parent: Control) -> void:

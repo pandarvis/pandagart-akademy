@@ -5,33 +5,38 @@ const BONUSES := {"attack": "Attaque", "defense": "Défense", "shield": "Bouclie
 const TARGETS := {"ligne": "Unités de ligne", "tireur": "Tireurs", "magique": "Unités magiques"}
 
 
-func tab(parent: Container, title: String, active: bool, action: Callable) -> void:
-	var button := Ui.button(title, active)
-	button.add_theme_font_size_override("font_size", 15)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.pressed.connect(action)
-	parent.add_child(button)
+func tabs(parent: Container, choices: Dictionary, active: String, select: Callable) -> void:
+	var ids := choices.keys()
+	parent.add_child(Fiche.tabs(PackedStringArray(choices.values()), ids.find(active),
+		func(index: int) -> void: select.call(ids[index])))
 
 
-func action(parent: VBoxContainer, caption: String, order: Array, blocker: Callable, price := {}) -> Button:
-	var button := Ui.button(caption, true)
-	button.set_meta("guide_order", order)
-	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	button.custom_minimum_size.y = 48
-	button.pressed.connect(context.submit_order.bind(order))
-	parent.add_child(button)
-	context.shell.gate_priced_button(parent, button, price, blocker)
-	return button
+func action(parent: VBoxContainer, caption: String, order: Array, blocker: Callable,
+		price := {}, duration := 0, foot: VBoxContainer = null) -> Button:
+	return context.shell.folio_action(parent, context.shell.footer if foot == null else foot,
+		caption, price, duration, order, blocker)
 
 
 func card(parent: VBoxContainer, id: String, title: String) -> VBoxContainer:
-	var panel := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 10, 12, 9))
-	panel.name = id
-	parent.add_child(panel)
-	var card := Ui.stack(5)
-	panel.add_child(card)
-	card.add_child(Ui.label(title, 24, Ui.TEXT, true, true))
+	var card := Ui.stack(4)
+	card.name = id
+	parent.add_child(card)
+	card.add_child(Fiche.rule())
+	card.add_child(Fiche.words(title, "section"))
 	return card
+
+
+func choice(parent: Container, id: String, title: String, active: bool, select: Callable) -> Button:
+	var choice := Fiche.selection(title, id, active, select)
+	parent.add_child(choice)
+	return choice
+
+
+func training_progress(foot: VBoxContainer, title: String, kind: String, id: String) -> void:
+	for job: Dictionary in game_world.strategy_data["training"]:
+		if job.get("kind") == kind and job.get("id") == id:
+			context.shell.show_progress(foot, title, job["started_at"], job["due_at"])
+			return
 
 
 func bonuses(modifier: Dictionary) -> String:

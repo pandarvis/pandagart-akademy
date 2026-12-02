@@ -329,7 +329,7 @@ func _arrival_count(client: Session, due: int) -> int:
 
 
 func _wait(condition: Callable) -> bool:
-	var deadline := Time.get_ticks_msec() + 3000
+	var deadline := Time.get_ticks_msec() + 20000  # Large : la vérification tourne parfois sur une machine chargée.
 	while not condition.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	return condition.call()

@@ -14,6 +14,7 @@ const GameScene = preload("res://main.tscn")
 const Feedback = preload("res://scripts/feedback.gd")
 const Store = preload("res://scripts/feedback_store.gd")
 const NETWORK_TIMEOUT_MS := 20000
+const AppVersion = preload("res://scripts/app_version.gd")
 
 class TestHost extends Session:
 	func _timestamp() -> int:
@@ -58,13 +59,14 @@ func _run() -> void:
 	_expect(world.start_research("sylviculture")["ok"], "La recherche de sylviculture est lancée")
 	var screen := {"view": "cité", "sheet": "futaie", "iris_step": "upgrade"}
 	var territory := {"work": {"0:0": {"tile": "1:0"}}, "research": {"tile": "0:0"}}
-	var draft := Feedback.describe(screen, "Ma cité", 0, world, Vector2i(1200, 1800), "iOS", "abc123", territory)
+	var draft := Feedback.describe(screen, "Ma cité", 0, world, Vector2i(1200, 1800), "iOS", territory)
 	var report := Feedback.complete(draft, "  Ça bloque.\nAprès le toucher.  ", "Bug", 1700000100.25)
 	_expect(report["id"].length() == 32 and report["date"] == "2023-11-14T22:15:00.250000Z",
 		"Le retour porte un identifiant et une date UTC")
 	_expect(report["text"] == "Ça bloque.\nAprès le toucher." and report["category"] == "Bug" and report["context"] == screen,
 		"Le texte multiligne, la catégorie et le contexte d’Iris sont conservés")
-	_expect(report["version"] == "abc123" and report["platform"] == "iOS" and report["city"] == "Ma cité"
+	_expect(report["marketing"] == AppVersion.marketing() and report["build"] == AppVersion.build()
+		and report["commit"] == AppVersion.commit() and report["platform"] == "iOS" and report["city"] == "Ma cité"
 		and report["seat"] == 0 and report["screen_size"] == {"width": 1200, "height": 1800},
 		"La version, l’appareil, la taille et la cité accompagnent le retour")
 	var summary: Dictionary = report["game"]
@@ -79,7 +81,7 @@ func _run() -> void:
 	_expect(queue.enqueue(report, png) == OK, "Le retour solo est enregistré hors ligne")
 	_expect(DirAccess.get_files_at(_folder.path_join("local")).size() == 2, "La copie solo reste lisible en JSON et PNG")
 	var next: Dictionary = report.duplicate(true)
-	var remote_draft := Feedback.describe(screen, "Ma cité", 1, world, Vector2i(1200, 1800), "iOS", "abc123")
+	var remote_draft := Feedback.describe(screen, "Ma cité", 1, world, Vector2i(1200, 1800), "iOS")
 	for i in range(1, 50):
 		next = Feedback.complete(remote_draft, "Retour %d" % i, "", 1700000100.25 + i)
 		_expect(queue.enqueue(next, png) == OK, "La file accepte le retour %d" % (i + 1))
@@ -143,8 +145,8 @@ func _network_roundtrip(report: Dictionary, png: PackedByteArray) -> void:
 	root.add_child(outdated)
 	outdated.join("127.0.0.1", port, 1, codes[0])
 	if await _wait_for(func() -> bool: return outdated.state == "failed", "le refus du client au protocole précédent"):
-		_expect(outdated.message == "Cette vallée utilise une autre version de Pandagart." and outdated.snapshot.is_empty(),
-			"Le client utilisant le protocole précédent reçoit le message de version")
+		_expect(outdated.message.contains(AppVersion.label()) and outdated.message.contains("version inconnue")
+			and outdated.snapshot.is_empty(), "Le client sans métadonnées reçoit la version du Mac et une invitation à se mettre à jour")
 	outdated.free()
 	client.join("127.0.0.1", port, 2, codes[1])
 	var received := host_folder.path_join("retours")

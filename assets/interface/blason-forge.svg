@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="76" viewBox="0 0 72 76">
+  <title>Ex-libris de la Forge</title>
+  <path fill="#243e40" d="M3 3h66v49Q65 67 36 74 7 67 3 52Z"/>
+  <path fill="none" stroke="#af9970" d="M6 6h60v45Q61 64 36 70 11 64 6 51Z"/>
+  <path fill="#b99565" d="M34 22l3 3-14 16-3-3z"/>
+  <path fill="#83968c" stroke="#c6a674" d="m29 18 5-6 13 12-6 7z"/>
+  <path fill="#b4b397" d="M12 38h46v5H42l-5 5 1 4 9 3v3H25v-3l8-3 1-4-6-4q-10 0-16-6Z"/>
+  <path fill="#70877e" d="M17 40h39v2H42l-6 6-7-5q-7 0-12-3Z"/>
+  <path fill="none" stroke="#d7bb88" d="m45 17 2-4m3 8 5-2m-5 6 3 1M21 61h30m-23 3h16"/>
+</svg>

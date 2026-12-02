@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="76" viewBox="0 0 72 76">
+  <title>Ex-libris de la Serre lunaire</title>
+  <path fill="#243e40" d="M3 3h66v49Q65 67 36 74 7 67 3 52Z"/>
+  <path fill="none" stroke="#af9970" d="M6 6h60v45Q61 64 36 70 11 64 6 51Z"/>
+  <path fill="#dfc18d" d="M41 11a7 7 0 1 0 7 8 7 7 0 0 1-7-8z"/>
+  <g stroke="#c6ac7d" stroke-width="1.3" stroke-linejoin="round">
+    <path fill="#668c81" d="m12 39 15-12h25l9 12v15H12z"/>
+    <path fill="#486c66" d="M12 39h49v15H12z"/>
+    <path fill="none" d="M13 39h48m-40 0 11-12m-3 12 7-12m2 12 4-12m4 12 2-12m7 12-4-12M21 39v15m8-15v15m9-15v15m8-15v15m9-15v15"/>
+  </g>
+  <path fill="#314c43" d="M14 53q3-11 6-5l3-4 4 7 4-8 4 4 4-4 3 7 5-6 3 3 3-4 5 9v2H14Z"/>
+  <path fill="#e1c48b" d="M32 54V43q4-6 8 0v11z"/>
+  <path stroke="#b89f75" fill="none" d="M12 55h49m-43 4h35m-26 4h17"/>
+</svg>

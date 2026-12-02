@@ -139,9 +139,11 @@ static func visit(game: Control, step: String, target: String, action: String) -
 			game.map.focus_cell_details(claim_cell(data) if claim_sources(data, selected).is_empty() else selected)
 		"deposit": game.map.focus_cell_details(target)
 		"research":
-			game.research._branch = Tech.TECHNOLOGIES[RESEARCH]["branch"]
+			game.research.select_study(RESEARCH)
 			game.city.visit_site("academie", "technologies")
-		"recruit": game.city.visit_site("academie", "unités")
+		"recruit":
+			game.units.selected = GUARD
+			game.city.visit_site("academie", "unités")
 		"battle":
 			match action:
 				"Voir Maëlys":
@@ -149,6 +151,7 @@ static func visit(game: Control, step: String, target: String, action: String) -
 					game.heroes._open_hero_gallery(false)
 					game.heroes._open_hero_detail(HERO)
 				"Voir les unités":
+					game.units.selected = GUARD
 					game.city.visit_site("academie", "unités")
 				"Aller aux Lanternes":
 					game.expedition.visit_lanterns()

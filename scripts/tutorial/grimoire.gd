@@ -5,6 +5,8 @@ const Text = preload("res://scripts/tutorial/texts.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const World = preload("res://scripts/world.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
+const AppVersion = preload("res://scripts/app_version.gd")
+const WhatsNew = preload("res://scripts/whats_new.gd")
 
 signal restart_requested
 signal skip_requested
@@ -138,7 +140,19 @@ func index() -> void:
 	_button(body, Text.RULES, rules)
 	for section: String in [Text.ORDERS, Text.HEROES, Text.UNITS, Text.RESOURCES]:
 		_button(body, section, catalogue.bind(section))
+	_button(body, "Nouveautés", news)
 	_button(body, Text.SETTINGS, settings)
+
+
+func news() -> void:
+	_page("Nouveautés", index)
+	_paragraph("Version " + AppVersion.label())
+	var release := WhatsNew.release_notes(AppVersion.marketing())
+	var specific := WhatsNew.build_notes(AppVersion.marketing(), AppVersion.build())
+	if release.is_empty() and specific.is_empty():
+		_paragraph("Aucune nouveauté annoncée pour cette version.")
+	for line: String in specific + release:
+		_paragraph("• " + line)
 
 
 func rules() -> void:

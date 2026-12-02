@@ -2,6 +2,12 @@ extends "res://tests/support/ui_test.gd"
 
 const Director = preload("res://scripts/audio/audio_director.gd")
 const Game = preload("res://main.tscn")
+const Strategy = preload("res://scripts/strategy.gd")
+const MUSIC_DIR := "res://assets/audio/musique/"
+const LOOP_FRAMES := {
+	"cite": 6_350_400, "academie": 5_292_000, "recherche": 2_646_000,
+	"carte": 2_822_400, "vallee": 2_886_545, "bataille": 2_352_000, "siege": 3_528_000,
+}
 
 var audio: Director
 
@@ -16,10 +22,11 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(_test_folder)
 	audio.settings_path = _test_folder.path_join("son.cfg")
 	_verify_assets()
-	_verify_settings()
-	await _verify_routes_and_pause()
-	await _verify_verdict()
-	await _verify_button_and_events()
+	if _failures == 0:
+		_verify_settings()
+		await _verify_routes_and_pause()
+		await _verify_verdict()
+		await _verify_button_and_events()
 	audio.end_session()
 	DirAccess.remove_absolute(audio.settings_path)
 	audio.settings_path = original_path
@@ -28,18 +35,41 @@ func _run() -> void:
 
 
 func _verify_assets() -> void:
+	var music_files: PackedStringArray = DirAccess.get_files_at(MUSIC_DIR)
+	var music_bytes := 0
+	for file: String in music_files:
+		if file.get_extension() in ["ogg", "wav", "mp3"]:
+			music_bytes += FileAccess.get_size(MUSIC_DIR + file)
+	_expect(music_bytes < 15_000_000, "Les musiques et cadences pèsent moins de 15 Mo")
+	for id: String in LOOP_FRAMES:
+		var path := MUSIC_DIR + id + ".ogg"
+		_expect(audio.asset_path("Musique", id) == path, "Le directeur sélectionne l’OGG · " + id)
+		_expect(music_files.has(id + ".ogg"), "Fichier OGG présent · " + id)
+		_expect(not music_files.has(id + ".wav"), "Ancien WAV retiré de l’export · " + id)
+		if not ResourceLoader.exists(path):
+			_expect(false, "Ressource OGG importée · " + id)
+			continue
+		var stream := load(path) as AudioStreamOggVorbis
+		_expect(stream != null, "Flux Vorbis lisible · " + id)
+		if stream != null:
+			_expect(stream.loop and is_zero_approx(stream.loop_offset), "Boucle OGG depuis la trame zéro · " + id)
+			_expect(absf(stream.get_length() * 44_100.0 - LOOP_FRAMES[id]) < 1.0,
+				"Le flux couvre toutes les trames de la partition · " + id)
 	for bus: String in ["Musique", "Ambiance", "Effets"]:
 		_expect(AudioServer.get_bus_index(bus) > 0, "Bus chargé · " + bus)
 		var library: Array = {"Musique": Director.MUSIC, "Ambiance": Director.AMBIENCE, "Effets": Director.EFFECTS}[bus]
 		for id: String in library:
+			if bus == "Musique" and LOOP_FRAMES.has(id):
+				continue
 			var path := audio.asset_path(bus, id)
 			_expect(ResourceLoader.exists(path), "Ressource présente · " + path)
+			if not ResourceLoader.exists(path):
+				continue
 			var sample := load(path) as AudioStreamWAV
 			_expect(sample != null and sample.get_length() > 0, "Échantillon lisible · " + path)
 			if sample == null:
 				continue
-			var loops := bus == "Ambiance" or (bus == "Musique" and id not in ["victoire", "defaite"])
-			if loops:
+			if bus == "Ambiance":
 				_expect(sample.loop_mode == AudioStreamWAV.LOOP_FORWARD and sample.loop_begin == 0,
 					"Boucle en avant depuis le début · " + path)
 				_expect(absf(sample.loop_end / float(sample.mix_rate) - sample.get_length()) < 0.001,
@@ -49,6 +79,11 @@ func _verify_assets() -> void:
 
 
 func _verify_settings() -> void:
+	audio.load_settings()
+	for pair: Array in [["Master", 1.0], ["Musique", 0.64], ["Effets", 0.74], ["Ambiance", 0.74 * 0.55]]:
+		var index := AudioServer.get_bus_index(pair[0])
+		_expect(not AudioServer.is_bus_mute(index) and is_equal_approx(
+			db_to_linear(AudioServer.get_bus_volume_db(index)), pair[1]), "Volume par défaut · " + str(pair[0]))
 	audio.set_levels(0.25, 0.81, true)
 	audio.music_volume = 0.9
 	audio.effects_volume = 0.1
@@ -75,6 +110,7 @@ func _verify_routes_and_pause() -> void:
 	_expect(audio.current_music == "cite" and audio.current_ambience == "ville", "La cité a son thème et sa rumeur")
 	audio._process(1.0)
 	var city_voice: AudioStreamPlayer = audio._layers[city_path]
+	_expect(is_zero_approx(city_voice.volume_db), "Le lecteur musical atteint 0 dB en fin de fondu")
 	_press(game, "Territoires")
 	_expect(audio.current_music == "carte" and audio.current_ambience == "vent", "La navigation choisit le thème du voyage")
 	audio._process(0.25)
@@ -101,10 +137,29 @@ func _verify_routes_and_pause() -> void:
 	game.city.select_site("academie", "technologies")
 	_expect(audio.current_music == "recherche", "La recherche a sa variation")
 	game.city.select_site("academie", "forge")
-	_expect(audio.current_ambience == "feu", "Le feu accompagne la forge")
+	_expect(audio.current_music == "academie" and audio.current_ambience == "feu", "Le thème de l’académie et le feu accompagnent la forge")
 	game.navigate("territoires")
 	game.valley_screen.open()
-	_expect(audio.current_music == "vallee", "La fiche à deux lance le duo")
+	_expect(audio.current_music == "vallee", "La vallée a son thème")
+	game.valley_screen.opened = false
+	game.caravan.opened = true
+	game._sync_audio("")
+	_expect(audio.current_music == "vallee", "La préparation d’une caravane garde le thème de la vallée")
+	game.navigate("expéditions")
+	_expect(audio.current_music == "carte", "La préparation d’expédition garde le thème de la carte")
+	# Préparer les états de jeu lus par le routage, sans faire avancer la simulation.
+	game.world.strategy_data["battle"] = {
+		"site": Strategy.ENCOUNTERS.keys()[0], "reward": {}, "state": {"forces": {}}, "log": [],
+	}
+	game._sync_audio("")
+	_expect(audio.current_music == "bataille", "La bataille en cours a son thème")
+	game.world.strategy_data.erase("battle")
+	game.campaigns.opened = true
+	game.campaigns.selected_campaign = "siege-test"
+	game.campaigns.wars["siege-test"] = {"status": "besieging"}
+	game._sync_audio("")
+	_expect(audio.current_music == "siege" and audio.current_ambience == "vent", "Le siège en cours a son thème et son vent")
+	game.campaigns.wars.erase("siege-test")
 	game.navigate("chronique")
 	_press(game, "Son")
 	var dialog := audio.get_child(-1) as AcceptDialog

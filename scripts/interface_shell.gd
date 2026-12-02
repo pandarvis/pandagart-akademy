@@ -15,6 +15,23 @@ var sheet_title: Label
 var sheet_close: Button
 var _sheet_feedback: Label
 var sheet_context := ""
+var on_paper := false
+var footer: VBoxContainer
+var _legacy_title: Label
+var _legacy_close: Button
+var _legacy_header: HBoxContainer
+var _paper_header: HBoxContainer
+var _paper_title: Label
+var _paper_close: Button
+var _paper_note: Label
+var _paper_emblem: TextureRect
+var _paper_rule: ColorRect
+var _legacy_frame: StyleBoxTexture
+var _paper_frame: StyleBoxTexture
+var _register: PanelContainer
+var _register_style: StyleBoxFlat
+var _paper_register: StyleBoxEmpty
+var _help_row: HBoxContainer
 var sheet_ceiling := 0.0
 var _sheet_scroll_restore := -1
 var _nav_cursor: Panel
@@ -89,31 +106,50 @@ func mount() -> void:
 	_build_activity(shell)
 
 	sheet = Ui.Motion.DetailSheet.new()
-	sheet.mount(context, Ui.parchment(14, 12))
+	_legacy_frame = Ui.parchment(14, 12)
+	_paper_frame = Ui.parchment(24, 21)
+	sheet.mount(context, _legacy_frame)
 	shell.add_child(sheet)
 	var sheet_content := Ui.stack(2)
 	sheet.surface.add_child(sheet_content)
-	var sheet_bar := Ui.row(8)
-	sheet_content.add_child(sheet_bar)
+	_legacy_header = Ui.row(8)
+	sheet_content.add_child(_legacy_header)
 	sheet_title = Ui.ribbon_title(27, Ui.INK)
 	sheet_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sheet_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	sheet_bar.add_child(sheet_title)
+	_legacy_header.add_child(sheet_title)
+	_legacy_title = sheet_title
 	sheet_close = Ui.button("Fermer")
 	sheet_close.custom_minimum_size.y = 49
 	sheet_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sheet_close.add_theme_font_size_override("font_size", 13)
-	sheet_bar.add_child(sheet_close)
-	sheet_close.pressed.connect(context.dismiss_details)
-	# Le registre ardoise maintient le contraste des cartes et des tableaux existants.
-	var register := Ui.panel(Ui.box(Ui.SHEET, Color.TRANSPARENT, 8, 10, 6))
-	sheet_content.add_child(register)
+	_legacy_header.add_child(sheet_close)
+	_legacy_close = sheet_close
+	sheet_close.pressed.connect(_dismiss_sheet)
+	_paper_header = Fiche.header("", "", null, _dismiss_sheet)
+	_paper_title = _paper_header.find_child("Titre", true, false)
+	_paper_close = _paper_header.get_node("Fermer")
+	_paper_note = _paper_header.find_child("Contexte", true, false)
+	_paper_emblem = _paper_header.get_node("Embleme")
+	_paper_header.hide()
+	sheet_content.add_child(_paper_header)
+	_paper_rule = Fiche.rule()
+	_paper_rule.hide()
+	sheet_content.add_child(_paper_rule)
+	_register_style = Ui.box(Ui.SHEET, Color.TRANSPARENT, 8, 10, 6)
+	_paper_register = StyleBoxEmpty.new()
+	_register = Ui.panel(_register_style)
+	sheet_content.add_child(_register)
 	var register_content := Ui.stack(4)
-	register.add_child(register_content)
+	_register.add_child(register_content)
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	register_content.add_child(scroll)
+	footer = Ui.stack(4)
+	footer.name = "PiedFiche"
+	footer.hide()
+	register_content.add_child(footer)
 	context.caravan.mount_footer(register_content)
 	_sheet_feedback = Ui.label("", 14, Ui.ALERT)
 	_sheet_feedback.hide()
@@ -380,11 +416,34 @@ func _fit_sheet() -> void:
 	_sheet_scroll_restore = -1
 	if not is_instance_valid(context) or not sheet.visible:
 		return
-	var chrome := frame.get_combined_minimum_size().y - scroll.get_combined_minimum_size().y
-	var available := maxf(0.0, floorf(context.size.y - chrome))
-	scroll.custom_minimum_size.y = minf(minf(available, sheet_ceiling), options.get_combined_minimum_size().y + 6.0)
-	if previous_scroll >= 0:
+	var scroll_height := scroll.get_combined_minimum_size().y
+	var sheet_height := sheet.surface.get_combined_minimum_size().y
+	var fixed_sheet := sheet_height - scroll_height
+	var outside := frame.get_combined_minimum_size().y - sheet_height
+	var keyboard := DisplayServer.virtual_keyboard_get_height() if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) else 0
+	var usable := context.size.y - keyboard / context.get_viewport().get_final_transform().get_scale().y
+	var limit := sheet_ceiling if on_paper else minf(sheet_ceiling, usable * 0.63) + fixed_sheet
+	var available := maxf(0.0, floorf(minf(usable - outside, limit) - fixed_sheet))
+	scroll.custom_minimum_size.y = minf(available, options.get_combined_minimum_size().y + (0.0 if on_paper else 6.0))
+	if previous_scroll < 0:
+		return
+	if on_paper and (previous_scroll > 0 or context.population.has_staffing_focus()):
+		context.get_tree().process_frame.connect(_queue_scroll_restore.bind(previous_scroll, weakref(options)), CONNECT_ONE_SHOT)
+	else:
 		scroll.set_deferred("scroll_vertical", previous_scroll)
+
+
+func _queue_scroll_restore(position: int, content: WeakRef) -> void:
+	# La plage du défilement est recalculée après la mise en page des libellés repliés.
+	if is_instance_valid(context) and context.is_inside_tree() and content.get_ref() == options:
+		context.get_tree().process_frame.connect(_restore_scroll.bind(position, content), CONNECT_ONE_SHOT)
+
+
+func _restore_scroll(position: int, content: WeakRef) -> void:
+	if is_instance_valid(context) and content.get_ref() == options and sheet.visible:
+		scroll.scroll_vertical = position
+		if context._resource_open == "population":
+			context.population.reveal_staffing_control()
 
 
 func update_stage() -> void:
@@ -444,8 +503,56 @@ func _add_marker(map: Control, id: String, caption: String, active: bool, action
 		marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func heading(title: String, text: String) -> void:
+func _dismiss_sheet() -> void:
+	if _reserve_id.is_empty() and context._resource_open.is_empty() and context.population.can_return_from_deposit():
+		context._select_resource("population")
+	else:
+		context.dismiss_details()
+
+
+func prepare_sheet(paper: bool, back: bool, compact_title: bool) -> void:
+	on_paper = paper
+	_legacy_header.visible = not paper
+	_paper_header.visible = paper
+	_paper_rule.visible = paper
+	sheet_title = _paper_title if paper else _legacy_title
+	sheet_close = _paper_close if paper else _legacy_close
+	sheet_close.text = ("‹" if back else "×") if paper else ("Retour" if back else "Fermer")
+	sheet_close.accessibility_name = "Retour" if back else "Fermer"
+	if not paper:
+		sheet_title.add_theme_font_size_override("font_size", 30 if compact_title else 34)
+	sheet.surface.add_theme_stylebox_override("panel", _paper_frame if paper else _legacy_frame)
+	_register.add_theme_stylebox_override("panel", _paper_register if paper else _register_style)
+	for child in footer.get_children():
+		footer.remove_child(child)
+		child.queue_free()
+	footer.hide()
+	_paper_note.hide()
+	_paper_emblem.hide()
+	_help_row = null
+
+
+func help_host() -> Container:
+	if not on_paper:
+		return sheet_title.get_parent()
+	if not is_instance_valid(_help_row):
+		_help_row = Ui.row(0)
+		_help_row.alignment = BoxContainer.ALIGNMENT_END
+		options.add_child(_help_row)
+	return _help_row
+
+
+func heading(title: String, text: String, note := "", picture: Texture2D = null) -> void:
 	sheet_title.text = title
+	if on_paper:
+		_paper_note.text = note
+		_paper_note.visible = not note.is_empty()
+		_paper_emblem.texture = picture
+		_paper_emblem.visible = picture != null
+		sheet_close.accessibility_name = ("Retour depuis " if sheet_close.text == "‹" else "Fermer la fiche ") + title
+		if not text.is_empty():
+			options.add_child(Fiche.words(text))
+		return
 	var headline := Ui.stack(1)
 	if not text.is_empty():
 		headline.add_child(Ui.label(text, 15, Ui.MUTED, false, true))
@@ -461,13 +568,18 @@ func heading(title: String, text: String) -> void:
 
 
 func _uses_sheet_feedback() -> bool:
-	return context._resource_open == "population" or (context._resource_open.is_empty()
+	return on_paper or (context._resource_open.is_empty()
 		and (context.campaigns.opened or not context.campaigns.order_action.is_empty()))
 
 
 func entry(title: String, note: String, symbol: String, parent: VBoxContainer = null) -> VBoxContainer:
 	var entry := Ui.stack(5)
 	(parent if parent != null else options).add_child(entry)
+	if _paper_body(entry):
+		entry.add_child(Fiche.words(title, "section"))
+		if not note.is_empty():
+			entry.add_child(Fiche.words(note))
+		return entry
 	var row := Ui.row(9)
 	entry.add_child(row)
 	var plaque := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 8, 7, 7))
@@ -483,6 +595,9 @@ func entry(title: String, note: String, symbol: String, parent: VBoxContainer = 
 
 
 func priced_action(parent: VBoxContainer, title: String, price: Dictionary, duration: int, order: Array, blocker: Callable, feedback: String) -> void:
+	if _paper_body(parent):
+		folio_action(parent, footer, title, price, duration, order, blocker, feedback)
+		return
 	var button := action_button(parent, title, context.submit_order.bind(order, feedback), true)
 	button.set_meta("guide_order", order)
 	button.custom_minimum_size.y = 51
@@ -493,6 +608,98 @@ func priced_action(parent: VBoxContainer, title: String, price: Dictionary, dura
 		"build", "upgrade": Ui.seal(button, "action")
 		"start_battle": Ui.seal(button, "danger")
 	gate_priced_button(parent, button, price, blocker, duration)
+
+
+func _paper_body(parent: Node) -> bool:
+	return on_paper and options != null and (parent == options or options.is_ancestor_of(parent))
+
+
+func action_reason(order: Array, blocker: Callable = Callable()) -> String:
+	if context._remote_order_pending:
+		return "Envoi en cours" if context._remote_audio_order == order else "Un autre ordre est en cours."
+	if context._remote_play and session.state != "connected":
+		return Valley.OFFLINE_ORDER
+	if context._remote_play and session.busy:
+		return "Un autre ordre est en cours."
+	return blocker.call() if blocker.is_valid() else ""
+
+
+func folio_action(body: VBoxContainer, foot: VBoxContainer, title: String, price: Dictionary,
+		duration: int, order: Array, blocker: Callable, feedback := "") -> Button:
+	var amounts := {}
+	if not price.is_empty():
+		body.add_child(Fiche.rule())
+		var legend := Ui.row(8)
+		var heading := Fiche.words("Coût", "section")
+		heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		legend.add_child(heading)
+		var stock_label := Fiche.words("Stock / requis", "caption", Fiche.SECONDARY)
+		stock_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		legend.add_child(stock_label)
+		body.add_child(legend)
+		var cost := Ui.stack(1)
+		body.add_child(cost)
+		for id: String in price:
+			if float(price[id]) > 0.0:
+				var line := Fiche.cost(id, game_world.resource_name(id), game_world.resources.get(id, 0.0), price[id])
+				cost.add_child(line)
+				amounts[id] = line
+	foot.show()
+	foot.add_child(Fiche.rule())
+	var row := HFlowContainer.new()
+	row.alignment = FlowContainer.ALIGNMENT_END
+	row.last_wrap_alignment = FlowContainer.LAST_WRAP_ALIGNMENT_END
+	row.add_theme_constant_override("h_separation", 10)
+	foot.add_child(row)
+	if duration > 0:
+		var timing := Ui.stack(0)
+		timing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(timing)
+		timing.add_child(Fiche.words("Durée", "caption", Fiche.SECONDARY))
+		timing.add_child(Fiche.words(Format.duration(duration), "number"))
+	var button := action_button(row, title, context.submit_order.bind(order, feedback), true, true)
+	button.set_meta("guide_order", order)
+	var hint := Fiche.words("", "caption", Fiche.RED)
+	foot.add_child(hint)
+	var update := func() -> void:
+		var missing := Format.missing_cost(price, game_world.resources)
+		for id in amounts:
+			var line: VBoxContainer = amounts[id]
+			var total: Label = line.find_child("Valeur", true, false)
+			total.text = Format.cost_stock(id, game_world.resources.get(id, 0.0), price[id]).get_slice(" : ", 1)
+			total.add_theme_color_override("font_color", Fiche.RED if missing.has(id) else Fiche.INK)
+			var shortage: Label = line.get_node("Manque")
+			shortage.visible = missing.has(id)
+			if shortage.visible:
+				shortage.text = "Manque " + Format.decimal(missing[id])
+		hint.text = action_reason(order, blocker)
+		if not missing.is_empty() and hint.text in ["", "Ressources insuffisantes."]:
+			hint.text = "Il manque " + Format.cost_shortage(missing)
+		var sending := hint.text == "Envoi en cours"
+		button.text = hint.text if sending else title
+		button.accessibility_name = button.text
+		hint.visible = not hint.text.is_empty() and not sending
+		Fiche.availability(button, hint.text)
+	update.call()
+	context.live_updates.append(update)
+	return button
+
+
+func show_progress(foot: VBoxContainer, title: String, start: int, end: int, id := "") -> void:
+	var total := maxi(1, end - start)
+	var block := Fiche.progress(title, game_world.now - start, total, Format.duration(end - game_world.now))
+	var remaining := block.find_child("Valeur", true, false) as Label
+	var bar := block.get_node("Jauge") as ProgressBar
+	if not id.is_empty():
+		bar.name = id
+	foot.show()
+	foot.add_child(Fiche.rule())
+	foot.add_child(block)
+	context.live_updates.append(func() -> void:
+		var left := maxi(0, end - game_world.now)
+		remaining.text = Format.duration(left)
+		bar.value = total - left
+		bar.accessibility_name = title + " · " + remaining.text)
 
 
 func gate_priced_button(parent: VBoxContainer, button: Button, price: Dictionary, blocker: Callable, duration := 0) -> void:
@@ -540,6 +747,9 @@ func add_job(category: String, title: String) -> void:
 	if not game_world.jobs.has(category):
 		return
 	var job: Dictionary = game_world.jobs[category]
+	if on_paper:
+		show_progress(footer, title, job["start"], job["end"])
+		return
 	var panel := Ui.panel(Ui.box(Ui.PANEL, Ui.LINE, 8, 10, 8))
 	options.add_child(panel)
 	var stack := Ui.stack(4)
@@ -634,9 +844,14 @@ func _open_next_activity() -> void:
 		"construction":
 			context.city.visit_site(game_world.construction_site(job["id"]))
 		"formation":
-			context.city.visit_site("academie", "bâtiment")
-		"hero", "unit":
-			context.city.visit_site("academie", "héros" if job["category"] == "hero" else "unités")
+			context.city.visit_site("academie", "formation")
+		"hero":
+			context.city.visit_site("academie", "héros")
+			context.heroes._open_hero_gallery(false)
+			context.heroes._open_hero_detail(job["id"])
+		"unit":
+			context.units.selected = job["id"]
+			context.city.visit_site("academie", "unités")
 		"caravane":
 			context.market.market_city = job["id"]
 			context.navigate("marché")
@@ -720,11 +935,17 @@ func refresh_live() -> void:
 	if _update_reserve.is_valid():
 		_update_reserve.call()
 	context.city.update_next_step(context.resource.net["vivres"])
-	_sheet_feedback.visible = _uses_sheet_feedback() and not context._feedback.is_empty()
+	_sheet_feedback.visible = _uses_sheet_feedback() and not context._feedback.is_empty() \
+		and (not on_paper or not context._remote_order_pending or context._resource_open == "population")
 	if _sheet_feedback.visible:
-		_sheet_feedback.text = context._feedback
-		_sheet_feedback.add_theme_color_override("font_color", Ui.ALERT if context._order_failed else Ui.MOSS)
-		Ui.single_line(_sheet_feedback)
+		_sheet_feedback.text = "Envoi en cours" if on_paper and context._remote_order_pending else context._feedback
+		if on_paper:
+			Fiche.style_words(_sheet_feedback, "caption", Fiche.RED if context._order_failed else Fiche.GREEN)
+		else:
+			_sheet_feedback.remove_theme_font_override("font")
+			_sheet_feedback.add_theme_font_size_override("font_size", 14)
+			_sheet_feedback.add_theme_color_override("font_color", Ui.ALERT if context._order_failed else Ui.MOSS)
+			Ui.single_line(_sheet_feedback)
 	update_status()
 	for update in context.live_updates:
 		update.call()

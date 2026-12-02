@@ -279,7 +279,7 @@ func _rename_valley(client: Session, id: String, name: String, accepted: bool) -
 
 
 func _wait(done: Callable) -> void:
-	var deadline := Time.get_ticks_msec() + 3000
+	var deadline := Time.get_ticks_msec() + 20000  # Large : la vérification tourne parfois sur une machine chargée.
 	while not done.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
 

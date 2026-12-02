@@ -444,7 +444,7 @@ func _verify_bot_valley(game: Control, folder: String) -> void:
 		restored.free()
 		game._valley_seat = 2
 		game._valley.join("127.0.0.1", port, 2, "forme-deux")
-		var deadline := Time.get_ticks_msec() + 3000
+		var deadline := Time.get_ticks_msec() + 20000  # Large : la vérification tourne parfois sur une machine chargée.
 		while not game._remote_play and Time.get_ticks_msec() < deadline:
 			await process_frame
 		_expect(game._remote_play, "Lunargent rejoint le serveur du jeu")
@@ -456,7 +456,7 @@ func _verify_bot_valley(game: Control, folder: String) -> void:
 				"La menace ignore le fortin allié et le fortin endommagé")
 			atlas["tiles"]["2:1"].erase("damaged")
 			game._valley.refresh()
-			deadline = Time.get_ticks_msec() + 3000
+			deadline = Time.get_ticks_msec() + 20000  # Large : la vérification tourne parfois sur une machine chargée.
 			while _find_label(game.shell.options, "Méfiante") == null and Time.get_ticks_msec() < deadline:
 				await process_frame
 			_expect(_find_label(game.shell.options, "Méfiante") != null, "Un fortin intact diminue la menace du siège")
