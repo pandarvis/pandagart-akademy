@@ -270,11 +270,15 @@ func _load_caravans(caravans: Variant) -> bool:
 				or not _allied_destination(destination, other):
 			return false
 		var cargo: Variant = caravan.get("cargo")
-		if not _cargo_error(_worlds[seat], cargo, destination != _capital(other), true).is_empty():
+		var returning: Variant = caravan.get("returning", false)
+		if not returning is bool or not _cargo_error(_worlds[seat], cargo, destination != _capital(other), true, returning).is_empty():
 			return false
 		for resource in cargo:
-			cargo[resource] = int(cargo[resource])
-		_caravans.append(_caravan(id, seat, destination, cargo, int(started_at), int(due_at)))
+			cargo[resource] = float(cargo[resource]) if returning else int(cargo[resource])
+		var route := _caravan(id, seat, destination, cargo, int(started_at), int(due_at))
+		if returning:
+			route["returning"] = true
+		_caravans.append(route)
 		active[str(seat)][id] = true
 	return true
 
@@ -642,8 +646,10 @@ func _commit_order(seat: int, command: String, parameters: Array, id: String, re
 	var previous := {seat: world.snapshot()}
 	if command == "guerre":
 		previous[3 - seat] = _worlds[3 - seat].snapshot()
-	var previous_map := territory_map.duplicate(true) if command in ["territoire", "guerre", "caravane"] else {}
-	var previous_routes := _caravans.size()
+	var has_returns := _caravans.any(func(route: Dictionary) -> bool:
+		return route["from_seat"] == seat and route.get("returning", false))
+	var previous_map := territory_map.duplicate(true) if has_returns or command in ["territoire", "guerre", "caravane"] else {}
+	var previous_routes := _caravans.duplicate()
 	var result: Dictionary
 	if command == "territoire":
 		result = Territory.perform_on_map(world, territory_map, str(seat), parameters)
@@ -659,10 +665,12 @@ func _commit_order(seat: int, command: String, parameters: Array, id: String, re
 			result["message"] = _trade_refusal(world, parameters, result["message"])
 	result["request_id"] = id
 	requests[id] = result
+	if has_returns and result["ok"]:
+		_settle_caravan_returns(seat)
 	if _save_state(world.now):
 		return result
 	requests.erase(id)
-	_caravans.resize(previous_routes)
+	_caravans = previous_routes
 	_restore_checkpoint(previous, previous_map)
 	return {"ok": false, "request_id": id, "message": SAVE_ERROR}
 
@@ -728,23 +736,23 @@ static func _valid_device_id(id: Variant) -> bool:
 	return id is String and id.length() == DEVICE_ID_LENGTH and id.is_valid_hex_number(false)
 
 
-static func _cargo_error(world: World, cargo: Variant, to_bourg: bool, from_save := false) -> String:
+static func _cargo_error(world: World, cargo: Variant, to_bourg: bool, from_save := false, returning := false) -> String:
 	if not cargo is Dictionary or cargo.is_empty() or cargo.size() > world.resources.size():
 		return "Le chargement doit contenir au moins une ressource."
-	var total := 0
+	var total := 0.0
 	for resource in cargo:
 		if not resource is String or not world.resources.has(resource):
 			return "Le chargement contient une ressource inconnue."
 		if to_bourg and resource != "vivres":
 			return "Seuls les vivres peuvent être livrés à un bourg."
 		var amount: Variant = cargo[resource]
-		if not (amount is int or (from_save and World.valid_number(amount))) or amount < 1:
+		if not (amount is int or (from_save and World.valid_number(amount))) or amount <= 0:
 			return "Chaque quantité doit être un entier positif."
 		if amount > CARAVAN_CAPACITY:
 			return "Une caravane peut transporter au plus %s unités." % CARAVAN_CAPACITY
-		if int(amount) != amount:
+		if not returning and int(amount) != amount:
 			return "Chaque quantité doit être un entier positif."
-		total += int(amount)
+		total += float(amount)
 	if total > CARAVAN_CAPACITY:
 		return "Une caravane peut transporter au plus %s unités." % CARAVAN_CAPACITY
 	return ""
@@ -778,38 +786,45 @@ func _advance(seat: int) -> Dictionary:
 
 
 func _advance_valley(now: int, starting := false) -> Dictionary:
-	var due := _caravans.filter(func(caravan: Dictionary) -> bool: return caravan["due_at"] <= now)
+	var due := _caravans.filter(func(caravan: Dictionary) -> bool:
+		return not caravan.get("returning", false) and caravan["due_at"] <= now)
 	# Keep both cities and the shared map at the checkpoint if the write fails.
 	var previous := {1: _worlds[1].snapshot(), 2: _worlds[2].snapshot()}
 	var previous_map := territory_map.duplicate(true)
 	var pending := _caravans.duplicate()
-	var reports := _advance_cities(now) if due.is_empty() else _advance_arrivals(now, due, previous)
+	var reports := _advance_cities(now) if due.is_empty() else _advance_arrivals(now, due)
+	_settle_caravan_returns()
+	var moved := _caravans != pending
+	if moved:
+		for player in [1, 2]:
+			var world: World = _worlds[player]
+			for resource in world.resources:
+				reports[player]["gains"][resource] = maxi(0, floori(world.resources[resource] + 0.000001) \
+					- floori(previous[player]["resources"][resource] + 0.000001))
 	var completed: bool = not reports[1]["finished"].is_empty() or not reports[2]["finished"].is_empty()
-	if (starting or not due.is_empty() or completed or now - _last_saved >= 15) and not _save_state(now):
+	if (starting or moved or completed or now - _last_saved >= 15) and not _save_state(now):
 		_caravans = pending
 		_restore_checkpoint(previous, previous_map)
 		return {}
 	return reports
 
 
-func _advance_arrivals(now: int, due: Array, previous: Dictionary) -> Dictionary:
+func _advance_arrivals(now: int, due: Array) -> Dictionary:
 	var reports := {1: _empty_report(), 2: _empty_report()}
 	var at := 0
-	due.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["due_at"] < b["due_at"])
+	due.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return [a["due_at"], a["from_seat"], a["request_id"]] < [b["due_at"], b["from_seat"], b["request_id"]])
 	for caravan: Dictionary in due:
 		var arrival: int = caravan["due_at"]
 		if at != arrival:
+			_settle_caravan_returns()
 			_merge_reports(reports, _advance_cities(arrival))
 			at = arrival
-		_deliver_caravan(caravan, reports)
 		_caravans.erase(caravan)
+		_deliver_caravan(caravan, reports)
 	if at < now:
+		_settle_caravan_returns()
 		_merge_reports(reports, _advance_cities(now))
-	for player in [1, 2]:
-		var world: World = _worlds[player]
-		for resource in world.resources:
-			reports[player]["gains"][resource] = maxi(0, floori(world.resources[resource] + 0.000001) \
-				- floori(previous[player]["resources"][resource] + 0.000001))
 	return reports
 
 
@@ -849,20 +864,85 @@ func _deliver_caravan(caravan: Dictionary, reports: Dictionary) -> void:
 	var city: Dictionary = territory_map["cities"][destination]
 	var recipient: World = _worlds[to]
 	var cargo: Dictionary = caravan["cargo"]
-	var detail: String
-	if destination == _capital(to):
-		var goods := PackedStringArray()
-		for resource in cargo:
-			recipient.resources[resource] += cargo[resource]
-			goods.append("%s × %s" % [cargo[resource], recipient.resource_name(resource)])
+	var bourg := destination != _capital(to)
+	var delivered := {}
+	var returned := {}
+	for resource: String in cargo:
+		var stored := (Territory.store_bourg_food(territory_map, destination, cargo[resource]) if bourg
+			else World.store_cargo(recipient.resources, resource, recipient.storage_capacity(resource), cargo[resource]))
+		if stored > 0.0:
+			delivered[resource] = stored
+		if stored < float(cargo[resource]):
+			returned[resource] = float(cargo[resource]) - stored
+	if not bourg:
 		city["food"] = recipient.resources["vivres"]
-		var departure: String = territory_map["cities"][caravan["origin"]]["name"]
-		detail = "Livraison depuis %s · %s." % [departure, ", ".join(goods)]
-	else:
-		detail = Territory.deliver_bourg_food(_worlds[from], territory_map, caravan["origin"], destination, cargo["vivres"])
+	if not returned.is_empty():
+		var waiting := caravan.duplicate()
+		waiting["cargo"] = returned
+		waiting["returning"] = true
+		_caravans.append(waiting)
+	var departure: String = territory_map["cities"][caravan["origin"]]["name"]
 	var title := "Caravane arrivée · %s" % city["name"]
+	var delivery := {"request_id": caravan["request_id"], "from_seat": from, "to_seat": to,
+		"origin": caravan["origin"], "destination": destination, "bourg": bourg,
+		"delivered": delivered, "returned": returned}
 	for player in [from, to]:
-		reports[player]["finished"].append(_worlds[player].record("commerce", title, detail, caravan["due_at"]))
+		var detail := _delivery_detail(recipient, cargo, delivery, departure, city["name"], player == from)
+		var event: Dictionary = _worlds[player].record("commerce", title, detail, caravan["due_at"])
+		event["delivery"] = delivery
+		reports[player]["finished"].append(event)
+
+
+static func _delivery_detail(world: World, cargo: Dictionary, delivery: Dictionary, origin: String,
+		destination: String, sent: bool) -> String:
+	var lines := PackedStringArray()
+	var bourg: bool = delivery["bourg"]
+	for resource: String in cargo:
+		var stored: float = delivery["delivered"].get(resource, 0.0)
+		var returned: float = delivery["returned"].get(resource, 0.0)
+		if bourg:
+			var article := "au " if destination.begins_with("Bourg ") else "à "
+			lines.append("%s a livré %s %s %s%s." % [origin, Format.decimal(stored),
+				"vivre" if stored == 1.0 else "vivres", article, destination])
+		else:
+			var count := "unité" if stored == 1.0 else "unités"
+			var verb := "livrée" if stored == 1.0 else "livrées"
+			lines.append("%s %s de %s %s à %s." % [Format.decimal(stored), count,
+				world.resource_name(resource).to_lower(), verb, destination])
+		if returned > 0.0:
+			var warehouse := "grenier" if bourg else "entrepôt"
+			lines.append("%s %s est plein." % ["Son" if sent else "Votre", warehouse])
+			if returned == 1.0:
+				lines.append("L’autre unité vous revient." if sent else "L’autre unité revient à %s." % origin)
+			elif sent:
+				lines.append("Les %s autres vous reviennent." % Format.decimal(returned))
+			else:
+				lines.append("Les %s autres reviennent à %s." % [Format.decimal(returned), origin])
+	return " ".join(lines)
+
+
+func _settle_caravan_returns(seat := 0) -> void:
+	# Remplacer les trajets modifiés pour garder le point de reprise intact.
+	for caravan: Dictionary in _caravans.duplicate():
+		var from: int = caravan["from_seat"]
+		if not caravan.get("returning", false) or (seat != 0 and seat != from):
+			continue
+		var sender: World = _worlds[from]
+		var cargo: Dictionary = caravan["cargo"]
+		var remaining := {}
+		for resource: String in cargo:
+			var stored := World.store_cargo(sender.resources, resource, sender.storage_capacity(resource), cargo[resource])
+			if stored < float(cargo[resource]):
+				remaining[resource] = float(cargo[resource]) - stored
+		if remaining == cargo:
+			continue
+		territory_map["cities"][caravan["origin"]]["food"] = sender.resources["vivres"]
+		if remaining.is_empty():
+			_caravans.erase(caravan)
+		else:
+			var waiting := caravan.duplicate()
+			waiting["cargo"] = remaining
+			_caravans[_caravans.find(caravan)] = waiting
 
 
 func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void:
@@ -873,11 +953,13 @@ func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void
 	var summary := {"seat": other, "level": neighbor_world.building_level("academie"), "online": other in _seats.values()}
 	var data := world.snapshot()
 	data["caravans"] = _caravans.filter(func(caravan: Dictionary) -> bool:
-		return seat in [caravan["from_seat"], caravan["to_seat"]])
+		return seat == caravan["from_seat"] or (seat == caravan["to_seat"] and not caravan.get("returning", false)))
 	data["wars"] = WarMap.seat_view(territory_map, str(seat))
 	var map_view := territory_map.duplicate()
 	map_view.erase("wars")
 	map_view.erase("next_war_id")
+	map_view["bourg_food"] = Territory.bourg_food_estimates(world, territory_map, str(seat))
+	map_view["bourg_food"].merge(Territory.bourg_food_estimates(neighbor_world, territory_map, str(other)))
 	var reply := _empty_report() if report.is_empty() else report
 	var notices := PackedStringArray()
 	if not _recovery_notice.is_empty():
