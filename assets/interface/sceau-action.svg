@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <title>Cire · Valider</title>
+  <g transform="translate(0 3)">
+<path d="M45 8Q53 5 62 12Q76 12 78 25Q90 32 86 45Q93 56 82 66Q81 80 67 81Q58 92 45 85Q30 92 22 80Q7 77 10 63Q1 52 10 39Q8 25 21 21Q26 8 39 11Z" fill="#653A24"/>
+</g>
+  <path d="M45 8Q53 5 62 12Q76 12 78 25Q90 32 86 45Q93 56 82 66Q81 80 67 81Q58 92 45 85Q30 92 22 80Q7 77 10 63Q1 52 10 39Q8 25 21 21Q26 8 39 11Z" fill="#844D26"/>
+  <path d="M14 39Q13 27 26 24Q30 12 41 15Q52 10 60 16L63 19Q50 16 42 20Q30 18 28 28Q18 31 16 39Z" fill="#A56C38"/>
+  <circle cx="48" cy="47" r="30" fill="#653A24"/>
+  <circle cx="48" cy="45" r="28" fill="#844D26"/>
+  <path d="M24 50A24 24 0 0 1 54 21" fill="none" stroke="#A56C38" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M63 66Q73 59 74 48" fill="none" stroke="#FFE1A8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m32 47 10 10 22-24" fill="none" stroke="#FFF1CA" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

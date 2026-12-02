@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Goutte-Jonc · crapaud des semis</title>
+  <ellipse cx="64" cy="106" rx="38" ry="4" fill="#38464B"/>
+  <g id="compagnon">
+  <path d="M32 79Q15 79 16 93Q16 101 35 103L61 100 82 105 108 103Q114 99 98 95Q111 79 95 70Z" fill="#648574" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 80Q24 62 36 56Q33 40 46 37Q58 35 62 48Q74 45 80 49Q88 34 99 42Q106 47 101 59Q113 77 99 91Q78 107 49 98Q34 95 28 80Z" fill="#91A67A" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M33 76Q66 93 101 71Q102 92 80 98Q56 106 36 90Z" fill="#DBD1A7"/>
+  <path d="M39 74Q68 83 94 71" fill="none" stroke="#263537" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="46" cy="50" r="4" fill="#263537"/>
+  <circle cx="45.3" cy="49.1" r="0.85" fill="#FFF4D9"/>
+  <circle cx="92" cy="50" r="4" fill="#263537"/>
+  <circle cx="91.3" cy="49.1" r="0.85" fill="#FFF4D9"/>
+  <path d="M66 54Q61 44 62 34Q45 32 47 20Q60 20 64 31Q68 18 80 15Q81 29 68 35L69 53Z" fill="#6E976E" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="50" cy="65" r="2.4" fill="#E7B974"/>
+  <circle cx="55" cy="69" r="1.5" fill="#E7B974"/>
+  <circle cx="86" cy="64" r="2" fill="#E7B974"/>
+  <path d="m31 95-5 5m58-4 8 6" fill="none" stroke="#263537" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

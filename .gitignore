@@ -3,4 +3,8 @@ build/*
 !build/hero_sheet.png
 !build/mobile-objectifs.png
 !build/mobile-grand-maitre.png
+!build/direction-titre.png
+!build/direction-grimoire-ordres.png
+!build/direction-fiche-parchemin.png
+!build/direction-heros.png
 *.tmp

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <title>Nouvelle au registre</title>
+  <circle cx="16" cy="16" r="14" fill="#122025"/>
+  <circle cx="16" cy="15" r="11" fill="#803D49"/>
+  <path d="M6 15a10 10 0 1 1 20 0a10 10 0 1 1-20 0" fill="none" stroke="#EFD5A3" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m16 7 3 8-3 5-3-5Z" fill="#F7EDDB"/>
+  <circle cx="16" cy="23" r="1.4" fill="#F7EDDB"/>
+</svg>

@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">
-  <g fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M4 7h16l-3 4h-3l1 5 3 2v2H6v-2l3-2 1-5H7ZM4 7V5h8"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Royaumes humains · empreinte</title>
+  <desc>D’une arche à l’autre.</desc>
+  <path d="M42 38H214V136Q214 167 189 185L128 228 67 185Q42 167 42 136Z" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M71 132V111H85V85L97 73 109 85V111H147V85L159 73 171 85V111H185V132H171V162H151V145Q151 122 128 122Q105 122 105 145V162H85V132Z M116 175H140L128 189Z" fill="#FFFFFF"/>
 </svg>

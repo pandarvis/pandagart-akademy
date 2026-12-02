@@ -43,7 +43,7 @@ func mount() -> void:
 	shelf.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	normal_host.add_child(shelf)
 	normal_host.move_child(shelf, game.shell._status.get_index())
-	card = Ui.panel(Ui.box(Ui.SHEET, Ui.EDGE, 14, 10, 7))
+	card = Ui.panel(Ui.parchment(24, 12))
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shelf.add_child(card)
 	help_button = _help_button()
@@ -247,8 +247,8 @@ func _draw_card(display: Array) -> void:
 	var body := Ui.stack(4)
 	card.add_child(body)
 	if display[0] == "welcome":
-		body.add_child(Ui.label(Text.WELCOME, 26, Ui.GOLD, true, true))
-		body.add_child(Ui.label(Text.INTRO, 16, Ui.TEXT, false, true))
+		body.add_child(Ui.label(Text.WELCOME, 26, Ui.INK, true, true))
+		body.add_child(Ui.label(Text.INTRO, 16, Ui.INK, false, true))
 		input = Ui.name_field()
 		input.name = "NomDeLaCite"
 		input.accessibility_name = Text.NAME_LABEL
@@ -256,9 +256,9 @@ func _draw_card(display: Array) -> void:
 		input.custom_minimum_size.y = 49
 		input.text = game.capital_name()
 		input.focus_entered.connect(input.select_all)
-		body.add_child(Ui.label(Text.NAME_LABEL, 14, Ui.MUTED, false, true))
+		body.add_child(Ui.label(Text.NAME_LABEL, 14, Ui.INK, false, true))
 		body.add_child(input)
-		error = Ui.label("", 15, Ui.ALERT, false, true)
+		error = Ui.label("", 15, Color("#803d49"), false, true)
 		error.hide()
 		body.add_child(error)
 		input.text_submitted.connect(_found)
@@ -269,31 +269,31 @@ func _draw_card(display: Array) -> void:
 		var heading := Text.GUIDE
 		if display[0] == "step":
 			heading += " · %d/%d" % [int(state["step"]) + 1, Text.STEPS.size()]
-		body.add_child(Ui.label(heading, 16, Ui.GOLD, true, true))
+		body.add_child(Ui.label(heading, 16, Ui.INK, true, true))
 	match display[0]:
 		"step":
 			if not String(display[4]).is_empty():
-				body.add_child(Ui.label(display[4], 14, Ui.MOSS, false, true))
+				body.add_child(Ui.label(display[4], 14, Color("#306359"), false, true))
 			if not String(display[2]).is_empty():
-				body.add_child(Ui.label(display[2], 16, Ui.TEXT, false, true))
+				body.add_child(Ui.label(display[2], 16, Ui.INK, false, true))
 			if not String(display[3]).is_empty():
 				_button(body, display[3], guide_to_action)
 			if not String(display[5]).is_empty():
 				_draw_visit(body, display[5])
 		"notice":
-			body.add_child(Ui.label(display[1], 16, Ui.TEXT, false, true))
+			body.add_child(Ui.label(display[1], 16, Ui.INK, false, true))
 			_button(body, Text.GOT_IT, _dismiss_notice)
 		"battle_review":
-			body.add_child(Ui.label(Text.BATTLE_STARTED, 16, Ui.TEXT, false, true))
+			body.add_child(Ui.label(Text.BATTLE_STARTED, 16, Ui.INK, false, true))
 			_button(body, Text.REVIEW, _review_battle, true)
 		"visit": _draw_visit(body, display[1])
 
 
 func _draw_visit(body: VBoxContainer, topic: String) -> void:
-	body.add_child(Ui.label(Text.VISIT, 13, Ui.GOLD, true, true))
+	body.add_child(Ui.label(Text.VISIT, 13, Ui.INK, true, true))
 	var row := Ui.row(6)
 	body.add_child(row)
-	var words := Ui.label(Text.page(topic).get_slice(". ", 0).trim_suffix(".") + ".", 13, Ui.TEXT, false, true)
+	var words := Ui.label(Text.page(topic).get_slice(". ", 0).trim_suffix(".") + ".", 13, Ui.INK, false, true)
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(words)
 	_button(row, Text.READ_HELP, open_help.bind(topic), false, false)

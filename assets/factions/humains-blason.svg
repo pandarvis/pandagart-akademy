@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Royaumes humains</title>
+  <desc>D’une arche à l’autre.</desc>
+  <path d="M42 38H214V136Q214 167 189 185L128 228 67 185Q42 167 42 136Z" fill="#122025" stroke="#EFD5A3" stroke-width="6" stroke-linejoin="round"/>
+  <g transform="translate(128 121) scale(.89) translate(-128 -121)">
+<path d="M42 38H214V136Q214 167 189 185L128 228 67 185Q42 167 42 136Z" fill="#484952" stroke="#A79785" stroke-width="4"/>
+</g>
+  <path d="M71 132V111H85V85L97 73 109 85V111H147V85L159 73 171 85V111H185V132H171V162H151V145Q151 122 128 122Q105 122 105 145V162H85V132Z M116 175H140L128 189Z" fill="#EFD5A3"/>
+</svg>

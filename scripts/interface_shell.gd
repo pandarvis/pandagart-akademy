@@ -40,6 +40,9 @@ var _stock_flows: Dictionary = {}
 var _stock_autonomy: Dictionary = {}
 var _essence_row: HBoxContainer
 var _secondary_counters: HBoxContainer
+var _chronicle_badge: TextureRect
+var _chronicle_seen: Array
+var _chronicle_world_id := 0
 
 
 func mount() -> void:
@@ -78,13 +81,13 @@ func mount() -> void:
 	context.campaigns.mount_notices(shell)
 	context.city.mount_next_step(shell)
 
-	_summary = Ui.panel(Ui.box(Color("#233b38f6"), Color("#648771"), 11, 9, 4))
+	_summary = Ui.panel(Ui.parchment(24, 12))
 	_summary.visible = false
 	shell.add_child(_summary)
 	var summary_row := Ui.row(7)
 	_summary.add_child(summary_row)
-	summary_row.add_child(Ui.icon("clock", 17, Ui.MOSS))
-	_summary_text = Ui.label("La vallée a évolué", 14, Ui.TEXT, false, true)
+	summary_row.add_child(Ui.icon("clock", 17, Ui.INK))
+	_summary_text = Ui.label("La vallée a évolué", 14, Ui.INK, false, true)
 	_summary_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	summary_row.add_child(_summary_text)
@@ -116,17 +119,13 @@ func mount() -> void:
 	_build_activity(shell)
 
 	sheet = Ui.Motion.DetailSheet.new()
-	var paper := Ui.box(Ui.SHEET, Ui.EDGE, 19, 13, 8)
-	paper.shadow_color = Color("#0b1b2291")
-	paper.shadow_size = 9
-	paper.shadow_offset = Vector2(0, 4)
-	sheet.mount(context, paper)
+	sheet.mount(context, Ui.parchment(14, 12))
 	shell.add_child(sheet)
 	var sheet_content := Ui.stack(2)
 	sheet.surface.add_child(sheet_content)
 	var sheet_bar := Ui.row(8)
 	sheet_content.add_child(sheet_bar)
-	sheet_title = Ui.label("", 34, Ui.TEXT, true, true)
+	sheet_title = Ui.ribbon_title(27, Ui.INK)
 	sheet_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sheet_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	sheet_bar.add_child(sheet_title)
@@ -136,15 +135,19 @@ func mount() -> void:
 	sheet_close.add_theme_font_size_override("font_size", 13)
 	sheet_bar.add_child(sheet_close)
 	sheet_close.pressed.connect(context.dismiss_details)
-	sheet_content.add_child(Ui.Motion.StemRule.new())
+	# Le registre ardoise maintient le contraste des cartes et des tableaux existants.
+	var register := Ui.panel(Ui.box(Ui.SHEET, Color.TRANSPARENT, 8, 10, 6))
+	sheet_content.add_child(register)
+	var register_content := Ui.stack(4)
+	register.add_child(register_content)
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
-	sheet_content.add_child(scroll)
-	context.caravan.mount_footer(sheet_content)
+	register_content.add_child(scroll)
+	context.caravan.mount_footer(register_content)
 	_sheet_feedback = Ui.label("", 14, Ui.ALERT)
 	_sheet_feedback.hide()
-	sheet_content.add_child(_sheet_feedback)
+	register_content.add_child(_sheet_feedback)
 	frame.minimum_size_changed.connect(queue_sheet_fit)
 
 	var nav_rail := Ui.panel(Ui.dock_surface(20, 5, 4))
@@ -173,6 +176,15 @@ func mount() -> void:
 		nav.add_child(button)
 		button.pressed.connect(context.navigate.bind(id))
 		_tab_buttons[id] = button
+		if id == "chronique":
+			_chronicle_badge = Ui.texture_icon(Ui.NOTIFICATION, 23)
+			_chronicle_badge.name = "NouvelleChronique"
+			button.add_child(_chronicle_badge)
+			_chronicle_badge.offset_left = 4
+			_chronicle_badge.offset_right = 27
+			_chronicle_badge.offset_top = 3
+			_chronicle_badge.offset_bottom = 26
+			_chronicle_badge.hide()
 	context.settlement.mount()
 
 
@@ -415,6 +427,12 @@ func priced_action(parent: VBoxContainer, title: String, price: Dictionary, dura
 	var button := action_button(parent, title, context.submit_order.bind(order, feedback), true)
 	button.set_meta("guide_order", order)
 	button.custom_minimum_size.y = 51
+	var command: String = order.front() if not order.is_empty() else ""
+	if command == "territoire" and order.size() > 1:
+		command = order[1]
+	match command:
+		"build", "upgrade": Ui.seal(button, "action")
+		"start_battle": Ui.seal(button, "danger")
 	gate_priced_button(parent, button, price, blocker, duration)
 
 
@@ -486,6 +504,8 @@ func add_job(category: String, title: String) -> void:
 
 
 func sync_navigation() -> void:
+	if context.view == "chronique" and context._resource_open.is_empty() and not context.absence.is_empty():
+		_style_absence_report()
 	var animate_tabs := _nav_cursor.visible and Ui.Motion.has_movement()
 	for id in _tab_buttons:
 		var button: Ui.Motion.NavigationButton = _tab_buttons[id]
@@ -507,6 +527,21 @@ func sync_navigation() -> void:
 		_summary_text.text = "Après %s d’absence" % Format.duration(context.absence["seconds"])
 		if events > 0:
 			_summary_text.text += " · %s événement%s" % [events, "s" if events > 1 else ""]
+
+
+func _style_absence_report() -> void:
+	# La Chronique reconstruit son bilan à chaque ouverture et en conserve le contenu.
+	for child in options.get_children():
+		if not child is PanelContainer or child.get_child_count() == 0:
+			continue
+		var receipt := child.get_child(0)
+		var heading := receipt.get_child(0) as Label if receipt.get_child_count() > 0 else null
+		if heading == null or not heading.text in ["Depuis votre dernière visite", "Pendant votre absence"]:
+			continue
+		child.add_theme_stylebox_override("panel", Ui.parchment(24, 15))
+		for line: Label in receipt.find_children("*", "Label", true, false):
+			line.add_theme_color_override("font_color", Ui.INK)
+		break
 
 
 func _sync_nav_cursor() -> void:
@@ -617,6 +652,7 @@ func _update_activity() -> void:
 
 
 func refresh_live() -> void:
+	_update_chronicle_badge()
 	if context._resource_open == "population":
 		var ids = context.population._exploited_deposits().keys()
 		ids.sort()
@@ -673,6 +709,20 @@ func refresh_live() -> void:
 	context.caravan.update_time()
 	context.campaigns.update_notices()
 	_update_activity()
+
+
+func _update_chronicle_badge() -> void:
+	var entries := game_world.chronicle
+	var renames: Array = context.chronicle.valley_renames
+	var latest := [entries.front() if not entries.is_empty() else {}, renames.front() if not renames.is_empty() else {}]
+	var source := game_world.get_instance_id()
+	var reading: bool = context.view == "chronique" and context._resource_open.is_empty() and context.goals._page.is_empty()
+	if source != _chronicle_world_id or reading:
+		_chronicle_world_id = source
+		_chronicle_seen = latest
+	var absence_unread: bool = not context._recap_read and not context.absence.is_empty()
+	_chronicle_badge.visible = not reading and (latest != _chronicle_seen or absence_unread)
+	context.goals._sync_badge()
 
 
 func update_status() -> void:

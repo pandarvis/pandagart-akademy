@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Cercle de l’Aube</title>
+  <desc>Gardons la mèche verte.</desc>
+  <path d="M128 17 Q168 41 218 46 V114 Q219 175 128 236 Q37 175 38 114 V46 Q88 41 128 17Z" fill="#122025" stroke="#EFD5A3" stroke-width="6" stroke-linejoin="round"/>
+  <g transform="translate(128 121) scale(.89) translate(-128 -121)">
+<path d="M128 17 Q168 41 218 46 V114 Q219 175 128 236 Q37 175 38 114 V46 Q88 41 128 17Z" fill="#444B70" stroke="#9FA9D8" stroke-width="4"/>
+</g>
+  <path d="M128 51 149 88 128 120 107 88Z M74 103 Q106 100 122 131 V154 Q84 147 74 103Z M181 103 Q146 101 133 131 V153 Q171 148 181 103Z M121 153H135V180L128 192 121 180Z" fill="#EFD5A3"/>
+</svg>

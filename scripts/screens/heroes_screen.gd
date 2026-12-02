@@ -4,6 +4,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const Portraits = preload("res://scripts/hero_portraits.gd")
 const HeroGallery = preload("res://scripts/hero_gallery.gd")
+const Familiar = preload("res://scripts/screens/hero_familiar.gd")
 const Loadout = preload("res://scripts/army_loadout.gd")
 const Stats = preload("res://scripts/army_stats.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
@@ -97,9 +98,22 @@ func refresh_hero_gallery() -> void:
 		_requested_hero = ""
 	context.shell.frame.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	context.shell.sheet.surface.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	var footer := _hero_gallery.display(_hero_page, selected, _choosing_hero, show_hero_equipment)
+	var footer := _hero_gallery.display(_hero_page, selected, _choosing_hero, show_hero_equipment, _familiar_for)
 	if not _hero_page.is_empty():
 		_hero_actions(footer, _hero_page)
+
+
+func _familiar_for(id: String) -> Control:
+	var companion := Ui.stack(0)
+	companion.custom_minimum_size.x = 94
+	companion.size_flags_vertical = Control.SIZE_SHRINK_END
+	var picture := Familiar.new()
+	picture.setup(id)
+	companion.add_child(picture)
+	var caption := Ui.label(Familiar.NAMES[id], 16, Ui.GOLD, false, true)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	companion.add_child(caption)
+	return companion
 
 
 func _hero_actions(footer: VBoxContainer, id: String) -> void:

@@ -84,7 +84,7 @@ class DetailSheet extends Control:
 	var _tween: Tween
 	var _slide := true
 
-	func mount(parent: Control, finish: StyleBoxFlat) -> void:
+	func mount(parent: Control, finish: StyleBox) -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hide()
 		surface = PanelContainer.new()

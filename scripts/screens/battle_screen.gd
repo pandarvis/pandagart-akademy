@@ -196,24 +196,28 @@ func _show_battle_report(parent: Container, site: String, battle: Dictionary) ->
 	var title := "Ancienne expédition close" if battle.get("legacy", false) and report["winner"] == "" else verdict
 	var duration: String = Format.duration(ceili(float(report["duration_seconds"])))
 	context.shell.heading(World.EXPEDITIONS[site]["name"], title if battle.get("legacy", false) else title + " · " + duration)
+	var parchment := Ui.panel(Ui.parchment(24, 15))
+	parent.add_child(parchment)
+	var summary := Ui.stack(5)
+	parchment.add_child(summary)
 	var forces: Dictionary = report["forces"]
 	var rival: String = Strategy.ENCOUNTERS[site]["enemy"]
 	if report["winner"] == "attacker":
-		parent.add_child(Ui.label("Vainqueur : votre armée", 17, Ui.MOSS, true, true))
+		summary.add_child(Ui.label("Vainqueur : votre armée", 20, Ui.INK, true, true))
 	elif report["winner"] == "defender":
-		parent.add_child(Ui.label("Vainqueur : " + rival, 17, Ui.ALERT, true, true))
-	_add_loss_total(parent, "Votre armée", forces["attacker"])
+		summary.add_child(Ui.label("Vainqueur : " + rival, 20, Ui.INK, true, true))
+	_add_loss_total(summary, "Votre armée", forces["attacker"])
 	if not battle.get("legacy", false):
-		_add_loss_total(parent, rival, forces["defender"])
-	parent.add_child(Ui.label("Butin livré · " + Format.cost(battle["reward"]) if not battle["reward"].is_empty()
-		else "Aucun butin", 15, Ui.MOSS, false, true))
+		_add_loss_total(summary, rival, forces["defender"])
+	summary.add_child(Ui.label("Butin livré · " + Format.cost(battle["reward"]) if not battle["reward"].is_empty()
+		else "Aucun butin", 15, Ui.INK, false, true))
 	var wounded := int(forces["attacker"]["wounded"])
 	var returned := "%s blessés de votre armée sont rentrés." % wounded
 	if wounded == 1:
 		returned = "1 blessé de votre armée est rentré."
 	elif wounded == 0:
 		returned = "Aucun blessé à ramener."
-	parent.add_child(Ui.label(returned, 15, Ui.TEXT, false, true))
+	summary.add_child(Ui.label(returned, 15, Ui.INK, false, true))
 	var blocker: String = context.campaigns.order_blocker()
 	if not blocker.is_empty():
 		context.campaigns.add_order_blocker(parent, blocker)
@@ -225,7 +229,7 @@ func _show_battle_report(parent: Container, site: String, battle: Dictionary) ->
 
 func _add_loss_total(parent: Container, camp: String, force: Dictionary) -> void:
 	parent.add_child(Ui.label("%s · %s morts · %s blessés" % [camp, force["dead"], force["wounded"]],
-		15, Ui.TEXT, false, true))
+		15, Ui.INK, false, true))
 
 
 func add_casualties(parent: Container, camp: String, force: Dictionary) -> void:

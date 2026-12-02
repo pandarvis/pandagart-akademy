@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <title>Cire · Danger</title>
+  <g transform="translate(0 3)">
+<path d="M45 8Q53 5 62 12Q76 12 78 25Q90 32 86 45Q93 56 82 66Q81 80 67 81Q58 92 45 85Q30 92 22 80Q7 77 10 63Q1 52 10 39Q8 25 21 21Q26 8 39 11Z" fill="#582F39"/>
+</g>
+  <path d="M45 8Q53 5 62 12Q76 12 78 25Q90 32 86 45Q93 56 82 66Q81 80 67 81Q58 92 45 85Q30 92 22 80Q7 77 10 63Q1 52 10 39Q8 25 21 21Q26 8 39 11Z" fill="#803D49"/>
+  <path d="M14 39Q13 27 26 24Q30 12 41 15Q52 10 60 16L63 19Q50 16 42 20Q30 18 28 28Q18 31 16 39Z" fill="#A35056"/>
+  <circle cx="48" cy="47" r="30" fill="#582F39"/>
+  <circle cx="48" cy="45" r="28" fill="#803D49"/>
+  <path d="M24 50A24 24 0 0 1 54 21" fill="none" stroke="#A35056" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M63 66Q73 59 74 48" fill="none" stroke="#FFD1BC" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m48 28 17 32H31Z" fill="none" stroke="#FFF1DA" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="M48 40v9" fill="none" stroke="#FFF1DA" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="48" cy="55" r="2" fill="#FFF1DA"/>
+</svg>

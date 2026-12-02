@@ -58,7 +58,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		back_requested.emit()
 
 
-func display(id: String, selected: String, choosing: bool, equipment: Callable) -> VBoxContainer:
+func display(id: String, selected: String, choosing: bool, equipment: Callable, familiar: Callable) -> VBoxContainer:
 	var entering := id != _page
 	var scroll_position := 0
 	if _page.is_empty():
@@ -82,7 +82,7 @@ func display(id: String, selected: String, choosing: bool, equipment: Callable) 
 			content.add_child(_card(hero_id, hero_id == selected))
 	else:
 		_title.text = "Fiche du héros"
-		_detail(content, id, equipment)
+		_detail(content, id, equipment, familiar)
 		_footer.add_child(Ui.rule())
 		if entering:
 			Ui.Motion.reveal_detail(content)
@@ -126,19 +126,23 @@ func _card(id: String, selected: bool) -> Button:
 	return card
 
 
-func _detail(content: VBoxContainer, id: String, equipment: Callable) -> void:
+func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: Callable) -> void:
 	var hero: Dictionary = Catalog.HEROES[id]
 	var faction: String = hero["faction"]
 	var tint: Color = FACTION_COLORS[faction]
 	var design: Dictionary = hero["chara_design"]
+	var portraits := Ui.row(8)
+	content.add_child(portraits)
 	var frame := AspectRatioContainer.new()
 	frame.custom_minimum_size.y = 282
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	content.add_child(frame)
+	portraits.add_child(frame)
 	var portrait := _portrait(id, 0)
 	portrait.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	frame.add_child(portrait)
+	portraits.add_child(familiar.call(id))
 
 	var identity := Ui.stack(2)
 	content.add_child(identity)

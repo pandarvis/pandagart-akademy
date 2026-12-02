@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Tisonnière · salamandre de foyer</title>
+  <ellipse cx="64" cy="106" rx="38" ry="4" fill="#38464B"/>
+  <g id="compagnon">
+  <path d="M90 69Q121 44 108 27Q103 19 98 18Q118 7 121 28Q129 66 91 89Q74 104 48 92Q31 88 17 89Q6 88 9 75Q12 64 29 62Q48 56 60 69Q77 84 90 69Z" fill="#5B716C" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M12 82Q25 89 43 79Q61 75 69 84Q53 96 37 88Q18 94 12 82Z" fill="#CED4A0"/>
+  <path d="m45 82 10 12-4 9-9-1 6-7-10-9Z" fill="#68817A" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="m83 83 11 7 11 2-1 6-15-1-12-10Z" fill="#68817A" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M53 66 66 72 61 78 49 73Z M72 74 83 72 85 77 76 81Z M94 65 100 59 105 60 101 68Z" fill="#E7B974"/>
+  <path d="M106 36Q109 25 103 20Q118 24 114 40Z" fill="#C77A53"/>
+  <circle cx="29" cy="72" r="3.1" fill="#263537"/>
+  <circle cx="28.3" cy="71.1" r="0.85" fill="#FFF4D9"/>
+  <path d="M12 81q8 2 14-1" fill="none" stroke="#263537" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="40" cy="70" r="2" fill="#E7B974"/>
+  </g>
+</svg>

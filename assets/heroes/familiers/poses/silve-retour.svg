@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Bouterolle · cloporte de four</title>
+  <ellipse cx="64" cy="106" rx="38" ry="4" fill="#38464B"/>
+  <g id="compagnon">
+  <path d="M21 86Q12 69 28 51Q41 35 66 40Q93 41 102 63Q107 78 96 87Q68 105 29 94Z" fill="#637883" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(4 1)">
+  <path d="M17 78Q17 64 30 63Q41 65 40 77L35 91Q29 100 19 93Z" fill="#9A827F" stroke="#263537" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M20 74Q11 56 7 62m18 9q-2-22-9-24" fill="none" stroke="#263537" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="24" cy="79" r="3.1" fill="#263537"/>
+  <circle cx="23.3" cy="78.1" r="0.85" fill="#FFF4D9"/>
+  </g>
+  <path d="M40 43Q51 49 58 76L47 91 40 91Q50 66 34 48Z" fill="#765B70"/>
+  <path d="M61 41Q80 52 79 74L67 87 61 88Q67 65 55 42Z" fill="#83959A"/>
+  <path d="M84 47Q99 59 98 72L86 81Q89 66 78 46Z" fill="#765B70"/>
+  <path d="M35 48Q49 62 45 80M56 42Q69 54 68 72M78 45Q90 57 89 68" fill="none" stroke="#D7B782" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m42 94-4 7m17-8-4 8m16-9-3 7m15-11-2 7m14-14-1 7" fill="none" stroke="#263537" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

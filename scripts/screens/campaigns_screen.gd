@@ -266,6 +266,7 @@ func show_army_composition() -> void:
 	elif seconds < 0:
 		estimate = "Aucun trajet terrestre autorisé."
 	var submit := Ui.button("Envoyer" if action == "envoyer" else title[action], true)
+	Ui.seal(submit, "danger")
 	var instruction := Ui.label("", 14, Ui.MUTED, false, true)
 	var invite: Button
 	if action == "envoyer" and context._remote_play:
@@ -623,6 +624,8 @@ func _confirm_evacuation(id: String) -> void:
 	dialog.ok_button_text = "Évacuer"
 	dialog.cancel_button_text = "Revenir"
 	dialog.theme = context.theme
+	Ui.seal(dialog.get_ok_button(), "danger")
+	dialog.get_cancel_button().custom_minimum_size.y = 49
 	dialog.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	context.add_child(dialog)
 	dialog.confirmed.connect(func() -> void:

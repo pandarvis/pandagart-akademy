@@ -116,7 +116,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	if not screenshot_dir.is_empty():
 		root.size = Vector2i(390, 844)
 		await process_frame
-	var seeded := World.new(int(Time.get_unix_time_from_system()) - 420)
+	var seeded := World.new(int(Time.get_unix_time_from_system()) - 1200)
 	seeded.resources["vivres"] = 68.0
 	Territory.prepare(seeded, seeded.now)
 	_expect(Territory.perform(seeded, ["claim", "1:0", "0:0"])["ok"], "L’influence peut partir avant la fermeture")
@@ -128,6 +128,14 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	_expect(Territory.tile(game.world, "1:0").get("city") == "0:0", "L’influence a fini de rattacher la case hors ligne")
 	_expect(game.absence["finished"].any(func(event: Dictionary) -> bool: return "Rattachement" in event["title"]),
 		"Le bilan d’absence annonce le rattachement")
+	var badge := game.find_child("NouvelleChronique", true, false) as TextureRect
+	_expect(badge != null and badge.visible and badge.texture == Ui.NOTIFICATION,
+		"La pastille annonce le bilan d’absence")
+	_press(game, "Chronique")
+	var recap := _find_label(game.shell.options, "Pendant votre absence")
+	_expect(recap != null and recap.get_parent().get_parent().get_theme_stylebox("panel") is StyleBoxTexture
+		and recap.get_theme_color("font_color") == Ui.INK and badge != null and not badge.visible,
+		"Lire la chronique révèle le bilan en parchemin et efface la pastille")
 	_press(game, "Territoires")
 	await _select_hex(game, "1:0", screenshot_dir)
 	_press(game, "Construire · Scierie")
@@ -335,6 +343,13 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game.shell.options, "Vend") != null and _find_label(game.shell.options, "Recherche") != null
 		and _find_label(game.shell.options, "Menace pour Pandagart") != null,
 		"La fiche distingue excédents, déficits et menace pour le joueur")
+	var capitals := {"aube": "-3:0", "humains": "-12:10", "cendres": capital}
+	for id in capitals:
+		game.map.select_cell(capitals[id])
+		var crest := game.shell.options.find_child("Blason_" + id, true, false) as TextureRect
+		_expect(crest != null and crest.texture == Ui.BOT_FACTIONS[id]["crest"]
+			and _find_label(game.shell.options, Ui.BOT_FACTIONS[id]["motto"]) != null,
+			"La cité affiche son blason et sa devise · " + id)
 	await _expect_war_layout(game, "La fiche de Cendrecime")
 	await _capture(screenshot_dir, "mobile-cites-bots-cendrecime")
 	_press(game, "Commercer")
@@ -350,8 +365,9 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 			var bot: Dictionary = atlas["kingdoms"][Strategy.CITIES[city]["tile"]]
 			_expect(bot["name"] in destinations.get_item_text(i)
 				and Ui.BOT_FACTIONS[bot["faction"]]["name"] in destinations.get_item_text(i)
-				and game.world.resource_name(bot["specialty"]) in destinations.get_item_text(i),
-				"Le choix du marché affiche la faction et la spécialité de " + bot["name"])
+				and game.world.resource_name(bot["specialty"]) in destinations.get_item_text(i)
+				and destinations.get_item_icon(i) == Ui.BOT_FACTIONS[bot["faction"]]["emblem"],
+				"Le marché affiche l’empreinte, la faction et la spécialité de " + bot["name"])
 	for good: String in Strategy.MARKET_GOODS:
 		var choice := game.find_child("Marchandise_" + good, true, false) as Button
 		var quote := Strategy.trade_quote(game.world, "cendres", good)

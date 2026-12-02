@@ -86,6 +86,38 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 		_expect(Rect2(Vector2.ZERO, Vector2(390, 844)).encloses(gallery.get_global_rect())
 			and cards.size.x <= scroll.size.x, "La galerie tient en portrait 390×844")
 		await _capture(screenshot_dir, "mobile-galerie-heros")
+		var familiars := {"flamme": "Tisonnière", "runes": "Marge", "vie": "Goutte-Jonc", "agathe": "Pannette",
+			"givre": "Ourlet", "ombre": "Entaille", "silve": "Bouterolle", "izel": "Ménisque", "constance": "Reprise",
+			"bastien": "Rondelle", "aubin": "Demi-Mesure", "ysee": "Double-Coup"}
+		for id in familiars:
+			var card := scroll.get_child(0).get_node_or_null("Heros_" + id) as Button
+			if card == null:
+				continue
+			card.pressed.emit()
+			var familiar := gallery.find_child("Familier_" + id, true, false) as TextureRect
+			_expect(familiar != null and familiar.texture.resource_path.ends_with("/familiers/" + id + ".svg")
+				and _find_label(gallery, familiars[id]) != null, "La fiche présente le familier et son nom · " + id)
+			_expect(ResourceLoader.exists("res://assets/heroes/familiers/poses/" + id + "-geste.svg", "Texture2D"),
+				"Le familier possède une pose animée · " + id)
+			if familiar != null:
+				var previous_power := OS.low_processor_usage_mode
+				var rest := familiar.texture
+				if Ui.Motion.has_movement():
+					OS.low_processor_usage_mode = false
+					familiar.call("_gesture")
+					_expect(familiar.texture.resource_path.ends_with("/" + id + "-geste.svg") and familiar.is_processing(),
+						"Le familier joue son geste en mode normal · " + id)
+					OS.low_processor_usage_mode = true
+					familiar.call("_process", 0.0)
+				OS.low_processor_usage_mode = true
+				familiar.call("_gesture")
+				_expect(familiar.texture == rest and not familiar.is_processing(),
+					"Le familier reste au repos en basse consommation · " + id)
+				OS.low_processor_usage_mode = previous_power
+			_press(gallery, "Retour")
+		cards = scroll.get_child(0)
+		await process_frame
+		await process_frame
 		var rune_card := cards.get_node_or_null("Heros_runes") as Button
 		if rune_card != null:
 			var point := rune_card.get_global_transform_with_canvas() * (rune_card.size * 0.5)
@@ -109,6 +141,7 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 				and scroll.get_v_scroll_bar().max_value > scroll.get_v_scroll_bar().page,
 				"La fiche tient en largeur et se lit en défilant à 390×844")
 			await _capture(screenshot_dir, "mobile-fiche-orren")
+			await _capture(screenshot_dir, "direction-heros")
 			game.offset_top = 59
 			game.offset_bottom = -34
 			game._resize()

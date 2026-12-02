@@ -33,7 +33,7 @@ func refresh() -> void:
 	var destinations := OptionButton.new()
 	destinations.name = "DestinationMarche"
 	destinations.accessibility_name = "Destination du marché"
-	destinations.custom_minimum_size.y = 46
+	destinations.custom_minimum_size.y = 49
 	destinations.fit_to_longest_item = false
 	destinations.clip_text = true
 	destinations.add_theme_font_size_override("font_size", 14)

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Pacte des Cendres</title>
+  <desc>Sous la scorie, la veille.</desc>
+  <path d="M53 39 104 39 128 23 152 39 203 39 220 65 212 154 173 198 128 232 83 198 44 154 36 65Z" fill="#122025" stroke="#EFD5A3" stroke-width="6" stroke-linejoin="round"/>
+  <g transform="translate(128 121) scale(.89) translate(-128 -121)">
+<path d="M53 39 104 39 128 23 152 39 203 39 220 65 212 154 173 198 128 232 83 198 44 154 36 65Z" fill="#603D50" stroke="#BD8998" stroke-width="4"/>
+</g>
+  <path d="M128 54 150 86 135 107 118 107 108 88Z M64 95 92 103 107 136 148 136 165 103 193 95 177 145 148 167 141 183 115 183 108 167 78 145Z" fill="#EFD5A3"/>
+</svg>
