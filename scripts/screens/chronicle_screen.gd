@@ -128,9 +128,14 @@ func _follow_report_action(action: Dictionary) -> void:
 		"caravan":
 			context.navigate("territoires")
 			context.valley_screen.open()
-		"population", "stock":
-			context._resource_open = "population" if action["route"] == "population" else target
+		"population":
+			context.shell.close_reserve()
+			context._resource_open = "population"
 			context.render(false)
+		"stock":
+			if context.settlement.is_open():
+				context.dismiss_details()
+			context.shell.select_reserve(target, false)
 		"market":
 			context.navigate("marché")
 		"objective":

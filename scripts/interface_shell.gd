@@ -26,7 +26,6 @@ var _activity_title: Label
 var _activity_time: Label
 var _activity_progress: ProgressBar
 var _activity_open: Button
-var reset_map_button: Button
 var _status: Label
 var _order_status: Label
 var scroll: ScrollContainer
@@ -34,10 +33,13 @@ var options: VBoxContainer
 var _tab_buttons: Dictionary = {}
 var _stock_buttons: Dictionary = {}
 var _stock_labels: Dictionary = {}
-var _stock_flows: Dictionary = {}
-var _stock_autonomy: Dictionary = {}
-var _essence_row: HBoxContainer
-var _secondary_counters: HBoxContainer
+var _stock_alerts: Dictionary = {}
+var _resource_bar: PanelContainer
+var _reserve_layer: Control
+var _reserve_panel: PanelContainer
+var _reserve_slide: Tween
+var _reserve_id := ""
+var _update_reserve: Callable
 var _chronicle_badge: TextureRect
 var _chronicle_seen: Array
 var _chronicle_world_id := 0
@@ -83,21 +85,6 @@ func mount() -> void:
 	clear_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clear_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	shell.add_child(clear_space)
-
-	reset_map_button = Ui.button("Recentrer", false, "focus")
-	reset_map_button.custom_minimum_size.y = 49
-	reset_map_button.add_theme_font_size_override("font_size", 13)
-	reset_map_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	reset_map_button.hide()
-	reset_map_button.pressed.connect(func() -> void:
-		if is_instance_valid(context.city.stage):
-			context.city.stage.reset_camera()
-		elif is_instance_valid(context.map.atlas):
-			if context.map.atlas.is_camera_offset():
-				context.map.atlas.reset_camera()
-			else:
-				context.map.atlas.show_overview())
-	shell.add_child(reset_map_button)
 
 	_build_activity(shell)
 
@@ -172,62 +159,151 @@ func mount() -> void:
 
 
 func _build_resource_bar(parent: Container) -> void:
-	var bar := Ui.panel(Ui.dock_surface(17, 5, 2))
-	bar.name = "ResourceBar"
-	parent.add_child(bar)
-	var rows := Ui.stack(2)
-	bar.add_child(rows)
+	_resource_bar = Ui.panel(Ui.dock_surface(15, 5, 2))
+	_resource_bar.name = "ResourceBar"
+	parent.add_child(_resource_bar)
+	var line := Ui.row(5)
+	_resource_bar.add_child(line)
+	_add_resource_counter(line, "population")
+	var strip := ScrollContainer.new()
+	strip.name = "DefilementRessources"
+	strip.accessibility_name = "Réserves"
+	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	strip.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	strip.scroll_deadzone = 8
+	strip.follow_focus = true
+	strip.add_theme_constant_override("scrollbar_v_separation", 0)
+	line.add_child(strip)
+	var indicator := strip.get_h_scroll_bar()
+	var track := Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 0, 1)
+	var thumb := Ui.box(Ui.EDGE, Color.TRANSPARENT, 1, 0, 1)
+	indicator.add_theme_stylebox_override("scroll", track)
+	indicator.add_theme_stylebox_override("scroll_focus", track)
+	for style in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		indicator.add_theme_stylebox_override(style, thumb)
 	var counters := Ui.row(2)
-	rows.add_child(counters)
-	for id in ["bois", "herbes", "cristaux", "pierre"]:
+	counters.mouse_filter = Control.MOUSE_FILTER_PASS
+	strip.add_child(counters)
+	for id in ["vivres", "bois", "herbes", "cristaux", "pierre", "ecus", "fer"]:
 		_add_resource_counter(counters, id)
-	_secondary_counters = Ui.row(2)
-	rows.add_child(_secondary_counters)
-	for id in ["ecus", "fer", "vivres", "population"]:
-		_add_resource_counter(_secondary_counters, id)
-	_essence_row = Ui.row(4)
-	_essence_row.hide()
-	rows.add_child(_essence_row)
 	for id in TechCatalog.ESSENCES:
-		_add_resource_counter(_essence_row, id)
+		_add_resource_counter(counters, id)
+
+	_reserve_layer = Control.new()
+	_reserve_layer.clip_contents = true
+	_reserve_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_reserve_layer.hide()
+	context.add_child(_reserve_layer)
+	_reserve_panel = Ui.panel(Ui.box(Ui.DOCK, Ui.EDGE, 12, 12, 9))
+	_reserve_panel.name = "DetailRessource"
+	_reserve_layer.add_child(_reserve_panel)
+	_reserve_panel.minimum_size_changed.connect(_fit_reserve_panel)
+	_resource_bar.item_rect_changed.connect(_place_reserve_panel)
+	frame.visibility_changed.connect(func() -> void:
+		if not frame.visible:
+			close_reserve())
 
 
 func _add_resource_counter(parent: HBoxContainer, id: String) -> void:
 	var resource := Ui.button("Population" if id == "population" else game_world.resource_name(id))
 	resource.clip_text = true
 	resource.clip_contents = true
-	resource.custom_minimum_size = Vector2(135 if id == "population" else 48, 60)
-	resource.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if id == "population":
-		resource.size_flags_stretch_ratio = 2.0
-	resource.add_theme_font_size_override("font_size", 12)
+	resource.custom_minimum_size = Vector2(48, 44)
+	if id != "population":
+		resource.mouse_filter = Control.MOUSE_FILTER_PASS
 	for state in Ui.BUTTON_TEXT_STATES:
 		resource.add_theme_color_override(state, Color.TRANSPARENT)
 	parent.add_child(resource)
 	resource.pressed.connect(context._select_resource.bind(id))
-	var face := Ui.stack(0)
+	var face := Ui.row(4)
 	face.alignment = BoxContainer.ALIGNMENT_CENTER
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resource.add_child(face)
 	face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var emblem := Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 20)
+	var emblem := Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 22)
 	emblem.name = "ResourceEmblem"
 	face.add_child(emblem)
-	var stock := Ui.label("", 12 if id == "population" else 13, Ui.TEXT, false, id == "population")
-	stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var stock := Ui.label("", 14)
+	stock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	face.add_child(stock)
 	_stock_labels[id] = stock
 	_stock_buttons[id] = resource
+	face.minimum_size_changed.connect(func() -> void:
+		resource.custom_minimum_size.x = maxf(48.0, face.get_combined_minimum_size().x + 12.0))
 	if id != "population":
-		var flow := Ui.label("", 12, Ui.MOSS)
-		flow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		face.add_child(flow)
-		_stock_flows[id] = flow
-		var autonomy := Ui.label("", 11, Ui.ALERT, false, true)
-		autonomy.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		autonomy.hide()
-		face.add_child(autonomy)
-		_stock_autonomy[id] = autonomy
+		var alert := Panel.new()
+		alert.name = "AlerteReserve"
+		alert.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		alert.add_theme_stylebox_override("panel", Ui.box(Ui.ALERT, Ui.DOCK, 5, 0, 0, 1))
+		emblem.add_child(alert)
+		alert.position = Vector2(15, 0)
+		alert.size = Vector2(8, 8)
+		alert.hide()
+		_stock_alerts[id] = alert
+
+
+func select_reserve(id: String, toggle := true) -> void:
+	if not _stock_alerts.has(id) or not frame.visible:
+		return
+	if _reserve_id == id:
+		if toggle:
+			close_reserve()
+		return
+	var was_open := _reserve_layer.visible
+	context.audio.sheet_changed(_reserve_id, id)
+	_reserve_id = id
+	for child in _reserve_panel.get_children():
+		_reserve_panel.remove_child(child)
+		child.queue_free()
+	_place_reserve_panel()
+	_update_reserve = context.resource.build_detail(_reserve_panel, id, close_reserve)
+	context.resource.update_rates()
+	_update_reserve.call()
+	_fit_reserve_panel()
+	_reserve_layer.show()
+	_sync_stock_buttons()
+	if not was_open and Ui.Motion.has_movement():
+		_reserve_panel.position.y = -24.0
+		_reserve_slide = context.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_reserve_slide.tween_property(_reserve_panel, "position:y", 4.0, 0.18)
+	elif not was_open:
+		_reserve_panel.position.y = 4.0
+
+
+func close_reserve() -> bool:
+	if _reserve_id.is_empty():
+		return false
+	context.audio.sheet_changed(_reserve_id, "")
+	_reserve_id = ""
+	_reserve_layer.hide()
+	_update_reserve = Callable()
+	if _reserve_slide != null:
+		_reserve_slide.kill()
+		_reserve_slide = null
+	_sync_stock_buttons()
+	return true
+
+
+func dismiss_reserve_outside(event: InputEvent) -> void:
+	if _reserve_id.is_empty():
+		return
+	if (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)) \
+			and event.pressed and not _resource_bar.get_global_rect().has_point(event.position) \
+			and not _reserve_panel.get_global_rect().has_point(event.position):
+		close_reserve()
+
+
+func _place_reserve_panel() -> void:
+	var bar := _resource_bar.get_global_rect()
+	_reserve_layer.global_position = Vector2(bar.position.x, bar.end.y)
+	_reserve_layer.size = Vector2(bar.size.x, maxf(0.0, context.size.y - _reserve_layer.position.y))
+	_reserve_panel.size.x = minf(340.0, bar.size.x)
+
+
+func _fit_reserve_panel() -> void:
+	# Les libellés repliables ajustent leur hauteur après la mise en page.
+	_reserve_panel.size.y = _reserve_panel.get_combined_minimum_size().y
 
 
 func _add_scrim() -> void:
@@ -493,17 +569,18 @@ func sync_navigation() -> void:
 	for id in _tab_buttons:
 		var button: Ui.Motion.NavigationButton = _tab_buttons[id]
 		button.set_current(id == context.view, animate_tabs)
+	_sync_stock_buttons()
+	_sync_nav_cursor.call_deferred()
+	context.map.sync_header()
+
+
+func _sync_stock_buttons() -> void:
 	var idle_counter := Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 13, 4, 0)
 	var selected_counter := Ui.box(Ui.DOCK_SELECTED, Color.TRANSPARENT, 13, 4, 0)
 	for id in _stock_buttons:
 		var counter: Button = _stock_buttons[id]
-		var selected_counter_now: bool = id == context._resource_open
+		var selected_counter_now: bool = id == _reserve_id or id == context._resource_open
 		Ui.button_surfaces(counter, selected_counter if selected_counter_now else idle_counter, selected_counter)
-	_sync_nav_cursor.call_deferred()
-	context.map.sync_header()
-	var has_hex := is_instance_valid(context.map.atlas)
-	reset_map_button.visible = not sheet.visible and ((is_instance_valid(context.city.stage) and context.city.stage.is_camera_offset()) or has_hex)
-	reset_map_button.text = "Vue d’ensemble" if has_hex and not context.map.atlas.is_camera_offset() else "Recentrer"
 
 
 func _sync_nav_cursor() -> void:
@@ -625,39 +702,23 @@ func refresh_live() -> void:
 		context.map.atlas.sync(context.territory_map(), context.territory_seat(), context.map.selected_cell)
 		context.map.atlas.sync_caravans(context.caravan.routes)
 		context.map.atlas.sync_wars(context.campaigns.wars)
-	var has_essences := false
 	context.resource.update_rates()
 	for id in _stock_labels:
 		if id == "population":
-			var census := Format.population(game_world.population, game_world.housing_capacity())
-			_stock_labels[id].text = census
-			_stock_buttons[id].accessibility_name = "Population, " + census
+			_stock_labels[id].text = "%d/%d" % [game_world.population, game_world.housing_capacity()]
+			_stock_buttons[id].accessibility_name = "Population, " + Format.population(game_world.population, game_world.housing_capacity())
 			continue
 		var amount: float = game_world.resources[id]
 		var rate: float = context.resource.net[id]
 		if TechCatalog.ESSENCES.has(id):
-			_stock_buttons[id].visible = amount > 0.0 or rate != 0.0 or context._resource_open == id
-			has_essences = has_essences or _stock_buttons[id].visible
-		var stock: String = context.resource.stock_text(id)
-		var signed_rate := Format.signed(rate)
-		var autonomy := Format.depletion(amount, rate)
+			_stock_buttons[id].visible = amount > 0.0 or rate != 0.0 or _reserve_id == id
+		var stock: String = context.resource.amount_text(id)
 		_stock_labels[id].text = stock
-		_stock_labels[id].add_theme_color_override("font_color", Ui.ALERT if rate < 0.0 else Ui.TEXT)
-		_stock_flows[id].text = "%s/h" % signed_rate
-		_stock_flows[id].add_theme_color_override("font_color", Ui.ALERT if rate < 0.0 else (Ui.MOSS if rate > 0.0 else Ui.MUTED))
-		_stock_autonomy[id].text = autonomy
-		_stock_autonomy[id].visible = not autonomy.is_empty()
-		_stock_buttons[id].custom_minimum_size.y = 84 if rate < 0.0 else 60
-		_stock_buttons[id].accessibility_name = "%s, %s, %s par heure%s" % [
-			_stock_buttons[id].text, stock, signed_rate, ", " + autonomy if not autonomy.is_empty() else ""]
-	_essence_row.visible = has_essences
-	# Une bataille ouverte a besoin de toute la hauteur de la fiche : la deuxième rangée de compteurs
-	# (écus, fer, vivres, population) se range le temps de l'affrontement et revient ensuite.
-	var battle_open: bool = sheet.visible and context.view == "expéditions" and context._resource_open.is_empty() \
-			and not context.campaigns.opened and context.battle.has_battle()
-	if _secondary_counters.visible == battle_open:
-		_secondary_counters.visible = not battle_open
-		queue_sheet_fit()
+		_stock_alerts[id].visible = rate < 0.0
+		_stock_buttons[id].accessibility_name = "%s, %s%s" % [
+			_stock_buttons[id].text, stock, ", réserve en baisse" if rate < 0.0 else ""]
+	if _update_reserve.is_valid():
+		_update_reserve.call()
 	context.city.update_next_step(context.resource.net["vivres"])
 	_sheet_feedback.visible = _uses_sheet_feedback() and not context._feedback.is_empty()
 	if _sheet_feedback.visible:
@@ -688,7 +749,7 @@ func _update_chronicle_badge() -> void:
 
 func update_status() -> void:
 	_order_status.visible = context._order_failed and not context._feedback.is_empty() and (context._remote_play or session.state != "idle") \
-		and (not sheet.visible or (not context._resource_open.is_empty() and context._resource_open != "population"))
+		and not sheet.visible
 	_order_status.text = context._feedback
 	if context._remote_play or session.state != "idle":
 		var caption := "Hors ligne"

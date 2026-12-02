@@ -2,7 +2,6 @@ extends Control
 ## Native canvas atlas. The camera moves retained terrain strips under the dynamic layers.
 
 signal location_selected(id: String)
-signal camera_changed(moved: bool)
 
 const Map = preload("res://scripts/territory_map.gd")
 const Territory = preload("res://scripts/territory.gd")
@@ -89,6 +88,7 @@ var _center := Vector2.ZERO
 var _zoom := DEFAULT_ZOOM
 var _starting := Vector2.ZERO
 var _pointer_down := false
+var _double_tap := false
 var _dragged := false
 var _touches := {}
 
@@ -595,7 +595,6 @@ func _refresh() -> void:
 	if not _layout_pending:
 		_layout_pending = true
 		_layout_camera.call_deferred()
-	camera_changed.emit(is_camera_offset())
 
 
 func _layout_camera() -> void:
@@ -1133,7 +1132,7 @@ func _minimum_zoom() -> float:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if event.button_index == MOUSE_BUTTON_LEFT:
-			_pointer(event.position, event.pressed)
+			_pointer(event.position, event.pressed, event.double_click)
 		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			_zoom_at(event.position, 1.17 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.855)
 		accept_event()
@@ -1144,7 +1143,7 @@ func _gui_input(event: InputEvent) -> void:
 		if event.pressed:
 			_touches[event.index] = event.position
 			if _touches.size() == 1:
-				_pointer(event.position, true)
+				_pointer(event.position, true, event.double_tap)
 			else:
 				_dragged = true
 		else:
@@ -1188,16 +1187,23 @@ func _limit_camera() -> void:
 	_refresh()
 
 
-func _pointer(point: Vector2, down: bool) -> void:
+func _pointer(point: Vector2, down: bool, double_tap := false) -> void:
 	if down:
 		_pointer_down = true
 		_dragged = false
 		_starting = point
+		_double_tap = double_tap
 		return
 	if not _pointer_down:
 		return
 	_pointer_down = false
 	if _dragged:
+		return
+	if _double_tap:
+		if is_camera_offset():
+			reset_camera()
+		else:
+			show_overview()
 		return
 	for id: String in _data.get("kingdoms", {}):
 		if _bot_badge(id).has_point(point):

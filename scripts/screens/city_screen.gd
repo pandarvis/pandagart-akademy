@@ -283,8 +283,6 @@ func mount_stage(parent: Control) -> void:
 	stage.site_selected.connect(select_site)
 	stage.market_selected.connect(context.navigate.bind("marché"))
 	stage.ground_selected.connect(context.dismiss_details)
-	stage.camera_changed.connect(func(moved: bool) -> void:
-		context.shell.reset_map_button.visible = moved and context.view == "cité" and not context.shell.sheet.visible)
 	sync_stage()
 	parent.add_child(stage)
 	stage.set_camera_view(camera_offset, camera_zoom)

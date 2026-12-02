@@ -174,6 +174,7 @@ func _input(event: InputEvent) -> void:
 	if _built and not _background and (event is InputEventScreenTouch or event is InputEventScreenDrag
 			or event is InputEventMouse or event.is_pressed()):
 		_wake_rendering()
+		shell.dismiss_reserve_outside(event)
 
 
 func _wake_rendering() -> void:
@@ -527,9 +528,12 @@ func _resize() -> void:
 
 func navigate(next: String) -> void:
 	if next == view:
+		if shell.close_reserve():
+			return
 		if next in ["cité", "territoires"] or campaigns.opened or not _resource_open.is_empty():
 			dismiss_details()
 		return
+	shell.close_reserve()
 	heroes.close_hero_gallery()
 	campaigns.clear_view()
 	view = next
@@ -541,6 +545,8 @@ func navigate(next: String) -> void:
 
 
 func dismiss_details() -> void:
+	if shell.close_reserve():
+		return
 	if not _resource_open.is_empty():
 		if _resource_open == "population":
 			_feedback = ""
@@ -568,8 +574,11 @@ func dismiss_details() -> void:
 
 
 func _select_resource(id: String) -> void:
-	if id == "population" or _resource_open == "population":
-		_feedback = ""
+	if id != "population":
+		shell.select_reserve(id)
+		return
+	shell.close_reserve()
+	_feedback = ""
 	_resource_open = "" if _resource_open == id else id
 	render(false)
 
@@ -606,8 +615,6 @@ func render(keep_scroll: bool) -> void:
 		shell.scroll.add_child(shell.options)
 		if _resource_open == "population":
 			population.refresh()
-		elif not _resource_open.is_empty():
-			resource.refresh(_resource_open)
 		elif composing_war:
 			campaigns.show_army_composition()
 		else:

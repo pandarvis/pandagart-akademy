@@ -3,7 +3,6 @@ extends Control
 signal site_selected(id: String)
 signal market_selected
 signal ground_selected
-signal camera_changed(moved: bool)
 
 const Ui = preload("res://scripts/ui.gd")
 const FRONTIER_LOCK := "res://assets/cadenas.svg"
@@ -61,6 +60,7 @@ var _time := 0.0
 var _gesture_start := Vector2.ZERO
 var _dragging := false
 var _pressed := false
+var _double_tap := false
 var _finger := -1
 var _touch_points: Dictionary = {}
 var _pinch_distance := 0.0
@@ -277,7 +277,6 @@ func _place_camera() -> void:
 	camera.look_at(_offset)
 	_place_markers()
 	_refresh_fog()
-	camera_changed.emit(is_camera_offset())
 
 
 func is_camera_offset() -> bool:
@@ -702,7 +701,7 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if event.pressed:
-			_start_pan(event.position)
+			_start_pan(event.position, event.double_click)
 		else:
 			_end_pan(event.position)
 		accept_event()
@@ -737,7 +736,7 @@ func _track_touch(event: InputEventScreenTouch) -> void:
 		_touch_points[event.index] = event.position
 		if _touch_points.size() == 1:
 			_finger = event.index
-			_start_pan(event.position)
+			_start_pan(event.position, event.double_tap)
 		elif _touch_points.size() == 2:
 			var points := _touch_points.values()
 			_pinch_distance = points[0].distance_to(points[1])
@@ -795,10 +794,11 @@ func _ground_point(screen: Vector2) -> Vector3:
 	return origin - direction * (origin.y / direction.y)
 
 
-func _start_pan(at: Vector2) -> void:
+func _start_pan(at: Vector2, double_tap := false) -> void:
 	_gesture_start = at
 	_dragging = false
 	_pressed = true
+	_double_tap = double_tap
 
 
 func _pan(at: Vector2, movement: Vector2) -> void:
@@ -823,6 +823,9 @@ func _end_pan(at: Vector2) -> void:
 		return
 	_pressed = false
 	if _dragging or camera == null:
+		return
+	if _double_tap:
+		reset_camera()
 		return
 	var landmark := _landmark_at(at)
 	if landmark == "comptoir":

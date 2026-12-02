@@ -192,7 +192,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 		root.size = Vector2i(360, 780)
 		await process_frame
 		_map_gestures(game)
-		_press(game, "Recentrer")
+		_double_tap_at(Vector2(24, 200))
 		await _select_hex(game, "1:1", screenshot_dir)
 		_expect(game.shell.frame.get_combined_minimum_size().x <= game.get_viewport_rect().size.x,
 			"La fiche de bourg tient dans le format portrait compact")
@@ -497,10 +497,15 @@ func _verify_map(screenshot_dir: String) -> void:
 		_send_mouse_button(roof, false)
 		_expect(game.map.selected_cell == "0:0", "Toucher le toit ouvre la capitale")
 		_press(game, "Fermer")
-	_press(game, "Vue d’ensemble")
+	await process_frame
+	_atlas_finger(0, true, Vector2(24, 200))
+	_atlas_finger(0, false, Vector2(24, 200))
+	_double_tap_at(Vector2(24, 200))
 	_expect(game.map.atlas.is_camera_offset(), "La vue d’ensemble dézoome jusqu’à la carte entière")
+	_expect(_find_button(game, "Recentrer") == null, "L’Atlas n’affiche aucun bouton Recentrer")
 	await _capture(screenshot_dir, "mobile-atlas")
-	_press(game, "Recentrer")
+	_double_tap_at(Vector2(24, 200))
+	_expect(not game.map.atlas.is_camera_offset(), "Le double-toucher recentre l’Atlas")
 	await _select_hex(game, "1:0", screenshot_dir)
 	_expect(game.map.selected_cell == "1:0", "Toucher une case hexagonale ouvre son panneau")
 	_expect(_find_button(game, "Rattacher à Pandagart") != null, "Un terrain voisin peut être rattaché à la capitale")
