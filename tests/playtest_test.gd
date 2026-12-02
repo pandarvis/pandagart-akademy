@@ -1,0 +1,182 @@
+extends SceneTree
+
+const Clock = preload("res://scripts/game_clock.gd")
+const World = preload("res://scripts/world.gd")
+const Store = preload("res://scripts/world_store.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const Territory = preload("res://scripts/territory.gd")
+const Simulation = preload("res://tools/playtest/simulation.gd")
+const START := 1_800_000_000
+
+class Solo extends "res://scripts/game.gd":
+	var tick := 0
+	var wall := START
+
+	func _monotonic_msec() -> int:
+		return tick
+
+	func _wall_timestamp() -> int:
+		return wall
+
+
+class Valley extends "res://scripts/game_valley.gd":
+	var tick := 0
+	var wall_msec := START * 1000
+
+	func _monotonic_msec() -> int:
+		return tick
+
+	func _wall_msec() -> int:
+		return wall_msec
+
+
+var failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_check_clock()
+	_check_solo_restart()
+	_check_valley_restart()
+	_check_profiles()
+	if failures == 0:
+		print("OK — horloge ×1000, garde-fou iPhone et règles des robots")
+	quit(failures)
+
+
+func _check_clock() -> void:
+	var args := PackedStringArray(["--time-scale=1000"])
+	_expect(Clock.factor(args, "", false, true) == 1000, "Le facteur de test est activé dans Godot local.")
+	_expect(Clock.factor(args, "1000", true, true) == 1, "iOS ignore le facteur, même en mode debug.")
+	_expect(Clock.factor(args, "1000", true, false) == 1, "Une version iPhone publiée ignore les deux réglages.")
+	_expect(Clock.factor(args, "1000", false, false) == 1, "Les versions publiées ignorent le facteur.")
+	_expect(Clock.factor(PackedStringArray(), "", false, true) == 1, "La vitesse par défaut est ×1.")
+	_expect(Clock.factor(PackedStringArray(), "1000", false, true) == 1000, "La variable fonctionne en mode local.")
+	_expect(Clock.factor(PackedStringArray(["--time-scale=-5"]), "", false, true) == 1,
+		"Un facteur négatif ne peut pas faire reculer l’horloge.")
+	_expect(Clock.seconds(86_400, 1000) == 86_400 and Clock.seconds(86_400, 1) == 86,
+		"86,4 secondes réelles correspondent à un jour à ×1000.")
+
+
+func _check_solo_restart() -> void:
+	var folder := "res://build/playtest/solo-%s" % Time.get_ticks_usec()
+	var game := Solo.new()
+	game._clock_speed = 1000
+	game.store = Store.new(folder)
+	game._load_solo_clock()
+	Strategy.ensure(game.world)
+	Territory.map_state(game.world)
+	_expect(game.world.start_upgrade("academie"), "Le chantier solo démarre sur une cité fraîche.")
+	var end: int = game.world.jobs["construction"]["end"]
+	game.tick = end - START - 1
+	game._advance_world(game._timestamp(), false)
+	_expect(game.world.building_level("academie") == 1, "Le chantier solo attend sa seconde exacte.")
+	game.tick += 1
+	game._advance_world(game._timestamp(), false)
+	_expect(game.world.building_level("academie") == 2, "Le chantier solo finit à l’échéance ×1000.")
+	game.tick = 1000
+	game._advance_world(game._timestamp(), false)
+	game._save()
+	_expect(game._save_ok, "Le jalon solo accéléré est écrit.")
+	game.store = Store.new(folder)
+	game.tick = 0
+	game.wall += 3
+	game._load_solo_clock()
+	_expect(game.world.now == START + 1000 and game._timestamp() == START + 3000,
+		"Deux secondes hors ligne ajoutent 2 000 secondes de jeu au jalon solo.")
+	game.free()
+	_remove_files(folder, ["a.json", "b.json"])
+
+
+func _check_valley_restart() -> void:
+	var folder := "res://build/playtest/vallee-%s" % Time.get_ticks_usec()
+	var host := Valley.new()
+	host._host_clock = Clock.new(1000)
+	root.add_child(host)
+	var codes := PackedStringArray(["robot-un", "robot-deux"])
+	var error := host.serve("127.0.0.1", 0, folder, codes)
+	_expect(error == OK, "Le serveur de test démarre sur un port éphémère.")
+	if error != OK:
+		host.free()
+		return
+	var result := host._commit_order(1, "upgrade", ["academie"], "construction", host._order_requests["1"])
+	_expect(result["ok"], "Le serveur accepte un chantier légitime.")
+	var stocks: Dictionary = host._worlds[1].resources.duplicate()
+	var invalid := host._commit_order(1, "caravane", ["2:2", {"bois": 101}, "oversize"],
+		"oversize", host._order_requests["1"])
+	_expect(not invalid["ok"] and host._caravans.is_empty() and host._worlds[1].resources == stocks,
+		"La vallée refuse un chargement de 101 unités sans débiter le stock.")
+	var caravan := host._commit_order(1, "caravane", ["2:2", {"bois": 7}, "envoi"],
+		"envoi", host._order_requests["1"])
+	_expect(caravan["ok"] and host._caravans.size() == 1 and host._worlds[1].resources["bois"] == stocks["bois"] - 7,
+		"L’aide alliée est débitée et suit une route sauvegardée.")
+	host.tick = 50
+	host.wall_msec -= 1000
+	_expect(host._timestamp() == START + 50, "Un recul de l’horloge murale ne fait pas reculer le serveur.")
+	host._advance_valley(host._timestamp())
+	host.free()
+	host = Valley.new()
+	host._host_clock = Clock.new(1000)
+	host.wall_msec += 2500
+	root.add_child(host)
+	error = host.serve("127.0.0.1", 0, folder, codes)
+	_expect(error == OK, "La vallée accélérée se recharge.")
+	if error == OK:
+		var city: World = host._worlds[1]
+		_expect(city.now == START + 2500 and city.building_level("academie") == 2,
+			"Les échéances et le temps hors ligne sont conservés au redémarrage de la vallée.")
+		var arrivals: Array = host._worlds[2].chronicle.filter(func(event: Dictionary) -> bool:
+			return event["category"] == "commerce" and event["at"] == caravan.get("due_at", -1))
+		_expect(host._caravans.is_empty() and arrivals.size() == 1,
+			"Une caravane en route arrive une fois à la date prévue après redémarrage.")
+	host.free()
+	_remove_files(folder, [Valley.SAVE_FILE, Valley.PREVIOUS_SAVE])
+
+
+func _check_profiles() -> void:
+	var folder := "res://build/playtest/test-%s" % Time.get_ticks_usec()
+	for profile: String in ["couple", "occasionnel"]:
+		var journal := Simulation.simulate(profile, 3, 1000, folder)
+		_expect(not journal.is_empty(), "%s produit un résultat." % profile)
+		if journal.is_empty():
+			continue
+		var base := folder.path_join(profile)
+		var stored: Variant = JSON.parse_string(FileAccess.get_file_as_string(base.path_join("journal.json")))
+		_expect(stored is Dictionary and FileAccess.file_exists(base.path_join("resume.md")),
+			"%s produit les deux livrables." % profile)
+		_expect(journal["seconds"] == 259_200 and journal["real_msec"] == 259_200,
+			"%s atteint trois jours via l’horloge ×1000." % profile)
+		_expect(journal["violations"].is_empty(), "%s respecte les stocks et les plafonds." % profile)
+		var city: Dictionary = journal["cities"]["1"]
+		_expect(not city["actions"].is_empty() and city["milestones"].has("academie_2"),
+			"%s progresse par des commandes légitimes." % profile)
+		if profile == "occasionnel":
+			_expect(city["visits"].size() == 9, "L’occasionnel se connecte trois fois par jour.")
+		else:
+			_expect(city["successes"].get("caravane", 0) > 0
+				and journal["cities"]["2"]["successes"].get("caravane", 0) > 0,
+				"Les deux robots du couple envoient une aide conforme aux règles.")
+		var previous := -1
+		for sample: Dictionary in city["samples"]:
+			_expect(sample["seconds"] > previous, "Les relevés suivent une horloge strictement croissante.")
+			previous = sample["seconds"]
+			for good: String in sample["stocks"]:
+				_expect(sample["stocks"][good] >= 0 and sample["stocks"][good] <= sample["capacity"][good] + 0.000001,
+					"Le relevé respecte la réserve de %s." % good)
+		_remove_files(base, ["journal.json", "resume.md"])
+	DirAccess.remove_absolute(folder)
+
+
+func _remove_files(folder: String, files: Array) -> void:
+	for file: String in files:
+		DirAccess.remove_absolute(folder.path_join(file))
+	DirAccess.remove_absolute(folder)
+
+
+func _expect(condition: bool, message: String) -> void:
+	if not condition:
+		failures += 1
+		printerr("ÉCHEC · ", message)

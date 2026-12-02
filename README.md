@@ -127,9 +127,33 @@ godot --headless --path . --script res://tests/forge_test.gd
 godot --headless --path . --script res://tests/reconnect_test.gd
 godot --headless --path . --script res://tests/tutorial_test.gd
 godot --headless --path . --script res://tests/audio_test.gd
+godot --headless --path . --script res://tests/playtest_test.gd
 ```
 
 Les suites `game` et `ui_*` acceptent un dossier de captures après `--` en mode graphique. Lancez chaque suite avec la même résolution et le même dossier de sortie pour réunir les vues portrait.
+
+### Test grandeur nature
+
+Dans Godot local, ajoutez `-- --time-scale=1000` au lancement du jeu solo.
+Pour le serveur de test, utilisez `--headless -- --serve --time-scale=1000`.
+La variable `PANDAGART_TIME_SCALE` offre le même réglage. Utilisez des sauvegardes
+de test, par exemple un dossier distinct via `PANDAGART_VALLEY_DIR` sur le serveur.
+La vitesse par défaut est ×1. Les exports release et iOS ignorent ce réglage.
+
+```text
+godot --headless --path . --script res://tools/playtest/run_all.gd -- --days=35 --time-scale=1000
+```
+
+Le rejeu déterministe produit `journal.json` et `resume.md` dans
+`build/playtest/<profil>/` et régénère `docs/playtest/resultats.md`. Utilisez
+`--profile=occasionnel` pour une seule partie et `--blocked-hours=8` pour
+régler le seuil des périodes sans action utile.
+
+Les deux robots du couple partagent leurs demandes au moment de leurs visites.
+La vallée traite ensuite leurs envois comme les autres caravanes. Le profil
+24 h/24 agit toutes les cinq minutes simulées et limite ses rattachements
+ordinaires à huit parcelles par implantation. Il continue à chercher les
+gisements manquants.
 
 ```text
 godot --path . --resolution 390x844 --script res://tests/ui_city_test.gd -- build/captures
