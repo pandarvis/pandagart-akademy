@@ -4,21 +4,19 @@ Dans **Chronique → Son**, les deux curseurs règlent la musique et les effets.
 
 ## Musiques
 
-Les sept thèmes sont écrits sur huit mesures. La colonne Durée donne la longueur d’un tour, ou celle de la cadence finale.
+Les **Musiques du crépuscule** sont sept compositions originales pour le jeu, livrées en OGG Vorbis stéréo à 44 100 Hz et mesurées à −20,5 LUFS-I avant les gains des bus.
 
-| Fichier dans `assets/audio/musique/` | Durée | Scène et instrumentation |
-| --- | ---: | --- |
-| `cite.wav` | 17,14 s | Sur la place de la cité, le célesta suspend une valse au-dessus des arpèges de harpe et des cordes chaudes. |
-| `carte.wav` | 18,82 s | Un bois lance une phrase de marche, ponctuée de cordes et d’une cloche aux tournants de la route. |
-| `academie.wav` | 20,00 s | Une boîte à musique fait sonner les secondes contre un chœur tenu, comme dans une galerie après les cours. |
-| `recherche.wav` | 18,00 s | Une harpe égrène quatre notes inégalement espacées par mesure, tandis que les cordes font glisser l’harmonie. |
-| `vallee.wav` | 16,36 s | Un bois et un célesta se répondent de mesure en mesure, sur un même balancement à trois temps. |
-| `bataille.wav` | 16,27 s | Les cordes syncopées arrivent à contretemps d’une harpe obstinée et de frappes de peau brèves. |
-| `siege.wav` | 23,13 s | Un tambour grave espace ses coups sous une ligne de bois tendue et un chœur dans le registre médian. |
-| `victoire.wav` | 4,40 s | Le célesta s’élève par bonds puis rejoint les cordes sur un accord de ré majeur. |
-| `defaite.wav` | 4,80 s | Le bois descend sur des cordes retenues et se pose sur un si mineur. |
+| Écran | Titre et intention | Fichier | Durée d’un tour | Poids (Mo) |
+| --- | --- | --- | ---: | ---: |
+| Cité | **Quand s’allument les lanternes** — la harpe berce la place, puis flûte, alto et clavier feutré se relaient. | `cite.ogg` | 2 min 24 s | 2,043 |
+| Académie et forge | **La galerie des heures bleues** — le célesta et l’alto se répondent à trois temps, avec une éclaircie de flûte. | `academie.ogg` | 2 min | 1,703 |
+| Recherche | **En marge du grimoire** — de courtes figures de harpe et de clavier accompagnent la lecture. | `recherche.ogg` | 1 min | 0,854 |
+| Carte et expédition | **Le sentier des bornes** — la harpe donne le pas et la flûte enjambe le temps fort. | `carte.ogg` | 1 min 04 s | 0,911 |
+| Vallée et caravane | **Les prés sous la brume** — un appel de flûte descend vers les prés, où le célesta lui répond sur des cordes tenues. | `vallee.ogg` | 1 min 05,455 s | 0,931 |
+| Bataille | **Les pas dans les fougères** — harpe et tambour se croisent à contretemps et laissent de la place aux frappes du jeu. | `bataille.ogg` | 53,333 s | 0,760 |
+| Siège | **La veille aux remparts** — le tambour grave et les longues tenues d’alto rythment la veille. | `siege.ogg` | 1 min 20 s | 1,137 |
 
-La carte et la préparation d’expédition partagent le thème de voyage. La fiche de la vallée et la préparation d’une caravane partagent le duo. La forge conserve le thème de l’académie et ajoute le feu. Un verdict de bataille ou de siège joue sa cadence une fois, puis laisse revenir le thème de voyage.
+Godot lit chaque OGG de la trame zéro à la fin naturelle du flux (`loop=true`, `loop_offset=0`). Les fins de notes et la réverbération se prolongent au début du tour suivant. La forge ajoute le crépitement du feu. Un verdict de bataille ou de siège joue une fois `victoire.wav` (4,40 s) ou `defaite.wav` (4,80 s), puis le thème de la carte reprend.
 
 ## Ambiances et effets
 
@@ -38,25 +36,35 @@ Les quatre boucles de `assets/audio/ambiance/` sont `ville` (rumeur de la place 
 
 L’autoload `scripts/audio/audio_director.gd` distribue les lecteurs sur **Musique**, **Ambiance** et **Effets**, reliés au bus Master dans `assets/audio/bus_layout.tres`. Les thèmes et les ambiances entrent et sortent en 850 ms. Revenir sur une piste pendant son fondu réutilise le lecteur à sa position courante. Six voix d’effets à −6 dB permettent de superposer un clic et une action. Le serveur de vallée démarre sans lecteurs.
 
+Le Master et le lecteur musical en fin de fondu sont à 0 dB. Les gains par défaut sont de 0,64 (−3,88 dB) pour **Musique**, 0,74 (−2,62 dB) pour **Effets** et 0,74 × 0,55 (−7,81 dB) pour **Ambiance**.
+
 À la notification iOS de mise en arrière-plan, le gestionnaire coupe les bus, suspend les pistes et arrête les effets ponctuels. Au retour, il reprend les pistes à leur position avec une remontée de 220 ms, en respectant les préférences enregistrées.
 
 ## Régénérer et vérifier
 
-Depuis la racine du projet, avec Node.js 18 ou ultérieur et la version de Godot du projet, exécuter les commandes suivantes.
+Depuis la racine du projet, avec Node.js 18 ou ultérieur, générer les masters à partir des partitions de `tools/musique/partition.mjs`, puis les encoder et vérifier les raccords.
 
 ```sh
-node tools/generate_audio.mjs
-godot --headless --path . --editor --import
-godot --headless --audio-driver Dummy --path . --script res://tests/audio_test.gd
+node tools/musique/compose.mjs
+node tools/musique/encode.mjs
+node tools/musique/verifier.mjs
 ```
 
-Le générateur contient les partitions, les oscillateurs, les enveloppes d’attaque et de relâchement, les bruits filtrés et la réverbération à réflexions multiples. Toutes les sources sont synthétisées en mono à 22 050 Hz. La graine fixe permet de reproduire les fichiers. Les fins de notes et les réflexions qui débordent d’une boucle sont reportées au début. Le bloc `smpl` du WAV indique la boucle complète à l’importeur.
+Les fichiers générés se trouvent dans `.godot/audio-composition/`. Pour régénérer une sélection, passer les identifiants à `compose.mjs` et à `encode.mjs`. L’encodeur utilise FFmpeg avec libvorbis s’il est disponible, ou VLC 3, utilisé pour la livraison. Les exécutables peuvent être désignés par `FFMPEG` ou `VLC`. Le vérificateur utilise FFmpeg ou Playwright avec Chromium (`PLAYWRIGHT_PATH` et `CHROME_BIN` pour une installation locale).
 
-| Sources livrées | Fichiers | Octets |
+Copier les OGG validés dans `assets/audio/musique/` en conservant leurs réglages d’import. Le script `node tools/generate_audio.mjs` régénère les deux cadences, les ambiances et les effets en WAV mono à 22 050 Hz. Réimporter puis lancer la suite audio.
+
+```sh
+godot --headless --path . --import
+godot --headless --path . --script res://tests/audio_test.gd
+```
+
+| Audio dans le dépôt | Fichiers | Octets |
 | --- | ---: | ---: |
-| Musique | 9 | 6 127 850 |
-| Ambiance | 4 | 1 720 348 |
-| Effets | 15 | 852 850 |
-| **Total WAV PCM 16 bits** | **28** | **8 701 048 (8,30 Mio)** |
+| Thèmes OGG | 7 | 8 337 868 |
+| Cadences WAV | 2 | 405 808 |
+| Ambiances WAV | 4 | 1 720 348 |
+| Effets WAV | 15 | 852 850 |
+| **Total** | **28** | **11 316 874** |
 
-Les 28 ressources audio importées en Quite OK Audio (QOA) avec Godot 4.7.2 occupent **1 771 796 octets (1,69 Mio)** avant l’empaquetage de l’application. Les sources WAV restent dans le dépôt pour faciliter l’écoute et la régénération.
+Le profil **iOS** exporte toutes les ressources importées avec `all_resources` et exclut `tests/`, `tools/`, `docs/` et `build/`. Les thèmes sont empaquetés sous forme de flux Vorbis importés. La musique et les cadences occupent 8,74 Mo dans le dépôt, pour un budget de 15 Mo.

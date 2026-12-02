@@ -1,4 +1,4 @@
-// Original scores and mono instrument patches. Run with Node.js. No samples or packages.
+// Cadences, ambiances et effets mono. Exécuter avec Node.js.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -7,58 +7,12 @@ const output = fileURLToPath(new URL('../assets/audio/', import.meta.url));
 const rate = 22050;
 const tau = 2 * Math.PI;
 const { sin, exp } = Math;
-let seed = 240321;
+// Reprendre la graine après les anciens thèmes pour reproduire les WAV conservés.
+let seed = 3532814469;
 function noise() {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
   return seed / 2147483648 - 1;
 }
-
-// The score is in concert MIDI pitch. The three arrays for each piece give
-// chord voicings, the written melody by bar, and its two alternating rhythms.
-const scores = {
-  cite: {
-    bpm: 84, beats: 3, lead: 'celesta', bed: 'strings',
-    harmony: ['50 57 62 66','47 54 62 69','43 55 59 66','45 57 61 64','54 57 62 69','52 55 59 66','45 55 62 64','45 57 61 67'],
-    melody: ['66 69 73','71 66 64','67 71 74','73 69 64','69 74 78','76 71 67','69 64 62','61 64 69'],
-    rhythm: [[0,.75,2],[.5,1.5,2.25]],
-  },
-  carte: {
-    bpm: 102, beats: 4, lead: 'wood', bed: 'strings',
-    harmony: ['48 55 64 69','50 57 65 69','46 53 62 67','48 55 64 67','45 52 60 67','53 57 62 69','43 53 59 64','43 55 62 65'],
-    melody: ['67 72 69 76','74 69 65 67','70 74 79 77','76 72 67 64','69 72 67 71','74 77 76 69','71 76 74 67','65 62 67 71'],
-    rhythm: [[0,1.5,2,2.75],[.5,1,2.5,3.5]],
-  },
-  academie: {
-    bpm: 72, beats: 3, lead: 'box', bed: 'choir',
-    harmony: ['52 59 62 66','48 55 59 66','50 57 60 65','47 54 62 65','52 55 59 66','45 55 60 64','48 54 59 62','47 54 57 63'],
-    melody: ['71 66 67','71 74 78','77 72 69','74 71 65','67 71 78','76 72 67','66 71 74','69 63 66'],
-    rhythm: [[.5,1.25,2],[0,1.75,2.5]],
-  },
-  recherche: {
-    bpm: 80, beats: 3, lead: 'harp', bed: 'strings',
-    harmony: ['50 57 64 65','53 60 64 69','52 58 62 67','45 55 61 64','46 53 57 64','43 53 58 62','52 55 62 65','45 52 58 61'],
-    melody: ['69 76 77 72','69 64 72 76','74 70 67 70','73 69 64 67','65 69 76 77','74 70 65 62','67 74 77 74','70 64 61 64'],
-    rhythm: [[0,.5,1.5,2.5],[.25,1,2,2.5]],
-  },
-  vallee: {
-    bpm: 88, beats: 3, lead: 'wood', bed: 'choir',
-    harmony: ['53 60 64 69','48 55 62 67','50 57 60 65','46 53 62 65','45 52 60 67','46 53 57 62','43 53 58 62','48 55 58 64'],
-    melody: ['69 72 67','67 74 71','69 65 72','70 65 62','64 69 76','74 70 65','67 70 74','72 67 64'],
-    rhythm: [[0,1,2.25],[.5,1.5,2]],
-  },
-  bataille: {
-    bpm: 118, beats: 4, lead: 'strings', bed: 'wood',
-    harmony: ['50 57 60 65','46 53 57 64','52 58 62 67','45 52 58 61','50 57 62 65','48 55 58 64','46 53 58 65','45 55 61 64'],
-    melody: ['65 69 64 65','70 69 65 64','67 70 74 70','73 69 64 61','65 74 77 76','72 67 70 64','65 70 77 74','73 70 64 67'],
-    rhythm: [[0,.75,2,3.5],[.5,1.5,2.25,3]],
-  },
-  siege: {
-    bpm: 83, beats: 4, lead: 'wood', bed: 'choir',
-    harmony: ['47 54 59 62','43 50 54 61','45 52 58 62','42 49 55 58','47 54 57 62','40 50 55 59','43 50 55 61','42 52 58 61'],
-    melody: ['62 66 61','59 61 66','64 70 69','67 61 58','62 69 71','67 62 59','61 67 66','64 58 61'],
-    rhythm: [[0,1.5,3.25],[.75,2.5,3]],
-  },
-};
 
 function track(seconds, loop = false) {
   return { pcm: new Float32Array(Math.round(rate * seconds)), loop };
@@ -125,38 +79,6 @@ function room(track, wet) {
       track.pcm[i] += filtered * gain * wet;
     }
   }
-}
-
-function compose(id, score) {
-  const beat = 60 / score.bpm;
-  const piece = track(beat * score.beats * score.harmony.length, true);
-  const martial = id === 'bataille' || id === 'siege';
-  for (let bar = 0; bar < score.harmony.length; bar++) {
-    const start = bar * beat * score.beats;
-    const chord = score.harmony[bar].split(' ').map(Number);
-    const melody = score.melody[bar].split(' ').map(Number);
-    const times = score.rhythm[bar % 2];
-    chord.forEach((pitch, i) => note(piece, score.bed, pitch, start + .017*i, beat*(score.beats-.25), i ? .060 : .098));
-    const steps = martial ? score.beats*2 : score.beats;
-    for (let i = 0; i < steps; i++) {
-      const pitch = chord[[0,2,1,3,1,2,3,1][i]];
-      note(piece, 'harp', pitch + (i % 3 === 1 ? 12 : 0), start + beat*score.beats*i/steps, beat*.72, i === 0 ? .18 : .12);
-    }
-    melody.forEach((pitch, i) => {
-      const voice = id === 'vallee' && bar % 2 ? 'celesta' : score.lead;
-      const hold = ((times[i+1] ?? score.beats) - times[i]) * beat * .83;
-      note(piece, voice, pitch, start + times[i]*beat, hold, .26 * (i % 2 ? .86 : 1));
-    });
-    if (martial) {
-      drum(piece, start, id === 'siege' ? 91 : 118, .32);
-      drum(piece, start + beat*(id === 'siege' ? 2.75 : 2), 155, .21);
-      if (bar % 2) drum(piece, start + beat*3.5, 194, .13);
-    } else if (bar === 3 || bar === 7) {
-      note(piece, 'bell', chord[2]+12, start + beat*.15, 1.35, .065);
-    }
-  }
-  room(piece, .29);
-  return piece;
 }
 
 function cadence(win) {
@@ -261,9 +183,8 @@ function write(folder, id, piece, peak) {
   writeFileSync(join(dir,id+'.wav'),buffer);
   total += buffer.length;
 }
-for (const [id,score] of Object.entries(scores)) write('musique',id,compose(id,score),.65);
 write('musique','victoire',cadence(true),.65);
 write('musique','defaite',cadence(false),.60);
 for (const id of ['ville','vent','oiseaux','feu']) write('ambiance',id,atmosphere(id),.29);
 for (const [id,patch] of Object.entries(gestures)) write('effets',id,gesture(id,patch),id==='bouton' ? .22 : .44);
-console.log(`28 WAV · ${total} octets`);
+console.log(`21 WAV · ${total} octets`);
