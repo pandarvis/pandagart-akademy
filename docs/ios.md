@@ -92,3 +92,15 @@ export PANDAGART_CITE_2='ton-second-code'
 ```
 
 Quand le terminal affiche « vallée prête », laisse-le ouvert. Tu peux retrouver l’adresse IP du Mac dans **Réglages Système → Réseau**. Après le dépannage, arrête le serveur manuel avec **Ctrl+C** et relance l’installateur pour rétablir le démarrage automatique.
+
+## 6. Mesurer la fluidité de la cité
+
+Le banc de mesure est intégré au jeu. Il pose sa propre cité de démonstration au rang V et ne lit ni ne modifie ta partie.
+
+1. Installe la version à mesurer, ouvre l’app et laisse-la tourner une minute pour qu’elle chauffe.
+2. Ouvre la **Chronique**, fais défiler jusqu’aux **Réglages** et touche cinq fois de suite, en moins de quatre secondes, la ligne **Version …**.
+3. Pose l’iPhone et n’y touche plus pendant environ 25 secondes. Le banc enchaîne seul la vue fixe au niveau V, le glissement continu, le pincement, l’ouverture d’un anneau et la livraison d’un chantier.
+4. Le relevé s’affiche ensuite : moyenne, P95 et pire image de chaque scénario, temps CPU et GPU de rendu, appels de rendu, mémoire statique et vidéo, pic de reconstruction et premier affichage de la cité. Fais une capture d’écran (bouton latéral + volume haut), puis touche **Fermer le banc**.
+5. Le relevé est aussi enregistré dans le dossier `perf` des données de l’app (`banc-<date>.json` et `.txt`). Pour le récupérer depuis le Mac : dans Xcode, ouvre **Window → Devices and Simulators**, choisis l’iPhone, puis **Pandagart Akademy → ⋯ → Download Container…**. Les fichiers sont dans `AppData/Documents/perf/` du paquet téléchargé.
+
+Pour comparer deux versions, refais la mesure dans les mêmes conditions : batterie au-dessus de 50 %, mode économie d’énergie coupé, luminosité identique. Sur PC, le même banc se lance avec `tools/city_bench.gd` (voir `docs/ville-v2/lot-6/README.md`).

@@ -6,6 +6,10 @@ const Report = preload("res://scripts/absence_report.gd")
 const Tracker = preload("res://scripts/absence_tracker.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
+const CityBench = preload("res://scripts/city_bench.gd")
+## Lot 6 : cinq touchers sur la version, en moins de BENCH_WINDOW ms, lancent le banc de mesure de la cité.
+const BENCH_TAPS := 5
+const BENCH_WINDOW := 4000
 
 
 var valley_renames: Array[Dictionary] = []
@@ -107,7 +111,37 @@ func refresh() -> void:
 		Fiche.style_button(audio_settings)
 		audio_settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	context.feedback.add_launcher(settings)
-	context.shell.options.add_child(Fiche.words("Version " + AppVersion.label(), "caption", Fiche.SECONDARY))
+	var version := Fiche.words("Version " + AppVersion.label(), "caption", Fiche.SECONDARY)
+	version.name = "VersionJeu"
+	_listen_bench_taps(version)
+	context.shell.options.add_child(version)
+
+
+## Réglage caché du lot 6 : cinq touchers rapprochés sur la version lancent le banc de mesure de la cité
+## (city_bench.gd), au-dessus de la partie, sans rien changer à la sauvegarde. Le défilement des Réglages
+## reste possible : la version laisse passer le geste.
+func _listen_bench_taps(label: Label) -> void:
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	var taps: Array[int] = []
+	label.gui_input.connect(func(event: InputEvent) -> void:
+		# Un toucher iOS arrive aussi en clic émulé : seul le toucher (ou un vrai clic) compte.
+		var tapped: bool = event is InputEventScreenTouch and event.pressed 			or event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT 				and event.device != InputEvent.DEVICE_ID_EMULATION
+		if not tapped:
+			return
+		var now := Time.get_ticks_msec()
+		taps.append(now)
+		while not taps.is_empty() and now - taps[0] > BENCH_WINDOW:
+			taps.pop_front()
+		if taps.size() >= BENCH_TAPS:
+			taps.clear()
+			launch_city_bench())
+
+
+## Lance le banc de mesure de la cité (un seul à la fois).
+func launch_city_bench() -> CanvasLayer:
+	if CityBench.running:
+		return null
+	return CityBench.launch(context.get_tree().root)
 
 
 func _add_report_card(report: Dictionary) -> void:

@@ -25,6 +25,7 @@ const Ages = preload("res://scripts/city_ages.gd")
 const CityLife = preload("res://scripts/city_life.gd")
 const TradesMotion = preload("res://scripts/city_trades_motion.gd")
 const CityCrops = preload("res://scripts/city_crops.gd")
+const Visibility = preload("res://scripts/city_visibility.gd")
 ## Rue vivante (lot 5) : cadence des passants et des métiers, cadence du paysage sur le plan.
 const LIFE_INTERVAL := 1.0 / 24.0
 const MAP_INTERVAL := 1.0 / 6.0
@@ -221,6 +222,11 @@ var _ambience_active := false
 var _ambience_view := Transform3D()
 var _ambience_size := -1.0
 var _in_foreground := true
+## Lot 6 · profil du premier affichage et des reconstructions : {étape: ms cumulées} (banc de mesure).
+var build_profile: Dictionary = {}
+## Lot 6 · niveaux de détail (rue, moyenne, plan) et rejet hors champ (city_visibility.gd).
+var _visibility: Visibility
+var _visibility_pending := false
 
 
 func _ready() -> void:
@@ -253,8 +259,10 @@ func _ready() -> void:
 	_trades = Trades.new(_kit)
 	_academy_trades = Trades.new(self)
 	_quarters = Quarters.new(_kit)
+	var lap := Time.get_ticks_usec()
 	_light_scene()
 	_make_terrain()
+	lap = _lap("relief et bois", lap)
 	for id in SITES:
 		var site := Node3D.new()
 		site.name = "Site_" + id
@@ -265,6 +273,7 @@ func _ready() -> void:
 		_settlement[id] = site
 		_sync_site(site, id)
 		_create_marker(id)
+	lap = _lap("sites (modèles)", lap)
 	_create_guide()
 	_create_quarter_shortcuts()
 	_life = CityLife.new()
@@ -283,11 +292,24 @@ func _ready() -> void:
 	ring.ring_segments = 8
 	_selection_ring = _mesh(_field, Vector3.ZERO, ring, "#eed493", true)
 	_selection_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_visibility = Visibility.new(_field)
+	_visibility.ignore(_selection_ring)
 	_viewport.size_changed.connect(_place_markers)
 	_viewport.size_changed.connect(_refresh_fog)
 	resized.connect(_place_markers)
 	resized.connect(_refresh_fog)
+	lap = _lap("ambiance (couches)", lap)
 	synchronize()
+
+
+## Ajoute la durée écoulée depuis started à l’étape du profil ; renvoie l’instant présent.
+func _lap(step: String, started: int) -> int:
+	var now := Time.get_ticks_usec()
+	var spent := (now - started) / 1000.0
+	build_profile[step] = float(build_profile.get(step, 0.0)) + spent
+	var worst := step + " (max)"
+	build_profile[worst] = maxf(float(build_profile.get(worst, 0.0)), spent)
+	return now
 
 
 func synchronize() -> void:
@@ -295,6 +317,7 @@ func synchronize() -> void:
 		return
 	# Un anneau s’ouvre sous les yeux du joueur : ses nouveaux modules se préparent hors de cette image.
 	_unlocking = _district_level > 0 and academy_level() > _district_level and is_inside_tree() and is_visible_in_tree()
+	var lap := Time.get_ticks_usec()
 	for id in SITES:
 		var point: Node3D = _settlement[id]
 		_sync_site(point, id)
@@ -319,6 +342,7 @@ func synchronize() -> void:
 		var face := Ui.box(Color.TRANSPARENT) if in_relief or icon == null else Ui.box(Ui.HUD, Ui.EDGE, 12, 5, 5)
 		Ui.button_surfaces(marker, face, face)
 		marker.accessibility_name = World.LOTS[id] if World.LOTS.has(id) else World.BUILDINGS[id]["name"]
+	lap = _lap("synchro · sites", lap)
 	_selection_ring.visible = SITES.has(selected)
 	if not selected.is_empty():
 		close_choices()
@@ -331,11 +355,18 @@ func synchronize() -> void:
 		_selection_ring.position = center + Vector3(0, 0.075, 0)
 		_selection_ring.scale = Vector3(broadness, 1.0, broadness)
 	_sync_network()
+	lap = _lap("synchro · réseau et quartiers", lap)
 	_sync_palette()
 	_sync_fog()
 	_street_stalls.visible = int(levels.get("atelier", 1)) > 0
 	_place_markers()
-	_sync_ambience()
+	if _unlocking:
+		# Lot 6 : un anneau s’ouvre sous les yeux du joueur ; les couches d’ambiance se reconfigurent
+		# à une image suivante, hors de l’image de synchronisation.
+		_ambience_dirty = true
+	else:
+		_sync_ambience()
+	_lap("synchro · palette, voile, ambiance", lap)
 
 
 ## Accorde un site au modèle : affectation réelle du lot (ou bâtiment de fondation), rang et travaux.
@@ -356,7 +387,7 @@ func _sync_site(point: Node3D, id: String) -> void:
 			# Le module se prépare hors de l’arbre, sous budget ; l’ancien reste à l’image jusque-là.
 			var holder := Node3D.new()
 			holder.name = "Parcelle"
-			_queue_job("site:" + id, [_fill_parcel.bind(holder, id, building, rank, yaw)],
+			_queue_job("site:" + id, _parcel_steps(holder, building, rank, yaw),
 				_install_parcel.bind(point, holder), holder)
 		else:
 			_drop_job("site:" + id)
@@ -382,16 +413,34 @@ func _sync_site(point: Node3D, id: String) -> void:
 				_upgrade_scaffold(frame, id)
 			_kit.bake(frame)
 			point.add_child(frame)
+		_invalidate_visibility()
 	point.set_meta("building_work", work)
 
 
 ## Remplit le contenant d’une parcelle (hors de l’arbre si besoin) : sol préparé ou bâtiment au rang.
 func _fill_parcel(holder: Node3D, _id: String, building: String, rank: int, yaw: float) -> void:
+	for step: Callable in _parcel_steps(holder, building, rank, yaw):
+		step.call()
+
+
+## Étapes de construction d’une parcelle (lot 6 : un module lourd, comme l’Académie, se prépare en
+## plusieurs images) : dessin puis cuisson.
+func _parcel_steps(holder: Node3D, building: String, rank: int, yaw: float) -> Array[Callable]:
 	if building.is_empty():
-		_prepared_plot(holder)
-		_kit.bake(holder)
-	else:
-		_build_site(holder, building, rank, yaw)
+		return [func() -> void:
+			_prepared_plot(holder)
+			_kit.bake(holder)]
+	rank = clampi(rank, 1, 5)
+	if building == "academie":
+		var details := Node3D.new()
+		return [_architecture.academy.bind(holder), func() -> void:
+			holder.add_child(details)
+			_academy_trades.academy(details, rank),
+			_architecture._bake.bind(details)]
+	var family: String = SERVICE_DRESS.get(building, building)
+	if Trades.FAMILIES.has(family):
+		return [_draw_family.bind(holder, building, family, rank, yaw), _bake_family.bind(holder)]
+	return [_build_site.bind(holder, building, rank, yaw)]
 
 
 func _install_parcel(point: Node3D, holder: Node3D) -> void:
@@ -403,6 +452,7 @@ func _install_parcel(point: Node3D, holder: Node3D) -> void:
 		old.queue_free()
 	point.add_child(holder)
 	point.move_child(holder, 0)
+	_invalidate_visibility()
 	holder.visible = _site_accessible(String(point.name).trim_prefix("Site_"))
 	# Les ancrages d’animation du nouveau modèle seront relus par la couche des métiers.
 	_ambience_dirty = true
@@ -455,6 +505,8 @@ func _drop_job(key: String) -> void:
 	if not _jobs.has(key):
 		return
 	var orphan: Node3D = _jobs[key]["orphan"]
+	# Une étape peut tenir la liste qui la contient (cuisson par secteurs) : la vider rompt ce cycle.
+	(_jobs[key]["steps"] as Array).clear()
 	_jobs.erase(key)
 	if is_instance_valid(orphan) and not orphan.is_inside_tree():
 		for part in orphan.find_children("*", "MeshInstance3D", true, false):
@@ -473,11 +525,14 @@ func _advance_jobs(budget: int) -> void:
 		var job: Dictionary = _jobs[key]
 		var steps: Array = job["steps"]
 		if int(job["next"]) < steps.size():
+			var lap := Time.get_ticks_usec()
 			(steps[int(job["next"])] as Callable).call()
+			_lap("préparation · " + key.get_slice(":", 0), lap)
 			job["next"] = int(job["next"]) + 1
 			ran = true
 		if int(job["next"]) >= steps.size():
 			_jobs.erase(key)
+			steps.clear()
 			(job["finish"] as Callable).call()
 
 
@@ -485,6 +540,11 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		for key: String in _jobs.keys():
 			_drop_job(key)
+		if not _shift.is_empty():
+			for work: Dictionary in (_shift.get("pending", {}) as Dictionary).values():
+				var group: Node3D = work["group"]
+				if is_instance_valid(group) and not group.is_inside_tree():
+					group.free()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
 		# Arrière-plan : l’ambiance s’arrête, plus aucune mise à jour jusqu’au retour.
 		_in_foreground = false
@@ -533,6 +593,7 @@ func _signpost(point: Node3D) -> Node3D:
 		_box(signpost, Vector3(0, 0.46, 0.055), dims, "#485852")
 	_kit.bake(signpost)
 	point.add_child(signpost)
+	_invalidate_visibility()
 	return signpost
 
 
@@ -556,6 +617,7 @@ func _borne(point: Node3D) -> Node3D:
 	_box(badge, Vector3(0, 0.01, 0.076), Vector3(0.043, 0.10, 0.018), STAKE)
 	_kit.bake(borne)
 	point.add_child(borne)
+	_invalidate_visibility()
 	return borne
 
 
@@ -688,7 +750,7 @@ func veil_retired() -> bool:
 
 
 func _refresh_fog() -> void:
-	if camera == null or _fog_material == null or _viewport.size.x < 2 or _viewport.size.y < 2:
+	if camera == null or not camera.is_inside_tree() or _fog_material == null or _viewport.size.x < 2 or _viewport.size.y < 2:
 		return
 	var origin := _ground_point(Vector2.ZERO)
 	var side := _ground_point(Vector2(size.x, 0)) - origin
@@ -807,15 +869,19 @@ func _sync_network() -> void:
 	steps.append_array(_streets.road_network_steps(paving, masonry, open_streets.duplicate(), level, thresholds))
 	steps.append(Streets.bake_sectors.bind(paving))
 	# Bordures, seuils, réverbères et mobilier : cuits au kit partagé (une surface par matériau et par secteur).
-	steps.append(_kit.bake_sectors.bind(masonry))
+	_kit.bake_sectors_into(steps, masonry)
 	if _unlocking and _network != null:
 		# Le réseau du nouvel anneau se prépare hors de l’arbre, sur plusieurs images ; l’ancien reste
 		# à l’image le temps que le voile se lève.
 		_queue_job("reseau", steps, _install_network.bind(network), network)
 	else:
 		_drop_job("reseau")
-		for step: Callable in steps:
-			step.call()
+		# Une étape peut en ajouter d’autres à la suite (cuisson par secteurs) : boucle sur l’indice.
+		var next := 0
+		while next < steps.size():
+			steps[next].call()
+			next += 1
+		steps.clear()
 		_install_network(network)
 	var district_key := "%d|%s" % [level, ",".join(Layout.spur_streets(level, doors))]
 	if district_key == _district_key:
@@ -839,6 +905,7 @@ func _sync_network() -> void:
 	var cells := _district_cells(level)
 	for cell: Vector2i in cells:
 		_bake_cell(_district, cell, cells[cell])
+	_invalidate_visibility()
 
 
 func _install_network(network: Node3D) -> void:
@@ -847,6 +914,7 @@ func _install_network(network: Node3D) -> void:
 		_network.queue_free()
 	_network = network
 	_field.add_child(_network)
+	_invalidate_visibility()
 
 
 ## Âge affiché de la ville (1 hameau … 5 cité).
@@ -874,13 +942,38 @@ func _district_cells(level: int, streets: Array[String] = open_streets) -> Dicti
 ## Pose et cuit une case : une maison, une cour ou un pan d’enceinte reste entier dans sa case, si
 ## bien que la case bascule d’un bloc pendant le passage d’âge. Une instance opaque et une de vitrages.
 func _bake_cell(district: Node3D, cell: Vector2i, builders: Array) -> Node3D:
+	var group := _cell_group(cell)
+	for step: Callable in _cell_steps(group, builders):
+		step.call()
+	district.add_child(group)
+	return group
+
+
+func _cell_group(cell: Vector2i) -> Node3D:
 	var group := Node3D.new()
 	group.name = "Secteur_%d_%d" % [cell.x, cell.y]
-	district.add_child(group)
-	for build: Callable in builders:
-		build.call(group)
-	_kit.bake(group)
 	return group
+
+
+## Lot 6 : étapes de construction d’une case, hors de l’arbre — une par pièce du décor (dessin, puis
+## versement dans la cuisson), puis l’émission des maillages. Une étape coûte quelques millisecondes :
+## le passage d’âge en enchaîne autant que le budget de l’image le permet.
+func _cell_steps(group: Node3D, builders: Array) -> Array[Callable]:
+	var bake := _kit.bake_begin()
+	var steps: Array[Callable] = []
+	for build: Callable in builders:
+		steps.append(func() -> void:
+			var lap := Time.get_ticks_usec()
+			var holder := Node3D.new()
+			build.call(holder)
+			lap = _lap("quartiers · dessin", lap)
+			_kit.bake_part(bake, holder, group)
+			_lap("quartiers · cuisson", lap))
+	steps.append(func() -> void:
+		var lap := Time.get_ticks_usec()
+		_kit.bake_end(bake, group)
+		_lap("quartiers · cuisson", lap))
+	return steps
 
 
 static func _cell_reach(cell: Vector2i) -> float:
@@ -904,11 +997,14 @@ func _begin_age_shift(from: int, to: int) -> void:
 	var next_district := Node3D.new()
 	next_district.name = "QuartiersSuivants"
 	_field.add_child(next_district)
+	# Lot 6 : pendant le passage d’âge, tout le décor reste complet et affiché (la caméra recule).
+	_visibility.suspend()
 	var moving := Ui.Motion.has_movement()
 	_shift = {"from": Ages.age_of(from), "to": Ages.age_of(to), "time": 0.0, "cells": {}, "order": [],
 		"built": {}, "swapped": {}, "old_groups": old_groups, "reach": reach,
 		"next": next_district, "moving": moving, "camera": moving, "zoom": camera.size, "fading": false, "tweens": [],
-		"level": to, "streets": open_streets.duplicate(), "prepared": false}
+		"level": to, "streets": open_streets.duplicate(), "prepared": false, "pending": {},
+		"frame": Engine.get_process_frames()}
 	if moving:
 		_streets.set_ground(to, from, 0.0)
 	else:
@@ -932,9 +1028,26 @@ func _prepare_shift() -> void:
 
 
 func _build_shift_cell(cell: Vector2i) -> void:
-	var group := _bake_cell(_shift["next"], cell, _shift["cells"][cell])
-	group.visible = false
-	_shift["built"][cell] = group
+	while not _shift["built"].has(cell):
+		_shift_cell_step(cell)
+
+
+## Fait avancer d’une étape la construction d’une case du nouvel âge (hors de l’arbre jusqu’au bout).
+func _shift_cell_step(cell: Vector2i) -> void:
+	var pending: Dictionary = _shift["pending"]
+	if not pending.has(cell):
+		var group := _cell_group(cell)
+		pending[cell] = {"group": group, "steps": _cell_steps(group, _shift["cells"][cell]), "next": 0}
+	var work: Dictionary = pending[cell]
+	var steps: Array[Callable] = work["steps"]
+	(steps[int(work["next"])] as Callable).call()
+	work["next"] = int(work["next"]) + 1
+	if int(work["next"]) >= steps.size():
+		pending.erase(cell)
+		var group: Node3D = work["group"]
+		group.visible = false
+		(_shift["next"] as Node3D).add_child(group)
+		_shift["built"][cell] = group
 
 
 ## Bascule une case : l’ancienne s’affaisse et disparaît, la nouvelle sort de terre.
@@ -964,24 +1077,37 @@ func _swap_cell(cell: Vector2i, animate: bool) -> void:
 		_shift["tweens"].append(rise)
 
 
-func _advance_age_shift(delta: float) -> void:
+func _advance_age_shift(delta: float, budget := BUILD_BUDGET) -> void:
 	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
 		complete_age_transition()
 		return
-	_shift["time"] = float(_shift["time"]) + delta
 	if not _shift["prepared"]:
+		if Engine.get_process_frames() <= int(_shift.get("frame", -1)):
+			# Le choix des pièces attend l’image suivante : l’image de synchronisation reste légère.
+			return
+		var lap := Time.get_ticks_usec()
+		_shift["time"] = float(_shift["time"]) + delta
 		_prepare_shift()
+		_lap("passage d’âge · choix des pièces", lap)
 		return
-	var time: float = _shift["time"]
 	var built: Dictionary = _shift["built"]
 	var order: Array = _shift["order"]
+	# Lot 6 : les cases se construisent pièce par pièce sous le budget de l’image (au moins une étape),
+	# dans l’ordre de l’onde.
 	var started := Time.get_ticks_usec()
+	var ran := false
 	for cell: Vector2i in order:
-		if built.has(cell):
-			continue
-		if Time.get_ticks_usec() - started > BUILD_BUDGET:
+		while not built.has(cell):
+			if ran and Time.get_ticks_usec() - started > budget:
+				break
+			var lap := Time.get_ticks_usec()
+			_shift_cell_step(cell)
+			_lap("passage d’âge · cases", lap)
+			ran = true
+		if not built.has(cell):
 			break
-		_build_shift_cell(cell)
+	_shift["time"] = _gated_shift_time(float(_shift["time"]) + delta)
+	var time: float = _shift["time"]
 	if not _shift["moving"]:
 		if built.size() == order.size() and not _shift["fading"]:
 			_fade_age_shift()
@@ -1012,6 +1138,20 @@ func _advance_age_shift(delta: float) -> void:
 		_place_camera()
 	if time >= AGE_SHIFT and _shift["swapped"].size() == order.size():
 		_finish_age_shift()
+
+
+## Temps du passage d’âge, retenu tant que l’onde atteindrait une case encore en préparation : la caméra
+## marque une pause plutôt que de construire la case d’un bloc dans l’image (aucun gel).
+func _gated_shift_time(wanted: float) -> float:
+	if not _shift["moving"]:
+		return wanted
+	var reach: float = _shift["reach"]
+	for cell: Vector2i in _shift["order"]:
+		if _shift["built"].has(cell) or _shift["swapped"].has(cell):
+			continue
+		var limit := WAVE_START + clampf(_cell_reach(cell) / reach, 0.0, 1.0) * WAVE_SPAN - 0.001
+		return minf(wanted, maxf(float(_shift["time"]), limit))
+	return wanted
 
 
 ## Mouvement réduit : un voile bref couvre la bascule de tout le décor, puis se lève.
@@ -1080,6 +1220,8 @@ func _finish_age_shift() -> void:
 		if is_instance_valid(veil):
 			veil.queue_free()
 	_shift = {}
+	_visibility.resume()
+	_visibility_pending = true
 
 
 func _light_scene() -> void:
@@ -1110,13 +1252,54 @@ func _light_scene() -> void:
 func _place_camera() -> void:
 	var distance := _orient_camera(_offset, camera.size)
 	var width := visible_width()
-	_sun.shadow_enabled = width < 26.0
+	_apply_visibility()
 	_sun.directional_shadow_max_distance = distance + width
 	# Les vitrages lointains gagnent en éclat quand la vue recule vers le plan.
 	Kit.MATERIALS[Kit.VITRAGE].set_shader_parameter("far_glow", smoothstep(14.0, 60.0, width))
 	_place_markers()
 	_refresh_fog()
 	framing_changed.emit()
+
+
+## Lot 6 : distance de détail, ombres du soleil et rejet hors champ pour le cadrage courant.
+func _apply_visibility() -> void:
+	if _visibility == null:
+		_sun.shadow_enabled = visible_width() < Visibility.MAP_IN
+		return
+	if not camera.is_inside_tree():
+		# Scène hors de l’arbre (mise de côté) : le rejet attend son retour.
+		_visibility_pending = true
+		return
+	_visibility_pending = false
+	# Le soleil est posé sans parent tourné : son repère local est celui de la scène.
+	_visibility.apply(camera, visible_width(), camera.size, -_sun.basis.z)
+	# Sur le plan, le soleil ne projette plus d’ombre (ni passe d’ombre ni lecture de l’atlas).
+	_sun.shadow_enabled = _visibility.shadows
+
+
+## La cité a changé : l’index des pièces sera refait et le rejet réappliqué à l’image suivante.
+func _invalidate_visibility() -> void:
+	if _visibility != null:
+		_visibility.invalidate()
+		_visibility_pending = true
+
+
+## Distance de détail affichée (« rue », « moyenne » ou « plan »).
+func detail_tier() -> String:
+	return _visibility.tier_name()
+
+
+func visibility() -> Visibility:
+	return _visibility
+
+
+## Appels de rendu estimés pour le cadrage courant (banc de mesure, tests sans pilote graphique).
+func estimated_draw_calls() -> int:
+	if _visibility == null or camera == null:
+		return 0
+	if _visibility_pending:
+		_apply_visibility()
+	return _visibility.estimated_draw_calls(camera)
 
 
 ## Oriente la caméra sur un centre et un zoom ; renvoie sa distance au sol visé.
@@ -1282,7 +1465,7 @@ func screen_point(point: Vector3) -> Vector2:
 
 ## La scène a une taille : les projections de la caméra ont un sens.
 func _measurable() -> bool:
-	return camera != null and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2 \
+	return camera != null and camera.is_inside_tree() and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2 \
 		and size.x >= 2.0 and size.y >= 2.0
 
 
@@ -1643,18 +1826,8 @@ func _build_site(root: Node3D, id: String, rank := 1, yaw := 0.0) -> void:
 		return
 	var family: String = SERVICE_DRESS.get(id, id)
 	if Trades.FAMILIES.has(family):
-		# Les familles du bourg : modèle du lot 2 sur sa parcelle, cuit au kit de matériaux. Les services
-		# sans famille propre (mur, caserne, infirmerie, écurie) portent l’habit de la forge ou de la maison.
-		var model := _trades.plot(root, family, rank, yaw)
-		root.set_meta(&"family", family)
-		model.set_meta(&"building", id)
-		# Lot 5 : les pièces mobiles (roue, ailes, lunette, hache, roue de carrier) sont cuites à part sous
-		# leur ancrage, qui pivote ; le reste du modèle est cuit d’un bloc, sans elles.
-		for pivot: Node in model.find_children("Animation*", "Node3D", true, false):
-			if pivot.has_meta(&"anchor") and not pivot.find_children("*", "MeshInstance3D", true, false).is_empty():
-				for part in _kit.bake(pivot as Node3D):
-					part.set_meta(&"keep", true)
-		_kit.bake(root)
+		_draw_family(root, id, family, rank, yaw)
+		_bake_family(root)
 		return
 	_district_building(root, id)
 	var parts := []
@@ -1662,6 +1835,24 @@ func _build_site(root: Node3D, id: String, rank := 1, yaw := 0.0) -> void:
 		if part is MeshInstance3D and part.material_override != null and not part.has_meta("height"):
 			parts.append(part)
 	_architecture.bake_parts(root, parts)
+
+
+## Les familles du bourg : modèle du lot 2 sur sa parcelle, cuit au kit de matériaux. Les services sans
+## famille propre (mur, caserne, infirmerie, écurie) portent l’habit de la forge ou de la maison.
+func _draw_family(root: Node3D, id: String, family: String, rank: int, yaw: float) -> void:
+	var model := _trades.plot(root, family, rank, yaw)
+	root.set_meta(&"family", family)
+	model.set_meta(&"building", id)
+
+
+## Lot 5 : les pièces mobiles (roue, ailes, lunette, hache, roue de carrier) sont cuites à part sous leur
+## ancrage, qui pivote ; le reste du modèle est cuit d’un bloc, sans elles.
+func _bake_family(root: Node3D) -> void:
+	for pivot: Node in root.find_children("Animation*", "Node3D", true, false):
+		if pivot.has_meta(&"anchor") and not pivot.find_children("*", "MeshInstance3D", true, false).is_empty():
+			for part in _kit.bake(pivot as Node3D):
+				part.set_meta(&"keep", true)
+	_kit.bake(root)
 
 
 ## Anciennes silhouettes des services : le jeu les habille désormais en maison ou en forge (SERVICE_DRESS) ;
@@ -1785,13 +1976,32 @@ func _crystal(parent: Node3D, pos: Vector3, color: String, height: float) -> voi
 
 
 func _process(delta: float) -> void:
+	# Préparations et passage d’âge se partagent le budget de l’image (lot 6).
+	var spent := 0
+	# L’image où le passage d’âge choisit ses pièces ne prépare rien d’autre.
+	var choosing := not _shift.is_empty() and not bool(_shift.get("prepared", true))
 	if not _jobs.is_empty():
 		if is_visible_in_tree() and RenderingServer.render_loop_enabled:
-			_advance_jobs(BUILD_BUDGET)
+			if not choosing:
+				var started := Time.get_ticks_usec()
+				_advance_jobs(BUILD_BUDGET)
+				spent = Time.get_ticks_usec() - started
 		else:
 			flush_builds()
 	if not _shift.is_empty():
-		_advance_age_shift(delta)
+		_advance_age_shift(delta, maxi(0, BUILD_BUDGET - spent))
+	elif (_visibility_pending or _visibility != null and _visibility.dirty) and camera != null:
+		_apply_visibility()
+	elif _visibility != null and _visibility.map_pending() and is_visible_in_tree():
+		# Lots du plan : assemblés hors de l’image, sous le budget, puis affichés d’un bloc.
+		var started := Time.get_ticks_usec()
+		var lap := started
+		while _visibility.prepare_map_step() and Time.get_ticks_usec() - started < BUILD_BUDGET:
+			pass
+		_lap("plan · lots assemblés", lap)
+		if _visibility.map_ready:
+			# La bascule vers les lots se fait à l’image suivante, séparée du dernier assemblage.
+			_visibility_pending = true
 	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
 		return
 	# Lot 4 : inertie et retour aux limites, puis cadrage rejoué quand la zone visible a changé.
@@ -1838,6 +2048,8 @@ func _overview() -> bool:
 ## (sur le plan, seulement si les Cultures sont ouvertes). Sinon le moteur peut se reposer.
 func wants_frames() -> bool:
 	if not _jobs.is_empty() or not _shift.is_empty() or _area_pending or not camera_idle():
+		return true
+	if _visibility_pending or _visibility != null and _visibility.map_pending():
 		return true
 	return ambience_allowed() and (not _overview() or _crops.enabled)
 
@@ -1990,6 +2202,11 @@ func _field_pose(node: Node3D) -> Transform3D:
 	return pose
 
 
+## Viewport 3D de la cité (banc de mesure : temps GPU mesuré).
+func render_viewport() -> SubViewport:
+	return _viewport
+
+
 ## Couches d’ambiance (tests et recette).
 func life_layer() -> CityLife:
 	return _life
@@ -2035,7 +2252,7 @@ func _create_guide() -> void:
 
 
 func refresh_guide() -> void:
-	if camera != null and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2:
+	if camera != null and camera.is_inside_tree() and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2:
 		_place_guide(SafeArea.bounds(size, safe_insets), maxf(68.0, framing_area().position.y + 4.0))
 
 
@@ -2063,7 +2280,8 @@ func _place_guide(safe: Rect2, top := 68.0) -> void:
 
 
 func _place_markers() -> void:
-	if camera == null or _viewport.size.x < 2 or _viewport.size.y < 2:
+	# Hors de l’arbre (scène mise de côté, changement de parent) : rien à projeter.
+	if camera == null or not camera.is_inside_tree() or _viewport.size.x < 2 or _viewport.size.y < 2:
 		return
 	var safe := SafeArea.bounds(size, safe_insets)
 	# Repères et étiquettes restent sous le bandeau : rien ne dépasse entre ses compteurs.

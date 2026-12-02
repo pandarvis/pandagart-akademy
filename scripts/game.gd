@@ -20,6 +20,7 @@ const AUTOSAVE_INTERVAL_MSEC := 15_000
 const RENDER_IDLE_DELAY := 0.5
 const Audio = preload("res://scripts/audio/audio_director.gd")
 const FeedbackSheet = preload("res://scripts/screens/feedback_sheet.gd")
+const CityBench = preload("res://scripts/city_bench.gd")
 
 
 var save_folder := "user://"
@@ -192,6 +193,10 @@ func _wake_rendering() -> void:
 
 func _update_render_power(delta: float) -> void:
 	var stage := city.stage
+	# Lot 6 : le banc de mesure de la cité garde le moteur éveillé.
+	if CityBench.running:
+		_wake_rendering()
+		return
 	# Lot 5 : une cité immobile dont l’ambiance est au repos (mouvement réduit, économie d’énergie, plan
 	# sans cultures) laisse le moteur se reposer ; un toucher, un trajet ou l’ambiance le réveillent.
 	if (is_instance_valid(stage) and stage.is_visible_in_tree() and stage.is_processing() and stage.wants_frames()
