@@ -3,6 +3,7 @@ extends Control
 const Ui = preload("res://scripts/ui.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
+const Valley = preload("res://scripts/valley_session.gd")
 const CITY := "res://main.tscn"
 const ILLUSTRATION = preload("res://assets/titre/academie-crepuscule.svg")
 const COMMAND_AREA := Rect2(44, 550, 302, 210)
@@ -11,7 +12,8 @@ var _enter: Button
 
 
 func _ready() -> void:
-	if "--serve" in OS.get_cmdline_user_args() or CityDemo.requested():
+	var returning_to_valley := not OS.has_feature("web") and FileAccess.file_exists("user://" + Valley.CONNECTION_FILE)
+	if "--serve" in OS.get_cmdline_user_args() or CityDemo.requested() or returning_to_valley:
 		_open_city.call_deferred()
 		return
 	theme = Ui.theme()

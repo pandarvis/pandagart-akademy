@@ -4,6 +4,7 @@ const HexMap = preload("res://scripts/territory_map.gd")
 const CARAVAN_ARRIVAL_TITLE := "Caravane arrivée · "
 const CARAVAN_DELIVERY_PREFIX := "Livraison depuis "
 const Format = preload("res://scripts/ui_format.gd")
+const Activity = preload("res://scripts/valley_activity.gd")
 
 
 var routes: Array = []
@@ -16,10 +17,12 @@ var _caravan_manifest: Array = []
 var _caravan_waiting := false
 var _caravan_result: Dictionary = {}
 var _caravan_transport_error := ""
-var _caravan_arrivals: Array[String] = []
+var _caravan_arrivals: Array[Dictionary] = []
 var _caravan_arrival_until := 0
+var _caravan_arrival_bourg := ""
 var arrival_notice: PanelContainer
 var _caravan_notice_text: Label
+var _caravan_notice_link: Button
 var footer: VBoxContainer
 var _caravan_total: Label
 var _caravan_submit: Button
@@ -295,19 +298,25 @@ func _show_caravans() -> void:
 		var words := Ui.stack(2)
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(words)
-		var direction = "Reçue" if int(route["to_seat"]) == context._valley_seat else "Envoyée"
+		var incoming: bool = int(route["to_seat"]) == context._valley_seat
+		var destination: String = route["destination"]
+		var bourg: bool = incoming and destination != HexMap.CAPITALS[context.territory_seat()][0]
+		var direction := "Envoyée · " + city_name(destination)
+		if incoming:
+			direction = "En route vers votre bourg" if bourg else "En route vers votre capitale"
 		if route.get("returning", false):
-			direction = "Retour en attente de place"
-		words.add_child(Ui.label("%s · %s" % [direction, city_name(route["destination"])], 16, Ui.TEXT, false, true))
+			direction = "Retour en attente de place · " + city_name(destination)
+		words.add_child(Ui.label(direction, 16, Ui.TEXT, false, true))
+		if bourg:
+			words.add_child(Ui.label(city_name(destination), 14, Ui.TEXT, false, true))
 		var goods := PackedStringArray()
 		var cargo: Dictionary = route["cargo"]
 		for resource: String in cargo:
 			goods.append("%s %s" % [Format.decimal(cargo[resource]), game_world.resource_name(resource).to_lower()])
 		words.add_child(Ui.label(", ".join(goods), 14, Ui.MUTED, false, true))
-		var clock := Ui.label("", 14, Ui.GOLD)
-		clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		row.add_child(clock)
 		if not route.get("returning", false):
+			var clock := Ui.label("", 14, Ui.GOLD)
+			words.add_child(clock)
 			_caravan_countdowns[clock] = int(route["due_at"])
 
 
@@ -324,7 +333,8 @@ func note_arrivals(previous: Array) -> void:
 		if not delivery.is_empty():
 			if int(delivery["to_seat"]) == context._valley_seat:
 				context.audio.play_effect("ressources")
-				_caravan_arrivals.append(entry["detail"])
+				_caravan_arrivals.append({"text": Activity.delivery_text(entry, context._remote_territory["cities"]),
+					"bourg": delivery["destination"] if Activity.is_bourg(delivery) else ""})
 			continue
 		if not received_titles.has(entry["title"]) or not is_arrival(entry):
 			continue
@@ -339,8 +349,8 @@ func note_arrivals(previous: Array) -> void:
 				goods.append("%s %s" % [amount[0], amount[1].to_lower()])
 		if not goods.is_empty():
 			context.audio.play_effect("ressources")
-			_caravan_arrivals.append("Caravane de %s arrivée : %s" % [
-				split[0].trim_prefix(CARAVAN_DELIVERY_PREFIX), ", ".join(goods)])
+			_caravan_arrivals.append({"text": "Caravane de %s arrivée : %s" % [
+				split[0].trim_prefix(CARAVAN_DELIVERY_PREFIX), ", ".join(goods)]})
 
 
 func is_arrival(event: Dictionary) -> bool:
@@ -353,15 +363,28 @@ func update_time() -> void:
 	var server_now = game_world.now + floori((ticks - context._remote_snapshot_tick) / 1000.0)
 	for clock: Label in _caravan_countdowns:
 		var remaining: int = _caravan_countdowns[clock] - server_now
-		clock.text = Format.duration(remaining)
+		clock.text = "Arrivée dans " + Format.duration(remaining)
 	if ticks >= _caravan_arrival_until:
-		var notice := ""
+		var arrival := {}
 		if not _caravan_arrivals.is_empty():
-			notice = _caravan_arrivals.pop_front()
+			arrival = _caravan_arrivals.pop_front()
 			_caravan_arrival_until = ticks + 8000
-		_caravan_notice_text.text = notice
-		arrival_notice.visible = not notice.is_empty()
-	context.settlement.show_caravan_notice(_caravan_notice_text.text)
+		_caravan_notice_text.text = arrival.get("text", "")
+		_caravan_arrival_bourg = arrival.get("bourg", "")
+		arrival_notice.visible = not _caravan_notice_text.text.is_empty()
+	var bourg := _caravan_arrival_bourg
+	if not bourg.is_empty() and not context.territory_map()["cities"].has(bourg):
+		bourg = ""
+	_caravan_notice_link.visible = not bourg.is_empty()
+	context.settlement.show_caravan_notice(_caravan_notice_text.text, bourg)
+
+
+func open_bourg(id: String) -> void:
+	context.valley_screen.opened = false
+	context.caravan.opened = false
+	context.navigate("territoires")
+	if context.territory_map()["cities"].has(id):
+		context.map.select_cell(id)
 
 
 func _caravan_feedback_text() -> String:
@@ -392,8 +415,12 @@ func mount_notice(shell: VBoxContainer) -> void:
 	arrival_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	arrival_notice.hide()
 	shell.add_child(arrival_notice)
+	var content := Ui.stack(4)
+	arrival_notice.add_child(content)
 	_caravan_notice_text = Ui.label("", 14, Ui.MOSS, false, true)
-	arrival_notice.add_child(_caravan_notice_text)
+	content.add_child(_caravan_notice_text)
+	_caravan_notice_link = action_button(content, "Ouvrir le bourg", func() -> void: open_bourg(_caravan_arrival_bourg))
+	_caravan_notice_link.hide()
 
 
 func mount_footer(sheet_content: VBoxContainer) -> void:
@@ -429,6 +456,7 @@ func reset() -> void:
 	_caravan_transport_error = ""
 	_caravan_arrivals.clear()
 	_caravan_arrival_until = 0
+	_caravan_arrival_bourg = ""
 	routes.clear()
 
 

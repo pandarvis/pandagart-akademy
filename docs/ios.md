@@ -27,7 +27,7 @@ Le préréglage cible l’iPhone en portrait et ajoute le message d’autorisati
 ## 4. Lancer et rejoindre la vallée
 
 1. Connecte le Mac mini et les deux iPhone au réseau de la maison. Installe le serveur et relève l’adresse IP locale affichée par l’installateur ou le script d’état. [Guide du serveur sur le Mac mini](serveur-mac.md)
-2. Sur le premier iPhone, ouvre **Territoires → Jouer à deux**, sélectionne **Cité 1**, saisis l’adresse IP du Mac et le premier code, puis touche **Rejoindre la vallée**. Sur le deuxième iPhone, fais de même avec **Cité 2** et le second code.
+2. Sur le premier iPhone, ouvre **Territoires → Jouer à deux**, sélectionne **Cité 1 · Pandagart**, saisis l’adresse IP du Mac et le premier code, puis touche **Rejoindre la vallée**. Sur le deuxième iPhone, fais de même avec **Cité 2 · Lunargent** et le second code.
 3. Sur chaque iPhone, touche **Autoriser** quand iOS demande l’accès au réseau local. Si la première tentative échoue pendant l’affichage de la demande, l’app réessaie automatiquement. Si tu as refusé, active **Pandagart Akademy** dans **Réglages → Confidentialité et sécurité → Réseau local**, puis reviens dans l’app. [Réglage du réseau local](https://support.apple.com/fr-fr/102229)
 4. Dans **Votre vallée**, vérifie que l’autre cité s’affiche en ligne. Sur chaque iPhone, ouvre une fiche et vérifie que les ressources et les onglets restent lisibles sous l’encoche ou la Dynamic Island et au-dessus de la barre d’accueil.
 
@@ -35,7 +35,9 @@ Le préréglage cible l’iPhone en portrait et ajoute le message d’autorisati
 
 Après la première connexion réussie, l’app conserve l’adresse du Mac, le port, la cité, le code et un identifiant d’appareil dans `user://connexion-vallee.cfg`, dans le conteneur privé de l’app. Garde ce fichier privé, il contient le code de la cité. L’app rejoint la vallée au lancement. Elle ferme la connexion à la mise en arrière-plan et redemande la carte, la cité, les caravanes et les guerres au retour.
 
-Si le Wi-Fi coupe ou si le Mac redémarre, **Reconnexion…** affiche l’heure du dernier état reçu. Les délais entre les tentatives sont de 1, 2, 5, 10, puis 30 secondes au maximum. **En ligne** revient dès réception d’un nouvel état complet. Un code incorrect, une cité occupée sur un autre appareil ou une version incompatible fait passer l’indicateur à **Hors ligne** avec le motif. Corrige les réglages ou mets à jour le serveur et les deux apps.
+Au démarrage, l’écran de reconnexion indique la cité attendue et rappelle que sa partie est enregistrée sur le Mac mini. **Réessayer** relance la connexion, **Corriger la connexion** ouvre les réglages et **Jouer en solo** reprend la partie de l’appareil en gardant les réglages de la vallée. Si le Mac tarde à répondre, vérifie qu’il est éveillé et que Pandagart est autorisé à accéder au réseau local.
+
+Si le Wi-Fi coupe ou si le Mac redémarre en cours de jeu, **Reconnexion…** affiche l’heure du dernier état reçu. Les délais entre les tentatives sont de 1, 2, 5, 10, puis 30 secondes au maximum. **En ligne** revient dès réception d’un nouvel état complet. Un refus affiche son motif. Si les versions diffèrent, mets à jour le Mac mini et les deux iPhone avec la même version de Pandagart Akademy.
 
 Pour changer de Mac, de cité ou de code, ou revenir au solo, touche **Territoires → Votre vallée → Changer de vallée / se déconnecter**. Si la vallée n’a pas encore ouvert dans cette session, le bouton se trouve dans **Jouer à deux**. Ouvre ensuite **Jouer à deux** pour saisir les nouveaux réglages.
 

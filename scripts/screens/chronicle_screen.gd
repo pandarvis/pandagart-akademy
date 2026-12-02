@@ -2,6 +2,7 @@ extends "res://scripts/screens/screen.gd"
 
 const Format = preload("res://scripts/ui_format.gd")
 const ReportView = preload("res://scripts/screens/absence_report_view.gd")
+const Report = preload("res://scripts/absence_report.gd")
 
 
 var valley_renames: Array[Dictionary] = []
@@ -11,6 +12,7 @@ var report_view: ReportView
 func mount_report() -> void:
 	report_view = ReportView.new()
 	context.add_child(report_view)
+	report_view.refresh_invitations = _refresh_report_invitations
 	report_view.action_requested.connect(_follow_report_action)
 	report_view.dismissed.connect(_mark_report_read)
 
@@ -23,7 +25,13 @@ func present_pending_report() -> void:
 
 func open_last_report() -> void:
 	if not context.resume_report.last_report.is_empty():
-		report_view.present(context.resume_report.last_report)
+		report_view.present(_refresh_report_invitations(context.resume_report.last_report))
+
+
+func _refresh_report_invitations(report: Dictionary) -> Dictionary:
+	if not context._remote_play:
+		return report
+	return Report.refresh_invitations(report, context.campaigns.wars, context.territory_seat(), context.campaigns._war_now())
 
 
 func refresh() -> void:
@@ -51,7 +59,8 @@ func refresh() -> void:
 		var description := Ui.stack(2)
 		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(description)
-		description.add_child(Ui.label(event["title"], 19, Ui.TEXT, true, true))
+		var title: String = "Fondation de " + context.capital_name() if World.is_foundation(event) else event["title"]
+		description.add_child(Ui.label(title, 19, Ui.TEXT, true, true))
 		description.add_child(Ui.label(event["detail"], 14, Ui.MUTED, false, true))
 		line.add_child(Ui.label(date, 12, Ui.SOFT))
 		context.shell.options.add_child(Ui.rule())
@@ -81,12 +90,7 @@ func _follow_report_action(action: Dictionary) -> void:
 	var target: String = action.get("target", "")
 	match action["route"]:
 		"bourg":
-			if not context.territory_map()["cities"].has(target):
-				context.navigate("territoires")
-				return
-			context.valley_screen.opened = false
-			context.navigate("territoires")
-			context.map.select_cell(target)
+			context.caravan.open_bourg(target)
 		"tile":
 			context.map.focus_cell_details(target)
 		"campaign":

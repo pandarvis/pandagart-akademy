@@ -2,67 +2,76 @@ extends "res://scripts/screens/screen.gd"
 
 const HexMap = preload("res://scripts/territory_map.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Report = preload("res://scripts/absence_report.gd")
+const Project = preload("res://scripts/valley_project.gd")
+const Activity = preload("res://scripts/valley_activity.gd")
+const Format = preload("res://scripts/ui_format.gd")
 const ACTIVITY_LIMIT := 4
+const CONNECTION_HELP := "Sur le Wi-Fi de la maison, demandez à la personne qui héberge la vallée l'adresse du Mac mini et le code de votre cité."
+const TIMEOUT_HELP := "Vérifiez que le Mac mini est éveillé et que Pandagart est autorisé à accéder au réseau local."
 
 var opened := false:
 	set(value):
 		if value and not opened:
 			_activity_before_visit = _seen_activity.duplicate()
+			_activity_page = -1
 		opened = value
 var _valley_address := ""
 var _valley_code := ""
 var _seen_activity: Array = []
 var _activity_before_visit: Array = []
 var _activity_profile := ""
+var _activity_page := -1
+var _connection_timed_out := false
+var _cold_overlay: ColorRect
+var _cold_status: Label
+var _cold_timeout: Label
+var _correcting := false
 
 
 func open() -> void:
 	context.map.selected_cell = ""
 	context.caravan.opened = false
+	if not context._remote_play and session.state == "idle":
+		_prefill_saved_profile()
 	opened = true
 	context.render(false)
 
 
 func refresh() -> void:
 	var connected := session.state == "connected"
-	context.shell.heading("Vallée à deux", "Cité %s · votre progression est enregistrée sur le serveur." % context._valley_seat if connected
+	context.shell.heading("Votre vallée" if context._remote_play else "Vallée à deux",
+		"Cité %s · votre progression est enregistrée sur le serveur." % context._valley_seat if connected
 		else "Rejoignez le serveur du foyer avec le code de votre cité.")
+	if context._remote_play and _activity_page >= 0:
+		_show_activity_page()
+		return
 	context.shell.options.add_child(Ui.label("En ligne" if connected else "Hors ligne", 16, Ui.MOSS if connected else Ui.ALERT))
 	if session.state in ["connecting", "retrying"]:
 		context.shell.options.add_child(Ui.label("Reconnexion en cours…" if context._remote_play else "Connexion en cours…", 14, Ui.MUTED))
 	if not session.message.is_empty() and session.state != "retrying":
 		context.shell.options.add_child(Ui.label(session.message, 14, Ui.ALERT, false, true))
+	if _connection_timed_out:
+		context.shell.options.add_child(Ui.label(TIMEOUT_HELP, 14, Ui.MUTED, false, true))
 	if context._remote_play and connected:
 		var presence := "Alliée en ligne" if context._ally_summary.get("online", false) else "Alliée hors ligne"
 		var capital = context.caravan.ally_capital()
 		context.shell.entry(context.caravan.city_name(capital), "%s · Académie niveau %s" % [presence, context._ally_summary.get("level", 1)], "academie")
 	if context._remote_play:
+		var threats := Ui.stack(5)
+		context.shell.options.add_child(threats)
+		context.live_updates.append(_update_ally_threats.bind(threats, {}))
+		_show_project()
 		var message = context.caravan._caravan_feedback_text()
 		if message.is_empty() and context.caravan._caravan_result.get("ok", false):
 			context.shell.options.add_child(Ui.label("Envoi confirmé", 14, Ui.MOSS))
 		context.caravan.add_send_button(context.shell.options)
 		if not message.is_empty():
 			context.shell.options.add_child(Ui.label(message, 14, Ui.MUTED if context.caravan._caravan_waiting else Ui.ALERT, false, true))
-		context.caravan._show_caravans()
 		_show_ally_activity()
+		context.caravan._show_caravans()
 	if not context._remote_play and session.state in ["idle", "failed"]:
-		context.shell.options.add_child(Ui.label("Choisissez la cité indiquée avec votre code", 15, Ui.TEXT, false, true))
-		var seats := Ui.row(8)
-		context.shell.options.add_child(seats)
-		for seat in [1, 2]:
-			var choose := Ui.button("Cité %s" % seat, context._valley_seat == seat)
-			choose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			choose.pressed.connect(func() -> void:
-				context._valley_seat = seat
-				context.render(true))
-			seats.add_child(choose)
-		var address := _valley_field("Adresse IP du Mac mini", _valley_address, false, "par exemple 192.168.1.20")
-		address.text_changed.connect(func(value: String) -> void: _valley_address = value)
-		var code := _valley_field("Code de votre cité", _valley_code, true)
-		code.text_changed.connect(func(value: String) -> void: _valley_code = value)
-		var connect_button := Ui.button("Rejoindre la vallée", true)
-		connect_button.pressed.connect(_join_valley)
-		context.shell.options.add_child(connect_button)
+		_add_form(context.shell.options)
 	if context._remote_play or session.state != "idle":
 		var leave := Ui.button("Changer de vallée / se déconnecter")
 		leave.pressed.connect(context._leave_valley)
@@ -74,9 +83,32 @@ func refresh() -> void:
 	context.shell.options.add_child(back)
 
 
-func _valley_field(caption: String, value: String, secret: bool, example := "") -> LineEdit:
+func _add_form(parent: Container) -> void:
+	parent.add_child(Ui.label(CONNECTION_HELP, 15, Ui.TEXT, false, true))
+	var seats := Ui.row(8)
+	parent.add_child(seats)
+	for seat in [1, 2]:
+		var choose := Ui.button("Cité %s · %s" % [seat, HexMap.CAPITALS[str(seat)][1]], context._valley_seat == seat)
+		choose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		choose.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		choose.add_theme_font_size_override("font_size", 14)
+		choose.pressed.connect(func() -> void:
+			context._valley_seat = seat
+			if _correcting:
+				_build_cold_reconnect()
+			else:
+				context.render(true))
+		seats.add_child(choose)
+	var address := _valley_field(parent, "Adresse IP du Mac mini", _valley_address, false, "par exemple 192.168.1.20")
+	address.text_changed.connect(func(value: String) -> void: _valley_address = value)
+	var code := _valley_field(parent, "Code de votre cité", _valley_code, true)
+	code.text_changed.connect(func(value: String) -> void: _valley_code = value)
+	action_button(parent, "Rejoindre la vallée", _join_valley, true)
+
+
+func _valley_field(parent: Container, caption: String, value: String, secret: bool, example := "") -> LineEdit:
 	var field := Ui.stack(2)
-	context.shell.options.add_child(field)
+	parent.add_child(field)
 	field.add_child(Ui.label(caption, 15, Ui.TEXT, false, true))
 	var input := LineEdit.new()
 	input.placeholder_text = example
@@ -90,36 +122,281 @@ func _valley_field(caption: String, value: String, secret: bool, example := "") 
 	return input
 
 
+func cold_reconnect_visible() -> bool:
+	return is_instance_valid(_cold_overlay)
+
+
+func show_cold_reconnect() -> void:
+	if not cold_reconnect_visible():
+		_cold_overlay = ColorRect.new()
+		_cold_overlay.color = Color("#081418fa")
+		_cold_overlay.name = "ReconnexionVallee"
+		context.add_child(_cold_overlay)
+		_cold_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_cold_reconnect()
+
+
+func close_cold_reconnect() -> void:
+	if cold_reconnect_visible():
+		context.remove_child(_cold_overlay)
+		_cold_overlay.queue_free()
+		_cold_overlay = null
+		_cold_status = null
+		_cold_timeout = null
+	_correcting = false
+
+
+func _build_cold_reconnect() -> void:
+	for child in _cold_overlay.get_children():
+		_cold_overlay.remove_child(child)
+		child.queue_free()
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for edge: String in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + edge, 18)
+	_cold_overlay.add_child(margin)
+	var paper := Ui.panel(Ui.box(Ui.SHEET, Ui.EDGE, 16, 16, 14))
+	paper.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	margin.add_child(paper)
+	var content := Ui.stack(9)
+	paper.add_child(content)
+	content.add_child(Ui.label("Vallée à deux", 29, Ui.GOLD, true, true))
+	var seat := session.requested_seat()
+	var city: String = session._profile.get("city_name", "")
+	if city.is_empty():
+		city = HexMap.CAPITALS[str(seat)][1]
+	content.add_child(Ui.label("Reconnexion à %s · Cité %s. Votre partie est enregistrée sur le Mac mini."
+		% [city, seat], 17, Ui.TEXT, false, true))
+	_cold_status = Ui.label("", 14, Ui.MUTED, false, true)
+	content.add_child(_cold_status)
+	_cold_timeout = Ui.label(TIMEOUT_HELP, 14, Ui.MUTED, false, true)
+	content.add_child(_cold_timeout)
+	note_connection_status()
+	if _correcting:
+		_add_form(content)
+		action_button(content, "Retour à la reconnexion", func() -> void:
+			_correcting = false
+			_build_cold_reconnect())
+	else:
+		action_button(content, "Réessayer", _retry_connection, true)
+		action_button(content, "Corriger la connexion", _correct_connection)
+	action_button(content, "Jouer en solo", _play_solo)
+	var controls := content.find_children("*", "Control", true, false).filter(func(control: Control) -> bool:
+		return control.focus_mode == Control.FOCUS_ALL)
+	for i in controls.size():
+		controls[i].focus_next = controls[i].get_path_to(controls[(i + 1) % controls.size()])
+		controls[i].focus_previous = controls[i].get_path_to(controls[posmod(i - 1, controls.size())])
+	controls.front().grab_focus()
+
+
+func note_connection_status() -> void:
+	if session.state in ["retrying", "connected"]:
+		_connection_timed_out = session.state == "retrying"
+	if not is_instance_valid(_cold_status):
+		return
+	_cold_status.text = session.message if session.state == "failed" else ""
+	if session.state == "connecting":
+		_cold_status.text = "Connexion en cours…"
+	_cold_status.visible = not _cold_status.text.is_empty()
+	_cold_timeout.visible = _connection_timed_out
+
+
+func _retry_connection() -> void:
+	_connection_timed_out = false
+	session._close_peer()
+	session._retry_index = 0
+	session._connect()
+
+
+func _correct_connection() -> void:
+	var port: int = session._profile["port"]
+	_valley_address = session._profile["address"]
+	if port != Valley.PORT:
+		_valley_address += ":%s" % port
+	_valley_code = session._profile["code"]
+	context._valley_seat = session.requested_seat()
+	session.fail(session.message if session.state == "failed" else "")
+	_correcting = true
+	_build_cold_reconnect()
+
+
+func _prefill_saved_profile() -> void:
+	var saved := ConfigFile.new()
+	if not _valley_address.is_empty() or session.connection_path.is_empty() or saved.load(session.connection_path) != OK:
+		return
+	_valley_address = String(saved.get_value("vallee", "address", ""))
+	var port := int(saved.get_value("vallee", "port", Valley.PORT))
+	if port != Valley.PORT:
+		_valley_address += ":%s" % port
+	_valley_code = String(saved.get_value("vallee", "code", ""))
+	context._valley_seat = clampi(int(saved.get_value("vallee", "seat", 1)), 1, 2)
+
+
+func _play_solo() -> void:
+	# Le choix solo conserve le profil de cet appareil pour une prochaine visite.
+	var saved_path := session.connection_path
+	session.connection_path = ""
+	context._leave_valley()
+	session.connection_path = saved_path
+
+
+func _update_ally_threats(parent: VBoxContainer, controls: Dictionary) -> void:
+	var places := {}
+	var wars: Dictionary = context.campaigns.wars
+	for war: Dictionary in wars.values():
+		places[war["target"]] = context.campaigns.war_place(war["target"])
+	var rows := Report.ally_threats(wars, places, context.territory_seat(), context.campaigns._war_now())
+	var actions := rows.map(func(row: Dictionary) -> Dictionary: return row["action"])
+	if actions != controls.get("actions", []):
+		for child in parent.get_children():
+			child.free()
+		controls["actions"] = actions
+		controls["labels"] = []
+		for row: Dictionary in rows:
+			var card := Ui.panel(Ui.box(Ui.HUD, Ui.ALERT, 10, 9, 6))
+			parent.add_child(card)
+			var content := Ui.stack(4)
+			card.add_child(content)
+			var alert := Ui.label("", 15, Ui.ALERT, false, true)
+			content.add_child(alert)
+			var detail := Ui.label("", 13, Ui.MUTED, false, true)
+			content.add_child(detail)
+			controls["labels"].append([alert, detail])
+			action_button(content, row["action"]["label"], context.campaigns._open_campaigns.bind(row["action"]["target"]))
+		context.shell.queue_sheet_fit(context.shell.scroll.scroll_vertical)
+	for i in rows.size():
+		controls["labels"][i][0].text = rows[i]["title"]
+		controls["labels"][i][1].text = rows[i]["detail"]
+		controls["labels"][i][1].visible = not rows[i]["detail"].is_empty()
+
+
+func _show_project() -> void:
+	var project: Dictionary = context._ally_summary.get("project", {})
+	if project.is_empty():
+		return
+	var card := Ui.panel(Ui.box(Ui.HUD, Ui.EDGE, 10, 10, 7))
+	context.shell.options.add_child(card)
+	var content := Ui.stack(4)
+	card.add_child(content)
+	content.add_child(Ui.label("Projet de la semaine", 23, Ui.GOLD, true, true))
+	content.add_child(Ui.label(Project.TITLE, 16, Ui.TEXT, false, true))
+	var contributions: Dictionary = project["contributions"]
+	var status := Ui.label("", 14, Ui.MUTED, false, true)
+	content.add_child(status)
+	if contributions.size() == 2:
+		status.text = "Projet accompli · Une mention dans vos deux chroniques."
+	else:
+		context.live_updates.append(func() -> void:
+			status.text = "Facultatif · Fin dans %s" % Format.duration(int(project["ends_at"]) - context.campaigns._war_now()))
+	var seat: String = context.territory_seat()
+	for player in [str(3 - int(seat)), seat]:
+		var city: String = context.capital_name() if player == seat else context.caravan.city_name(context.caravan.ally_capital())
+		var contribution: Dictionary = contributions.get(player, {})
+		if contribution.is_empty():
+			content.add_child(Ui.label(city + " · Geste à accomplir", 14, Ui.MUTED, false, true))
+		else:
+			var stamp := Time.get_datetime_dict_from_unix_time(int(contribution["at"]) + int(Time.get_time_zone_from_system()["bias"]) * 60)
+			content.add_child(Ui.label("%s · %02d/%02d à %02d h %02d" % [city, stamp["day"], stamp["month"], stamp["hour"], stamp["minute"]],
+				14, Ui.MOSS, false, true))
+			content.add_child(Ui.label(contribution["text"], 14, Ui.TEXT, false, true))
+	if contributions.size() < 2:
+		content.add_child(Ui.label("Chaque cité peut livrer au moins %s vivres à un bourg allié ou mener une expédition commune à la victoire."
+			% Project.SUPPLY_MIN, 14, Ui.MUTED, false, true))
+
+
 func _show_ally_activity() -> void:
 	context.shell.options.add_child(Ui.label("Depuis votre dernière visite", 22, Ui.TEXT, true, true))
 	var summary := Ui.label("", 14, Ui.MUTED, false, true)
 	context.shell.options.add_child(summary)
-	context.live_updates.append(_update_ally_activity.bind(summary))
-	summary.tree_exiting.connect(func() -> void:
+	var links := Ui.stack(4)
+	context.shell.options.add_child(links)
+	context.live_updates.append(_update_ally_activity.bind(summary, links, []))
+	action_button(context.shell.options, "Voir l’activité de la vallée", _set_activity_page.bind(0))
+	_track_activity_visit(summary)
+
+
+func _track_activity_visit(control: Control) -> void:
+	var sheet: Control = context.shell.sheet
+	var finish_visit := func() -> void:
 		if context.view != "territoires":
-			_activity_before_visit = _seen_activity.duplicate())
+			_activity_page = -1
+			_activity_before_visit = _seen_activity.duplicate()
+	# Le support logique se ferme immédiatement, même si la surface finit son animation.
+	sheet.visibility_changed.connect(finish_visit)
+	control.tree_exiting.connect(func() -> void:
+		finish_visit.call()
+		if is_instance_valid(sheet) and sheet.visibility_changed.is_connected(finish_visit):
+			sheet.visibility_changed.disconnect(finish_visit))
 
 
-func _update_ally_activity(summary: Label) -> void:
+func _update_ally_activity(summary: Label, links: VBoxContainer, targets: Array) -> void:
 	if session.state != "connected":
 		summary.text = "Les nouvelles de votre alliée seront actualisées à la reconnexion."
 		return
 	_load_seen_activity()
-	var previously_seen := _activity_before_visit.duplicate()
+	var activity := _ally_activity()
+	var unread := activity.filter(func(item: Dictionary) -> bool: return not _activity_before_visit.has(item["key"]))
+	var preview := unread.slice(0, ACTIVITY_LIMIT)
 	var lines := PackedStringArray()
-	var more := 0
-	for item: Dictionary in _ally_activity():
-		if previously_seen.has(item["entry"]):
-			previously_seen.erase(item["entry"])
-		elif lines.size() < ACTIVITY_LIMIT:
-			lines.append("• " + item["text"])
-		else:
-			more += 1
+	var bourgs: Array = []
+	for item: Dictionary in preview:
+		lines.append("• " + item["text"])
+		var bourg: String = item.get("bourg", "")
+		if context._remote_territory["cities"].has(bourg) and not bourgs.has(bourg):
+			bourgs.append(bourg)
+	var more := unread.size() - preview.size()
 	if more > 0:
 		lines.append("… et %s de plus." % more)
 	summary.text = "Aucune nouvelle activité de votre alliée." if lines.is_empty() else "\n".join(lines)
-	if _seen_activity != game_world.chronicle:
-		_seen_activity = game_world.chronicle.duplicate(true)
+	if targets != bourgs:
+		for child in links.get_children():
+			child.free()
+		targets.assign(bourgs)
+		for bourg: String in bourgs:
+			action_button(links, "Ouvrir le bourg · " + context.caravan.city_name(bourg), context.caravan.open_bourg.bind(bourg))
+	_mark_activity_read(preview, activity)
+
+
+func _set_activity_page(page: int) -> void:
+	_activity_page = page
+	if page < 0:
+		_activity_before_visit = _seen_activity.duplicate()
+	context.render(false)
+
+
+func _show_activity_page() -> void:
+	var parent: VBoxContainer = context.shell.options
+	_track_activity_visit(parent)
+	parent.add_child(Ui.label("Activité de la vallée", 24, Ui.TEXT, true, true))
+	_load_seen_activity()
+	var activity := _ally_activity()
+	_activity_page = mini(_activity_page, maxi(0, ceili(activity.size() / float(ACTIVITY_LIMIT)) - 1))
+	var start := _activity_page * ACTIVITY_LIMIT
+	var page := activity.slice(start, start + ACTIVITY_LIMIT)
+	if page.is_empty():
+		parent.add_child(Ui.label("Aucune activité de votre alliée.", 14, Ui.MUTED, false, true))
+	for row: Dictionary in page:
+		parent.add_child(Ui.label(row["text"], 15, Ui.TEXT, false, true))
+		var bourg: String = row.get("bourg", "")
+		if context._remote_territory["cities"].has(bourg):
+			action_button(parent, "Ouvrir le bourg", context.caravan.open_bourg.bind(bourg))
+		parent.add_child(Ui.rule())
+	if start + ACTIVITY_LIMIT < activity.size():
+		action_button(parent, "Activité plus ancienne", _set_activity_page.bind(_activity_page + 1))
+	if _activity_page > 0:
+		action_button(parent, "Activité plus récente", _set_activity_page.bind(_activity_page - 1))
+	action_button(parent, "Retour à votre vallée", _set_activity_page.bind(-1))
+	_mark_activity_read(page, activity)
+
+
+func _mark_activity_read(visible_rows: Array, activity: Array) -> void:
+	var retained := activity.map(func(item: Dictionary) -> String: return item["key"])
+	var seen := _seen_activity.filter(func(key: String) -> bool: return retained.has(key))
+	for item: Dictionary in visible_rows:
+		if not seen.has(item["key"]):
+			seen.append(item["key"])
+	if seen != _seen_activity:
+		_seen_activity = seen
 		if not _activity_profile.is_empty():
 			var config := ConfigFile.new()
 			config.set_value("vallee", "profil", _activity_profile)
@@ -142,16 +419,29 @@ func _load_seen_activity() -> void:
 	if config.load(session.connection_path + ".activity") == OK and config.get_value("vallee", "profil", "") == _activity_profile:
 		var seen: Variant = config.get_value("vallee", "activite_lue", [])
 		if seen is Array:
-			_seen_activity = seen
-			_activity_before_visit = seen.duplicate()
+			for key in seen:
+				if key is String:
+					_seen_activity.append(key)
+				elif key is Dictionary:
+					_seen_activity.append(_activity_key(key))
+			_activity_before_visit = _seen_activity.duplicate()
+
+
+func _activity_key(event: Dictionary) -> String:
+	var delivery: Dictionary = event.get("delivery", {})
+	if delivery.has("request_id"):
+		return "delivery/" + Activity.delivery_key(delivery)
+	return "%s/%s/%s/%s/%s" % [event["category"], int(event["at"]), event["title"], event["detail"], event.get("war_id", "")]
 
 
 func _ally_activity() -> Array:
 	var seat: String = context.territory_seat()
+	var cities: Dictionary = context._remote_territory["cities"]
 	var city_seats := {}
-	for city: Dictionary in context._remote_territory["cities"].values():
+	for city: Dictionary in cities.values():
 		city_seats[city["name"]] = city["seat"]
-	var ally_origin: String = context.caravan.CARAVAN_DELIVERY_PREFIX + context.caravan.city_name(context.caravan.ally_capital())
+	var ally_name: String = context.caravan.city_name(context.caravan.ally_capital())
+	var ally_origin: String = context.caravan.CARAVAN_DELIVERY_PREFIX + ally_name
 	var invitations := {}
 	var joined_invitations := {}
 	for campaign: Dictionary in context.campaigns.wars.values():
@@ -171,34 +461,60 @@ func _ally_activity() -> Array:
 		elif joined_invitations[target] != invited:
 			joined_invitations[target] = ""
 	var activity: Array = []
+	var keys := {}
 	var departures := {}
-	for entry: Dictionary in game_world.chronicle:
+	var published: Array = context._ally_summary.get("activity", [])
+	for entry: Dictionary in game_world.chronicle + published:
+		var key := _activity_key(entry)
+		if keys.has(key):
+			continue
 		var title: String = entry["title"]
 		var detail: String = entry["detail"]
 		var payload: Dictionary = entry.get("delivery", {})
+		var text := ""
+		var bourg := ""
 		if not payload.is_empty():
 			if str(int(payload["to_seat"])) == seat:
-				activity.append({"entry": entry, "text": detail})
+				text = Activity.delivery_text(entry, cities)
+				if Activity.is_bourg(payload):
+					bourg = payload["destination"]
 		elif context.caravan.is_arrival(entry):
 			var delivery := detail.rsplit(" · ", true, 1)
 			var destination := title.trim_prefix(context.caravan.CARAVAN_ARRIVAL_TITLE)
 			var owner: String = city_seats.get(destination, "")
 			# Si le bourg a changé de nom, la capitale alliée suffit à identifier l’expéditrice.
 			if delivery.size() == 2 and (owner == seat or (owner.is_empty() and delivery[0] == ally_origin)):
-				activity.append({"entry": entry, "text": "Caravane reçue à %s · %s" % [destination, delivery[1]]})
+				text = "Caravane reçue à %s · %s" % [destination, delivery[1]]
 		elif entry["category"] == "guerre":
 			var at := int(entry["at"])
 			if title == "Départ de l’expédition commune":
 				departures[detail] = at
+			elif title == "Invitation expirée":
+				text = Report.EXPIRED_INVITATION + " " + detail
 			elif title == "Invitation à une expédition commune":
-				var invited: String = invitations.get(detail, {}).get(at, "")
+				var campaign: Dictionary = context.campaigns.wars.get(entry.get("war_id", ""), {})
+				var invited: String = campaign.get("invited", invitations.get(detail, {}).get(at, ""))
 				# L’expédition acceptée ne transmet plus l’échéance de l’invitation.
 				if departures.has(detail) and int(departures[detail]) - at <= WarMap.INVITATION_SECONDS:
 					if invited.is_empty():
 						invited = joined_invitations.get(detail, "")
 					departures.erase(detail)
 				if invited == seat:
-					activity.append({"entry": entry, "text": "Expédition commune proposée · " + detail})
+					text = "Expédition commune proposée · " + detail
+		elif published.has(entry):
+			if title.begins_with("Bourg fondé · "):
+				var founded := title.trim_prefix("Bourg fondé · ")
+				text = "%s a fondé le %s." % [ally_name, founded]
+				for id: String in cities:
+					if cities[id]["name"] == founded and cities[id]["seat"] != seat:
+						bourg = id
+						break
+			elif title.begins_with("Recherche achevée · "):
+				text = "%s a terminé une recherche · %s." % [ally_name, title.trim_prefix("Recherche achevée · ")]
+		if not text.is_empty():
+			activity.append({"key": key, "text": text, "bourg": bourg, "at": int(entry["at"])})
+			keys[key] = true
+	activity.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] > b["at"])
 	return activity
 
 
@@ -211,15 +527,26 @@ func _join_valley() -> void:
 		port = parts[1].to_int()
 	if address.is_empty() or port < 1 or port > 65535 or _valley_code.length() < 6 or _valley_code.length() > Valley.CODE_LIMIT:
 		session.message = "Saisissez l’adresse IP du Mac mini et le code de votre cité."
-		context.render(true)
+		if _correcting:
+			_cold_status.text = session.message
+			_cold_status.show()
+		else:
+			context.render(true)
 		return
+	_connection_timed_out = false
 	session.join(address, port, context._valley_seat, _valley_code)
+	if cold_reconnect_visible():
+		_correcting = false
+		_build_cold_reconnect()
 
 
 func reset() -> void:
+	close_cold_reconnect()
 	_valley_address = ""
 	_valley_code = ""
 	opened = false
 	_seen_activity.clear()
 	_activity_before_visit.clear()
 	_activity_profile = ""
+	_activity_page = -1
+	_connection_timed_out = false

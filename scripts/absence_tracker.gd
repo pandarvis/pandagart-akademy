@@ -117,9 +117,10 @@ static func snapshot(world: World, atlas: Dictionary, seat: String, routes := []
 	var campaigns := wars if in_valley else WarMap.seat_view(atlas, seat)
 	for id: String in campaigns:
 		var war: Dictionary = campaigns[id]
-		places[war["target"]] = Map.title(war["target"])
+		places[war["target"]] = cities.get(war["target"], {}).get("name", Map.title(war["target"]))
 		result["wars"][id] = {"target": war["target"], "status": war["status"], "lead": war["lead"],
 			"defender": war.get("defender", ""), "invited": war.get("invited", ""),
+			"expires_at": war.get("expires_at", 0), "marches": war.get("marches", []),
 			"reinforcements": war.get("reinforcements", [])}
 	result["places"] = places
 	return result

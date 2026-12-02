@@ -157,7 +157,7 @@ func mount_header(shell: VBoxContainer) -> void:
 	legend.add_child(Ui.label("·", 13, Ui.MUTED))
 	legend.add_child(_ally_legend)
 	legend.add_child(Ui.label("·", 13, Ui.MUTED))
-	legend.add_child(Ui.label("Cités bots", 13, HexAtlas.KINGDOM_TINT))
+	legend.add_child(Ui.label("Cités du jeu", 13, HexAtlas.KINGDOM_TINT))
 
 
 func sync_header() -> void:

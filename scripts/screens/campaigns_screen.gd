@@ -5,12 +5,14 @@ const Map = preload("res://scripts/territory_map.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
 const March = preload("res://scripts/war_march.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const AbsenceReport = preload("res://scripts/absence_report.gd")
 const WAR_PHASES := {"invited": "Invitation en attente", "marching": "En marche",
 	"waiting": "Attend l’autre armée", "arrived": "Arrivée", "besieging": "Siège en cours",
 	"retreating": "En retour", "finished": "Terminée", "joined": "Au combat",
 	"blocked": "Marche bloquée", "rejected": "Renfort refusé", "recalled": "Rappelée"}
 const WAR_OUTCOMES := {"victory": "Victoire de l’attaque", "rout": "La défense a repoussé l’attaque",
-	"draw": "Siège sans vainqueur", "expired": "Invitation expirée", "recalled": "Armée rappelée",
+	"draw": "Siège sans vainqueur", "expired": AbsenceReport.EXPIRED_INVITATION, "recalled": "Armée rappelée",
+	"withdrawn": "Invitation retirée", "declined": "Invitation déclinée",
 	"arrived": "Armée arrivée"}
 const Format = preload("res://scripts/ui_format.gd")
 const EVACUATION_WARNING := "Évacuer protège les habitants. Les bâtiments de la case seront perdus."
@@ -82,6 +84,7 @@ func _enter_campaigns(id: String) -> void:
 	selected_campaign = id
 	context._resource_open = ""
 	context.caravan.opened = false
+	context.valley_screen.opened = false
 	context.city.inspecting = false
 
 
@@ -302,11 +305,16 @@ func show_army_composition() -> void:
 			action_button(parent, "Choisir une autre case", _show_war_on_map.bind(target))
 		else:
 			action_button(parent, "Voir les campagnes", _open_campaigns.bind(""))
+	if action == "rejoindre":
+		_show_conquest_recipient(parent, target, war.get("conquest_recipient", {}))
 	parent.add_child(submit)
 	submit.pressed.connect(func() -> void:
 		if not submit.disabled:
 			context.submit_order(["guerre", action, reference, units.duplicate()]))
 	if invite != null:
+		parent.add_child(Ui.label("Votre alliée a 24 h pour répondre. Votre héros et vos unités restent en réserve pour cette expédition.",
+			14, Ui.MUTED, false, true))
+		_show_conquest_recipient(parent, target, WarMap.conquest_recipient(context.territory_map(), target, context.territory_seat()))
 		parent.add_child(invite)
 		invite.pressed.connect(func() -> void:
 			if not invite.disabled:
@@ -435,12 +443,18 @@ func _show_campaign(id: String, war: Dictionary) -> void:
 	if can_join(war):
 		_add_invitation(parent, id, war)
 	elif war["status"] == "invited" and war["lead"] == context.territory_seat():
-		action_button(parent, "Retirer l'invitation", context.submit_order.bind(["guerre", "retirer", id]))
+		_show_conquest_recipient(parent, target, war.get("conquest_recipient", {}))
+		var withdraw := action_button(parent, "Retirer l'invitation", context.submit_order.bind(["guerre", "retirer", id]), true)
+		context.live_updates.append(func() -> void:
+			withdraw.disabled = int(war.get("expires_at", 0)) <= _war_now() or not order_blocker().is_empty())
 	if incoming_raid_at(war) > 0:
 		var advice := "Préparez vos troupes. Dès le siège, vous pourrez renforcer ou évacuer la case."
 		if context._remote_play:
 			advice += " Votre alliée peut aussi envoyer des renforts."
 		parent.add_child(Ui.label(advice, 14, Ui.ALERT, false, true))
+	elif context._remote_play and war["status"] == "marching" and war.get("defender") == str(3 - context._valley_seat):
+		parent.add_child(Ui.label("Préparez vos troupes. Vous pourrez envoyer des renforts dès le début du siège.",
+			14, Ui.ALERT, false, true))
 	if not war.get("battle", {}).is_empty():
 		action_button(parent, "Ouvrir la bataille du siège", _open_siege_battle, true)
 	add_siege_actions(parent, id, war)
@@ -530,8 +544,9 @@ func _add_arrival_countdown(parent: Container, trip: Dictionary) -> void:
 func _add_invitation(parent: Container, id: String, war: Dictionary) -> void:
 	parent.add_child(Ui.label("Invitation de %s" % war_camp(war["lead"]), 15, Ui.TEXT, false, true))
 	var countdown := war_pair(parent, "Expire dans", "")
+	_show_conquest_recipient(parent, war["target"], war.get("conquest_recipient", {}))
 	var join := action_button(parent, "Rejoindre l’expédition", _compose_war.bind("rejoindre", id), true)
-	action_button(parent, "Décliner", context.submit_order.bind(["guerre", "decliner", id]))
+	var decline := action_button(parent, "Décliner", context.submit_order.bind(["guerre", "decliner", id]))
 	var instruction := Ui.label("", 14, Ui.ALERT, false, true)
 	parent.add_child(instruction)
 	var valley := action_button(parent, "Ouvrir la vallée", _open_valley)
@@ -540,9 +555,16 @@ func _add_invitation(parent: Container, id: String, war: Dictionary) -> void:
 		var blocker := order_blocker()
 		countdown.text = Format.duration(remaining) if remaining > 0 else "Expirée"
 		join.disabled = remaining <= 0 or not blocker.is_empty()
-		instruction.text = "L’invitation a expiré. Vous pouvez proposer une nouvelle expédition." if remaining <= 0 else blocker
+		decline.disabled = join.disabled
+		instruction.text = AbsenceReport.EXPIRED_INVITATION if remaining <= 0 else blocker
 		instruction.visible = join.disabled
 		valley.visible = _valley_unavailable())
+
+
+func _show_conquest_recipient(parent: Container, target: String, recipient: Dictionary) -> void:
+	if not recipient.is_empty():
+		parent.add_child(Ui.label("En cas de victoire, %s rejoint %s. Les deux cités participent au combat."
+			% [war_place(target), war_place(recipient["city"])], 14, Ui.MUTED, false, true))
 
 
 func can_join(war: Dictionary) -> bool:
