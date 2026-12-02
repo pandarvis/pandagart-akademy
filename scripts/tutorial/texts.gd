@@ -33,11 +33,13 @@ const SEE_RESULT := "Voir le résultat"
 const FORM_GUARDS := "Formez %s gardes. Vous pouvez préparer Maëlys pendant leur formation."
 const RETRY_LANTERNS := "Reformez votre troupe à l’Académie pour retenter les Lanternes."
 const TRAIN_GUARDS := "Former des gardes"
+const STAFF_GROVE := "Affectez un second habitant à la futaie pour financer les gardes."
 const HERO_TIP := "Maëlys mènera votre troupe. Touchez Former Maëlys."
 const WAIT_HERO := "Maëlys se prépare. Encore %s. Vous pouvez fermer le jeu et revenir."
 const WAIT_GUARD := "Formation des gardes en cours · %s/%s prêts. Encore %s."
 const RETURN_WORKER := "Touchez + à la futaie pour remettre l’habitant au travail."
 const WAIT_WORK := "À la futaie, touchez − pour libérer un poste, puis + pour y remettre l’habitant. Vous pourrez répartir le travail de la même façon dans les autres bâtiments."
+const WAIT_FUTAIE := "La futaie est en chantier. Encore %s."
 const CLAIM_PENDING := "%s rejoint votre cité. Encore %s."
 const CLAIM_FOLLOW := "Suivre le rattachement"
 const CLAIM_HINT := "Ce terrain rejoindra votre cité dans environ %s."
@@ -50,7 +52,7 @@ const UNITS := "Unités"
 const RESOURCES := "Ressources"
 
 # Identifiant, appel à l’action, conseil du professeur.
-const STEPS := [
+const LEGACY_STEPS := [
 	["upgrade", "Voir la futaie", "La futaie fournit votre bois. Touchez Améliorer pour en récolter davantage et ouvrir %s postes. Les travaux durent %s."],
 	["assign", "Voir la population", "Touchez + à la futaie pour affecter un habitant au poste libre."],
 	["claim", "Voir la frontière", "Les points dorés signalent les terrains que votre cité peut gagner. Touchez Rattacher à %s pour ajouter celui-ci à vos terres."],
@@ -60,9 +62,20 @@ const STEPS := [
 	["battle", "Aller aux Lanternes", "Maëlys et %s gardes sont prêts. Choisissez les %s gardes et engagez le combat. Les frappes sont automatiques. Vous pouvez revenir voir le résultat plus tard."],
 	["caravan", "Voir la caravane", "Votre alliée recevra ce bois. Touchez + à côté de Bois, puis Envoyer. Le bois quitte votre réserve au départ."],
 ]
+const STEPS := [
+	["build_futaie", "Voir la parcelle", "Construisez la futaie."],
+	["assign", "Voir la population", "Touchez + à la futaie pour affecter un habitant."],
+	["build_serre", "Voir la parcelle", "Construisez la serre lunaire pour nourrir la cité."],
+	["claim", "Voir la frontière", "Touchez Rattacher à %s pour ajouter cette case à vos terres."],
+	["deposit", "Voir le gisement", "Touchez + pour affecter un habitant à la récolte de ce terrain."],
+	["research", "Voir les recherches", "Lancez l’étude Sylviculture des futaies."],
+	["recruit", "Voir les unités", "Recrutez un premier garde."],
+	["battle", "Aller aux Lanternes", "Engagez le combat avec Maëlys et vos %s gardes."],
+	LEGACY_STEPS[7],
+]
 
 const PAGES := {
-	"city": ["La cité", "Touchez un bâtiment pour voir son rôle et le coût de son amélioration. Chaque nouveau niveau de l’Académie révèle des terrains où construire."],
+	"city": ["La cité", "Touchez une parcelle pour construire ou un bâtiment pour l’améliorer. Chaque nouveau niveau de l’Académie révèle d’autres terrains."],
 	"population": ["Population et logement", "Les blessés de retour entrent en capitale ou au bourg selon les places libres. Les autres attendent en convalescence. Chaque heure, la ville en accueille selon ses places et ses vivres. Elle dépense 1 unité de vivres par blessé admis de cette façon.\n\nChaque habitant consomme %s unité de vivres par heure. Chaque habitant qui travaille à la serre en produit %s par heure. Touchez + pour affecter quelqu’un, ou − pour libérer son poste."],
 	"resource": ["Les réserves", "Le compteur montre ce que vous avez en réserve. Le chiffre par heure indique ce que vos bâtiments et vos terrains produisent. Touchez un compteur pour en savoir plus."],
 	"map": ["L’atlas", "Les points dorés signalent les cases libres que l’une de vos villes peut rattacher. Touchez une case pour voir ce qu’elle contient."],

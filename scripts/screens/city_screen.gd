@@ -16,7 +16,7 @@ var _academy_history: Array[Dictionary] = []
 var _lot_choice := {}
 var stage: CityStage
 var camera_offset := Vector3.ZERO
-var camera_zoom := CityStage.DEFAULT_ZOOM
+var camera_zoom := 0.0
 var _next_step_card: PanelContainer
 var _next_step_text: Label
 var _next_step_button: Button
@@ -68,7 +68,7 @@ func _open_next_step() -> void:
 	match _next_step.get("action", ""):
 		"population":
 			context._select_resource("population")
-		"upgrade":
+		"upgrade", "build":
 			visit_site(target)
 		"research":
 			context.research.select_study(target)
@@ -162,6 +162,9 @@ func refresh() -> void:
 		return
 	var level := game_world.building_level(id)
 	var icon: Texture2D = Fiche.ACADEMY if id == "academie" else (Fiche.GREENHOUSE if id == "serre" else Ui.image(BUILDING_ICONS[id]))
+	if level == 0:
+		_show_foundation_plot(id, spec, icon)
+		return
 	context.shell.heading(spec["name"], "", "Niveau %s" % level, icon)
 	if id == "academie":
 		academy_tabs()
@@ -185,6 +188,21 @@ func refresh() -> void:
 		action_button(body, "Former un mage", open_academy_detail.bind("formation"), false, true)
 		workshop_navigation()
 		action_button(body, "Recherche", open_academy_detail.bind("recherche"), false, true)
+
+
+func _show_foundation_plot(id: String, spec: Dictionary, icon: Texture2D) -> void:
+	var title := "Construire · %s" % spec["name"]
+	context.shell.heading(title, "", "Parcelle à bâtir", icon)
+	var body: VBoxContainer = context.shell.options
+	body.add_child(Fiche.words(spec["description"], "body"))
+	body.add_child(Fiche.fact("À effectif complet", "%s %s/h" % [Format.signed(production_rate(spec, 1, 1.0, production_factor())),
+		game_world.resource_name(spec["resource"]).to_lower()], Fiche.GREEN))
+	var food := int(spec.get("food_per_worker", 0))
+	if food > 0:
+		body.add_child(Fiche.fact("Vivres par habitant affecté", "%s/h" % Format.signed(food), Fiche.GREEN))
+	if not _add_site_construction(id):
+		context.shell.priced_action(body, "Construire", spec["cost"], spec["duration"], ["upgrade", id],
+			_construction_blocker.bind(id), "Le chantier est lancé.")
 
 
 func _show_yield(body: VBoxContainer, id: String, spec: Dictionary, level: int) -> void:
@@ -296,7 +314,8 @@ func _city_upgrade_action(parent: VBoxContainer, id: String) -> void:
 	if game_world.building_level(id) >= World.MAX_BUILDING_LEVEL:
 		parent.add_child(Fiche.words("Niveau maximum", "body", Fiche.GREEN))
 		return
-	context.shell.priced_action(parent, "Améliorer", game_world.upgrade_cost(id), game_world.upgrade_duration(id), ["upgrade", id],
+	var price := game_world.upgrade_cost(id)
+	context.shell.priced_action(parent, "Améliorer", price, game_world.upgrade_duration(id), ["upgrade", id],
 		_construction_blocker.bind(id), "Le chantier est lancé.")
 
 
@@ -344,13 +363,19 @@ func mount_stage(parent: Control) -> void:
 		stage.home_center = CityDemo.CAMERA_CENTER
 		stage.home_zoom = CityDemo.CAMERA_ZOOM
 		stage.zoom_limit = CityDemo.CAMERA_ZOOM_LIMIT
+	elif game_world.building_level("atelier") == 0:
+		stage.home_center = CityStage.FOUNDATION_CENTER
+		stage.home_zoom = CityStage.FOUNDATION_ZOOM
 	stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stage.site_selected.connect(select_site)
 	stage.market_selected.connect(context.navigate.bind("marché"))
 	stage.ground_selected.connect(context.dismiss_details)
 	sync_stage()
 	parent.add_child(stage)
-	stage.set_camera_view(camera_offset, camera_zoom)
+	if camera_zoom > 0.0:
+		stage.set_camera_view(camera_offset, camera_zoom)
+	else:
+		stage.reset_camera()
 
 
 func remember_camera() -> void:

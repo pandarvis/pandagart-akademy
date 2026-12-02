@@ -1,5 +1,7 @@
 extends "res://tests/support/ui_test.gd"
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const Game = preload("res://main.tscn")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const World = preload("res://scripts/world.gd")
@@ -120,7 +122,7 @@ func _verify_orchestration(screenshot_dir: String) -> void:
 func _verify_absence(screenshot_dir: String) -> void:
 	# Relance complète de la scène avec une sauvegarde horodatée avant
 	# l’instant présent, comme après huit heures d’absence.
-	var seeded := World.new(int(Time.get_unix_time_from_system()) - 8 * 3600)
+	var seeded := CityFixture.established(int(Time.get_unix_time_from_system()) - 8 * 3600)
 	seeded.start_upgrade("futaie")
 	seeded.start_training()
 	seeded.start_expedition("foret")

@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
@@ -14,7 +16,13 @@ func _initialize() -> void:
 		_expect(false, "Le conseiller de cité est disponible sans interface")
 		quit(_failures)
 		return
-	var world := World.new(1000)
+	var opening := World.new(1000)
+	var opening_map := Territory.seat_view(Territory.map_state(opening), "1")
+	var first: Dictionary = next_step.recommend(opening, opening_map, false,
+		opening.food_balance_per_hour(), opening.worker_assignments())
+	_expect(first.get("action") == "build" and first.get("target") == "futaie",
+		"Sans Iris, le premier conseil ouvre la parcelle de la futaie")
+	var world := CityFixture.established(1000)
 	Strategy.ensure(world)
 	var data := Territory.seat_view(Territory.map_state(world), "1")
 	var advice: Dictionary = next_step.recommend(world, data, false, world.food_balance_per_hour(), world.worker_assignments())
@@ -53,7 +61,7 @@ func _initialize() -> void:
 
 
 func _check_empty_loot(next_step: Script) -> void:
-	var world := World.new(1000)
+	var world := CityFixture.established(1000)
 	Strategy.ensure(world)
 	world.strategy_data["heroes"]["runes"] = true
 	Strategy.select_hero(world, "runes")

@@ -17,7 +17,8 @@ const ENCOUNTER := "foret"
 
 static func matches(step: String, order: Array, target: String) -> bool:
 	match step:
-		"upgrade": return order == ["upgrade", "futaie"]
+		"upgrade", "build_futaie": return order == ["upgrade", "futaie"]
+		"build_serre": return order == ["upgrade", "serre"]
 		"assign": return order == ["assign_worker", "futaie"]
 		"claim": return order.size() >= 4 and order.slice(0, 2) == ["territoire", "claim"]
 		"deposit": return not target.is_empty() and order.size() >= 4 and order.slice(0, 3) == ["territoire", "workers", target] and int(order[3]) > 0
@@ -66,6 +67,11 @@ static func lesson(game: Control, spec: Array, state: Dictionary) -> Array:
 			var posts := World.WORKER_SLOTS_PER_LEVEL
 			words %= ["deux" if posts == 2 else str(posts), Format.duration(world.upgrade_duration("futaie"))]
 		"assign":
+			if world.building_level("futaie") == 0:
+				var work: Dictionary = world.jobs.get("construction", {})
+				if work.get("id") == "futaie":
+					return [Text.WAIT_FUTAIE % Format.duration(int(work["end"]) - world.now), ""]
+				return ["Construisez la futaie pour y ouvrir des postes.", "Voir la parcelle"]
 			if assignment_order(world)[0] == "release_worker":
 				words = Text.WAIT_WORK
 			elif state.get("futaie_released", false):
@@ -90,23 +96,29 @@ static func lesson(game: Control, spec: Array, state: Dictionary) -> Array:
 			else:
 				var resource: String = Map.deposit(cell)["resource"]
 				var goods := _deposit_goods(world, resource)
-				words %= [goods, goods]
 				if cell != state.get("claimed", FIRST_CELL):
 					var place: String = data["cities"].get(cell, {}).get("name", Map.title(cell))
-					words = "Iris vous montre un autre gisement, à « %s ». " % place + words
+					words = "À « %s », touchez + pour récolter %s." % [place, goods]
+				elif not state.get("opening", false):
+					words %= [goods, goods]
 		"research":
-			var study: Dictionary = Tech.TECHNOLOGIES[RESEARCH]
-			words %= [study["name"], Format.duration(study["duration"]), study["economic_effects"][0]["percent"]]
+			if not state.get("opening", false):
+				var study: Dictionary = Tech.TECHNOLOGIES[RESEARCH]
+				words %= [study["name"], Format.duration(study["duration"]), study["economic_effects"][0]["percent"]]
 		"recruit":
-			words %= Strategy.GUIDED_GUARD_COUNT
+			if state.get("opening", false):
+				if not world.can_afford(Strategy.UNITS[GUARD]["cost"]) and assignment_order(world)[0] == "assign_worker":
+					return [Text.STAFF_GROVE, "Voir la population"]
+			else:
+				words %= Strategy.GUIDED_GUARD_COUNT
 		"battle":
 			var hero := Strategy.hero_status(world, HERO)
 			var guard := Strategy.unit_status(world, GUARD)
 			var required := Strategy.GUIDED_GUARD_COUNT
-			if int(guard["count"]) < required and not guard["training"]:
-				return [Text.FORM_GUARDS % required, "Voir les unités"]
 			if hero["training"]:
 				return [Text.WAIT_HERO % Format.duration(int(hero["due_at"]) - world.now), ""]
+			if int(guard["count"]) < required and not guard["training"]:
+				return [Text.FORM_GUARDS % required, "Voir les unités"]
 			if not hero["trained"]:
 				return [Text.HERO_TIP, "Voir Maëlys"]
 			if not hero["selected"]:
@@ -114,7 +126,7 @@ static func lesson(game: Control, spec: Array, state: Dictionary) -> Array:
 			if int(guard["count"]) < required:
 				return [Text.WAIT_GUARD % [guard["count"], required,
 					Format.duration(int(guard["due_at"]) - world.now)], ""]
-			words %= [required, required]
+			words %= [required] if state.get("opening", false) else [required, required]
 	return [words, action]
 
 
@@ -127,9 +139,12 @@ static func assignment_order(world: World) -> Array:
 static func visit(game: Control, step: String, target: String, action: String) -> void:
 	game.heroes.close_hero_gallery()
 	match step:
-		"upgrade": game.city.visit_site("futaie")
+		"upgrade", "build_futaie": game.city.visit_site("futaie")
+		"build_serre": game.city.visit_site("serre")
 		"assign":
-			if game._resource_open != "population":
+			if action == "Voir la parcelle":
+				game.city.visit_site("futaie")
+			elif game._resource_open != "population":
 				game._select_resource("population")
 			else:
 				game.render(true)
@@ -140,8 +155,14 @@ static func visit(game: Control, step: String, target: String, action: String) -
 			game.research.select_study(RESEARCH)
 			game.city.visit_site("academie", "technologies")
 		"recruit":
-			game.units.selected = GUARD
-			game.city.visit_site("academie", "unités")
+			if action == "Voir la population":
+				if game._resource_open != "population":
+					game._select_resource("population")
+				else:
+					game.render(true)
+			else:
+				game.units.selected = GUARD
+				game.city.visit_site("academie", "unités")
 		"battle":
 			match action:
 				"Voir Maëlys":

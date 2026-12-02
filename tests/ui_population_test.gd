@@ -1,5 +1,7 @@
 extends "res://tests/support/ui_test.gd"
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const Game = preload("res://main.tscn")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
@@ -16,7 +18,7 @@ func _run() -> void:
 
 
 func _verify_population(folder: String, screenshot_dir: String) -> void:
-	var city := World.new(int(Time.get_unix_time_from_system()))
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()))
 	city.lots["clos"] = "jardin"
 	city.lot_levels["clos"] = 1
 	city.release_workers("serre", 2)
@@ -107,7 +109,7 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 
 
 func _verify_deposits(folder: String, screenshot_dir: String) -> void:
-	var city := World.new(int(Time.get_unix_time_from_system()))
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()))
 	var atlas := Territory.map_state(city)
 	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "scierie", "level": 1}
 	_expect(Store.new(folder).save(city), "La case à gisement est sauvegardée")

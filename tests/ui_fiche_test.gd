@@ -6,6 +6,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const Fiche = preload("res://scripts/ui_fiche.gd")
 const Daily = preload("res://scripts/daily_goals.gd")
+const CityFixture = preload("res://tests/support/city_fixture.gd")
 
 
 func _run() -> void:
@@ -21,6 +22,8 @@ func _run() -> void:
 		game.save_folder = _test_folder.path_join(str(dimensions.x))
 		root.add_child(game)
 		game.set_process(false)
+		_press(game, "Jouer sans le guide")
+		CityFixture.develop(game.world)
 		await _verify_pages(game, dimensions.x, destination)
 		await _verify_world_pages(game, dimensions.x, destination)
 		game.free()

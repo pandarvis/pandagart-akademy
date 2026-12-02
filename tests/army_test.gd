@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Actions = preload("res://scripts/city_actions.gd")
@@ -127,7 +129,7 @@ func _test_hero_portraits() -> void:
 
 func _test_recruits() -> void:
 	var elites := {"aube": "veille_vitrail", "cendres": "portier_du_four", "humains": "guide_du_relais"}
-	var city := World.new(1_800_000_000)
+	var city := CityFixture.established(1_800_000_000)
 	Strategy.ensure(city)
 	for faction: String in elites:
 		var id: String = elites[faction]

@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const START := 1_800_000_000
 const RETURN := START + 8 * 3600
 const Report = preload("res://scripts/absence_report.gd")
@@ -79,7 +81,7 @@ func _check_goal_reward(in_valley: bool, carried: bool) -> void:
 	var start := midnight - 600 if carried else midnight + 3600
 	var end := start + 1200
 	var day := Daily.day_at(start, zone)
-	var city := World.new(start)
+	var city := CityFixture.established(start)
 	Daily.open_day(city.academy_goals, day, 1, [])
 	Goals.note(city, "bois", 199)
 	Goals.note(city, "herbes", 120)
@@ -227,7 +229,7 @@ func _check_defeat() -> void:
 
 func _check_battle_links() -> void:
 	var folder := "res://.godot/qa-absence-combat-%s" % Time.get_ticks_usec()
-	var city := World.new(START)
+	var city := CityFixture.established(START)
 	Strategy.ensure(city)
 	city.strategy_data["units"]["garde"] = 1
 	city.strategy_data["heroes"]["flamme"] = true

@@ -41,7 +41,7 @@ func _test_technologies() -> void:
 		_expect(not World.RESOURCE_NAMES.has(id) and not str(essences[id]["name"]).is_empty(),
 			"%s est une essence distincte et nommée" % id)
 	var technologies: Dictionary = tech.TECHNOLOGIES
-	var resources := World.STARTING_RESOURCES.merged(essences)
+	var resources := World.RESOURCE_STOCK.merged(essences)
 	var finished := {}
 	var branches := {}
 	var uses_essence := false
@@ -99,7 +99,7 @@ func _test_equipment_catalog() -> void:
 			_expect_named(item, id)
 			_expect(item["rarity"] in relic.RARITIES, "%s a une rareté connue" % id)
 			var cost: Dictionary = item["cost"]
-			_expect(_valid_cost(cost, World.STARTING_RESOURCES.merged(tech.ESSENCES))
+			_expect(_valid_cost(cost, World.RESOURCE_STOCK.merged(tech.ESSENCES))
 				and cost.keys().any(func(resource: String) -> bool: return tech.ESSENCES.has(resource)),
 				"%s a un coût valide avec au moins une essence" % id)
 			_expect(not item.has("research") or tech.TECHNOLOGIES.has(item["research"]), "%s a un prérequis connu" % id)

@@ -200,8 +200,9 @@ func _construction(city: World) -> Dictionary:
 	if choices.is_empty():
 		return {}
 	var academy := city.building_level("academie")
-	choices.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return _build_rank(city, a, academy) < _build_rank(city, b, academy))
+	if Audit.founding_choices(city).is_empty():
+		choices.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return _build_rank(city, a, academy) < _build_rank(city, b, academy))
 	var preferred := {}
 	for choice: Dictionary in choices:
 		var site: String = choice["site"]
@@ -472,7 +473,8 @@ func _aid(city: World, atlas: Dictionary, request: Dictionary) -> Dictionary:
 		var kept := float(AID_RESERVES[good])
 		if good == "vivres":
 			kept += maxf(0.0, -city.food_balance_per_hour()) * 4.0
-		var quantity := mini(100, mini(request["goods"][good], floori(float(city.resources[good]) - kept)))
+		var surplus := minf(city.available_stock(good), float(city.resources[good]) - kept)
+		var quantity := mini(100, mini(request["goods"][good], floori(surplus)))
 		if quantity >= 5:
 			return _order("caravane", [target, {good: quantity}])
 	return {}
@@ -485,10 +487,11 @@ static func _order(command: String, args: Array, blocker := "") -> Dictionary:
 static func _priced(city: World, command: String, args: Array, price: Dictionary) -> Dictionary:
 	var order := _order(command, args)
 	var deficits := {}
+	var site: String = args[0] if command == "upgrade" else ""
 	for good: String in price:
-		if not city.can_afford({good: price[good]}):
+		if not city.can_afford({good: price[good]}, site):
 			order["missing"].append(good)
-			deficits[good] = ceili(price[good] - city.resources[good])
+			deficits[good] = ceili(price[good] - city.available_stock(good, site))
 	if not order["missing"].is_empty():
 		order["blocker"] = "Ressources insuffisantes"
 		order["deficits"] = deficits

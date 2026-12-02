@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Strategy = preload("res://scripts/strategy.gd")
@@ -27,7 +29,7 @@ func _initialize() -> void:
 
 
 func _city(army: Dictionary) -> World:
-	var city := World.new(START)
+	var city := CityFixture.established(START)
 	Strategy.ensure(city)
 	Territory.prepare(city, START)
 	city.strategy_data["heroes"]["flamme"] = true

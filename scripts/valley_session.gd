@@ -748,7 +748,7 @@ func _exchange_order(seat: int, parameters: Array, id: String) -> Dictionary:
 	if not world.spend(cargo):
 		var shortages := PackedStringArray()
 		for resource: String in cargo:
-			var missing := ceili(float(cargo[resource]) - float(world.resources[resource]) - 0.000001)
+			var missing := ceili(float(cargo[resource]) - world.available_stock(resource) - 0.000001)
 			if missing > 0:
 				shortages.append("%s %s" % [missing, world.resource_name(resource).to_lower()])
 		return {"ok": false, "message":

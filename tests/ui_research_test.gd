@@ -1,5 +1,7 @@
 extends "res://tests/support/ui_test.gd"
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const Game = preload("res://main.tscn")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
@@ -16,7 +18,7 @@ func _run() -> void:
 
 
 func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
-	var city := World.new(int(Time.get_unix_time_from_system()) - 90)
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()) - 90)
 	city.start_research("sylviculture")
 	city.advance_to(city.now + 90)
 	city.levels["academie"] = World.MAX_BUILDING_LEVEL

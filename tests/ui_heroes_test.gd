@@ -7,6 +7,7 @@ const Ui = preload("res://scripts/ui.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const Territory = preload("res://scripts/territory.gd")
+const CityFixture = preload("res://tests/support/city_fixture.gd")
 
 
 func _run() -> void:
@@ -16,7 +17,7 @@ func _run() -> void:
 
 
 func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
-	var city := World.new(int(Time.get_unix_time_from_system()))
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()))
 	city.levels["academie"] = 2
 	Strategy.ensure(city)
 	city.strategy_data["heroes"] = {"flamme": true, "runes": true}

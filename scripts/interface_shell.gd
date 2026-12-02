@@ -714,6 +714,10 @@ func folio_action(body: VBoxContainer, foot: VBoxContainer, title: String, price
 		hint.text = action_reason(order, blocker)
 		if not missing.is_empty() and hint.text in ["", "Ressources insuffisantes."]:
 			hint.text = "Il manque " + Format.cost_shortage(missing)
+		elif missing.is_empty() and hint.text in ["", "Ressources insuffisantes."]:
+			var site: String = order[1] if order.size() == 2 and order[0] == "upgrade" else ""
+			if not game_world.can_afford(price, site):
+				hint.text = "Gardez ces matériaux pour la futaie et la serre."
 		var sending := hint.text == "Envoi en cours"
 		button.text = hint.text if sending else title
 		button.accessibility_name = button.text

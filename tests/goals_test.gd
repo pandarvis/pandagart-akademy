@@ -1,5 +1,7 @@
 extends "res://tests/support/ui_test.gd"
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Game = preload("res://main.tscn")
 const Territory = preload("res://scripts/territory.gd")
@@ -98,7 +100,7 @@ func _test_daily(goals: GDScript) -> void:
 
 
 func _test_expired_daily_reward(goals: GDScript) -> void:
-	var city := World.new(START)
+	var city := CityFixture.established(START)
 	var atlas := Territory.new_map(START)
 	Daily.open_day(city.academy_goals, 200, 1, [])
 	goals.note(city, "herbes", 120)
@@ -110,7 +112,7 @@ func _test_expired_daily_reward(goals: GDScript) -> void:
 
 
 func _test_action_progress(goals: GDScript) -> void:
-	var city := World.new(START)
+	var city := CityFixture.established(START)
 	Daily.open_day(city.academy_goals, 200, 1, ["build_twice"])
 	_expect(city.start_upgrade("futaie"), "Le premier chantier est lancé")
 	_expect(not city.start_upgrade("academie") and goals.daily_rows(city)[0]["progress"] == 1,
@@ -118,7 +120,7 @@ func _test_action_progress(goals: GDScript) -> void:
 	city.advance_to(city.jobs["construction"]["end"])
 	_expect(city.start_upgrade("academie") and goals.daily_rows(city)[0]["ready"],
 		"Deux vrais chantiers ouvrent la réclamation")
-	var harvest_city := World.new(START)
+	var harvest_city := CityFixture.established(START)
 	Daily.open_day(harvest_city.academy_goals, 200, 1, [])
 	harvest_city.advance_to(START + 7 * 3600)
 	_expect(goals.daily_rows(harvest_city).all(func(row: Dictionary) -> bool: return row["ready"]),
@@ -133,7 +135,7 @@ func _test_midnight_progress(goals: GDScript) -> void:
 	var midnight := START
 	var offset := int(Time.get_time_zone_from_system()["bias"]) * 60
 	var wall_midnight := 207 * DAY - offset
-	var city := World.new(midnight - 120)
+	var city := CityFixture.established(midnight - 120)
 	var atlas := Territory.new_map(city.now)
 	city.rivals["aube"]["next"] = midnight - 30
 	Daily.open_day(city.academy_goals, 200, 1, [])
@@ -177,8 +179,8 @@ func _test_valley_reward_rollover(goals: GDScript) -> void:
 func _test_valley_caravan(goals: GDScript) -> void:
 	var host := GameValley.new()
 	host.territory_map = Territory.new_map(START, true)
-	var sender := World.new(START)
-	var ally := World.new(START)
+	var sender := CityFixture.established(START)
+	var ally := CityFixture.established(START)
 	host._worlds = {1: sender, 2: ally}
 	var day := Daily.day_at(START, int(Time.get_time_zone_from_system()["bias"]))
 	for city in [sender, ally]:

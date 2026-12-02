@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Territory = preload("res://scripts/territory.gd")
@@ -57,12 +59,15 @@ func _run() -> void:
 	if first.state != "connected" or second.state != "connected":
 		quit(failures)
 		return
-	first.send_order("upgrade", ["academie"])
-	second.send_order("upgrade", ["futaie"])
+	for client in [first, second]:
+		_expect(client.snapshot["levels"] == {"academie": 1, "futaie": 0, "serre": 0, "atelier": 0}
+			and client.snapshot["population"] == 4, "La cité alliée commence avec la seule Académie et quatre habitants")
+	first.send_order("upgrade", ["futaie"])
+	second.send_order("upgrade", ["serre"])
 	await _wait(func() -> bool:
 		return first.snapshot["jobs"].has("construction") and second.snapshot["jobs"].has("construction"))
-	_expect(first.snapshot["jobs"].get("construction", {}).get("id") == "academie", "La première cité lance son chantier")
-	_expect(second.snapshot["jobs"].get("construction", {}).get("id") == "futaie", "La seconde cité gère son propre chantier")
+	_expect(first.snapshot["jobs"].get("construction", {}).get("id") == "futaie", "La première cité lance sa Futaie")
+	_expect(second.snapshot["jobs"].get("construction", {}).get("id") == "serre", "La seconde cité peut commencer par sa Serre")
 	for recipe: Dictionary in [Relics.ARTIFACTS["sceau_des_lanternes"], Relics.WEAPONS["prisme_ambre"]]:
 		for resource: String in recipe["cost"]:
 			host._worlds[1].resources[resource] += recipe["cost"][resource]
@@ -107,7 +112,8 @@ func _run() -> void:
 	root.add_child(first)
 	first.join("127.0.0.1", port, 1, "forme-une")
 	await _wait(func() -> bool: return first.state == "connected")
-	_expect(first.snapshot.get("jobs", {}).get("construction", {}).get("id") == "academie", "Le chantier est retrouvé sur le serveur après relance")
+	_expect(first.snapshot.get("levels", {}).get("futaie") == 1 and not first.snapshot.get("jobs", {}).has("construction"),
+		"La Futaie achevée est retrouvée sur le serveur après relance")
 	_expect(_tile_seat(first.territory_map, "1:0") == "1", "La case reste contrôlée après redémarrage")
 	var saved_strategy: Dictionary = first.snapshot.get("strategy", {})
 	_expect(saved_strategy.get("hero_artifacts", {}).get("runes") == ["sceau_des_lanternes"]
@@ -189,8 +195,8 @@ func _check_partial_delivery(version: int, bourg: bool, space: float, qualifies:
 	var host := ProjectHost.new()
 	var start := host.clock
 	var atlas := Territory.new_map(start, true)
-	var sender := World.new(start)
-	var receiver := World.new(start)
+	var sender := CityFixture.established(start)
+	var receiver := CityFixture.established(start)
 	host.territory_map = atlas
 	host._worlds = {1: sender, 2: receiver}
 	var day := Daily.day_at(start, int(Time.get_time_zone_from_system()["bias"]))
@@ -330,7 +336,7 @@ func _check_invalid_bourgs() -> void:
 		"population": 12, "food": 150.5, "specialty": "equilibre"}
 	atlas["tiles"]["2:1"] = {"city": "2:1", "building": "prevot", "level": 1}
 	var healthy := {"version": 2, "map": atlas, "worlds": {
-		"1": World.new(clock).snapshot(), "2": World.new(clock).snapshot()}}
+		"1": CityFixture.established(clock).snapshot(), "2": CityFixture.established(clock).snapshot()}}
 	_expect(DirAccess.make_dir_recursive_absolute(folder) == OK, "I10 · le dossier de test est créé")
 	_write_json(path + ".previous", healthy)
 	for values in [[-7, -4.0], [3.5, 150.5], [12, -4.0], [-7, 150.5]]:
@@ -382,12 +388,12 @@ func _check_completion_write_failure() -> void:
 	if started == OK:
 		client.join("127.0.0.1", port, 1, "forme-une")
 		await _wait(func() -> bool: return client.state == "connected")
-		_expect(client.send_order("upgrade", ["academie"]), "I02 · l’ordre d’amélioration est envoyé")
+		_expect(client.send_order("upgrade", ["futaie"]), "I02 · l’ordre de construction est envoyé")
 		await _wait(func() -> bool: return not client.busy)
 		var checkpoint: Dictionary = _read_save(path).get("worlds", {}).get("1", {})
 		var job: Dictionary = checkpoint.get("jobs", {}).get("construction", {})
-		_expect(not job.is_empty() and checkpoint.get("levels", {}).get("academie") == 1,
-			"I02 · le chantier en cours est enregistré au niveau 1")
+		_expect(not job.is_empty() and checkpoint.get("levels", {}).get("futaie") == 0,
+			"I02 · le chantier en cours est enregistré au niveau 0")
 		if not job.is_empty():
 			host.clock = int(job["end"]) - 1
 			await _refresh_report(client)
@@ -397,7 +403,7 @@ func _check_completion_write_failure() -> void:
 			_expect(DirAccess.make_dir_absolute(staged) == OK, "I02 · l’écriture temporaire est bloquée")
 			host.clock = int(job["end"])
 			var failed := await _refresh_report(client)
-			_expect(client.snapshot.get("levels", {}).get("academie") == 1
+			_expect(client.snapshot.get("levels", {}).get("futaie") == 0
 				and client.snapshot.get("jobs", {}).has("construction")
 				and failed.get("finished") == [] and "temporairement" in client.message,
 				"I02 · l’actualisation signale l’échec temporaire sans annoncer la fin du chantier")
@@ -406,7 +412,7 @@ func _check_completion_write_failure() -> void:
 			DirAccess.remove_absolute(staged)
 			var committed := await _refresh_report(client)
 			var saved: Dictionary = _read_save(path).get("worlds", {}).get("1", {})
-			_expect(client.snapshot.get("levels", {}).get("academie") == 2 and saved.get("levels", {}).get("academie") == 2
+			_expect(client.snapshot.get("levels", {}).get("futaie") == 1 and saved.get("levels", {}).get("futaie") == 1
 				and not saved.get("jobs", {}).has("construction") and not committed.get("finished", []).is_empty()
 				and client.message.is_empty(), "I02 · la fin du chantier est annoncée après son écriture")
 			var repeated := await _refresh_report(client)
@@ -441,6 +447,8 @@ func _check_hex_map() -> void:
 	root.add_child(first)
 	root.add_child(second)
 	_expect(host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"]) == OK, "Le serveur de la carte hexagonale démarre")
+	for city: World in host._worlds.values():
+		CityFixture.develop(city)
 	first.join("127.0.0.1", port, 1, "forme-une")
 	second.join("127.0.0.1", port, 2, "forme-deux")
 	await _wait(func() -> bool: return first.state == "connected" and second.state == "connected")
@@ -559,7 +567,7 @@ func _city_order(client: Session, command: String, args: Array, accepted: bool, 
 
 func _check_refusals(host: TestHost, client: Session) -> void:
 	var city: World = host._worlds[1]
-	city.resources["bois"] = 5.2
+	city.resources["bois"] = World.BUILDINGS["serre"]["cost"]["bois"] + 5.2
 	await _city_order(client, "caravane", ["2:2", {"bois": 30}, "manque-bois"], false,
 		"Il vous manque 25 bois à la capitale. Réduisez le chargement avec −.")
 	await _city_order(client, "territoire", ["rename", "0:0", "Lunargent"], false,
@@ -616,7 +624,7 @@ func _check_legacy_save(source: String) -> void:
 	if not standalone:
 		var worlds := {}
 		for seat in ["1", "2"]:
-			var saved := World.new(now).snapshot()
+			var saved := CityFixture.established(now).snapshot()
 			saved["strategy"]["frontier_harvest"] = {"futaies_basses": now - 25}
 			saved["strategy"]["frontier"] = {"epoch": now, "claims": {}}
 			worlds[seat] = saved

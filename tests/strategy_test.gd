@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const Actions = preload("res://scripts/city_actions.gd")
 const START := 1_800_000_000
 var failures := 0
@@ -23,7 +25,7 @@ func _initialize() -> void:
 
 
 func _test_roster(strategy: Script, world_script: Script) -> void:
-	var city = world_script.new(START)
+	var city = CityFixture.established(START)
 	strategy.ensure(city)
 	_expect(not strategy.select_hero(city, "flamme")["ok"], "Un héros doit terminer sa formation avant d’être sélectionné")
 	_expect(not strategy.train_hero(city, "ombre")["ok"], "L’académie de départ ne forme pas les héros avancés")
@@ -46,7 +48,7 @@ func _test_roster(strategy: Script, world_script: Script) -> void:
 
 
 func _test_trade(strategy: Script, world_script: Script) -> void:
-	var city = world_script.new(START)
+	var city = CityFixture.established(START)
 	strategy.ensure(city)
 	var quote: Dictionary = strategy.trade_quote(city, "aube", "bois", 2)
 	var rival_quote: Dictionary = strategy.trade_quote(city, "cendres", "bois", 2)
@@ -81,7 +83,7 @@ func _test_trade(strategy: Script, world_script: Script) -> void:
 
 
 func _test_market_building(strategy: Script, world_script: Script) -> void:
-	var city = world_script.new(START)
+	var city = CityFixture.established(START)
 	strategy.ensure(city)
 	var starter: Dictionary = strategy.trade_quote(city, "aube", "bois")
 	_expect(city.start_upgrade("academie"), "L’Académie peut être améliorée depuis le niveau de départ")
@@ -97,7 +99,7 @@ func _test_market_building(strategy: Script, world_script: Script) -> void:
 
 
 func _test_legacy_market_purchase(strategy: Script, world_script: Script) -> void:
-	var city = world_script.new(START)
+	var city = CityFixture.established(START)
 	strategy.ensure(city)
 	var market: Dictionary = city.strategy_data["markets"]["aube"]
 	market["stock"]["bois"] = 61
@@ -105,7 +107,7 @@ func _test_legacy_market_purchase(strategy: Script, world_script: Script) -> voi
 	var quote: Dictionary = strategy.trade_quote(city, "aube", "bois")
 	_expect(quote["buy"] > 0 and quote["max_buy"] == 0 and quote["stock"] == 61,
 		"Un stock hérité de 61 unités garde un prix positif et ne permet aucun achat sans écus")
-	var richer = world_script.new(START)
+	var richer = CityFixture.established(START)
 	strategy.ensure(richer)
 	richer.strategy_data["markets"]["aube"]["stock"]["bois"] = 36
 	richer.strategy_data["markets"]["aube"]["balance"]["bois"] = 16.0
@@ -131,7 +133,7 @@ func _test_legacy_market_purchase(strategy: Script, world_script: Script) -> voi
 
 
 func _test_order_refusals(world_script: Script) -> void:
-	var city = world_script.new(START)
+	var city = CityFixture.established(START)
 	for order in [["upgrade", "inconnu"], ["build", "inconnu", "marche"], ["build", "porte", "inconnu"],
 			["trade", "aube", "bois", "sell", 0], ["trade", "aube", "bois", "sell", -1],
 			["battle_reinforce", "garde", 0], ["build", "porte"], ["upgrade", 5],

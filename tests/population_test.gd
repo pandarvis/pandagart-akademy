@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
+
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
@@ -27,7 +29,7 @@ func _initialize() -> void:
 
 
 func _check_growth() -> void:
-	var city = World.new(START)
+	var city = CityFixture.established(START)
 	var initial: int = city.population
 	_expect(city.food_balance_per_hour() > 0.0 and is_inf(city.food_reserve_hours()), "Une cité excédentaire ne risque pas d’épuiser ses réserves")
 	city.advance_to(START + HOUR - 1)
@@ -41,14 +43,14 @@ func _check_growth() -> void:
 	city.advance_to(city.jobs["construction"]["end"])
 	_expect(city.housing_capacity() > housing, "Un bâtiment agrandi augmente le logement")
 
-	var low_stock = World.new(START)
+	var low_stock = CityFixture.established(START)
 	low_stock.resources["vivres"] = 0.0
 	low_stock.advance_to(START + HOUR)
 	_expect(low_stock.population == initial, "Un surplus sans réserve suffisante ne suffit pas pour grandir")
 
 
 func _check_hunger() -> void:
-	var city = World.new(START)
+	var city = CityFixture.established(START)
 	var initial: int = city.population
 	_expect(city.release_workers("serre", city.worker_slots("serre")), "La serre peut être entièrement libérée")
 	_expect(city.production_rates()["vivres"] == 0.0 and city.food_balance_per_hour() == -float(initial), "Les habitants consomment des vivres même en l’absence de production")
@@ -60,7 +62,7 @@ func _check_hunger() -> void:
 	city.advance_to(START + 7 * 24 * HOUR)
 	_expect(city.population == 2 and city.free_workers() == 0, "Les départs respectent le minimum et libèrent les postes excédentaires")
 
-	var recovery = World.new(START)
+	var recovery = CityFixture.established(START)
 	recovery.resources["vivres"] = 0.0
 	var slots: int = recovery.worker_slots("serre")
 	recovery.release_workers("serre", slots)
@@ -73,7 +75,7 @@ func _check_hunger() -> void:
 
 
 func _check_workers() -> void:
-	var city = World.new(START)
+	var city = CityFixture.established(START)
 	_expect(city.production_rates()["bois"] == 78.0 and city.production_rates()["herbes"] == 58.0 and city.production_rates()["cristaux"] == 12.0, "La main-d’œuvre de départ préserve les rendements de fondation")
 	_expect(city.release_workers("serre", 1), "Un poste de destination peut être libéré")
 	var before: Dictionary = city.production_rates()
@@ -87,7 +89,7 @@ func _check_workers() -> void:
 	var staffed: Dictionary = city.snapshot()
 	staffed["population"] = 6
 	staffed["levels"]["futaie"] = 2
-	var crowded = World.new(START)
+	var crowded = CityFixture.established(START)
 	_expect(crowded.restore(staffed) and crowded.free_workers() == 1, "Une cité peut avoir plus de postes ouverts que d’habitants")
 	var assignments: Dictionary = crowded.worker_assignments()
 	_expect(not crowded.assign_workers("futaie", 2) and crowded.worker_assignments() == assignments, "Une affectation dépassant les habitants libres est refusée en entier")
@@ -105,7 +107,7 @@ func _check_workers() -> void:
 
 
 func _check_fractional_food() -> void:
-	var city := World.new(START)
+	var city := CityFixture.established(START)
 	city.population = city.housing_capacity()
 	var saved := city.snapshot()
 	# Le bonus de 6 % s'applique aux 18 vivres produits par la serre.
@@ -123,12 +125,12 @@ func _check_fractional_food() -> void:
 
 func _check_offline() -> void:
 	for shortage in [false, true]:
-		var direct = World.new(START)
+		var direct = CityFixture.established(START)
 		direct.resources["vivres"] = 2.45 if shortage else 0.0
 		if shortage:
 			direct.release_workers("serre", direct.worker_slots("serre"))
 		_expect(direct.start_upgrade("academie" if shortage else "serre"), "Un chantier peut modifier la simulation pendant l’absence")
-		var stepped = World.new(START)
+		var stepped = CityFixture.established(START)
 		_expect(stepped.restore(direct.snapshot()), "La simulation démarre dans le même état après restauration")
 		var finish := START + 3 * 24 * HOUR
 		direct.advance_to(finish)
@@ -140,7 +142,7 @@ func _check_offline() -> void:
 			_expect(is_equal_approx(direct.resources[resource], stepped.resources[resource]), "Le stock de %s est équivalent après trois jours" % resource)
 		_expect(direct.snapshot()["population_progress"] == stepped.snapshot()["population_progress"], "La progression vers le prochain palier est identique")
 
-	var hungry = World.new(START)
+	var hungry = CityFixture.established(START)
 	hungry.resources["vivres"] = 0.0
 	hungry.release_workers("serre", hungry.worker_slots("serre"))
 	hungry.advance_to(START + 5 * HOUR)
@@ -151,7 +153,7 @@ func _check_offline() -> void:
 
 
 func _check_legacy_save() -> void:
-	var city = World.new(START)
+	var city = CityFixture.established(START)
 	var legacy: Dictionary = city.snapshot()
 	for key in ["population", "worker_assignments", "population_progress"]:
 		legacy.erase(key)
