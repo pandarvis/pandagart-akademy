@@ -50,6 +50,10 @@ cp -R "$tools" "$fixture_project/tools/macos"
 cp "$project_dir/project.godot" "$project_dir/export_presets.cfg" "$fixture_project/"
 cp "$fixture_project/export_presets.cfg" "$fixture_project/presets-base"
 export trace="$fixture/commandes.txt"
+export launch_state="$fixture/launchctl"
+mkdir "$launch_state"
+printf 'loaded\n' > "$launch_state/com.pandagart.vallee"
+printf 'loaded\n' > "$launch_state/com.pandagart.deploiement"
 cd "$fixture"
 export HOME="./Maison de test"
 trap 'cd "$project_dir"; rm -rf -- "$fixture"' EXIT
@@ -97,21 +101,52 @@ git() {
 }
 
 launchctl() {
+    local target=${!#} label state code remaining
+    label=${target##*/}
+    label=${label%.plist}
+    local service="$launch_state/$label"
     case "$1" in
         print)
-            case "$2" in
-                */com.pandagart.vallee) printf 'state = running\npid = 123\n' ;;
-            esac ;;
+            [[ "$2" == gui/*/* ]] || return 0
+            [[ -f "$service" ]] || return 1
+            read -r state < "$service"
+            if [[ "$state" != loaded ]]; then
+                if (( state == 0 )); then
+                    rm -f -- "$service"
+                    return 1
+                fi
+                printf '%d\n' "$((state - 1))" > "$service"
+            fi
+            if [[ "$label" == com.pandagart.vallee ]]; then
+                printf 'state = running\npid = 123\n'
+            fi ;;
         enable) ;;
-        bootout) printf 'bootout %s\n' "$2" >> "$trace" ;;
+        bootout)
+            printf 'bootout %s\n' "$label" >> "$trace"
+            printf '%s\n' "${BOOTOUT_POLLS:-3}" > "$service" ;;
         bootstrap)
-            if [[ "$3" == */com.pandagart.vallee.plist ]]; then
+            printf 'bootstrap %s\n' "$label" >> "$trace"
+            [[ ! -e "$service" && -r "$3" ]] || return 5
+            if [[ -s "$launch_state/codes" ]]; then
+                read -r code remaining < "$launch_state/codes"
+                printf '%s' "${remaining:+$remaining$'\n'}" > "$launch_state/codes"
+                if (( code != 0 )); then return "$code"; fi
+            fi
+            printf 'loaded\n' > "$service"
+            if [[ "$label" == com.pandagart.vallee ]]; then
                 printf 'vallée prête\n' >> "$HOME/Library/Logs/Pandagart/vallee.log"
             fi ;;
         kickstart)
             [[ "$#" == 2 && "$2" == */com.pandagart.deploiement ]] || return 1
             bash "$fixture_project/tools/macos/deployer.sh" --agent >/dev/null || true ;;
         *) return 1 ;;
+    esac
+}
+
+sleep() {
+    case "$1" in
+        0.5|1) printf 'sleep %s\n' "$1" >> "$trace" ;;
+        *) command sleep "$@" ;;
     esac
 }
 
@@ -180,7 +215,7 @@ JSON
         *) return 1 ;;
     esac
 }
-export -f git launchctl plutil xcodebuild security date xcrun
+export -f git launchctl sleep plutil xcodebuild security date xcrun
 
 deployer="$fixture_project/tools/macos/deployer.sh"
 launcher="$fixture_project/tools/macos/lancer-deploiement.sh"
@@ -212,11 +247,17 @@ fi
 cmp "$fixture_project/presets-attendus" "$fixture_project/export_presets.cfg"
 
 printf 'ancienneDemande 1000000000\n' > "$HOME/Library/Application Support/Pandagart/deploiement/demande"
+printf '5 37 0\n' > "$launch_state/codes"
 if sortie=$(bash "$launcher"); then
     printf 'Un échec sur un iPhone doit être signalé à la commande SSH.\n' >&2
     exit 1
 fi
 verifier "$sortie" 'Serveur de la vallée prêt.'
+verifier "$(cat "$trace")" "$(printf '%s\n' \
+    'bootout com.pandagart.vallee' 'sleep 0.5' 'sleep 0.5' 'sleep 0.5' \
+    'bootstrap com.pandagart.vallee' 'sleep 1' \
+    'bootstrap com.pandagart.vallee' 'sleep 1' \
+    'bootstrap com.pandagart.vallee')"
 verifier "$sortie" 'Installation échouée — iPhone de Kévin (jeu-ouvert)'
 verifier "$sortie" 'Mis à jour — iPhone salon (wifi)'
 verifier "$sortie" 'Commit : 0123456789abcdef'
@@ -244,12 +285,51 @@ if sortie=$(perl -MFcntl=:flock -e '
 fi
 verifier "$sortie" 'Un autre déploiement est en cours.'
 
-bash "$fixture_project/tools/macos/installer-deploiement.sh"
+installer="$fixture_project/tools/macos/installer-deploiement.sh"
+: > "$trace"
+printf '37 0\n' > "$launch_state/codes"
+bash "$installer"
+verifier "$(cat "$trace")" "$(printf '%s\n' \
+    'bootout com.pandagart.deploiement' 'sleep 0.5' 'sleep 0.5' 'sleep 0.5' \
+    'bootstrap com.pandagart.deploiement' 'sleep 1' 'bootstrap com.pandagart.deploiement')"
 agent="$HOME/Library/LaunchAgents/com.pandagart.deploiement.plist"
 verifier "$(cat "$agent")" '<integer>518400</integer>'
 verifier "$(cat "$agent")" "$deployer"
+
+: > "$trace"
+if sortie=$(BOOTOUT_POLLS=31 bash "$installer" 2>&1); then
+    printf 'Un LaunchAgent encore chargé après 15 secondes doit bloquer son remplacement.\n' >&2
+    exit 1
+fi
+verifier "$sortie" 'toujours chargé après 15 secondes'
+[[ $(grep -c '^sleep 0\.5$' "$trace") == 30 ]]
+[[ $(cat "$trace") != *bootstrap* ]]
+printf 'loaded\n' > "$launch_state/com.pandagart.deploiement"
+
 bash "$fixture_project/tools/macos/desinstaller-deploiement.sh"
 [[ ! -e "$agent" && -f "$state" && -f "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist" ]]
+
+: > "$trace"
+printf '5 37 5 37 5 0\n' > "$launch_state/codes"
+if sortie=$(bash "$deployer" --sans-ios --sans-git); then
+    printf 'Un rechargement de secours doit laisser le déploiement en échec.\n' >&2
+    exit 1
+fi
+verifier "$sortie" 'Déploiement incomplet. Étape : redémarrage de la vallée.'
+verifier "$sortie" 'LaunchAgent de la vallée rechargé en secours.'
+[[ $(grep -c '^bootstrap com.pandagart.vallee$' "$trace") == 6 ]]
+[[ $(grep -c '^sleep 1$' "$trace") == 4 ]]
+[[ $(cat "$launch_state/com.pandagart.vallee") == loaded ]]
+
+: > "$trace"
+printf '2 5 0\n' > "$launch_state/codes"
+if sortie=$(bash "$deployer" --sans-ios --sans-git); then
+    printf 'Un échec du rechargement de secours doit être signalé.\n' >&2
+    exit 1
+fi
+verifier "$sortie" 'Impossible de recharger le LaunchAgent de la vallée en secours.'
+[[ $(grep -c '^bootstrap com.pandagart.vallee$' "$trace") == 2 ]]
+[[ $(cat "$trace") != *'sleep 1'* ]]
 
 cp "$fixture_project/presets-attendus" "$fixture_project/export_presets.cfg"
 if PULL_CONFLICT=1 bash "$deployer" --sans-ios --sans-serveur; then

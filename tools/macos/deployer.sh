@@ -347,8 +347,17 @@ if (( server || ! ios )); then
 fi
 if (( server )); then
     step="redémarrage de la vallée"
-    reinstall_server
-    printf 'Serveur de la vallée prêt.\n' >> "$summary"
+    if (reinstall_server); then
+        printf 'Serveur de la vallée prêt.\n' >> "$summary"
+    else
+        restart_status=$?
+        if [[ -r "$agent_plist" ]] && bootstrap_agent "$agent_plist" 1; then
+            printf 'LaunchAgent de la vallée rechargé en secours.\n' >> "$summary"
+        else
+            printf 'Impossible de recharger le LaunchAgent de la vallée en secours.\n' >> "$summary"
+        fi
+        exit "$restart_status"
+    fi
 fi
 if (( ios )); then
     step="export iOS"

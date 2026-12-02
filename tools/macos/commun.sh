@@ -47,9 +47,33 @@ render_plist() {
 }
 
 unload_agent() {
-    if launchctl print "$launch_service" >/dev/null 2>&1; then
-        launchctl bootout "$launch_service" || fail "Impossible d’arrêter le serveur de la vallée."
+    local service=${1:-$launch_service} waits=0
+    if ! launchctl print "$service" >/dev/null 2>&1; then
+        return 0
     fi
+    launchctl bootout "$service" || fail "Impossible de décharger le LaunchAgent $service."
+    # bootout peut rendre la main avant que launchd ait déchargé le service.
+    while launchctl print "$service" >/dev/null 2>&1; do
+        (( waits < 30 )) || fail "Le LaunchAgent $service est toujours chargé après 15 secondes."
+        sleep 0.5
+        waits=$((waits + 1))
+    done
+}
+
+bootstrap_agent() {
+    local plist=$1 remaining=${2:-5} status
+    while :; do
+        if launchctl bootstrap "$launch_domain" "$plist"; then
+            return 0
+        else
+            status=$?
+        fi
+        remaining=$((remaining - 1))
+        if (( remaining <= 0 || (status != 5 && status != 37) )); then
+            return "$status"
+        fi
+        sleep 1
+    done
 }
 
 server_pid() {
