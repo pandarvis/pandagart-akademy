@@ -68,9 +68,10 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	var surplus := _find_label(game, "+6 vivres/h")
 	_expect(surplus != null and surplus.get_theme_color("font_color") == Ui.MOSS and _find_label(game, "Réserves : 2,0 h") == null,
 		"Un excédent apparaît en vert et masque l’autonomie")
-	_press_worker(game, "Ajouter_serre")
+	var full := game.shell.options.find_child("Ajouter_serre", true, false) as Button
 	_expect(game.world.worker_assignments().get("serre", 0) == 2 and _find_label(game, "Tous les postes sont occupés.") != null,
-		"Un poste plein refuse le troisième habitant et indique pourquoi")
+		"Un poste plein indique pourquoi il ne peut plus accueillir d’habitant")
+	_expect(full != null and full.disabled, "Le + de la serre pleine est désactivé")
 	_press_worker(game, "Retirer_serre")
 	_press_worker(game, "Retirer_serre")
 	_expect(game.world.worker_assignments().get("serre", 0) == 0 and game.world.production_rates()["vivres"] == 0.0
@@ -79,9 +80,11 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	_expect(game.world.worker_assignments().get("clos", 0) == 1 and game.world.production_rates()["vivres"] == 6.0
 		and _find_label(game, "18 herbes/h · 6 vivres/h") != null, "Le transfert vers la parcelle augmente la production du jardin")
 	game.world.population = 5
-	_press_worker(game, "Ajouter_serre")
+	game.shell.refresh_live()
+	var unavailable := game.shell.options.find_child("Ajouter_serre", true, false) as Button
 	_expect(game.world.worker_assignments().get("serre", 0) == 0 and _find_label(game, "Aucun habitant libre.") != null,
-		"Sans habitant libre, l’affectation est refusée et expliquée")
+		"Sans habitant libre, l’impossibilité est expliquée")
+	_expect(unavailable != null and unavailable.disabled, "Le + est désactivé sans habitant libre")
 	await process_frame
 	await process_frame
 	game.free()

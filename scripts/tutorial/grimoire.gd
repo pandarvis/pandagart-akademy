@@ -7,7 +7,20 @@ const World = preload("res://scripts/world.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 
 signal restart_requested
+signal skip_requested
 signal closed
+
+const GESTURES := {
+	"Faire travailler un habitant": "population",
+	"Trouver du bois": "deposit",
+	"Préparer une expédition": "expedition",
+}
+const GROUPS := {
+	"Cité et réserves": ["city", "population", "resource", "research", "chronicle"],
+	"Territoires et bourgs": ["map", "tile", "deposit", "settlement", "bot"],
+	"Armée et combats": ["heroes", "units", "expedition", "battle", "campaigns", "forge", "armory"],
+	"Marché et vallée à deux": ["market", "valley", "caravan"],
+}
 
 var layout: VBoxContainer
 var body: VBoxContainer
@@ -37,7 +50,8 @@ func _ready() -> void:
 	var footer := Ui.row(8)
 	layout.add_child(footer)
 	back = _button(footer, Text.BACK, _back)
-	_button(footer, Text.CLOSE, func() -> void: closed.emit())
+	var close := _button(footer, Text.CLOSE, func() -> void: closed.emit())
+	close.size_flags_stretch_ratio = 2.0
 
 
 func _back() -> void:
@@ -89,6 +103,7 @@ func _button(parent: Container, caption: String, action: Callable) -> Button:
 	var button := Ui.button(caption)
 	button.custom_minimum_size = Vector2(49, 49)
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(action)
 	parent.add_child(button)
 	return button
@@ -98,23 +113,26 @@ func _paragraph(words: String) -> void:
 	body.add_child(Ui.label(words, 17, Ui.TEXT, false, true))
 
 
-func help(id: String, from_book := false) -> void:
-	var entry: Array = Text.PAGES[id]
-	_page(entry[0], rules if from_book else Callable())
-	_paragraph(entry[1])
-	_paragraph(entry[2])
+func help(id: String, parent := Callable(), heading := "") -> void:
+	_page(Text.PAGES[id][0] if heading.is_empty() else heading, parent)
+	_paragraph(Text.page(id))
 	_button(body, Text.BOOK, index)
-	if not from_book:
+	if not parent.is_valid():
 		_button(body, Text.SETTINGS, settings)
 
 
 func settings() -> void:
 	_page(Text.SETTINGS, index)
 	_button(body, Text.RESTART, func() -> void: restart_requested.emit())
+	_button(body, Text.SKIP, func() -> void: skip_requested.emit())
 
 
 func index() -> void:
 	_page(Text.BOOK)
+	_section("Les premiers gestes")
+	for caption: String in GESTURES:
+		_button(body, caption, help.bind(GESTURES[caption], index, caption))
+	body.add_child(Ui.rule())
 	_button(body, Text.RULES, rules)
 	for section: String in [Text.ORDERS, Text.HEROES, Text.UNITS, Text.RESOURCES]:
 		_button(body, section, catalogue.bind(section))
@@ -123,8 +141,10 @@ func index() -> void:
 
 func rules() -> void:
 	_page(Text.RULES, index)
-	for id in Text.PAGES:
-		_button(body, Text.PAGES[id][0], help.bind(id, true))
+	for group: String in GROUPS:
+		_section(group)
+		for id: String in GROUPS[group]:
+			_button(body, Text.PAGES[id][0], help.bind(id, rules))
 
 
 func catalogue(section: String) -> void:
@@ -132,9 +152,12 @@ func catalogue(section: String) -> void:
 	match section:
 		Text.RESOURCES:
 			for id in Text.GOODS:
-				_entry(World.RESOURCE_NAMES.get(id, String(id).capitalize()), Text.GOODS[id])
-			for spec: Dictionary in Tech.ESSENCES.values():
-				_entry(spec["name"], Text.ESSENCE)
+				var description: String = Text.GOODS[id]
+				if id == "vivres":
+					description = description % World.FOOD_PER_RESIDENT
+				_entry(World.RESOURCE_NAMES.get(id, String(id).capitalize()), description)
+			for id: String in Tech.ESSENCES:
+				_entry(Tech.ESSENCES[id]["name"], Text.ESSENCES[id])
 		Text.ORDERS:
 			for spec: Dictionary in Catalog.FACTIONS.values():
 				_entry(spec["name"], spec["description"])
@@ -147,6 +170,10 @@ func catalogue(section: String) -> void:
 
 
 func _entry(heading: String, description: String) -> void:
-	body.add_child(Ui.label(heading, 22, Ui.GOLD, true, true))
+	_section(heading)
 	_paragraph(description)
 	body.add_child(Ui.rule())
+
+
+func _section(heading: String) -> void:
+	body.add_child(Ui.label(heading, 22, Ui.GOLD, true, true))

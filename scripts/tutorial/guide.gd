@@ -5,6 +5,8 @@ const Text = preload("res://scripts/tutorial/texts.gd")
 const Route = preload("res://scripts/tutorial/route.gd")
 const Book = preload("res://scripts/tutorial/grimoire.gd")
 const World = preload("res://scripts/world.gd")
+const Format = preload("res://scripts/ui_format.gd")
+const Strategy = preload("res://scripts/strategy.gd")
 const KEY := "premiere_lanterne"
 
 var game: Control
@@ -21,7 +23,6 @@ var normal_host: Container
 var last_display: Array
 var outline: Panel
 var current_topic := "city"
-var lesson_topic := ""
 var return_focus: WeakRef
 var naming := false
 
@@ -97,22 +98,40 @@ func accept_result(order: Array, result: Dictionary) -> void:
 		naming = false
 		if not result.get("ok", false):
 			if is_instance_valid(error):
-				error.text = result.get("message", "")
+				_show_name_error(result.get("message", ""))
 			return
 		state["phase"] = "guided"
 		_persist(true)
 		return
-	if not result.get("ok", false) or not Route.matches(step_id(), order):
+	if not result.get("ok", false):
 		return
-	lesson_topic = current_topic
-	if step_id() == "claim":
-		state["claimed"] = order[2]
-	if step_id() == "battle" and not game._remote_play:
-		state["phase"] = "valley_later"
-		state["notice"] = Text.DONE
-	elif step_id() == "caravan":
-		state["phase"] = "done"
-		state["notice"] = Text.DELIVERED
+	var step := step_id()
+	if step == "assign" and order == ["release_worker", "futaie"]:
+		state["futaie_released"] = true
+		_persist(true)
+		return
+	if order == ["end_battle"] and state.erase("battle_review"):
+		if not game._remote_play:
+			state["notice"] = Text.DONE
+		_persist(true)
+		return
+	if not Route.matches(step, order, state.get("deposit_target", "")):
+		return
+	state.erase("notice")
+	match step:
+		"upgrade": state["notice"] = Text.UPGRADE_STARTED
+		"claim":
+			state["claimed"] = order[2]
+			state["deposit_target"] = order[2]
+		"research": state["notice"] = Text.RESEARCH_STARTED
+		"battle":
+			state["battle_review"] = true
+			if not game._remote_play:
+				state["phase"] = "valley_later"
+		"caravan":
+			state["phase"] = "done"
+			var destination: String = game.caravan.city_name(game.caravan._caravan_destination)
+			state["notice"] = Text.DELIVERED % [destination, Format.duration(int(result["due_at"]) - game.world.now)]
 	state["step"] = int(state["step"]) + 1
 	_persist(true)
 
@@ -137,10 +156,7 @@ func refresh() -> void:
 	elif step_id() == "caravan" and not game._remote_play:
 		state["phase"] = "valley_later"
 		_persist()
-	var next_topic := Route.topic(game)
-	if next_topic != current_topic:
-		lesson_topic = ""
-	current_topic = next_topic
+	current_topic = Route.topic(game)
 	help_button.accessibility_name = "%s · %s" % [Text.HELP, Text.PAGES[current_topic][0]]
 	var host := normal_host
 	if game.heroes._hero_gallery != null:
@@ -150,14 +166,29 @@ func refresh() -> void:
 	if shelf.get_parent() != host:
 		shelf.reparent(host, false)
 		host.move_child(shelf, game.shell._status.get_index() if host == normal_host else 1)
+	if not game.live_updates.has(_update_card):
+		game.live_updates.append(_update_card)
+	_update_card()
+	_place_help()
+	if is_instance_valid(book):
+		game.move_child(book, -1)
+
+
+func _update_card() -> void:
+	if step_id() == "deposit":
+		var preferred: String = state.get("claimed", Route.FIRST_CELL)
+		var target := Route.deposit_target(game.world, Route.territory(game), preferred)
+		if target != state.get("deposit_target", ""):
+			state["deposit_target"] = target
+			_persist()
 	var display := _display()
 	if display != last_display:
 		last_display = display
 		_draw_card(display)
-	_place_help()
+		_place_help()
+		if game.shell.sheet.visible:
+			game.shell.queue_sheet_fit()
 	_highlight(false)
-	if is_instance_valid(book):
-		game.move_child(book, -1)
 
 
 func _place_help() -> void:
@@ -186,19 +217,23 @@ func _display() -> Array:
 	var phase: String = state.get("phase", "")
 	if phase == "welcome" and current_topic == "city" and not game.city.inspecting:
 		return ["welcome"]
-	if state.has("notice"):
-		return ["notice", state["notice"]]
+	if state.get("battle_review", false) and game.battle.has_battle():
+		return ["battle_review"]
 	var step := step_id()
-	var page: Array = Text.PAGES[current_topic]
+	var visit := ""
 	var relevant := {"upgrade": "city", "assign": "population", "claim": "tile", "deposit": "tile",
 		"research": "research", "recruit": "units", "battle": "expedition", "caravan": "caravan"}
 	if phase in ["guided", "done", "valley_later"] and not state.get("skipped", false):
-		var line := int(state.get("visits", {}).get(current_topic, 0))
-		if line < 2 and lesson_topic != current_topic and relevant.get(step) != current_topic and not (step == "battle" and current_topic == "heroes"):
-			return ["visit", current_topic, line, page[line + 1]]
+		if not state.get("visits", {}).get(current_topic, false) and relevant.get(step) != current_topic and not (step == "battle" and current_topic in ["heroes", "units"]):
+			visit = current_topic
 	if not step.is_empty():
 		var spec: Array = Text.STEPS[int(state["step"])]
-		return ["step", step, Route.note(game, step, spec[2]), spec[1], game._remote_play]
+		var lesson := Route.lesson(game, spec, state)
+		return ["step", step, lesson[0], lesson[1], state.get("notice", ""), visit]
+	if state.has("notice"):
+		return ["notice", state["notice"]]
+	if not visit.is_empty():
+		return ["visit", visit]
 	return ["idle"]
 
 
@@ -219,48 +254,56 @@ func _draw_card(display: Array) -> void:
 		input.accessibility_name = Text.NAME_LABEL
 		input.placeholder_text = Text.NAME_LABEL
 		input.custom_minimum_size.y = 49
-		input.max_length = 24
 		input.text = game.capital_name()
 		input.focus_entered.connect(input.select_all)
+		body.add_child(Ui.label(Text.NAME_LABEL, 14, Ui.MUTED, false, true))
 		body.add_child(input)
 		error = Ui.label("", 15, Ui.ALERT, false, true)
+		error.hide()
 		body.add_child(error)
 		input.text_submitted.connect(_found)
-		var actions := Ui.row(5)
-		body.add_child(actions)
-		_button(actions, Text.FOUND, func() -> void: _found(input.text), true)
-		_button(actions, Text.SKIP, skip)
+		_button(body, Text.FOUND, func() -> void: _found(input.text), true)
+		_button(body, Text.SKIP, skip)
 		return
-	var heading := Text.GUIDE
-	if display[0] == "step":
-		var total := Text.STEPS.size() if game._remote_play else Text.STEPS.size() - 1
-		heading += " · %d/%d" % [int(state["step"]) + 1, total]
-	elif display[0] == "visit":
-		heading = "%s · %s" % [Text.VISIT, Text.PAGES[current_topic][0]]
-	body.add_child(Ui.label(heading, 16, Ui.GOLD, true, true))
-	var words: String = display.back() if display[0] == "visit" else display[1]
-	if display[0] == "step":
-		words = display[2]
-	body.add_child(Ui.label(words, 16, Ui.TEXT, false, true))
-	var row := Ui.row(5)
-	body.add_child(row)
+	if display[0] != "visit":
+		var heading := Text.GUIDE
+		if display[0] == "step":
+			heading += " · %d/%d" % [int(state["step"]) + 1, Text.STEPS.size()]
+		body.add_child(Ui.label(heading, 16, Ui.GOLD, true, true))
 	match display[0]:
 		"step":
-			_button(row, display[3], guide_to_action, true)
-			_button(row, Text.SKIP, skip)
-		"notice": _button(row, Text.GOT_IT, _dismiss_notice)
-		"visit":
-			_button(row, Text.NEXT if display[2] == 0 else Text.GOT_IT, _next_visit)
-			if not step_id().is_empty():
-				_button(row, Text.STEPS[int(state["step"])][1], guide_to_action)
-				_button(row, Text.SKIP, skip)
+			if not String(display[4]).is_empty():
+				body.add_child(Ui.label(display[4], 14, Ui.MOSS, false, true))
+			if not String(display[2]).is_empty():
+				body.add_child(Ui.label(display[2], 16, Ui.TEXT, false, true))
+			if not String(display[3]).is_empty():
+				_button(body, display[3], guide_to_action)
+			if not String(display[5]).is_empty():
+				_draw_visit(body, display[5])
+		"notice":
+			body.add_child(Ui.label(display[1], 16, Ui.TEXT, false, true))
+			_button(body, Text.GOT_IT, _dismiss_notice)
+		"battle_review":
+			body.add_child(Ui.label(Text.BATTLE_STARTED, 16, Ui.TEXT, false, true))
+			_button(body, Text.REVIEW, _review_battle, true)
+		"visit": _draw_visit(body, display[1])
 
 
-func _button(parent: Container, caption: String, action: Callable, primary := false) -> void:
+func _draw_visit(body: VBoxContainer, topic: String) -> void:
+	body.add_child(Ui.label(Text.VISIT, 13, Ui.GOLD, true, true))
+	var row := Ui.row(6)
+	body.add_child(row)
+	var words := Ui.label(Text.page(topic).get_slice(". ", 0).trim_suffix(".") + ".", 13, Ui.TEXT, false, true)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(words)
+	_button(row, Text.READ_HELP, open_help.bind(topic), false, false)
+
+
+func _button(parent: Container, caption: String, action: Callable, primary := false, expand := true) -> void:
 	var button := Ui.button(caption, primary)
 	button.custom_minimum_size = Vector2(49, 49)
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if expand else Control.SIZE_FILL
 	parent.add_child(button)
 	button.pressed.connect(action)
 
@@ -273,7 +316,13 @@ func _found(value: String) -> void:
 	game.submit_order(["territoire", "rename", seat["capital"], value])
 	if game._order_failed and is_instance_valid(error):
 		naming = false
-		error.text = game._feedback
+		_show_name_error(game._feedback)
+
+
+func _show_name_error(message: String) -> void:
+	var prefix := "Le nom doit contenir de "
+	error.text = "Choisissez un nom de " + message.trim_prefix(prefix) if message.begins_with(prefix) else message
+	error.visible = not error.text.is_empty()
 
 
 func _dismiss_notice() -> void:
@@ -282,75 +331,98 @@ func _dismiss_notice() -> void:
 	refresh()
 
 
-func _next_visit() -> void:
-	var visits: Dictionary = state["visits"]
-	visits[current_topic] = int(visits.get(current_topic, 0)) + 1
-	_persist()
-	refresh()
-
-
 func guide_to_action() -> void:
-	Route.visit(game, step_id(), state.get("claimed", ""))
-	var frame := game.get_tree().process_frame
-	if not frame.is_connected(_reveal_action):
-		frame.connect(_reveal_action, CONNECT_ONE_SHOT)
+	var step := step_id()
+	if state.erase("notice"):
+		_persist()
+	Route.visit(game, step, state.get("deposit_target", ""))
+	_reveal_action()
 
 
 func _reveal_action() -> void:
-	_highlight.call_deferred(true)
+	var tree := game.get_tree()
+	# La fiche ajuste d’abord sa hauteur et restaure son défilement.
+	await tree.process_frame
+	await tree.process_frame
+	if not is_instance_valid(game) or not game.is_inside_tree():
+		return
+	if step_id() == "deposit" and game.shell.sheet.visible:
+		var caption: Control = game.shell.options.find_child("SuiviDuRattachement", true, false)
+		if caption != null:
+			game.shell.scroll.ensure_control_visible(caption)
+	_highlight(true)
+
+
+func _review_battle() -> void:
+	var battle := Strategy.battle(game.world)
+	if battle.has("report"):
+		state.erase("battle_review")
+		if not game._remote_play:
+			state["notice"] = Text.DONE
+		_persist()
+	game.expedition.visit_lanterns()
 
 
 func _highlight(reveal: bool) -> void:
 	if not is_instance_valid(game) or not game.is_inside_tree():
 		return
-	if is_instance_valid(outline):
+	var target := _action_button()
+	if is_instance_valid(outline) and outline.get_parent() != target:
 		outline.free()
-	var step := step_id()
-	if step.is_empty():
+	if target == null:
 		return
+	if not is_instance_valid(outline):
+		outline = Panel.new()
+		outline.name = "CibleDuGuide"
+		outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		outline.add_theme_stylebox_override("panel", Ui.box(Color.TRANSPARENT, Ui.GOLD, 10, 0, 0, 3))
+		target.add_child(outline)
+		outline.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if reveal and game.shell.scroll.is_ancestor_of(target):
+		game.shell.scroll.ensure_control_visible(target)
+
+
+func _action_button() -> Button:
+	var step := step_id()
+	if step.is_empty() or last_display[0] != "step":
+		return null
 	var scope: Control = game.heroes._hero_gallery if game.heroes._hero_gallery != null else game.shell.sheet.surface
 	if not scope.is_visible_in_tree() or scope.get_meta("exiting", false):
-		return
-	var fallback: Button
-	var prepare: Button
+		return null
+	var target: String = state.get("deposit_target", "")
+	var assignment := Route.assignment_order(game.world) if step == "assign" else []
+	if step == "caravan" and not game.caravan._caravan_cargo.is_empty():
+		var send: Button = game.caravan._caravan_submit
+		return send if is_instance_valid(send) and send.is_visible_in_tree() and not send.disabled else null
+	var wood_row := scope.find_child("Caravane_bois", true, false) if step == "caravan" else null
 	for node in scope.find_children("*", "Button", true, false):
 		var button := node as Button
-		if not button.is_visible_in_tree():
+		if not button.is_visible_in_tree() or button.disabled:
 			continue
 		var order: Array = button.get_meta("guide_order", [])
-		if prepare == null and not button.disabled:
-			if step == "caravan" and button.get_meta("guide_cargo", false):
-				prepare = button
-			elif step == "assign" and order.slice(0, 1) == ["release_worker"] and game.world.worker_assignments().get(order[1], 0) > 0:
-				prepare = button
-		if not Route.matches(step, order) and not (step == "battle" and order.slice(0, 1) == ["train_hero"]):
+		match step:
+			"assign":
+				if order == assignment:
+					return button
+				continue
+			"caravan":
+				if button.get_parent() == wood_row and button.get_meta("guide_cargo", false):
+					return button
+				continue
+			"battle":
+				if order == ["train_hero", Route.HERO] or order == ["select_hero", Route.HERO]:
+					return button
+				if last_display[3] != "Aller aux Lanternes":
+					continue
+		if not Route.matches(step, order, target):
 			continue
-		if fallback == null:
-			fallback = button
-		if button.disabled:
-			continue
-		if step == "assign" and (game.world.free_workers() == 0 or game.world.worker_slots(order[1]) <= int(game.world.worker_assignments().get(order[1], 0))):
-			continue
-		fallback = button
-		prepare = null
-		break
-	if prepare != null:
-		fallback = prepare
-	if fallback == null:
-		return
-	outline = Panel.new()
-	outline.name = "CibleDuGuide"
-	outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	outline.add_theme_stylebox_override("panel", Ui.box(Color.TRANSPARENT, Ui.GOLD, 10, 0, 0, 3))
-	fallback.add_child(outline)
-	outline.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if reveal and game.shell.scroll.is_ancestor_of(fallback):
-		game.shell.scroll.ensure_control_visible(fallback)
+		return button
+	return null
 
 
 func skip() -> void:
 	clear_pending()
-	lesson_topic = ""
+	close_book()
 	state = {"phase": "done", "skipped": true, "visits": {}}
 	_persist()
 	refresh()
@@ -358,7 +430,6 @@ func skip() -> void:
 
 func restart() -> void:
 	clear_pending()
-	lesson_topic = ""
 	close_book()
 	state = {"phase": "guided", "step": 0, "visits": {}}
 	_persist()
@@ -375,7 +446,12 @@ func open_help(id: String) -> void:
 		game.add_child(book)
 		book.closed.connect(close_book)
 		book.restart_requested.connect(restart)
+		book.skip_requested.connect(skip)
 	book.help(id)
+	if state.has("visits") and not state["visits"].get(id, false):
+		state["visits"][id] = true
+		_persist()
+		_update_card()
 
 
 func close_book() -> void:
@@ -387,4 +463,6 @@ func close_book() -> void:
 		var former = return_focus.get_ref()
 		if is_instance_valid(former) and former.is_visible_in_tree():
 			former.grab_focus()
+		elif help_button.is_visible_in_tree():
+			help_button.grab_focus()
 		return_focus = null
