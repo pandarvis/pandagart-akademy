@@ -237,6 +237,35 @@ static func button_surfaces(control: Button, rest: StyleBox, pressed: StyleBox) 
 		control.add_theme_stylebox_override(state, pressed)
 
 
+## Taille d’une unité du contrôle, en points de la fenêtre logique.
+static func point_scale(control: Control) -> float:
+	var viewport := control.get_viewport()
+	if viewport == null or not control.is_inside_tree():
+		return 1.0
+	var transform := viewport.get_final_transform() * control.get_global_transform_with_canvas()
+	var density := DisplayServer.screen_get_scale() if OS.get_name() == "iOS" else 1.0
+	return maxf(0.001, transform.get_scale().y / maxf(1.0, density))
+
+
+## Applique les cotes dès la création, à l’entrée dans le viewport et à son redimensionnement.
+static func point_layout(control: Control, apply: Callable) -> void:
+	apply.call(1.0)
+	var layout := func() -> void:
+		if control.is_inside_tree() and control.get_viewport() != null:
+			apply.call(point_scale(control))
+	var connect_viewport := func() -> void:
+		var viewport := control.get_viewport()
+		if viewport == null:
+			return
+		if not viewport.size_changed.is_connected(layout):
+			viewport.size_changed.connect(layout)
+			control.tree_exiting.connect(func() -> void: viewport.size_changed.disconnect(layout), CONNECT_ONE_SHOT)
+		layout.call()
+	control.tree_entered.connect(connect_viewport)
+	if control.is_inside_tree():
+		connect_viewport.call()
+
+
 static func navigation_button(value: String, symbol: String) -> Motion.NavigationButton:
 	var result := Motion.NavigationButton.new()
 	result.text = value
