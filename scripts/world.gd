@@ -751,6 +751,12 @@ func _advance_production(timestamp: int, report: Dictionary) -> void:
 				"Les repaires contiennent à nouveau du butin.", int(previous["next_at"])))
 
 
+func absence_snapshot() -> Dictionary:
+	return {"now": now, "resources": resources.duplicate(), "food_balance": food_balance_per_hour(),
+		"construction_site": construction_site(jobs.get("construction", {}).get("id", "")),
+		"battle_site": strategy_data.get("battle", {}).get("site", ""), "chronicle": chronicle.duplicate()}
+
+
 func snapshot() -> Dictionary:
 	return {"now": now, "resources": resources.duplicate(), "levels": levels.duplicate(), "lots": lots.duplicate(),
 		"lot_levels": lot_levels.duplicate(), "mages": mages, "allegiance": allegiance, "jobs": jobs.duplicate(true),

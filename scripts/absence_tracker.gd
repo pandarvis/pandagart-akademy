@@ -1,0 +1,141 @@
+extends RefCounted
+## Relie le bilan à la sauvegarde solo et au dernier instantané reçu en vallée.
+
+const Report = preload("res://scripts/absence_report.gd")
+const World = preload("res://scripts/world.gd")
+const Territory = preload("res://scripts/territory.gd")
+const Map = preload("res://scripts/territory_map.gd")
+const WarMap = preload("res://scripts/war_map.gd")
+const SAVE_KEY := "last_absence_report"
+const VALLEY_FILE := "absence_vallee.cfg"
+const CHECKPOINT_INTERVAL := 15
+
+var last_report: Dictionary = {}
+var pending := false
+var _checkpoint: Dictionary = {}
+var _valley_key := ""
+var _saved_at := 0
+
+
+func solo(world: World, before: Dictionary, after: Dictionary, elapsed: int, finished: Array) -> bool:
+	var fresh := Report.build(before, after, elapsed, finished)
+	pending = not fresh.is_empty()
+	if pending:
+		world.strategy_data[SAVE_KEY] = fresh
+	last_report = _saved_report(world.strategy_data.get(SAVE_KEY))
+	return pending
+
+
+func valley(folder: String, key: String, after: Dictionary, wall: int, finished: Array) -> void:
+	if _checkpoint.is_empty() or key != _valley_key:
+		pending = false
+		last_report = {}
+		_valley_key = key
+		_checkpoint = _load_checkpoint(folder, key)
+		_saved_at = int(_checkpoint.get("wall", 0))
+		last_report = _saved_report(_checkpoint.get("report"))
+	var before: Dictionary = _checkpoint.get("state", {})
+	var elapsed := wall - int(_checkpoint.get("wall", wall))
+	var fresh := Report.build(before, after, elapsed, finished)
+	if not fresh.is_empty():
+		last_report = fresh
+		pending = true
+	_checkpoint = {"wall": wall, "state": after, "report": last_report}
+	if pending or wall - _saved_at >= CHECKPOINT_INTERVAL:
+		flush_valley(folder)
+
+
+func flush_valley(folder: String) -> void:
+	if _valley_key.is_empty() or _checkpoint.is_empty():
+		return
+	var file := ConfigFile.new()
+	var path := folder.path_join(VALLEY_FILE)
+	file.load(path)
+	file.set_value(_valley_key, "checkpoint", _checkpoint)
+	if DirAccess.make_dir_recursive_absolute(folder) != OK:
+		return
+	var staged := "%s.%s.tmp" % [path, OS.get_process_id()]
+	if file.save(staged) == OK and DirAccess.rename_absolute(staged, path) == OK:
+		_saved_at = _checkpoint["wall"]
+	else:
+		DirAccess.remove_absolute(staged)
+
+
+func leave_valley(folder: String) -> void:
+	flush_valley(folder)
+	_checkpoint = {}
+	_valley_key = ""
+	pending = false
+
+
+static func valley_key(profile: Dictionary) -> String:
+	var address: String = profile.get("address", "")
+	if address.is_empty():
+		return ""
+	return ("%s|%s|%s" % [address.to_lower(), profile["port"], profile["seat"]]).sha256_text()
+
+
+## Le fournisseur facultatif retourne des lignes {title, detail, action}.
+## L’action {label, route = "objective", target} ouvre l’objectif indiqué.
+static func objectives(context: Node) -> Array:
+	if context.has_method("claimable_daily_objectives") and context.has_method("open_daily_objective"):
+		return context.call("claimable_daily_objectives")
+	return []
+
+
+static func snapshot(world: World, atlas: Dictionary, seat: String, routes := [], wars := {},
+		in_valley := false, objectives := []) -> Dictionary:
+	var result := world.absence_snapshot()
+	result["seat"] = seat
+	result["valley"] = in_valley
+	result["caravans"] = routes.duplicate(true)
+	result["objectives"] = objectives
+	var territory := Territory.seat_view(atlas, seat, false)
+	result["capital"] = territory["capital"]
+	var cities := {}
+	for id: String in territory["cities"]:
+		var city: Dictionary = territory["cities"][id]
+		var entry := {"name": city["name"], "seat": city["seat"]}
+		if city["seat"] == seat and id != territory["capital"]:
+			var balance: float = Territory.food(world, id, territory).get("balance", 0.0)
+			if balance < 0.0:
+				entry["reserve_seconds"] = ceili(float(city["food"]) / -balance * World.SECONDS_PER_HOUR)
+		cities[id] = entry
+	result["cities"] = cities
+	var places := {}
+	for id: String in territory["tiles"].keys() + territory["bot_tiles"].keys() + territory["kingdoms"].keys() + Array(Map.RAID_SITES):
+		places[id] = Map.title(id)
+	var work := {}
+	for job: Dictionary in territory["work"].values():
+		work[Territory.BUILDINGS[job["kind"]]["name"]] = job["tile"]
+		places[job["tile"]] = Map.title(job["tile"])
+	result["territory_work"] = work
+	result["wars"] = {}
+	var campaigns := wars if in_valley else WarMap.seat_view(atlas, seat)
+	for id: String in campaigns:
+		var war: Dictionary = campaigns[id]
+		places[war["target"]] = Map.title(war["target"])
+		result["wars"][id] = {"target": war["target"], "status": war["status"], "lead": war["lead"],
+			"defender": war.get("defender", ""), "invited": war.get("invited", ""),
+			"reinforcements": war.get("reinforcements", [])}
+	result["places"] = places
+	return result
+
+
+static func _load_checkpoint(folder: String, key: String) -> Dictionary:
+	if key.is_empty():
+		return {}
+	var file := ConfigFile.new()
+	if file.load(folder.path_join(VALLEY_FILE)) != OK:
+		return {}
+	var checkpoint: Variant = file.get_value(key, "checkpoint", {})
+	if checkpoint is Dictionary and checkpoint.get("wall") is int and checkpoint.get("state") is Dictionary:
+		return checkpoint
+	return {}
+
+
+static func _saved_report(value: Variant) -> Dictionary:
+	if (value is Dictionary and value.get("sections") is Array and value.get("recommendation") is Dictionary
+			and World.valid_number(value.get("seconds")) and World.valid_number(value.get("simulated_seconds"))):
+		return value
+	return {}
