@@ -13,11 +13,275 @@ const ESSENCE_LIGHT := {
 	"foudre_de_veine": Color("#e1c4ff"),
 }
 
-var _canvas: CanvasItem
+var _canvas: Variant
 
 
-func _init(canvas: CanvasItem) -> void:
+func _init(canvas: Variant) -> void:
 	_canvas = canvas
+
+
+## Untextured shapes share an indexed canvas command, in their original paint order.
+## Screen-space icons and labels still use the native CanvasItem drawing methods.
+class Ink extends RefCounted:
+	const FEATHER := 1.25
+	const QUAD := [0, 1, 2, 0, 2, 3]
+	var item: RID
+	var _points := PackedVector2Array()
+	var _colors := PackedColorArray()
+	var _indices := PackedInt32Array()
+	var _uvs := PackedVector2Array()
+	var _scaled_strokes: bool
+
+	func _init(target: RID, scaled_strokes := false) -> void:
+		item = target
+		_scaled_strokes = scaled_strokes
+
+	func flush() -> void:
+		if _indices.is_empty():
+			return
+		RenderingServer.canvas_item_add_triangle_array(item, _indices, _points, _colors, _uvs)
+		_points.clear()
+		_colors.clear()
+		_indices.clear()
+		_uvs.clear()
+
+	func draw_polygon(points: PackedVector2Array, colors: PackedColorArray) -> void:
+		var start := _points.size()
+		_points.append_array(points)
+		_colors.append_array(colors)
+		if _scaled_strokes:
+			_uvs.resize(_points.size())
+		for i in Geometry2D.triangulate_polygon(points):
+			_indices.append(start + i)
+
+	func draw_colored_polygon(points: PackedVector2Array, color: Color) -> void:
+		var start := _points.size()
+		_points.append_array(points)
+		for point in points:
+			_colors.append(color)
+		if _scaled_strokes:
+			_uvs.resize(_points.size())
+		for i in Geometry2D.triangulate_polygon(points):
+			_indices.append(start + i)
+
+	func _vertex(point: Vector2, color: Color, stroke_offset := Vector2.ZERO) -> void:
+		_points.append(point)
+		_colors.append(color)
+		if _scaled_strokes:
+			_uvs.append(stroke_offset)
+
+	func _tri(a: int, b: int, c: int) -> void:
+		_indices.append(a)
+		_indices.append(b)
+		_indices.append(c)
+
+	func _quad_indices(a: int, b: int, c: int, d: int) -> void:
+		_tri(a, b, c)
+		_tri(a, c, d)
+
+	func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, ab: Color, cd: Color) -> void:
+		var start := _points.size()
+		_vertex(a, ab)
+		_vertex(b, ab)
+		_vertex(c, cd)
+		_vertex(d, cd)
+		for i in QUAD:
+			_indices.append(start + i)
+
+	func draw_rect(rect: Rect2, color: Color) -> void:
+		_quad(rect.position, Vector2(rect.end.x, rect.position.y), rect.end,
+			Vector2(rect.position.x, rect.end.y), color, color)
+
+	func _stroke_width(width: float) -> float:
+		return lerpf(width * 0.5, width - FEATHER * 0.5, clampf(width / (2.0 * FEATHER) - 1.0, 0, 1))
+
+	func draw_line(a: Vector2, b: Vector2, color: Color, width: float, antialiased: bool,
+			scaled := false) -> void:
+		if scaled:
+			draw_polyline(PackedVector2Array([a, b]), color, width, antialiased, true)
+			return
+		var direction := (b - a).normalized()
+		var normal := direction.orthogonal()
+		var core := _stroke_width(width) if antialiased else width
+		var n := normal * (core * 0.5)
+		_quad(a + n, a - n, b - n, b + n, color, color)
+		if antialiased:
+			var feather := FEATHER * minf(core, 1.0)
+			var outer := normal * (core * 0.5 + feather)
+			var end := direction * feather
+			var fade := Color(color, 0.0)
+			_quad(a + n, b + n, b + outer, a + outer, color, fade)
+			_quad(a - n, b - n, b - outer, a - outer, color, fade)
+			_quad(a + n, a - n, a - outer - end, a + outer - end, color, fade)
+			_quad(b + n, b - n, b - outer + end, b + outer + end, color, fade)
+
+	func _stroke_vertex(center: Vector2, offset: Vector2, color: Color, scaled: bool) -> void:
+		_vertex(center + offset, color, offset + Vector2(32.0, 0.0) if scaled else Vector2.ZERO)
+
+	func draw_polyline(path: PackedVector2Array, color: Color, width: float, antialiased: bool,
+			scaled := false) -> void:
+		if path.size() < 2:
+			return
+		var core := _stroke_width(width) if antialiased else width
+		var feather := FEATHER * minf(core, 1.0) if antialiased else 0.0
+		var fade := Color(color, 0.0)
+		var closed := path[0].is_equal_approx(path[-1])
+		var start := _points.size()
+		var stride := 4 if antialiased else 2
+		for i in path.size():
+			var previous := (path[i] - path[i - 1]).normalized() if i > 0 else Vector2.ZERO
+			var next := (path[i + 1] - path[i]).normalized() if i < path.size() - 1 else Vector2.ZERO
+			if closed:
+				if i == 0:
+					previous = (path[0] - path[-2]).normalized()
+				elif i == path.size() - 1:
+					next = (path[1] - path[0]).normalized()
+			var bisector := (previous + next).normalized().orthogonal()
+			var projection := maxf(0.5, bisector.dot((next if next != Vector2.ZERO else previous).orthogonal()))
+			var normal := bisector / projection
+			_stroke_vertex(path[i], -normal * (core * 0.5), color, scaled)
+			_stroke_vertex(path[i], normal * (core * 0.5), color, scaled)
+			if antialiased:
+				_stroke_vertex(path[i], -normal * (core * 0.5 + feather), fade, scaled)
+				_stroke_vertex(path[i], normal * (core * 0.5 + feather), fade, scaled)
+			if i == 0:
+				continue
+			var a := start + (i - 1) * stride
+			var b := a + stride
+			_quad_indices(a, a + 1, b + 1, b)
+			if antialiased:
+				_quad_indices(a, a + 2, b + 2, b)
+				_quad_indices(a + 1, a + 3, b + 3, b + 1)
+
+	func draw_arc(center: Vector2, radius: float, from: float, to: float, count: int,
+			color: Color, width: float, antialiased: bool, scaled := false) -> void:
+		if is_equal_approx(from, to):
+			return
+		var path := PackedVector2Array()
+		for i in count:
+			path.append(center + Vector2.from_angle(lerpf(from, to, float(i) / (count - 1))) * radius)
+		draw_polyline(path, color, width, antialiased, scaled)
+
+	func draw_circle(center: Vector2, radius: float, color: Color, _filled := true, _width := -1.0,
+			antialiased := false, segments := 0, scaled := false) -> void:
+		var count := segments if segments > 0 else clampi(ceili(radius * 1.6), 12, 40)
+		var core := maxf(0, radius - FEATHER * 0.25) if antialiased else radius
+		var fade := Color(color, 0.0)
+		var start := _points.size()
+		var stride := 2 if antialiased else 1
+		_vertex(center, color)
+		for i in count:
+			var ray := Vector2.from_angle(i * TAU / count)
+			_stroke_vertex(center, ray * core, color, scaled)
+			if antialiased:
+				_stroke_vertex(center, ray * (core + FEATHER * minf(core * 2.0, 1.0)), fade, scaled)
+			var a := start + 1 + i * stride
+			var b := start + 1 + ((i + 1) % count) * stride
+			_tri(start, a, b)
+			if antialiased:
+				_quad_indices(a, a + 1, b + 1, b)
+
+	func draw_texture_rect(texture: Texture2D, rect: Rect2, tile: bool, color: Color) -> void:
+		flush()
+		RenderingServer.canvas_item_add_texture_rect(item, rect, texture.get_rid(), tile, color)
+
+
+## The nine map symbols are packed the first time a visible map needs them.
+## Backplates, rings, halos and symbols are composited by one quad per site.
+class DepositGlyphs extends RefCounted:
+	const RESOURCES := ["vivres", "herbes", "bois", "pierre", "fer", "cristaux",
+		"ambre_de_lisiere", "givre_de_scories", "foudre_de_veine"]
+	const SLOT := 100
+	var texture: ImageTexture
+	var material := ShaderMaterial.new()
+
+	func _init() -> void:
+		if DisplayServer.get_name() == "headless":
+			return
+		var sheet := Image.create_empty(SLOT * 3, SLOT * 3, false, Image.FORMAT_RGBA8)
+		for i in RESOURCES.size():
+			var icon: Texture2D = Ui.RESOURCE_EMBLEMS[RESOURCES[i]]
+			var glyph := icon.get_image()
+			if glyph == null or glyph.is_empty():
+				continue
+			glyph.convert(Image.FORMAT_RGBA8)
+			var position := Vector2i(i % 3, floori(i / 3.0)) * SLOT + Vector2i(2, 2)
+			sheet.blit_rect(glyph, Rect2i(Vector2i.ZERO, glyph.get_size()), position)
+		texture = ImageTexture.create_from_image(sheet)
+		var shader := Shader.new()
+		shader.code = """
+shader_type canvas_item;
+render_mode blend_premul_alpha;
+uniform float map_zoom;
+varying vec4 owner_color;
+
+void vertex() {
+	owner_color = COLOR;
+}
+
+vec4 over(vec4 below, vec4 above, float coverage) {
+	float opacity = above.a * coverage;
+	return vec4(above.rgb * opacity, opacity) + below * (1.0 - opacity);
+}
+
+float disc(float distance_px, float radius) {
+	return clamp((radius + 0.9375 - distance_px) / 1.25, 0.0, 1.0);
+}
+
+void fragment() {
+	float glyph = floor(UV.x * 0.5);
+	bool rare = glyph >= 6.0;
+	bool owned = owner_color.a > 0.0;
+	float diameter = clamp(map_zoom * (owned ? 24.0 : 20.0), 11.0, 27.0);
+	diameter = rare ? max(13.0, diameter + 3.0) : diameter;
+	float radius = diameter * 0.49;
+	vec2 local = (vec2(UV.x - glyph * 2.0, UV.y) - 0.5) * 48.0;
+	float d = length(local);
+	vec4 result = vec4(0.0);
+	if (rare) {
+		vec3 light = glyph < 7.0 ? vec3(1.0, 0.82, 0.51)
+			: (glyph < 8.0 ? vec3(0.79, 0.95, 0.96) : vec3(0.88, 0.77, 1.0));
+		result = over(result, vec4(light, 0.12), disc(d, radius + 6.0));
+		result = over(result, vec4(light, 0.30), disc(d, radius + 3.0));
+	}
+	result = over(result, vec4(vec3(36.0, 51.0, 55.0) / 255.0, owned || rare ? 0.91 : 0.58),
+		disc(d, radius));
+	if (owned) {
+		float ring = clamp((0.875 - abs(d - radius)) / 0.625, 0.0, 1.0);
+		result = over(result, vec4(owner_color.rgb, 0.83), ring);
+	}
+	vec2 icon_uv = local / diameter + 0.5;
+	if (all(greaterThanEqual(icon_uv, vec2(0.0))) && all(lessThanEqual(icon_uv, vec2(1.0)))) {
+		vec2 slot = vec2(mod(glyph, 3.0), floor(glyph / 3.0));
+		vec4 icon = texture(TEXTURE, (slot * 100.0 + 2.0 + icon_uv * 96.0) / 300.0);
+		icon.a *= owned || rare ? 1.0 : 0.78;
+		result = over(result, icon, 1.0);
+	}
+	COLOR = result;
+}
+"""
+		material.shader = shader
+
+	func paint(item: RID, zoom: float, markers: Array) -> void:
+		if texture == null or markers.is_empty():
+			return
+		material.set_shader_parameter("map_zoom", zoom)
+		var points := PackedVector2Array()
+		var colors := PackedColorArray()
+		var uvs := PackedVector2Array()
+		var indices := PackedInt32Array()
+		for marker: Array in markers:
+			var glyph := float(RESOURCES.find(marker[1]) * 2)
+			var point: Vector2 = marker[0]
+			var start := points.size()
+			for corner in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.DOWN]:
+				points.append(point + (corner - Vector2.ONE * 0.5) * 48.0)
+				uvs.append(Vector2(glyph + corner.x, corner.y))
+				colors.append(marker[2])
+			for index in Ink.QUAD:
+				indices.append(start + index)
+		RenderingServer.canvas_item_add_triangle_array(item, indices, points, colors, uvs,
+			PackedInt32Array(), PackedFloat32Array(), texture.get_rid())
 
 
 func army_marker(base: Vector2, tint: Color) -> void:
@@ -41,24 +305,11 @@ func faction_badge(rect: Rect2, emblem: Texture2D, tint: Color) -> void:
 	_canvas.draw_texture_rect(emblem, rect.grow(-1.5), false, tint.lightened(0.35))
 
 
-func deposit(point: Vector2, resource: String, owner: Color, zoom: float) -> float:
-	var controlled := owner.a > 0.0
-	var rare := ESSENCE_LIGHT.has(resource)
-	var diameter := clampf(zoom * (24.0 if controlled else 20.0), 11.0, 27.0)
-	if rare:
+static func deposit_radius(resource: String, owner: Color, zoom: float) -> float:
+	var diameter := clampf(zoom * (24.0 if owner.a > 0.0 else 20.0), 11.0, 27.0)
+	if ESSENCE_LIGHT.has(resource):
 		diameter = maxf(13.0, diameter + 3.0)
-	var radius := diameter * 0.49
-	if rare:
-		var light: Color = ESSENCE_LIGHT[resource]
-		_canvas.draw_circle(point, radius + 6.0, Color(light, 0.12), true, -1, true)
-		_canvas.draw_circle(point, radius + 3.0, Color(light, 0.30), true, -1, true)
-	_canvas.draw_circle(point, radius, Color("#243337e8") if controlled or rare else Color("#24333794"), true, -1, true)
-	if controlled:
-		_canvas.draw_arc(point, radius, 0.0, TAU, 22, Color(owner, 0.83), 1.0, true)
-	_canvas.draw_texture_rect(Ui.RESOURCE_EMBLEMS[resource],
-		Rect2(point - Vector2.ONE * diameter * 0.5, Vector2.ONE * diameter), false,
-		Color.WHITE if controlled or rare else Color(1.0, 1.0, 1.0, 0.78))
-	return radius
+	return diameter * 0.49
 
 
 func ground_detail(p: Vector2, axial: Vector2i, terrain: String, tint: Color, occupied: bool) -> void:
@@ -185,7 +436,7 @@ func building(p: Vector2, cell: Dictionary, flag: Color) -> void:
 		_canvas.draw_line(p + Vector2(1, 2), p + Vector2(9, 11), accent, 2, true)
 
 
-func footprint(style: String, point: Vector2) -> bool:
+static func footprint(style: String, point: Vector2) -> bool:
 	match style:
 		"academie":
 			return Rect2(-40, -33, 79, 53).has_point(point) or Rect2(10, -52, 21, 23).has_point(point)
