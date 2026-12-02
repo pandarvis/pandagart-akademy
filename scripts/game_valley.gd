@@ -34,7 +34,7 @@ func _remember_connection() -> void:
 
 func fail(note: String) -> void:
 	if note == "Cette vallée utilise une autre version de Pandagart.":
-		note = "Mettez à jour le Mac mini et les deux iPhone avec la même version de Pandagart Akademy."
+		note = "Le Mac mini utilise une version inconnue, cet iPhone %s. Mettez-les à jour ensemble." % AppVersion.label()
 	super.fail(note)
 
 

@@ -71,15 +71,8 @@ func capture() -> Dictionary:
 	var seat: int = _game._valley_seat if _game._remote_play else 0
 	var territory: Dictionary = _game.territory_map()["seats"][_game.territory_seat()]
 	var report := Feedback.describe(context, _game.capital_name(), seat, _game.world,
-		size, OS.get_name(), _build_version(), territory)
+		size, OS.get_name(), territory)
 	return {"report": report, "image": image}
-
-
-static func _build_version() -> String:
-	var commit := OS.get_environment("PANDAGART_BUILD_COMMIT").strip_edges()
-	if commit.is_empty():
-		commit = String(ProjectSettings.get_setting("application/config/git_commit", "")).strip_edges()
-	return String(ProjectSettings.get_setting("application/config/version", "1.0")) if commit.is_empty() else commit
 
 
 func open() -> void:

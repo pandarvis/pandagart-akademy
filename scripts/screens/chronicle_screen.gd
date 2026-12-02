@@ -7,6 +7,7 @@ const Tracker = preload("res://scripts/absence_tracker.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const GuideRoute = preload("res://scripts/tutorial/route.gd")
 const GuideText = preload("res://scripts/tutorial/texts.gd")
+const AppVersion = preload("res://scripts/app_version.gd")
 
 
 var valley_renames: Array[Dictionary] = []
@@ -80,9 +81,11 @@ func refresh() -> void:
 		line.add_child(Ui.label(date, 12, Ui.SOFT))
 		context.shell.options.add_child(Ui.rule())
 	var settings := Ui.row(8)
+	context.shell.options.add_child(Ui.label("Réglages", 23, Ui.TEXT, true))
 	context.shell.options.add_child(settings)
 	context.audio.add_settings_button(settings)
 	context.feedback.add_launcher(settings)
+	context.shell.options.add_child(Ui.label("Version " + AppVersion.label(), 13, Ui.MUTED))
 
 
 func _add_report_card(report: Dictionary) -> void:

@@ -60,7 +60,7 @@ Après la première connexion réussie, l’app conserve l’adresse du Mac, le 
 
 Au démarrage, l’écran de reconnexion indique la cité attendue et rappelle que sa partie est enregistrée sur le Mac mini. **Réessayer** relance la connexion, **Corriger la connexion** ouvre les réglages et **Jouer en solo** reprend la partie de l’appareil en gardant les réglages de la vallée. Si le Mac tarde à répondre, vérifie qu’il est éveillé et que Pandagart est autorisé à accéder au réseau local.
 
-Si le Wi-Fi coupe ou si le Mac redémarre en cours de jeu, **Reconnexion…** affiche l’heure du dernier état reçu. Les délais entre les tentatives sont de 1, 2, 5, 10, puis 30 secondes au maximum. **En ligne** revient dès réception d’un nouvel état complet. Un refus affiche son motif. Si les versions diffèrent, mets à jour le Mac mini et les deux iPhone avec la même version de Pandagart Akademy.
+Si le Wi-Fi coupe ou si le Mac redémarre en cours de jeu, **Reconnexion…** affiche l’heure du dernier état reçu. Les délais entre les tentatives sont de 1, 2, 5, 10, puis 30 secondes au maximum. **En ligne** revient dès réception d’un nouvel état complet. Un refus affiche son motif. Si le protocole est incompatible, le message indique les versions disponibles. Mets alors à jour le Mac mini et les deux iPhone ensemble.
 
 Pour changer de Mac, de cité ou de code, ou revenir au solo, touche **Territoires → Votre vallée → Changer de vallée / se déconnecter**. Si la vallée n’a pas encore ouvert dans cette session, le bouton se trouve dans **Jouer à deux**. Ouvre ensuite **Jouer à deux** pour saisir les nouveaux réglages.
 
