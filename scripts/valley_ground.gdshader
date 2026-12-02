@@ -27,7 +27,9 @@ void fragment() {
 	float meadow = field_noise(ground_position * 0.23);
 	float patches = field_noise(ground_position * 0.65 + 12.0);
 	float grass = smoothstep(0.24, 0.84, meadow * 0.84 + patches * 0.16);
-	ALBEDO = mix(soil_color.rgb, grass_color.rgb, grass * 0.74) * mix(0.98, 1.02, patches);
+	vec3 field = mix(soil_color.rgb, grass_color.rgb, grass * 0.74) * mix(0.98, 1.02, patches);
+	// La couleur de sommet du relief teinte berges sablées et crêtes rocheuses ; alpha = poids.
+	ALBEDO = mix(field, COLOR.rgb, COLOR.a);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 }

@@ -1,9 +1,9 @@
 extends RefCounted
 
 const World = preload("res://scripts/world.gd")
-const CAMERA_CENTER := Vector3(-0.30, 0, -0.5)
-const CAMERA_ZOOM := 32.0
-const CAMERA_ZOOM_LIMIT := 44.0
+const CAMERA_CENTER := Vector3(0, 0, 3.0)
+const CAMERA_ZOOM := 48.0
+const CAMERA_ZOOM_LIMIT := 126.0
 const BUILDING_PLAN := {
 	"clos": "jardin", "rives": "carriere", "estacade": "scierie", "coteau": "observatoire",
 	"porte": "marche", "belvedere": "infirmerie", "halles": "grenier", "remparts": "mur",
