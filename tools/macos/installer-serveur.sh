@@ -44,7 +44,7 @@ unload_agent
 # Conserver le journal et ignorer les messages des démarrages précédents.
 log_size=$(wc -c < "$log_file")
 mv -f -- "$staged_plist" "$agent_plist"
-launchctl bootstrap "$launch_domain" "$agent_plist" ||
+bootstrap_agent "$agent_plist" ||
     fail "Impossible de charger le serveur de la vallée. Vérifie le journal et relance l’installation."
 
 printf 'En attente du démarrage de la vallée…\n'

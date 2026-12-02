@@ -18,9 +18,7 @@ SCRIPT="$script_dir/deployer.sh" LOG="$deploy_log" \
 plutil -lint "$staged_plist" >/dev/null 2>&1 || fail "Le fichier LaunchAgent généré est invalide."
 
 launchctl enable "$deploy_service" || fail "Impossible d’activer le déploiement."
-if launchctl print "$deploy_service" >/dev/null 2>&1; then
-    launchctl bootout "$deploy_service" || fail "Impossible de décharger l’ancien LaunchAgent."
-fi
+unload_agent "$deploy_service"
 mv -f -- "$staged_plist" "$deploy_plist"
-launchctl bootstrap "$launch_domain" "$deploy_plist" || fail "Impossible de charger le LaunchAgent de déploiement."
+bootstrap_agent "$deploy_plist" || fail "Impossible de charger le LaunchAgent de déploiement."
 printf 'Déploiement installé. Réinstallation iOS prévue tous les 6 jours.\nJournal : %s\n' "$deploy_log"
