@@ -37,6 +37,11 @@ var _materials := {}
 var _faceted := {}
 var _laiton := {}
 var _bardage := {}
+## Lot 6 · tableaux de surface déjà lus : formes canoniques (boîte unité, cylindres par proportion) et
+## maillages partagés ({id: [weakref, [tableaux par surface]]}). Lire une primitive la génère et l’envoie
+## au GPU : la cuisson relit plutôt la forme canonique, mise à l’échelle par le repère de la pièce.
+var _shapes := {}
+var _shared := {}
 
 
 func _init() -> void:
@@ -225,6 +230,34 @@ func bake(root: Node3D) -> Array[MeshInstance3D]:
 	var made: Array[MeshInstance3D] = []
 	for cell: Vector2i in cells:
 		made.append_array(_emit(root, cells[cell], "Modele"))
+	_forget_freed()
+	return made
+
+
+## Lot 6 · cuisson par étapes : bake_begin(), puis bake_part() pour chaque pièce dessinée hors de l’arbre,
+## puis bake_end(). Le résultat est celui de bake() sur l’ensemble des pièces, mais le travail se répartit
+## sur plusieurs images.
+func bake_begin() -> Dictionary:
+	return {"cells": {}}
+
+
+## Verse les pièces d’un contenant dans la cuisson en cours ; les nœuds hors kit (ancrages, lumières)
+## rejoignent target à la même place. Le contenant est libéré.
+func bake_part(state: Dictionary, holder: Node3D, target: Node3D) -> void:
+	var consumed: Array[Node] = []
+	_gather(holder, Transform3D.IDENTITY, state["cells"], consumed, 0.0)
+	_discard(holder, consumed)
+	for child in holder.get_children():
+		holder.remove_child(child)
+		target.add_child(child)
+	holder.free()
+
+
+func bake_end(state: Dictionary, root: Node3D) -> Array[MeshInstance3D]:
+	var made: Array[MeshInstance3D] = []
+	for cell: Vector2i in state["cells"]:
+		made.append_array(_emit(root, state["cells"][cell], "Modele"))
+	_forget_freed()
 	return made
 
 
@@ -240,10 +273,44 @@ func bake_sectors(root: Node3D, sector := SECTOR_SIZE) -> void:
 		group.name = "Secteur_%d_%d" % [cell.x, cell.y]
 		root.add_child(group)
 		_emit(group, cells[cell], "Pieces")
+	_forget_freed()
+
+
+## Oublie les tableaux des maillages libérés depuis (pièces uniques déjà cuites).
+func _forget_freed() -> void:
+	for id: int in _shared.keys():
+		if (_shared[id][0] as WeakRef).get_ref() == null:
+			_shared.erase(id)
+
+
+## Lot 6 · cuisson par secteurs en plusieurs étapes. L’étape ajoutée à steps relève, quand elle tourne,
+## les pièces posées par les étapes précédentes, puis ajoute à la suite une étape par lot de pièces et
+## l’émission des secteurs : la préparation d’un anneau ne cuit plus tout son réseau dans une image.
+func bake_sectors_into(steps: Array[Callable], root: Node3D, sector := SECTOR_SIZE, chunk := 16) -> void:
+	steps.append(func() -> void:
+		var state := {"cells": {}, "consumed": [] as Array[Node]}
+		var children := root.get_children()
+		for i in range(0, children.size(), chunk):
+			steps.append(_gather_list.bind(children.slice(i, i + chunk), Transform3D.IDENTITY, state["cells"],
+				state["consumed"], sector))
+		steps.append(func() -> void:
+			_discard(root, state["consumed"])
+			# Un secteur émis par étape.
+			for cell: Vector2i in state["cells"]:
+				steps.append(func() -> void:
+					var group := Node3D.new()
+					group.name = "Secteur_%d_%d" % [cell.x, cell.y]
+					root.add_child(group)
+					_emit(group, state["cells"][cell], "Pieces"))
+			steps.append(_forget_freed)))
 
 
 func _gather(parent: Node, from_root: Transform3D, cells: Dictionary, consumed: Array[Node], sector: float) -> void:
-	for part: Node in parent.get_children():
+	_gather_list(parent.get_children(), from_root, cells, consumed, sector)
+
+
+func _gather_list(parts: Array, from_root: Transform3D, cells: Dictionary, consumed: Array[Node], sector: float) -> void:
+	for part: Node in parts:
 		if not part is Node3D:
 			continue
 		var pose: Transform3D = from_root * (part as Node3D).transform
@@ -265,7 +332,9 @@ func _gather(parent: Node, from_root: Transform3D, cells: Dictionary, consumed: 
 			cell = Vector2i(floori(mid.x / sector), floori(mid.z / sector))
 		if not cells.has(cell):
 			cells[cell] = {}
-		var normal_pose := Transform3D(pose.basis.inverse().transposed(), Vector3.ZERO)
+		var shape := surface_arrays(piece.mesh)
+		var shape_pose: Transform3D = pose * shape[1]
+		var normal_pose := Transform3D(shape_pose.basis.inverse().transposed(), Vector3.ZERO)
 		for s in piece.mesh.get_surface_count():
 			var source := _surface_material(piece, s) as StandardMaterial3D
 			var glow := source.emission_enabled
@@ -273,8 +342,55 @@ func _gather(parent: Node, from_root: Transform3D, cells: Dictionary, consumed: 
 			var color := source.albedo_color
 			if not cells[cell].has(finish):
 				cells[cell][finish] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray(), PackedInt32Array()]
-			_append(cells[cell][finish], piece.mesh.surface_get_arrays(s), pose, normal_pose, color)
+			_append(cells[cell][finish], shape[0][s], shape_pose, normal_pose, color)
 		consumed.append(piece)
+
+
+## Tableaux des surfaces d’un maillage et repère qui ramène la forme lue aux dimensions du maillage :
+## [[tableaux par surface], Transform3D]. Une boîte sans subdivision se lit sur la boîte unité ; un cylindre
+## sur le cylindre de même proportion, de rayon 1 et de hauteur 1 ; un maillage partagé n’est lu qu’une fois.
+func surface_arrays(mesh: Mesh) -> Array:
+	if mesh is BoxMesh:
+		var box := mesh as BoxMesh
+		if box.subdivide_width == 0 and box.subdivide_height == 0 and box.subdivide_depth == 0 				and box.size.x > 0.0 and box.size.y > 0.0 and box.size.z > 0.0:
+			return [_canonical("box", func() -> Mesh: return BoxMesh.new()),
+				Transform3D(Basis.from_scale(box.size), Vector3.ZERO)]
+	elif mesh is CylinderMesh:
+		var tube := mesh as CylinderMesh
+		var radius := maxf(tube.top_radius, tube.bottom_radius)
+		if radius > 0.0 and tube.height > 0.0:
+			var top := tube.top_radius / radius
+			var bottom := tube.bottom_radius / radius
+			var key := "cylindre|%s|%s|%d|%d|%s|%s" % [top, bottom, tube.radial_segments, tube.rings, tube.cap_top, tube.cap_bottom]
+			return [_canonical(key, func() -> Mesh:
+				var unit := CylinderMesh.new()
+				unit.top_radius = top
+				unit.bottom_radius = bottom
+				unit.height = 1.0
+				unit.radial_segments = tube.radial_segments
+				unit.rings = tube.rings
+				unit.cap_top = tube.cap_top
+				unit.cap_bottom = tube.cap_bottom
+				return unit), Transform3D(Basis.from_scale(Vector3(radius, tube.height, radius)), Vector3.ZERO)]
+	var id := mesh.get_instance_id()
+	var known: Array = _shared.get(id, [])
+	if known.is_empty() or (known[0] as WeakRef).get_ref() != mesh:
+		known = [weakref(mesh), _read(mesh)]
+		_shared[id] = known
+	return [known[1], Transform3D.IDENTITY]
+
+
+func _canonical(key: String, make: Callable) -> Array:
+	if not _shapes.has(key):
+		_shapes[key] = _read(make.call())
+	return _shapes[key]
+
+
+static func _read(mesh: Mesh) -> Array:
+	var surfaces := []
+	for s in mesh.get_surface_count():
+		surfaces.append(mesh.surface_get_arrays(s))
+	return surfaces
 
 
 func _surface_material(piece: MeshInstance3D, surface: int) -> Material:
