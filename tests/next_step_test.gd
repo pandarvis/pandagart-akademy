@@ -69,7 +69,7 @@ func _check_empty_loot(next_step: Script) -> void:
 	Daily.open_day(world.academy_goals, 2, 1, ["victory"])
 	advice = next_step.recommend(world, data, false, 1.0, workers)
 	var message: String = advice.get("text", "")
-	_expect(advice.get("action") == "expedition" and "8 herbes" in message and "objectif" in message and "3 h" in message,
+	_expect(advice.get("action") == "expedition" and "8 herbes" in message and "objectif" in message and "3 h" in message,
 		"P2-05 · Une victoire qui valide l’objectif justifie le coût et précise le délai du butin")
 	Daily.note(world.academy_goals, "victory", 1)
 	advice = next_step.recommend(world, data, false, 1.0, workers)
@@ -81,7 +81,7 @@ func _check_empty_loot(next_step: Script) -> void:
 	advice = next_step.recommend(world, data, false, 1.0, workers)
 	message = advice.get("text", "")
 	_expect(advice.get("action") == "expedition" and "8 herbes" in message and "Le familier de papier" in message
-		and "3 h" in message, "P2-05 · La victoire peut aussi débloquer la quête du familier")
+		and "3 h" in message, "P2-05 · La victoire peut aussi débloquer la quête du familier")
 	world.academy_goals["won"] = true
 	advice = next_step.recommend(world, data, false, 1.0, workers)
 	_expect(advice.get("action") == "upgrade", "P2-05 · Une quête prête ne requiert plus de victoire")

@@ -11,7 +11,7 @@ const Text = preload("res://scripts/tutorial/texts.gd")
 const Format = preload("res://scripts/ui_format.gd")
 
 const EXPECTED_RULES := {
-	"expedition": ["1 crédit de butin réservé au départ", "8 crédits par capitale", "1 crédit toutes les 3 h",
+	"expedition": ["1 crédit de butin réservé au départ", "8 crédits par capitale", "1 crédit toutes les 3 h",
 		"Sans crédit, la victoire compte quand même, sans butin."],
 	"battle": ["Les victoires contre un repaire et les victoires communes sur l’Atlas comptent pour le Conseil.",
 		"objectifs du jour et les quêtes"],
@@ -325,7 +325,7 @@ func _verify_valley(game: Control, captures: String) -> void:
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report,
 		{"ok": true, "request_id": id, "message": "En route", "due_at": seat_world.now + 90})
 	_expect(game.tutorial.state["phase"] == "done", "La bonne réponse de caravane termine le parcours")
-	_expect(_find_label(game.tutorial.card, "La caravane est en route vers %s. Livraison dans 1 min 30 s. Suivez-la dans Votre vallée." %
+	_expect(_find_label(game.tutorial.card, "La caravane est en route vers %s. Livraison dans 1 min 30 s. Suivez-la dans Votre vallée." %
 		destination) != null, "Iris indique la destination et le délai confirmé par la vallée")
 	var saved = Store.new(game.save_folder).load_world(game.world.now)
 	_expect(saved.strategy_data[game.tutorial.KEY]["phase"] == "done", "La confirmation est aussi sauvegardée sur l’appareil")

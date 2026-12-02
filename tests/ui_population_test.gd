@@ -34,13 +34,27 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game.shell.options, "−12/h") != null, "Le compteur des vivres ouvre le solde net")
 	_press(game, "Population")
 	_expect(game.shell.sheet_title.text == "Population", "Le compteur des habitants ouvre la fiche Population")
-	for caption in ["12 habitants", "18 places de logement", "8 habitants libres", "Réserves : 2,0 h", "Gisements"]:
+	for caption in ["12 habitants", "18 places de logement", "8 habitants libres", "Réserves : 2,0 h", "Gisements"]:
 		_expect(_find_label(game, caption) != null, "La fiche Population affiche « %s »" % caption)
 	var deficit := _find_label(game, "−12 vivres/h")
 	_expect(deficit != null and deficit.get_theme_color("font_color") == Ui.ALERT, "Le déficit horaire est en alerte")
 	_expect(_find_label(game, "Sans vivres, des habitants partent toutes les 6 h.") != null,
 		"La fiche prévient des départs après épuisement des réserves")
 	await _capture(screenshot_dir, "mobile-population")
+	_expect(_find_label(game, "1 blessé en convalescence") == null, "Sans blessé, Population masque la convalescence")
+	game.world.population = game.world.housing_capacity()
+	game.world.receive_wounded(1)
+	game.shell.refresh_live()
+	_expect(_find_label(game, "1 blessé en convalescence") != null and _find_label(game,
+		"Chaque heure, la cité accueille les blessés selon les places libres et les vivres disponibles, à raison d’une unité de vivres par personne.") != null,
+		"Population affiche le blessé en attente et la règle d’admission")
+	await _capture(screenshot_dir, "mobile-population-convalescence")
+	game.world.receive_wounded(1)
+	game.shell.refresh_live()
+	_expect(_find_label(game, "2 blessés en convalescence") != null, "Le compteur d’attente s’actualise au pluriel")
+	game.world.strategy_data.erase("convalescence")
+	game.world.population = 12
+	game.shell.refresh_live()
 	await process_frame
 	await process_frame
 	var viewport: Rect2 = game.get_viewport_rect()
@@ -62,11 +76,11 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	_press_worker(game, "Ajouter_serre", not screenshot_dir.is_empty())
 	_expect(game.world.worker_assignments().get("serre", 0) == 1 and game.world.production_rates()["vivres"] == 9.0,
 		"Affecter un habitant à la serre produit 9 vivres/h")
-	_expect(_find_label(game, "1 / 2 postes") != null and _find_label(game, "33 herbes/h · 9 vivres/h") != null,
+	_expect(_find_label(game, "1 / 2 postes") != null and _find_label(game, "33,3 herbes/h · 9 vivres/h") != null,
 		"Les postes et les deux productions de la serre changent immédiatement")
 	_press_worker(game, "Ajouter_serre")
 	var surplus := _find_label(game, "+6 vivres/h")
-	_expect(surplus != null and surplus.get_theme_color("font_color") == Ui.MOSS and _find_label(game, "Réserves : 2,0 h") == null,
+	_expect(surplus != null and surplus.get_theme_color("font_color") == Ui.MOSS and _find_label(game, "Réserves : 2,0 h") == null,
 		"Un excédent apparaît en vert et masque l’autonomie")
 	var full := game.shell.options.find_child("Ajouter_serre", true, false) as Button
 	_expect(game.world.worker_assignments().get("serre", 0) == 2 and _find_label(game, "Tous les postes sont occupés.") != null,
@@ -78,7 +92,7 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 		and _find_label(game, "0 herbes/h · 0 vivres/h") != null, "Libérer la serre ramène ses productions à zéro")
 	_press_worker(game, "Ajouter_clos")
 	_expect(game.world.worker_assignments().get("clos", 0) == 1 and game.world.production_rates()["vivres"] == 6.0
-		and _find_label(game, "18 herbes/h · 6 vivres/h") != null, "Le transfert vers la parcelle augmente la production du jardin")
+		and _find_label(game, "18,4 herbes/h · 6 vivres/h") != null, "Le transfert vers la parcelle augmente la production du jardin")
 	game.world.population = 5
 	game.shell.refresh_live()
 	var unavailable := game.shell.options.find_child("Ajouter_serre", true, false) as Button
@@ -166,7 +180,7 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 		"Population affiche ensemble le gisement exploité et le rendement de la futaie")
 	_press_worker(game, "Retirer_futaie")
 	_press_worker(game, "Ajouter_1_0")
-	_expect(_find_label(game, "45 bois/h") != null and _find_label(game, "26 bois/h") != null
+	_expect(_find_label(game, "44,8 bois/h") != null and _find_label(game, "26 bois/h") != null
 		and _find_label(game, "2 / 4 postes") != null and game.world.free_workers() == free_before - 1,
 		"Déplacer un habitant de la futaie au gisement change les deux rendements affichés")
 	_press(game, "Voir sur la carte")

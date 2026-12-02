@@ -13,6 +13,7 @@ const Daily = preload("res://scripts/daily_goals.gd")
 const Project = preload("res://scripts/valley_project.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Territory = preload("res://scripts/territory.gd")
+const Strategy = preload("res://scripts/strategy.gd")
 
 class TestGame extends "res://scripts/game.gd":
 	var wall: int
@@ -28,18 +29,21 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	root.content_scale_size = Vector2i(390, 844)
+	root.size = Vector2i(390, 844)
 	_check_duration()
 	_check_solo_report()
 	_check_completed_projects_and_shortage()
 	_check_defeat()
+	_check_battle_links()
 	_check_ally()
 	_check_ally_raid_and_expiration()
 	_check_bourg_delivery()
 	_check_sections()
 	_check_valley_checkpoint()
 	for carried in [false, true]:
-		_check_goal_reward(false, carried)
-		_check_goal_reward(true, carried)
+		await _check_goal_reward(false, carried)
+		await _check_goal_reward(true, carried)
 	_check_council_and_project()
 	await create_timer(0.25).timeout
 	if failures == 0:
@@ -89,16 +93,22 @@ func _check_goal_reward(in_valley: bool, carried: bool) -> void:
 	var button: Button = game.chronicle.report_view._primary
 	var ready: bool = (game.chronicle.report_view.visible and report_rows.size() == 1
 		and report_rows[0]["title"] == "Une récompense gagnée pendant votre absence est à récupérer."
-		and report_rows[0]["detail"].begins_with("Produisez 200 bois") and button.text == "Ouvrir le Conseil")
+		and report_rows[0]["detail"].begins_with("Produisez 200 bois") and button.text == "Voir cette prime")
 	_expect(ready, "P2-04 · Le bilan présente la nouvelle prime et un accès au Conseil · " + label)
 	if ready:
 		button.pressed.emit()
-		var claimable := false
+		await process_frame
+		await process_frame
+		await process_frame
+		var claimable: Button
 		for claim: Button in game.shell.options.find_children("*", "Button", true, false):
 			if claim.text == "Réclamer" and claim.accessibility_name.begins_with("Produisez 200 bois"):
-				claimable = true
-		_expect(game.view == "chronique" and game.goals._page == "daily" and claimable
+				claimable = claim
+		_expect(game.view == "chronique" and game.goals._page == "daily" and claimable != null
 			and not game.chronicle.report_view.visible, "P2-04 · Le bouton ouvre la page qui permet de réclamer · " + label)
+		if claimable != null:
+			_expect(game.shell.scroll.get_global_rect().encloses(claimable.get_global_rect()),
+				"Le Conseil fait défiler jusqu’à la prime ciblée · " + label)
 	game.free()
 	for file in ["a.json", "b.json", Tracker.VALLEY_FILE]:
 		DirAccess.remove_absolute(folder.path_join(file))
@@ -170,20 +180,80 @@ func _check_completed_projects_and_shortage() -> void:
 	_expect(result.get("gains") == {"bois": 67} and result.get("losses") == {"vivres": 42},
 		"Les gains et pertes sont calculés à partir des deux stocks")
 	var projects := _rows(result, "chantiers")
-	_expect(projects.size() == 2 and projects[0]["action"].get("target") == "futaie",
+	_expect(projects.size() == 2 and projects[0]["action"].get("target") == "futaie"
+		and projects[0]["action"]["label"] == "Voir la futaie",
 		"Les deux chantiers apparaissent et celui de la cité renvoie à la futaie")
 	_expect(result.get("recommendation", {}).get("route") == "population",
 		"La pénurie passe devant la relance d’un chantier")
+	after["resources"]["vivres"] = 42
+	var no_shortage := Report.build(before, after, 8 * 3600, [events[0]])
+	_expect(no_shortage["recommendation"]["route"] != "construction",
+		"Un chantier terminé sans amélioration accessible reste un lien de consultation")
 
 
 func _check_defeat() -> void:
-	var defeat := _event("combat", "Défaite · Bois des Murmures", "2 survivants · 6 morts")
+	var defeat := _event("combat", "Défaite · Bois des Lanternes", "0 survivants · 1 blessés rentrés · 0 morts")
 	var result := Report.build({"now": START}, {
 		"now": RETURN, "chronicle": [defeat], "battle_site": "foret"}, 8 * 3600, [defeat])
 	var rows := _rows(result, "combats")
-	_expect(rows.size() == 1 and rows[0]["title"] == defeat["title"] and rows[0]["detail"] == defeat["detail"],
+	_expect(rows.size() == 1 and rows[0]["title"] == defeat["title"]
+		and rows[0]["detail"] == "0 combattant apte · 1 blessé · 0 mort"
+		and rows[0]["action"]["label"] == "Voir le résultat des Lanternes",
 		"Une défaite présente dans le journal et le rattrapage apparaît une fois, avec son issue")
-	_expect(result.get("recommendation", {}).get("route") == "battle", "La défaite ouvre le bilan de combat")
+	_expect(result.get("recommendation", {}).get("route") == "battle_result", "La défaite ouvre le résultat de combat")
+
+
+func _check_battle_links() -> void:
+	var folder := "res://.godot/qa-absence-combat-%s" % Time.get_ticks_usec()
+	var city := World.new(START)
+	Strategy.ensure(city)
+	city.strategy_data["units"]["garde"] = 1
+	city.strategy_data["heroes"]["flamme"] = true
+	Strategy.select_hero(city, "flamme")
+	var started := Strategy.start_battle(city, "foret", {"garde": 1})
+	_expect(started["ok"], "Le combat des Lanternes est engagé avant l’absence")
+	if not started["ok"]:
+		return
+	_expect(Store.new(folder).save(city, START), "Le combat est enregistré avant l’absence")
+	var game = Game.instantiate()
+	game.set_script(TestGame)
+	game.save_folder = folder
+	game.wall = RETURN
+	root.add_child(game)
+	game.set_process(false)
+	var view = game.chronicle.report_view
+	view._primary.pressed.emit()
+	_expect(game.view == "expéditions" and Strategy.battle(game.world).has("report"),
+		"Le bilan ouvre le résultat encore actif")
+	_expect(Strategy.close_battle(game.world), "Le résultat actif peut être clôturé")
+	game.navigate("chronique")
+	var saved_report: Dictionary = game.resume_report.last_report
+	var completed: Dictionary = _rows(saved_report, "combats")[0]["action"]
+	var event_at: int = completed["at"]
+	_expect(completed.get("result", {}).has("duration"), "Le bilan conserve les détails du résultat actif")
+	# Ancien bilan dépourvu de date et de données de combat.
+	var old_row: Dictionary = _rows(saved_report, "combats")[0]
+	old_row["detail"] = "0 survivants · 1 blessés rentrés · 0 morts"
+	old_row["action"] = {"route": "battle", "label": "Voir le combat", "target": "foret"}
+	saved_report["recommendation"] = old_row["action"]
+	game.chronicle.open_last_report()
+	view._primary.pressed.emit()
+	_expect(view.visible and game.view == "chronique" and Strategy.battle(game.world).is_empty(),
+		"Après la clôture, le lien ouvre la fiche historique depuis la Chronique")
+	var summary_found := false
+	for label: Label in view.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree() and "combattant apte" in label.text and "1 blessé" in label.text:
+			summary_found = true
+	_expect(summary_found, "La fiche historique affiche les pertes de ce combat")
+	view._primary.pressed.emit()
+	game.world.strategy_data["last_battle_result"] = {
+		"site": "foret", "at": event_at, "duration_seconds": 367, "reward": {}}
+	view._primary.pressed.emit()
+	_expect(view._duration.text.ends_with("6 min 07 s"), "Un résultat conservé enrichit le résumé d’un ancien bilan")
+	game.free()
+	for file in ["a.json", "b.json"]:
+		DirAccess.remove_absolute(folder.path_join(file))
+	DirAccess.remove_absolute(folder)
 
 
 func _check_ally() -> void:
@@ -229,7 +299,7 @@ func _check_ally_raid_and_expiration() -> void:
 	var result := Report.build({"now": START}, after, RETURN - START, [invitation, expired])
 	var threats := _rows(result, "menaces")
 	_expect(threats.size() == 1 and threats[0]["title"] ==
-		"Une armée marche vers Col d’Aube de votre alliée. Arrivée dans 2 h."
+		"Une armée marche vers Col d’Aube de votre alliée. Arrivée dans 2 h."
 		and result["recommendation"]["target"] == "raid", "La marche chez l’alliée arrive en tête du bilan")
 	var ally := _rows(result, "alliee")
 	_expect(ally.size() == 1 and ally[0]["title"] == "L'invitation a expiré. Les troupes ont retrouvé leur cité."

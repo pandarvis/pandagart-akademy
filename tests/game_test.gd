@@ -154,14 +154,14 @@ func _verify_absence(screenshot_dir: String) -> void:
 	_expect(_find_label(game.shell.options, "Pendant votre absence") != null
 		and _find_label(game.shell.options, "Événements récents") != null, "La chronique montre le bilan avant les événements")
 	await _capture(screenshot_dir, "mobile-chronique")
-	_press(game, "Voir le bilan")
+	_press(game, "Voir le bilan d’absence")
 	_expect(game.chronicle.report_view.visible, "Le dernier bilan peut être rouvert depuis la chronique")
-	_press(game.chronicle.report_view, "Relancer un chantier")
+	_press(game.chronicle.report_view, "Voir la futaie")
 	_expect(game.view == "cité" and game.city.selected_site == "futaie" and game.city.inspecting,
 		"L’action de la ligne ouvre le bâtiment concerné")
 	_press(game, "Fermer")
 	_press(game, "Cité")
-	_expect(_find_button(game, "Voir le bilan") == null, "Le bilan lu n’encombre plus la carte")
+	_expect(_find_button(game, "Voir le bilan d’absence") == null, "Le bilan lu n’encombre plus la carte")
 	if screenshot_dir != "":
 		_expect(game.shell.frame.get_combined_minimum_size().x <= game.get_viewport_rect().size.x,
 			"L’interface tient dans la largeur du mode portrait")

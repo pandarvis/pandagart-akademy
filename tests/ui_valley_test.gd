@@ -380,7 +380,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Votre vallée")
 	var options: Control = game.shell.options
 	_expect(_find_label(options, "En ligne") != null, "La fiche Vallée affiche son propre état En ligne")
-	_expect(_find_label(options, "Une armée marche vers Bourg du Gué de votre alliée. Arrivée dans 2 h.") != null,
+	_expect(_find_label(options, "Une armée marche vers Bourg du Gué de votre alliée. Arrivée dans 2 h.") != null,
 		"La marche ennemie chez l’alliée est visible dans Votre vallée")
 	_expect(_find_label(options, "Projet de la semaine") != null and _find_label(options, "Bourg du Gué ravitaillé.") != null,
 		"Le projet de la semaine affiche le geste déjà accompli par l’alliée")
@@ -513,12 +513,12 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	destinations = game.find_child("DestinationCaravane", true, false) as OptionButton
 	_expect(destinations != null and destinations.selected == 1
 		and _find_label(game, "Le Bourg du Gué a 3 h de vivres") != null
-		and _find_label(game, "Trajet estimé · 1 min 26 s") != null,
+		and _find_label(game, "Trajet estimé · 1 min 26 s") != null,
 		"La fiche du bourg présélectionne sa destination, son autonomie et sa durée")
 	_expect(game.find_child("Caravane_bois", true, false) == null
 		and game.find_child("Caravane_vivres", true, false) != null, "Un bourg reçoit uniquement les vivres")
 	game.caravan._adjust_caravan_cargo("vivres", 100)
-	_expect(_find_label(game, "Le Bourg du Gué a 3 h de vivres\nAprès livraison, environ 18 h 16 min de réserve.") != null,
+	_expect(_find_label(game, "Le Bourg du Gué a 3 h de vivres\nAprès livraison, environ 18 h 16 min de réserve.") != null,
 		"C08 · le chargement annonce le sursis estimé après le trajet")
 	game.caravan._adjust_caravan_cargo("vivres", -100)
 	await _capture(screenshot_dir, "mobile-caravane-bourg")
@@ -550,7 +550,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game, "Caravanes en route") != null
 		and _find_label(game, "En route vers votre capitale") != null
 		and _find_label(game, "30 bois, 20 vivres") != null
-		and _find_label(game, "Arrivée dans 45 s") != null
+		and _find_label(game, "Arrivée dans 45 s") != null
 		and _find_label(game, "Envoyée · Bourg du Gué") != null,
 		"Le suivi montre les trajets reçus et envoyés, leur destination, leur contenu et leur échéance")
 	_expect(game.map.atlas._caravan_destinations == {"0:0": true, "1:1": true},
@@ -563,7 +563,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	data = city.snapshot()
 	data["caravans"] = [incoming, outgoing]
 	valley._deliver(data, neighbor, atlas, report, {})
-	_expect(_find_label(game, "Arrivée dans 44 s") != null, "Le compte à rebours suit l’horloge du serveur")
+	_expect(_find_label(game, "Arrivée dans 44 s") != null, "Le compte à rebours suit l’horloge du serveur")
 	city.now += 44
 	var arrival := city.record("commerce", "Caravane arrivée · Pandagart",
 		"Livraison depuis Lunargent · 30 × Bois, 20 × Vivres.")
@@ -642,7 +642,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
 	_press(game, "Retour aux territoires")
 	game.map.select_cell("1:1")
-	_expect(_find_label(game, "Vivres : 12 · +16,16/h") != null,
+	_expect(_find_label(game, "Vivres : 12 · +16,2/h") != null,
 		"C04 · la fiche alliée prend à la fois le stock et le solde de l’instantané")
 	_press(game, "Envoyer une caravane")
 	_expect(_find_label(game, "Les réserves se reconstituent : +16,2 vivres/h.") != null,
@@ -653,7 +653,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		"C04 · le formulaire conserve une estimation datée hors ligne")
 	_press(game, "Fermer")
 	game.map.select_cell("1:1")
-	_expect(_find_label(game, "Vivres : 12 · +16,16/h\nDernière estimation reçue à 21 h 14.") != null,
+	_expect(_find_label(game, "Vivres : 12 · +16,2/h\nDernière estimation reçue à 21 h 14.") != null,
 		"C04 · la fiche du bourg affiche la même estimation hors ligne")
 	DirAccess.remove_absolute(valley.connection_path + ".activity")
 	DirAccess.remove_absolute(valley.connection_path)

@@ -31,21 +31,29 @@ func refresh() -> void:
 	food.add_child(reserves)
 	var warning := Ui.label("Sans vivres, des habitants partent toutes les 6 h.", 13, Ui.ALERT, false, true)
 	summary.add_child(warning)
+	var wounded := Ui.label("", 15, Ui.TEXT, false, true)
+	var recovery := Ui.label("Chaque heure, la cité accueille les blessés selon les places libres et les vivres disponibles, à raison d’une unité de vivres par personne.",
+		13, Ui.MUTED, false, true)
+	summary.add_child(wounded)
+	summary.add_child(recovery)
 	context.live_updates.append(func() -> void:
 		inhabitants.text = "%s habitants" % game_world.population
 		housing.text = "%s places de logement" % game_world.housing_capacity()
 		var free_workers := game_world.free_workers()
 		available.text = "1 habitant libre" if free_workers == 1 else "%s habitants libres" % free_workers
 		var net := game_world.food_balance_per_hour()
-		var sign_text := "−" if net < 0 else ("+" if net > 0 else "")
-		balance.text = "%s%s vivres/h" % [sign_text, Format.number(absf(net))]
+		balance.text = "%s vivres/h" % Format.signed(net)
+		var waiting := int(game_world.strategy_data.get("convalescence", {}).get("count", 0))
+		wounded.visible = waiting > 0
+		recovery.visible = wounded.visible
+		wounded.text = "1 blessé en convalescence" if waiting == 1 else "%s blessés en convalescence" % waiting
 		balance.add_theme_color_override("font_color", Ui.ALERT if net < 0 else (Ui.MOSS if net > 0 else Ui.TEXT))
 		reserves.visible = net < 0
 		warning.visible = net < 0 and game_world.population > World.MIN_POPULATION
 		if net < 0:
 			var hours := game_world.food_reserve_hours()
 			var time := "< 0,1" if hours > 0.0 and hours < 0.1 else ("%.1f" % hours).replace(".", ",")
-			reserves.text = "Réserves : %s h" % time)
+			reserves.text = "Réserves : %s h" % time)
 
 	context.shell.options.add_child(Ui.label("Main-d’œuvre", 24, Ui.TEXT, true))
 	for site in World.BUILDINGS.keys() + World.LOTS.keys():
@@ -127,7 +135,7 @@ func _worker_production(site: String, spec: Dictionary, workers: int, slots: int
 		var staffing := pow(float(workers) / slots, World.PRODUCTION_STAFFING_EXPONENT)
 		var rate: float = spec["rate"] * level * staffing
 		rate *= game_world.production_multipliers().get(id, 1.0)
-		outputs.append("%s %s/h" % [Format.number(rate, true), World.RESOURCE_NAMES[id].to_lower()])
+		outputs.append("%s %s/h" % [Format.rate(rate), World.RESOURCE_NAMES[id].to_lower()])
 	if spec.has("food_per_worker"):
 		outputs.append("%s vivres/h" % (workers * int(spec["food_per_worker"])))
 	return " · ".join(outputs)

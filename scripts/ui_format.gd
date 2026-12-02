@@ -43,9 +43,31 @@ static func resource_amount(id: String, amount: float) -> String:
 	return "%s %s" % [decimal(amount), _resource_caption(id)]
 
 
+static func cost_stock(id: String, held: float, required: float) -> String:
+	var stock := number(held)
+	if TechCatalog.ESSENCES.has(id) or required != floorf(required):
+		stock = decimal(held)
+	return "%s : %s / %s" % [_resource_name(id), stock, decimal(required)]
+
+
+static func cost_shortage(values: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for id: String in values:
+		var amount := decimal(values[id]) if TechCatalog.ESSENCES.has(id) else rate(values[id])
+		parts.append("%s %s" % [amount, _resource_caption(id)])
+	return " · ".join(parts)
+
+
+static func _resource_name(id: String) -> String:
+	if id == "fer":
+		return "Fer"
+	if id == "vivres":
+		return "Vivres"
+	return TechCatalog.ESSENCES.get(id, {}).get("name", World.RESOURCE_NAMES.get(id, id))
+
+
 static func _resource_caption(id: String) -> String:
-	var caption: String = TechCatalog.ESSENCES.get(id, {}).get("name", World.RESOURCE_NAMES.get(id, id))
-	return caption.to_lower()
+	return _resource_name(id).to_lower()
 
 
 static func missing_cost(price: Dictionary, stock: Dictionary) -> Dictionary:
@@ -57,8 +79,18 @@ static func missing_cost(price: Dictionary, stock: Dictionary) -> Dictionary:
 	return missing
 
 
+static func rate(value: float) -> String:
+	if absf(value) < 0.1 or absf(value) >= 10000.0:
+		return decimal(value)
+	return ("%.1f" % value).trim_suffix(".0").replace(".", ",")
+
+
 static func signed(value: float) -> String:
-	return ("−" if value < 0.0 else ("+" if value > 0.0 else "")) + decimal(absf(value))
+	var sign_text := "−" if value < 0.0 else ("+" if value > 0.0 else "")
+	var amount := rate(absf(value))
+	if amount.begins_with("< "):
+		return "< " + sign_text + amount.trim_prefix("< ") if value > 0.0 else "> −" + amount.trim_prefix("< ")
+	return sign_text + amount
 
 
 static func depletion(stock: float, rate: float) -> String:
@@ -90,12 +122,12 @@ static func number(value: float, round_up := false) -> String:
 static func duration(value: int) -> String:
 	var seconds := maxi(0, value)
 	if seconds >= 86400:
-		return "%s j %s h" % [floori(seconds / 86400.0), floori((seconds % 86400) / 3600.0)]
+		return "%s j %s h" % [floori(seconds / 86400.0), floori((seconds % 86400) / 3600.0)]
 	if seconds >= 3600:
 		var minutes := floori((seconds % 3600) / 60.0)
 		var hours := floori(seconds / 3600.0)
-		return "%s h %02d min" % [hours, minutes] if minutes > 0 else "%s h" % hours
+		return "%s h %02d min" % [hours, minutes] if minutes > 0 else "%s h" % hours
 	if seconds >= 60:
 		var minutes := floori(seconds / 60.0)
-		return "%s min %02d s" % [minutes, seconds % 60] if seconds % 60 > 0 else "%s min" % minutes
-	return "%s s" % seconds
+		return "%s min %02d s" % [minutes, seconds % 60] if seconds % 60 > 0 else "%s min" % minutes
+	return "%s s" % seconds

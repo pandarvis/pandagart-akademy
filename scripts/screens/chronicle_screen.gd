@@ -3,6 +3,10 @@ extends "res://scripts/screens/screen.gd"
 const Format = preload("res://scripts/ui_format.gd")
 const ReportView = preload("res://scripts/screens/absence_report_view.gd")
 const Report = preload("res://scripts/absence_report.gd")
+const Tracker = preload("res://scripts/absence_tracker.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const GuideRoute = preload("res://scripts/tutorial/route.gd")
+const GuideText = preload("res://scripts/tutorial/texts.gd")
 
 
 var valley_renames: Array[Dictionary] = []
@@ -24,7 +28,18 @@ func present_pending_report() -> void:
 
 func open_last_report() -> void:
 	if not context.resume_report.last_report.is_empty():
-		report_view.present(_refresh_report_invitations(context.resume_report.last_report))
+		var report := Report.refresh_saved_links(context.resume_report.last_report)
+		var sections: Array = report["sections"]
+		var step: String = context.tutorial.step_id()
+		if not step.is_empty() and (sections.is_empty() or sections[0]["id"] != "menaces"):
+			var label := "Continuer avec Iris"
+			if step == "deposit":
+				var state: Dictionary = context.tutorial.state
+				var lesson := GuideRoute.lesson(context, GuideText.STEPS[int(state["step"])], state)
+				if lesson[1] == "Voir le gisement":
+					label = lesson[1]
+			report["recommendation"] = {"route": "iris", "label": label}
+		report_view.present(_refresh_report_invitations(report))
 
 
 func _refresh_report_invitations(report: Dictionary) -> Dictionary:
@@ -77,12 +92,14 @@ func _add_report_card(report: Dictionary) -> void:
 	if not sections.is_empty():
 		var first: Dictionary = sections[0]["rows"][0]
 		receipt.add_child(Ui.label(first["title"], 16, Ui.INK, false, true))
-	action_button(receipt, "Voir le bilan", open_last_report)
+	action_button(receipt, "Voir le bilan d’absence", open_last_report)
 
 
 func _follow_report_action(action: Dictionary) -> void:
 	var target: String = action.get("target", "")
 	match action["route"]:
+		"iris":
+			context.tutorial.guide_to_action()
 		"bourg":
 			context.caravan.open_bourg(target)
 		"tile":
@@ -97,7 +114,10 @@ func _follow_report_action(action: Dictionary) -> void:
 			context.city.visit_site("academie", "recherche")
 		"training":
 			context.city.visit_site("academie", "bâtiment" if target.is_empty() else target)
+		"battle_result":
+			_open_battle_result(action)
 		"battle", "expéditions":
+			# « battle » vient des bilans enregistrés avant le lien vers le résultat.
 			if World.EXPEDITIONS.has(target):
 				context.expedition.selected_expedition = target
 			context.navigate("expéditions")
@@ -110,9 +130,36 @@ func _follow_report_action(action: Dictionary) -> void:
 		"market":
 			context.navigate("marché")
 		"objective":
-			context.goals.open_daily()
+			context.goals.open_daily(target, action.get("earned_id", ""))
 		"cité":
 			context.navigate("cité")
+
+
+func _open_battle_result(action: Dictionary) -> void:
+	var site: String = action["target"]
+	var at := int(action["at"])
+	# Les bilans sauvegardés avant ce lien ne conservaient pas la date du combat.
+	if at < 0:
+		for event: Dictionary in game_world.chronicle:
+			if (event["category"] == "combat" and event["title"] == action["title"]
+					and Report.battle_casualties(event["detail"]) == action["detail"]):
+				if at >= 0:
+					at = -1
+					break
+				at = int(event["at"])
+	var current := Tracker.battle_result(Strategy.battle(game_world))
+	if at >= 0 and current.get("at") == at and current.get("site") == site:
+		context.navigate("expéditions")
+		context._resource_open = ""
+		context.campaigns.clear_view()
+		context.expedition.selected_expedition = site
+		context.render(false)
+		return
+	var saved := Tracker.last_battle_result(game_world)
+	var result: Dictionary = action.get("result", {})
+	if at >= 0 and saved.get("at") == at and saved.get("site") == site:
+		result = saved
+	report_view.present_battle_result(action["title"], action["detail"], result)
 
 
 func note_valley_renames(atlas: Dictionary, timestamp: int) -> void:

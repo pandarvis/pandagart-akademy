@@ -4,6 +4,8 @@ const Game = preload("res://main.tscn")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Ui = preload("res://scripts/ui.gd")
+const Format = preload("res://scripts/ui_format.gd")
+const Territory = preload("res://scripts/territory.gd")
 
 
 func _run() -> void:
@@ -11,12 +13,13 @@ func _run() -> void:
 	await _verify_city(screenshot_dir)
 	await _verify_absence_return(_test_folder.path_join("absence-courte"), screenshot_dir, 120)
 	await _verify_absence_return(_test_folder.path_join("absence-longue"), screenshot_dir, 1200)
+	await _verify_absence_return(_test_folder.path_join("absence-trois-heures"), screenshot_dir, 10800)
 	await _verify_projected_touches(_test_folder.path_join("touchers"))
 	await _verify_next_step_and_reserves(_test_folder.path_join("conseil"), screenshot_dir)
 	await _verify_finished_city(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_city_palettes(_test_folder.path_join("plan-complet"), screenshot_dir)
 	await _verify_refused_order(_test_folder.path_join("refus"))
-	_finish("ui_city", ["plan-complet", "refus", "conseil", "touchers", "absence-courte", "absence-longue"])
+	_finish("ui_city", ["plan-complet", "refus", "conseil", "touchers", "absence-courte", "absence-longue", "absence-trois-heures"])
 
 
 func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int) -> void:
@@ -28,6 +31,18 @@ func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int
 	var seeded := World.new(start)
 	seeded.start_upgrade("futaie")
 	seeded.jobs["construction"]["end"] = start + 60
+	if seconds >= 1200:
+		var atlas := Territory.map_state(seeded, start)
+		atlas["tiles"]["1:0"] = {"city": "0:0", "building": "", "level": 0}
+		seeded.strategy_data["premiere_lanterne"] = {"phase": "guided", "step": 3,
+			"claimed": "1:0", "deposit_target": "1:0", "visits": {}}
+	if seconds == 10800:
+		seeded.resources["bois"] = 150
+		seeded.resources["herbes"] = 100
+		seeded.start_training()
+		seeded.start_research("manoeuvres_de_place")
+		seeded.start_expedition("foret")
+		seeded.strategy_data["premiere_lanterne"]["step"] = 6
 	_expect(Store.new(folder).save(seeded), "Le chantier est sauvegardé avant l’absence")
 	var game = Game.instantiate()
 	game.save_folder = folder
@@ -36,11 +51,46 @@ func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int
 	_expect(game.world.levels["futaie"] == 2, "Le chantier se termine pendant l’absence")
 	_expect(_find_button(game.shell.frame, "Voir le bilan") == null,
 		"La Cité ne montre pas de bandeau de bilan derrière le panneau de reprise")
-	if seconds == 1200:
-		_expect(game.chronicle.report_view.visible, "Après vingt minutes, le bilan s’ouvre sur la Cité")
-		await _capture(screenshot_dir, "mobile-cite-absence-20-min")
-		_press(game.chronicle.report_view, "Fermer")
-		await _capture(screenshot_dir, "mobile-cite-apres-fermeture-du-bilan")
+	if seconds >= 1200:
+		var report = game.chronicle.report_view
+		var guide_action := "Voir le gisement" if seconds == 1200 else "Continuer avec Iris"
+		_expect(report.visible and report._primary.text == guide_action,
+			"Le bilan s’ouvre avec l’étape actuelle d’Iris en première action")
+		_expect(_find_button(report._rows, "Voir la futaie") != null, "La ligne du chantier nomme la Futaie")
+		await process_frame
+		await process_frame
+		var hint := _find_label(report, "Faites défiler pour voir la suite.")
+		_expect((hint != null) == (seconds == 10800), "Le repère apparaît uniquement si la liste déborde")
+		var primary_rect: Rect2 = report._primary.get_global_rect()
+		_expect(game.get_viewport_rect().encloses(primary_rect),
+			"L’action reste visible hors de la liste à défiler")
+		if seconds == 10800:
+			var scrollbar: VScrollBar = report._scroll.get_v_scroll_bar()
+			report._scroll.scroll_vertical = int(scrollbar.max_value)
+			await process_frame
+			_expect(scrollbar.visible and report._scroll.scroll_vertical > 0
+				and report._primary.get_global_rect() == primary_rect, "Le défilement garde l’action à la même place")
+			report._scroll.scroll_vertical = 0
+		await _capture(screenshot_dir, "mobile-cite-absence-20-min" if seconds == 1200 else "mobile-cite-absence-3-h")
+		report._primary.pressed.emit()
+		if seconds == 1200:
+			_expect(not report.visible and game.view == "territoires" and game.map.selected_cell == "1:0",
+				"L’action d’Iris ouvre le gisement attendu")
+			game.city.visit_site("futaie")
+			var city_rate_found := false
+			for caption: Label in game.shell.options.find_children("*", "Label", true, false):
+				if caption.text.begins_with("+145,6 bois/h"):
+					city_rate_found = true
+			var upgrade := _find_button(game.shell.options, "Améliorer")
+			_expect(upgrade != null and upgrade.disabled and city_rate_found
+				and game.shell._stock_flows["bois"].text == "+145,6/h",
+				"La Futaie et le bandeau arrondissent le même débit, même si le chantier est inaccessible")
+			_press(game, "Population")
+			_expect(_find_label(game.shell.options, "145,6 bois/h") != null,
+				"Population arrondit le débit de la Futaie comme la fiche et le bandeau")
+		else:
+			_expect(not report.visible and game.view == "cité" and game.city.selected_site == "academie",
+				"L’action d’Iris ouvre la préparation du combat à l’Académie")
 	else:
 		_expect(not game.chronicle.report_view.visible, "Une absence courte laisse la Cité accessible")
 		await _capture(screenshot_dir, "mobile-cite-absence-courte")
@@ -87,7 +137,7 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 	var balance := _find_label(game.shell.options, "−6/h")
 	_expect(balance != null and balance.get_theme_color("font_color") == Ui.ALERT,
 		"Le solde négatif des réserves est en couleur d’alerte")
-	_expect(_find_label(game.shell.options, "Vide dans 3 h") != null
+	_expect(_find_label(game.shell.options, "Vide dans 3 h") != null
 		and _find_label(game.shell.options, "Base · +9/h") != null
 		and _find_label(game.shell.options, "Consommation · −15/h") != null,
 		"La fiche détaille la production, la consommation et l’autonomie réelle")
@@ -97,13 +147,15 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 	game.shell.priced_action(game.shell.options, "Payer le devis", {"fer": 45, "ambre_de_lisiere": 1}, 0, [],
 		func() -> String: return "", "")
 	game.shell.refresh_live()
-	var iron := _find_label(game.shell.options, "45 fer")
-	var essence := _find_label(game.shell.options, "1 ambre de lisière")
+	var iron := _find_label(game.shell.options, "Fer : 5 / 45")
+	var essence := _find_label(game.shell.options, "Ambre de lisière : 0,125 / 1")
 	_expect(iron != null and essence != null and iron.get_theme_color("font_color") == Ui.ALERT
 		and essence.get_theme_color("font_color") == Ui.ALERT,
 		"Le devis affiche les ressources rares et signale les quantités hors budget")
 	_expect(_find_label(game.shell.options, "Il manque 40 fer · 0,875 ambre de lisière") != null,
 		"Le devis calcule le manque, même pour une fraction d’essence")
+	_expect(Format.signed(145.553) == "+145,6" and Format.signed(-0.006) == "−0,006"
+		and Format.duration(45) == "45 s", "Les débits et les durées gardent une précision lisible")
 	var atlas: Dictionary = game.territory_map()
 	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "scierie", "level": 1}
 	_expect(game.world.assign_workers("1:0", 1), "Un habitant exploite le gisement de bois")

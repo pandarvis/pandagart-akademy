@@ -5,6 +5,7 @@ const Format = preload("res://scripts/ui_format.gd")
 const Activity = preload("res://scripts/valley_activity.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const World = preload("res://scripts/world.gd")
 const EXPIRED_INVITATION := "L'invitation a expiré. Les troupes ont retrouvé leur cité."
 const MIN_ABSENCE_SECONDS := 15 * 60
 const PREVIEW_LIMIT := 8
@@ -18,6 +19,7 @@ const SECTIONS := {
 	"chantiers": "Chantiers terminés",
 	"recherches": "Recherches terminées",
 	"formations": "Formations terminées",
+	"population": "Population",
 	"caravanes": "Caravanes",
 	"alliee": "Votre alliée",
 	"ressources": "Variation des réserves",
@@ -43,15 +45,37 @@ static func build(before: Dictionary, after: Dictionary, elapsed: int, finished:
 			_add(groups, "objectifs", objective["title"], objective.get("detail", ""), objective["action"])
 	var stocks := _add_stock_changes(groups, before.get("resources", {}), after.get("resources", {}))
 	var sections: Array[Dictionary] = []
-	var recommendation := _action("cité", "Reprendre la cité")
 	for id: String in SECTIONS:
-		if not groups.has(id):
-			continue
-		if sections.is_empty():
-			recommendation = groups[id][0]["action"]
-		sections.append({"id": id, "title": SECTIONS[id], "rows": groups[id]})
+		if groups.has(id):
+			sections.append({"id": id, "title": SECTIONS[id], "rows": groups[id]})
 	return {"seconds": elapsed, "simulated_seconds": int(after["now"]) - int(before["now"]),
-		"sections": sections, "recommendation": recommendation, "gains": stocks["gains"], "losses": stocks["losses"]}
+		"sections": sections, "recommendation": _recommendation(sections), "gains": stocks["gains"], "losses": stocks["losses"]}
+
+
+static func _recommendation(sections: Array) -> Dictionary:
+	for section: Dictionary in sections:
+		# La consultation d’un chantier achevé ne garantit pas une nouvelle amélioration.
+		if section["id"] != "chantiers":
+			return section["rows"][0]["action"]
+	return _action("cité", "Reprendre la cité")
+
+
+static func refresh_saved_links(report: Dictionary) -> Dictionary:
+	var current := report.duplicate(true)
+	for section: Dictionary in current["sections"]:
+		for row: Dictionary in section["rows"]:
+			var action: Dictionary = row["action"]
+			match action["route"]:
+				"construction":
+					row["action"] = _construction_link(row["title"], row["detail"], action["target"])
+				"battle":
+					row["detail"] = battle_casualties(row["detail"])
+					row["action"] = _battle_link(row["title"], row["detail"], -1)
+				"objective":
+					if not action["target"].is_empty():
+						action["label"] = "Voir cette prime"
+	current["recommendation"] = _recommendation(current["sections"])
+	return current
 
 
 static func refresh_invitations(report: Dictionary, wars: Dictionary, seat: String, now: int) -> Dictionary:
@@ -168,14 +192,25 @@ static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary
 	var category: String = event["category"]
 	match category:
 		"cité":
-			_add(groups, "chantiers", title, detail, _action("construction", "Relancer un chantier", before.get("construction_site", "")))
+			if title.begins_with("Amélioration · ") or title.begins_with("Construction · "):
+				_add(groups, "chantiers", title, detail, _construction_link(title, detail, before.get("construction_site", "")))
 		"recherche":
 			_add(groups, "recherches", title, detail, _action("research", "Voir les recherches"))
 		"académie":
 			_add(groups, "formations", title, detail, _action("training", "Voir les formations",
 				"unités" if title.begins_with("Une troupe") else "héros" if not title.begins_with("Un mage") else ""))
+		"population":
+			if title == "Retour des blessés":
+				var waiting := int(detail.get_slice(" ", 0))
+				var status := "1 blessé en convalescence" if waiting == 1 else "%s blessés en convalescence" % waiting
+				_add(groups, "population", title, status, _action("population", "Voir Population"))
 		"combat":
-			_add(groups, "combats", title, detail, _action("battle", "Voir le combat", after.get("battle_site", "")))
+			detail = battle_casualties(detail)
+			var action := _battle_link(title, detail, int(event["at"]))
+			var result: Dictionary = after.get("battle_result", {})
+			if result.get("site") == action["target"] and result.get("at") == action["at"]:
+				action["result"] = result
+			_add(groups, "combats", title, detail, action)
 		"expédition":
 			_add(groups, "combats", title, detail, _action("expéditions", "Voir les expéditions"))
 		"commerce":
@@ -205,6 +240,65 @@ static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary
 				_add(groups, "territoire", title, detail, _action("tile", "Voir sur la carte", _place_id(after, subject)))
 			elif title.begins_with("Raid repoussé") or title.begins_with("Exploitation "):
 				_add(groups, "combats", title, detail, _action("tile", "Voir sur la carte", _place_id(after, subject)))
+
+
+static func _construction_link(title: String, detail: String, fallback: String) -> Dictionary:
+	var subject := title.get_slice(" · ", 1)
+	var site := fallback
+	for id: String in World.BUILDINGS:
+		if World.BUILDINGS[id]["name"] == subject:
+			site = id
+			break
+	var lot: Variant = World.LOTS.find_key(detail.get_slice("« ", 1).get_slice(" »", 0))
+	if lot != null:
+		site = lot
+	if subject.is_empty():
+		return _action("construction", "Voir le chantier", site)
+	var subject_lower := subject.to_lower()
+	var article := "la "
+	if (subject_lower.begins_with("jardin") or subject_lower.begins_with("marché")
+			or subject_lower.begins_with("mur") or subject_lower.begins_with("grenier")):
+		article = "le "
+	elif subject_lower.left(1) in ["a", "é", "i", "o"]:
+		article = "l’"
+	return _action("construction", "Voir " + article + subject_lower, site)
+
+
+static func _battle_link(title: String, detail: String, at: int) -> Dictionary:
+	var place := title.get_slice(" · ", 1)
+	var target := ""
+	for id: String in World.EXPEDITIONS:
+		if World.EXPEDITIONS[id]["name"] == place:
+			target = id
+			break
+	var label := "Voir le résultat"
+	if target == "foret":
+		label += " des Lanternes"
+	elif target == "tour":
+		label += " de la Tour du Voile"
+	var action := _action("battle_result", label, target)
+	action.merge({"title": title, "detail": detail, "at": at})
+	return action
+
+
+static func battle_casualties(detail: String) -> String:
+	var brief := PackedStringArray()
+	for item: String in detail.split(" · "):
+		var count := item.get_slice(" ", 0)
+		if count.is_valid_int():
+			var plural := int(count) > 1
+			match item.get_slice(" ", 1):
+				"survivant", "survivants":
+					item = count + (" combattants aptes" if plural else " combattant apte")
+				"blessé", "blessés":
+					# Le nouveau journal peut déjà préciser la suite de la convalescence.
+					if item in [count + " blessé", count + " blessés", count + " blessés rentrés", count + " blessé rentré"]:
+						item = count + (" blessés" if plural else " blessé")
+				"mort", "morts":
+					if item in [count + " mort", count + " morts"]:
+						item = count + (" morts" if plural else " mort")
+		brief.append(item)
+	return " · ".join(brief)
 
 
 static func _add_war_event(groups: Dictionary, after: Dictionary, event: Dictionary) -> void:

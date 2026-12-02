@@ -578,7 +578,7 @@ func _check_refusals(host: TestHost, client: Session) -> void:
 			"total": 1, "unit_price": 1, "started_at": city.now, "due_at": city.now + 35 + index * 10})
 	shipments.reverse()
 	await _city_order(client, "trade", ["aube", "bois", "sell", 3], false,
-		"Une caravane revient dans 35 s. Vous pourrez en envoyer une autre à son retour.")
+		"Une caravane revient dans 35 s. Vous pourrez en envoyer une autre à son retour.")
 	shipments.clear()
 
 

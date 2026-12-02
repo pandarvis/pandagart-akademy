@@ -9,12 +9,16 @@ const Report = preload("res://scripts/absence_report.gd")
 var refresh_invitations: Callable
 var _report: Dictionary
 var _close: Button
+var _title: Label
 var _duration: Label
 var _scroll: ScrollContainer
 var _rows: VBoxContainer
+var _scroll_hint: Label
 var _toggle: Button
+var _advice: Label
 var _primary: Button
 var _expanded := false
+var _showing_battle_result := false
 var _next_invitation_check := 0
 
 
@@ -39,9 +43,9 @@ func _ready() -> void:
 	paper.add_child(content)
 	var header := Ui.row(8)
 	content.add_child(header)
-	var title := Ui.label("Pendant votre absence", 34, Ui.TEXT, true, true)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	_title = Ui.label("Pendant votre absence", 34, Ui.TEXT, true, true)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_title)
 	_close = Ui.button("Fermer")
 	_close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(_close)
@@ -58,22 +62,35 @@ func _ready() -> void:
 	_rows = Ui.stack(7)
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(_rows)
+	var scrollbar := _scroll.get_v_scroll_bar()
+	scrollbar.add_theme_stylebox_override("scroll", Ui.box(Color("#91b8ae22"), Color.TRANSPARENT, 3, 3))
+	for state in ["grabber", "grabber_highlight", "grabber_pressed"]:
+		scrollbar.add_theme_stylebox_override(state, Ui.box(Ui.SOFT, Color.TRANSPARENT, 3, 3))
+	_scroll_hint = Ui.label("Faites défiler pour voir la suite.", 13, Ui.MUTED)
+	_scroll_hint.custom_minimum_size.y = _scroll_hint.get_combined_minimum_size().y
+	_scroll_hint.text = ""
+	content.add_child(_scroll_hint)
+	scrollbar.changed.connect(_update_scroll_hint)
 
 	_toggle = Ui.button("Voir tout")
 	content.add_child(_toggle)
 	_toggle.pressed.connect(_toggle_rows)
 	content.add_child(Ui.rule())
-	content.add_child(Ui.label("Action conseillée", 15, Ui.MUTED))
+	_advice = Ui.label("Action conseillée", 15, Ui.MUTED)
+	content.add_child(_advice)
 	_primary = Ui.button("", true)
 	content.add_child(_primary)
-	_primary.pressed.connect(func() -> void: _follow(_report["recommendation"]))
+	_primary.pressed.connect(_follow_primary)
 	hide()
 	set_process(false)
 
 
 func present(report: Dictionary) -> void:
 	_report = report
+	_showing_battle_result = false
 	_expanded = false
+	_title.text = "Pendant votre absence"
+	_advice.show()
 	_duration.text = "%s d’absence" % Format.duration(report["seconds"])
 	if report["simulated_seconds"] < report["seconds"]:
 		_duration.text += " · %s rattrapées" % Format.duration(report["simulated_seconds"])
@@ -84,6 +101,44 @@ func present(report: Dictionary) -> void:
 	set_process(refresh_invitations.is_valid())
 	_scroll.set_deferred("scroll_vertical", 0)
 	_close.grab_focus()
+
+
+func present_battle_result(title: String, detail: String, result: Dictionary) -> void:
+	_showing_battle_result = true
+	_title.text = title.get_slice(" · ", 1) if " · " in title else "Résultat du combat"
+	var verdict := title.get_slice(" · ", 0)
+	_duration.text = verdict
+	if int(result.get("duration", 0)) > 0:
+		_duration.text += " · " + Format.duration(result["duration"])
+	for child in _rows.get_children():
+		child.free()
+	_rows.add_child(Ui.label(detail, 17, Ui.TEXT, false, true))
+	if result.has("reward"):
+		var reward: Dictionary = result["reward"]
+		_rows.add_child(Ui.label("Aucun butin" if reward.is_empty() else "Butin livré · " + Format.cost(reward),
+			15, Ui.MUTED, false, true))
+	_toggle.hide()
+	_advice.hide()
+	_primary.text = "Revenir au bilan"
+	_close.focus_next = _close.get_path_to(_primary)
+	_close.focus_previous = _close.focus_next
+	_primary.focus_next = _primary.get_path_to(_close)
+	_primary.focus_previous = _primary.focus_next
+	show()
+	_scroll.set_deferred("scroll_vertical", 0)
+	_close.grab_focus()
+
+
+func _update_scroll_hint() -> void:
+	var scrollbar := _scroll.get_v_scroll_bar()
+	_scroll_hint.text = "Faites défiler pour voir la suite." if scrollbar.max_value > scrollbar.page else ""
+
+
+func _follow_primary() -> void:
+	if _showing_battle_result:
+		present(_report)
+	else:
+		_follow(_report["recommendation"])
 
 
 func close() -> void:
@@ -159,7 +214,8 @@ func _fill_rows() -> void:
 
 
 func _add_row(entry: Dictionary) -> Button:
-	var row := Ui.row(8)
+	var action: Dictionary = entry["action"]
+	var row: BoxContainer = Ui.stack(4) if String(action["label"]).length() > 25 else Ui.row(8)
 	row.name = "EvenementAbsence"
 	_rows.add_child(row, true)
 	var words := Ui.stack(1)
@@ -168,9 +224,10 @@ func _add_row(entry: Dictionary) -> Button:
 	words.add_child(Ui.label(entry["title"], 17, Ui.TEXT, false, true))
 	if not String(entry["detail"]).is_empty():
 		words.add_child(Ui.label(entry["detail"], 14, Ui.MUTED, false, true))
-	var action: Dictionary = entry["action"]
 	var button := Ui.button(action["label"])
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if row is VBoxContainer:
+		button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	button.add_theme_font_size_override("font_size", 13)
 	button.accessibility_name = "%s · %s" % [action["label"], entry["title"]]
 	row.add_child(button)

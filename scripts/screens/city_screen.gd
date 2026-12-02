@@ -155,10 +155,10 @@ func refresh() -> void:
 	var effect := "+2 places pour la formation" if can_upgrade else ""
 	if spec.has("resource"):
 		var rate := float(spec["rate"]) * pow(float(level), World.PRODUCTION_LEVEL_EXPONENT)
-		effect = "%s %s par heure" % [Format.number(rate, true), game_world.resource_name(spec["resource"]).to_lower()]
+		effect = "%s %s/h" % [Format.signed(rate), game_world.resource_name(spec["resource"]).to_lower()]
 		if can_upgrade:
 			var next_rate := float(spec["rate"]) * pow(float(level + 1), World.PRODUCTION_LEVEL_EXPONENT)
-			effect += " · %s au niveau %s" % [Format.number(next_rate, true), level + 1]
+			effect += " · %s au niveau %s" % [Format.signed(next_rate), level + 1]
 	var entry = context.shell.entry("Niveau %s" % level, effect, BUILDING_ICONS[id])
 	_city_upgrade_action(entry, id)
 
@@ -193,7 +193,7 @@ func _show_lot() -> void:
 		var level := game_world.building_level(lot)
 		var summary: String = built["description"]
 		if built.has("resource"):
-			summary = "+%s %s par heure · %s" % [Format.number(float(built["rate"]) * pow(float(level), World.PRODUCTION_LEVEL_EXPONENT), true),
+			summary = "%s %s/h · %s" % [Format.signed(float(built["rate"]) * pow(float(level), World.PRODUCTION_LEVEL_EXPONENT)),
 				game_world.resource_name(built["resource"]).to_lower(), built["description"]]
 		var entry = context.shell.entry("Niveau %s" % level, summary, icon)
 		_city_upgrade_action(entry, lot)
@@ -207,7 +207,7 @@ func _show_lot() -> void:
 		var spec: Dictionary = World.LOT_BUILDINGS[id]
 		var productivity: String = spec["description"]
 		if spec.has("resource"):
-			productivity = "+%s %s par heure · %s" % [spec["rate"], game_world.resource_name(spec["resource"]).to_lower(), productivity]
+			productivity = "%s %s/h · %s" % [Format.signed(spec["rate"]), game_world.resource_name(spec["resource"]).to_lower(), productivity]
 		var entry = context.shell.entry(spec["name"], productivity, spec.get("resource", "cité"))
 		context.shell.priced_action(entry, "Construire", spec["cost"], spec["duration"], ["build", lot, id],
 			_construction_blocker.bind(lot), "Le chantier est lancé sur ce terrain.")

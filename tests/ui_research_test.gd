@@ -6,6 +6,7 @@ const Store = preload("res://scripts/world_store.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
+const Format = preload("res://scripts/ui_format.gd")
 
 
 func _run() -> void:
@@ -65,9 +66,9 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Forge")
 	var seal := game.find_child("Forge_sceau_des_lanternes", true, false) as Control
 	var seal_cost: Dictionary = Relics.ARTIFACTS["sceau_des_lanternes"]["cost"]
-	_expect(seal != null and _find_label(seal, "%s ambre de lisière" % seal_cost["ambre_de_lisiere"]) != null
-		and _find_label(seal, "%s givre de scories" % seal_cost["givre_de_scories"]) != null,
-		"La forge affiche le coût en essences")
+	for id in ["ambre_de_lisiere", "givre_de_scories"]:
+		var quote := Format.cost_stock(id, game.world.resources[id], seal_cost[id])
+		_expect(seal != null and _find_label(seal, quote) != null, "La forge affiche le stock et le coût · " + id)
 	var banner := game.find_child("Forge_etendard_des_compagnies", true, false) as Control
 	_expect(banner != null and _find_label(banner, "Recherche requise · Serment des compagnies") != null,
 		"La forge affiche l’artefact avancé et son prérequis")

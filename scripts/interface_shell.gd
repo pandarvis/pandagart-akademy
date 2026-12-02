@@ -430,7 +430,7 @@ func gate_priced_button(parent: VBoxContainer, button: Button, price: Dictionary
 		for id: String in price:
 			if float(price[id]) <= 0.0:
 				continue
-			var amount := Ui.label(Format.resource_amount(id, price[id]), 14)
+			var amount := Ui.label("", 14)
 			quote.add_child(amount)
 			totals[id] = amount
 		if duration > 0:
@@ -447,12 +447,14 @@ func gate_priced_button(parent: VBoxContainer, button: Button, price: Dictionary
 	var update := func() -> void:
 		var missing := Format.missing_cost(price, game_world.resources)
 		for id in totals:
-			totals[id].add_theme_color_override("font_color", Ui.ALERT if missing.has(id) else Ui.TEXT)
+			var total: Label = totals[id]
+			total.text = Format.cost_stock(id, game_world.resources.get(id, 0.0), price[id])
+			total.add_theme_color_override("font_color", Ui.ALERT if missing.has(id) else Ui.TEXT)
 		var reason: String = blocker.call() if blocker.is_valid() else ""
 		button.disabled = not reason.is_empty() or not missing.is_empty()
 		warning.text = reason
 		warning.visible = not reason.is_empty() and (missing.is_empty() or reason != "Ressources insuffisantes.")
-		shortage.text = "Il manque " + Format.cost(missing)
+		shortage.text = "Il manque " + Format.cost_shortage(missing)
 		shortage.visible = not missing.is_empty()
 	update.call()
 	context.live_updates.append(update)
