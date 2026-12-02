@@ -2,12 +2,9 @@ extends "res://tests/support/ui_test.gd"
 
 const Director = preload("res://scripts/audio/audio_director.gd")
 const Game = preload("res://main.tscn")
-const Strategy = preload("res://scripts/strategy.gd")
+const Title = preload("res://titre.tscn")
 const MUSIC_DIR := "res://assets/audio/musique/"
-const LOOP_FRAMES := {
-	"cite": 6_350_400, "academie": 5_292_000, "recherche": 2_646_000,
-	"carte": 2_822_400, "vallee": 2_886_545, "bataille": 2_352_000, "siege": 3_528_000,
-}
+const THEME := MUSIC_DIR + "theme.ogg"
 
 var audio: Director
 
@@ -23,14 +20,15 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(_test_folder)
 	audio.settings_path = _test_folder.path_join("son.cfg")
 	_verify_assets()
-	if _failures == 0:
-		_verify_effect_assets()
-		_verify_settings()
-		await _verify_routes_and_pause()
-		await _verify_verdict()
-		await _verify_button_and_events()
-		await _verify_effect_repetition()
+	_verify_effect_assets()
+	_verify_settings()
+	await _verify_playback()
+	_verify_siege_effect()
+	await _verify_button_and_events()
+	await _verify_effect_repetition()
 	audio.end_session()
+	for voice in _background_players():
+		voice.stop()
 	DirAccess.remove_absolute(audio.settings_path)
 	audio.settings_path = original_path
 	audio.load_settings()
@@ -38,54 +36,32 @@ func _run() -> void:
 
 
 func _verify_assets() -> void:
-	var music_files: PackedStringArray = DirAccess.get_files_at(MUSIC_DIR)
-	var music_bytes := 0
-	for file: String in music_files:
-		if file.get_extension() in ["ogg", "wav", "mp3"]:
-			music_bytes += FileAccess.get_size(MUSIC_DIR + file)
-	_expect(music_bytes < 15_000_000, "Les musiques et cadences pèsent moins de 15 Mo")
-	for id: String in LOOP_FRAMES:
-		var path := MUSIC_DIR + id + ".ogg"
-		_expect(audio.asset_path("Musique", id) == path, "Le directeur sélectionne l’OGG · " + id)
-		_expect(music_files.has(id + ".ogg"), "Fichier OGG présent · " + id)
-		_expect(not music_files.has(id + ".wav"), "Ancien WAV retiré de l’export · " + id)
-		if not ResourceLoader.exists(path):
-			_expect(false, "Ressource OGG importée · " + id)
-			continue
-		var stream := load(path) as AudioStreamOggVorbis
-		_expect(stream != null, "Flux Vorbis lisible · " + id)
-		if stream != null:
-			_expect(stream.loop and is_zero_approx(stream.loop_offset), "Boucle OGG depuis la trame zéro · " + id)
-			_expect(absf(stream.get_length() * 44_100.0 - LOOP_FRAMES[id]) < 1.0,
-				"Le flux couvre toutes les trames de la partition · " + id)
-	for bus: String in ["Musique", "Ambiance", "Effets"]:
-		_expect(AudioServer.get_bus_index(bus) > 0, "Bus chargé · " + bus)
-		var library: Array = {"Musique": Director.MUSIC, "Ambiance": Director.AMBIENCE, "Effets": Director.EFFECTS}[bus]
-		for id: String in library:
-			if bus == "Musique" and LOOP_FRAMES.has(id):
-				continue
-			var path := audio.asset_path(bus, id)
-			_expect(ResourceLoader.exists(path), "Ressource présente · " + path)
-			if not ResourceLoader.exists(path):
-				continue
-			var sample := load(path) as AudioStreamWAV
-			_expect(sample != null and sample.get_length() > 0, "Échantillon lisible · " + path)
-			if sample == null:
-				continue
-			if bus == "Ambiance":
-				_expect(sample.loop_mode == AudioStreamWAV.LOOP_FORWARD and sample.loop_begin == 0,
-					"Boucle en avant depuis le début · " + path)
-				_expect(absf(sample.loop_end / float(sample.mix_rate) - sample.get_length()) < 0.001,
-					"La boucle inclut la mesure entière · " + path)
-			else:
-				_expect(sample.loop_mode == AudioStreamWAV.LOOP_DISABLED, "Jeu unique · " + path)
+	var music_files := DirAccess.get_files_at(MUSIC_DIR)
+	_expect(music_files == PackedStringArray(["theme.ogg", "theme.ogg.import"]), "Un seul morceau est livré")
+	var ambience_dir := "res://assets/audio/ambiance"
+	_expect(not DirAccess.dir_exists_absolute(ambience_dir) or DirAccess.get_files_at(ambience_dir).is_empty(),
+		"Les WAV d’ambiance et leurs imports ont été retirés")
+	if not ResourceLoader.exists(THEME):
+		_expect(false, "Le thème est importé")
+		return
+	var stream := load(THEME) as AudioStreamOggVorbis
+	_expect(stream != null and stream.get_length() > 0.0, "Le flux Vorbis est lisible")
+	if stream != null:
+		_expect(stream.loop and is_zero_approx(stream.loop_offset), "Le thème boucle depuis le début du flux")
 
 
 func _verify_effect_assets() -> void:
 	for id: String in Director.EFFECTS:
-		var path := audio.asset_path("Effets", id)
+		var path := audio.effect_path(id)
 		var frequent := id in ["bouton", "ouverture", "fermeture"]
+		if not ResourceLoader.exists(path):
+			_expect(false, "Ressource présente · " + path)
+			continue
 		var stream := load(path) as AudioStreamWAV
+		_expect(stream != null and stream.get_length() > 0.0, "Échantillon lisible · " + path)
+		if stream == null:
+			continue
+		_expect(stream.loop_mode == AudioStreamWAV.LOOP_DISABLED, "Jeu unique · " + path)
 		if frequent:
 			_expect(stream.get_length() < 0.12, "Bruitages fréquents sous 120 ms · " + id)
 		# En-tête PCM mono 16 bits des WAV du générateur. Mesure avant import et gains.
@@ -145,7 +121,7 @@ func _verify_settings() -> void:
 	audio.load_settings()
 	_expect(AudioServer.is_bus_mute(0), "Le chargement des réglages garde le bus Master muet")
 	_expect(is_zero_approx(AudioServer.get_bus_volume_db(0)), "Volume par défaut · Master")
-	for pair: Array in [["Musique", 0.64], ["Effets", 0.6], ["Ambiance", 0.6 * 0.55]]:
+	for pair: Array in [["Musique", 0.64], ["Effets", 0.6]]:
 		var index := AudioServer.get_bus_index(pair[0])
 		_expect(not AudioServer.is_bus_mute(index) and is_equal_approx(
 			db_to_linear(AudioServer.get_bus_volume_db(index)), pair[1]), "Volume par défaut · " + str(pair[0]))
@@ -162,84 +138,98 @@ func _verify_settings() -> void:
 	_expect(is_equal_approx(reloaded.music_volume, 0.25) and is_equal_approx(reloaded.effects_volume, 0.81),
 		"Les deux volumes reviennent du fichier de test")
 	reloaded.free()
-	for bus: String in ["Musique", "Ambiance", "Effets"]:
+	for bus: String in ["Musique", "Effets"]:
 		_expect(AudioServer.is_bus_mute(AudioServer.get_bus_index(bus)) == (bus == "Effets"),
 			"La coupure mémorisée agit uniquement sur les bruitages · " + bus)
 	audio.play_effect("bouton")
 	_expect(_playing("bouton") == 0, "Aucun bruitage ne démarre lorsque la case est cochée")
 	audio.set_levels(0.25, 0.81, false)
 	_expect(AudioServer.is_bus_mute(0), "La réactivation des bruitages garde le bus Master muet")
-	for pair: Array in [["Musique", 0.25], ["Effets", 0.81], ["Ambiance", 0.81 * 0.55]]:
+	for pair: Array in [["Musique", 0.25], ["Effets", 0.81]]:
 		var index := AudioServer.get_bus_index(pair[0])
 		_expect(not AudioServer.is_bus_mute(index) and is_equal_approx(
 			db_to_linear(AudioServer.get_bus_volume_db(index)), pair[1]), "Volume appliqué · " + str(pair[0]))
 
 
-func _verify_routes_and_pause() -> void:
+func _verify_playback() -> void:
+	var title := Title.instantiate()
+	title.news_settings_path = _test_folder.path_join("nouveautes.cfg")
+	title.valley_connection_path = _test_folder.path_join("vallee.cfg")
+	root.add_child(title)
+	await process_frame
+	var title_players := _background_players()
+	_expect(title_players.size() == 1, "Un seul lecteur de fond dès l’écran titre")
+	var voice: AudioStreamPlayer = title_players[0] if title_players.size() == 1 else null
+	var before := 0.0
+	if voice != null:
+		var plays_theme := voice.bus == &"Musique" and voice.playing and voice.stream != null and voice.stream.resource_path == THEME
+		_expect(plays_theme,
+			"Le thème joue sur le bus Musique")
+		if not plays_theme:
+			voice = null
+	if voice != null:
+		voice.seek(25.0)
+		await create_timer(0.15).timeout
+		before = voice.get_playback_position()
+		_expect(before >= 25.0, "Le thème avance sur l’écran titre")
+	title.free()
+
 	var game = Game.instantiate()
 	game.demo_city = true
 	root.add_child(game)
 	await process_frame
-	var city_path := audio.asset_path("Musique", "cite")
-	var map_path := audio.asset_path("Musique", "carte")
-	_expect(audio.current_music == "cite" and audio.current_ambience == "ville", "La cité a son thème et sa rumeur")
-	audio._process(1.0)
-	var city_voice: AudioStreamPlayer = audio._layers[city_path]
-	_expect(is_zero_approx(city_voice.volume_db), "Le lecteur musical atteint 0 dB en fin de fondu")
+	if is_instance_valid(voice):
+		_expect(_background_players() == [voice] and voice.playing and voice.get_playback_position() >= before,
+			"La cité conserve la lecture de l’écran titre")
+		before = voice.get_playback_position()
 	_press(game, "Territoires")
-	_expect(audio.current_music == "carte" and audio.current_ambience == "vent", "La navigation choisit le thème du voyage")
-	audio._process(0.25)
-	var map_voice: AudioStreamPlayer = audio._layers[map_path]
-	_expect(city_voice.playing and map_voice.playing and city_voice.volume_linear < 1 and map_voice.volume_linear > 0,
-		"Les deux thèmes se recouvrent pendant le fondu")
-	_press(game, "Cité")
-	_expect(audio._layers[city_path] == city_voice, "Un retour rapide conserve la position du premier lecteur")
-	audio._process(1.0)
-	_expect(not audio._layers.has(map_path), "Le lecteur sortant est libéré à la fin du fondu")
-	city_voice.seek(city_voice.stream.get_length() - 0.15)
-	await create_timer(0.5).timeout
-	_expect(city_voice.playing and city_voice.get_playback_position() < 1.5, "Le lecteur traverse la jointure et continue")
-	audio.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
-	_expect(audio.suspended and city_voice.stream_paused, "Le fond sonore est suspendu")
-	audio.play_effect("sort")
-	_expect(_playing("sort") == 0, "Une action en arrière-plan reste silencieuse")
-	audio.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
-	audio._process(0.3)
-	_expect(not audio.suspended and city_voice.playing and not city_voice.stream_paused,
-		"La musique reprend sur le même lecteur")
-	game.city.select_site("academie")
-	_expect(audio.current_music == "academie", "L’académie a son thème")
-	game.city.select_site("academie", "technologies")
-	_expect(audio.current_music == "recherche", "La recherche a sa variation")
-	game.city.select_site("academie", "forge")
-	_expect(audio.current_music == "academie" and audio.current_ambience == "feu", "Le thème de l’académie et le feu accompagnent la forge")
-	game.navigate("territoires")
-	game.valley_screen.open()
-	_expect(audio.current_music == "vallee", "La vallée a son thème")
-	game.valley_screen.opened = false
-	game.caravan.opened = true
-	game._sync_audio("")
-	_expect(audio.current_music == "vallee", "La préparation d’une caravane garde le thème de la vallée")
-	game.navigate("expéditions")
-	_expect(audio.current_music == "carte", "La préparation d’expédition garde le thème de la carte")
-	# Préparer les états de jeu lus par le routage, sans faire avancer la simulation.
-	game.world.strategy_data["battle"] = {
-		"site": Strategy.ENCOUNTERS.keys()[0], "reward": {}, "state": {"forces": {}}, "log": [],
-	}
-	game._sync_audio("")
-	_expect(audio.current_music == "bataille", "La bataille en cours a son thème")
-	game.world.strategy_data.erase("battle")
-	game.campaigns.opened = true
-	game.campaigns.selected_campaign = "siege-test"
-	game.campaigns.wars["siege-test"] = {"status": "besieging"}
-	game._sync_audio("")
-	_expect(audio.current_music == "siege" and audio.current_ambience == "vent", "Le siège en cours a son thème et son vent")
-	game.campaigns.wars.erase("siege-test")
+	await create_timer(0.15).timeout
+	if is_instance_valid(voice):
+		_expect(_background_players() == [voice] and voice.playing and voice.get_playback_position() > before,
+			"Le même lecteur avance de la cité aux territoires")
+
+	audio.set_scene("victoire")
+	audio.set_scene("defaite")
+	if is_instance_valid(voice):
+		_expect(_background_players() == [voice] and voice.playing and voice.get_playback_position() > before,
+			"Les verdicts laissent jouer le thème sans ajouter de lecteur")
+		voice.seek(voice.stream.get_length() - 0.15)
+		await create_timer(0.5).timeout
+		_expect(voice.playing and voice.get_playback_position() < 1.5, "Le thème boucle pendant la lecture")
+		audio.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+		_expect(audio.suspended and voice.stream_paused, "Le thème se met en pause en arrière-plan")
+		audio.play_effect("sort")
+		_expect(_playing("sort") == 0, "Une action en arrière-plan reste silencieuse")
+		audio.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+		await create_timer(0.3).timeout
+		_expect(not audio.suspended and voice.playing and not voice.stream_paused,
+			"Le thème reprend sur le même lecteur")
+
+	_verify_sound_panel(game)
+	game.free()
+	await process_frame
+	if is_instance_valid(voice):
+		_expect(_background_players() == [voice] and voice.playing, "Le thème continue à la sortie du jeu")
+	else:
+		_expect(false, "Le lecteur du thème survit à la sortie du jeu")
+
+
+func _background_players() -> Array[AudioStreamPlayer]:
+	var players: Array[AudioStreamPlayer] = []
+	for child in audio.get_children():
+		if child is AudioStreamPlayer and child.bus != &"Effets":
+			players.append(child)
+	return players
+
+
+func _verify_sound_panel(game: Control) -> void:
 	game.navigate("chronique")
 	_press(game, "Son")
 	var dialog := audio.get_child(-1) as AcceptDialog
 	_expect(dialog != null and dialog.visible, "Le panneau Son s’ouvre depuis la Chronique")
 	if dialog != null:
+		_expect(_find_label(dialog, "Musique : Willow Lane Waltz — turning_pages (Pixabay)") != null,
+			"Le panneau affiche le crédit de la musique")
 		var sliders := dialog.find_children("*", "HSlider", true, false)
 		_expect(sliders.size() == 2, "Les deux réglages de volume sont accessibles")
 		if sliders.size() == 2:
@@ -248,6 +238,9 @@ func _verify_routes_and_pause() -> void:
 			sliders[0].value = 37
 			_expect(is_equal_approx(audio.music_volume, 0.37) and is_equal_approx(audio.effects_volume, 0.81),
 				"Le curseur Musique laisse le niveau des bruitages en place")
+			var music_bus := AudioServer.get_bus_index("Musique")
+			_expect(is_equal_approx(db_to_linear(AudioServer.get_bus_volume_db(music_bus)), 0.37),
+				"Le curseur Musique règle le bus du thème")
 			sliders[1].value = 44
 			_expect(is_equal_approx(audio.music_volume, 0.37) and is_equal_approx(audio.effects_volume, 0.44),
 				"Le curseur Bruitages laisse le niveau de la musique en place")
@@ -260,33 +253,24 @@ func _verify_routes_and_pause() -> void:
 			switches[0].button_pressed = false
 		dialog.hide()
 		dialog.queue_free()
-	game.free()
-	audio._process(1.0)
-	await process_frame
 
 
 func _playing(id: String) -> int:
 	var count := 0
 	for child in audio.get_children():
 		if child is AudioStreamPlayer and child.bus == &"Effets" and child.playing:
-			if child.stream.resource_path == audio.asset_path("Effets", id):
+			if child.stream.resource_path == audio.effect_path(id):
 				count += 1
 	return count
 
 
-func _verify_verdict() -> void:
+func _verify_siege_effect() -> void:
 	var siege := {"defender": "2", "result": {"winner": "defender"}}
-	_expect(audio.siege_verdict(siege) == "victoire", "Une défense alliée victorieuse reçoit la bonne cadence")
+	_expect(audio.siege_verdict(siege) == "victoire", "Une défense alliée victorieuse reçoit le bon signal")
 	siege["result"]["winner"] = "attacker"
 	_expect(audio.siege_verdict(siege) == "defaite", "La prise par un bot donne une défaite aux défenseurs")
-	audio.set_scene("victoire")
-	var path := audio.asset_path("Musique", "victoire")
-	var voice: AudioStreamPlayer = audio._layers[path]
-	voice.seek(voice.stream.get_length() - 0.15)
-	await create_timer(0.5).timeout
-	audio.set_scene("victoire")
-	_expect(not audio._layers.has(path) and audio._layers.has(audio.asset_path("Musique", "carte")),
-		"À la fin de la cadence, le voyage reprend et actualiser le bilan ne la relance pas")
+	audio.siege_changes({"test": {}}, {"test": siege})
+	_expect(_playing("defaite") == 1, "Le signal de défaite du bus Effets est conservé")
 	audio.end_session()
 
 
@@ -331,7 +315,7 @@ func _verify_effect_repetition() -> void:
 			if voice.playing:
 				_expect(voice.pitch_scale >= 0.97 - 0.00001 and voice.pitch_scale <= 1.03 + 0.00001,
 					"La hauteur varie dans une plage de ±3 %")
-				if voice.stream.resource_path == audio.asset_path("Effets", "ouverture"):
+				if voice.stream.resource_path == audio.effect_path("ouverture"):
 					pitches[voice.pitch_scale] = true
 				voice.stop()
 		await create_timer(0.09).timeout
