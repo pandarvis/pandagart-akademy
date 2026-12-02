@@ -1,15 +1,19 @@
 extends Node
 ## Les transitions suivent les lecteurs, y compris si l’on revient sur un écran en plein fondu.
 
-const MUSIC := ["cite", "carte", "academie", "recherche", "vallee", "bataille", "siege", "victoire", "defaite"]
+const MUSIC_LOOPS := ["cite", "carte", "academie", "recherche", "vallee", "bataille", "siege"]
+const MUSIC := MUSIC_LOOPS + ["victoire", "defaite"]
 const AMBIENCE := ["ville", "vent", "oiseaux", "feu"]
 const EFFECTS := ["bouton", "ouverture", "fermeture", "chantier_lance", "chantier_termine", "ressources",
 	"habitant", "recherche_terminee", "forge", "caravane", "frappe", "sort", "alerte", "victoire", "defaite"]
 const FADE_SECONDS := 0.85
+const DEFAULT_MUSIC_VOLUME := 0.64
+const DEFAULT_EFFECTS_VOLUME := 0.74
+const AMBIENCE_GAIN := 0.55
 
 var settings_path := "user://son.cfg"
-var music_volume := 0.64
-var effects_volume := 0.74
+var music_volume := DEFAULT_MUSIC_VOLUME
+var effects_volume := DEFAULT_EFFECTS_VOLUME
 var muted := false
 var suspended := false
 var current_music := ""
@@ -43,7 +47,8 @@ func _ready() -> void:
 
 
 func asset_path(bus: String, id: String) -> String:
-	return "res://assets/audio/%s/%s.wav" % [bus.to_lower(), id]
+	var extension := "ogg" if bus == "Musique" and id in MUSIC_LOOPS else "wav"
+	return "res://assets/audio/%s/%s.%s" % [bus.to_lower(), id, extension]
 
 
 func _attach_button(node: Node) -> void:
@@ -154,8 +159,8 @@ func _notification(what: int) -> void:
 func load_settings() -> void:
 	var config := ConfigFile.new()
 	config.load(settings_path)
-	music_volume = _volume(config.get_value("son", "musique", 0.64), 0.64)
-	effects_volume = _volume(config.get_value("son", "effets", 0.74), 0.74)
+	music_volume = _volume(config.get_value("son", "musique", DEFAULT_MUSIC_VOLUME), DEFAULT_MUSIC_VOLUME)
+	effects_volume = _volume(config.get_value("son", "effets", DEFAULT_EFFECTS_VOLUME), DEFAULT_EFFECTS_VOLUME)
 	var saved_mute: Variant = config.get_value("son", "muet", false)
 	muted = saved_mute is bool and saved_mute
 	_apply_mix()
@@ -182,7 +187,7 @@ func set_levels(music: float, effects: float, mute: bool) -> void:
 
 func _apply_mix() -> void:
 	_bus_gain("Musique", music_volume)
-	_bus_gain("Ambiance", effects_volume * 0.55)
+	_bus_gain("Ambiance", effects_volume * AMBIENCE_GAIN)
 	_bus_gain("Effets", effects_volume)
 
 
