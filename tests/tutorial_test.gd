@@ -28,6 +28,7 @@ func _run() -> void:
 	root.size = Vector2i(390, 844)
 	await process_frame
 	var captures := _screenshot_dir()
+	await _verify_iris_dismissal()
 	await _verify_title(captures)
 	var game = _load_city("fondation")
 	var guide = game.tutorial
@@ -238,8 +239,9 @@ func _verify_displaced_deposit(game: Control, cell: String) -> void:
 	_press(guide.card, "Voir le gisement")
 
 
-func _check_page(game: Control, topic: String) -> void:
-	var button: Button = game.tutorial.help_button
+func _check_page(game: Control, topic: String, button: Button = null) -> void:
+	if button == null:
+		button = game.tutorial.help_button
 	_expect(button.is_visible_in_tree() and button.text == "?" and button.custom_minimum_size.x >= 44,
 		"Une aide tactile est visible · " + topic)
 	button.pressed.emit()
@@ -253,12 +255,52 @@ func _check_page(game: Control, topic: String) -> void:
 	_press(book, Text.CLOSE)
 
 
+func _verify_iris_dismissal() -> void:
+	var game = _load_city("iris-repliee")
+	var guide = game.tutorial
+	guide.input.text = "Brumelune"
+	_press(guide.card, Text.FOUND)
+	var close := guide.card.find_child("FermerIris", true, false) as Button
+	_expect(close != null, "La carte d’Iris possède un bouton de fermeture")
+	if close != null:
+		close.pressed.emit()
+		_expect(not guide.card.visible and guide.help_button.visible, "Fermer replie Iris en pastille")
+		game.navigate("marché")
+		_expect(not guide.card.visible, "La carte réduite ne revient pas sur un autre onglet")
+		guide.help_button.pressed.emit()
+		_expect(_find_button(guide.card, "Voir la futaie") != null, "La pastille rouvre la leçon")
+		var visit_close := guide.card.find_child("FermerPremiereVisite", true, false) as Button
+		_expect(visit_close != null, "La première visite se ferme indépendamment de la leçon")
+		if visit_close != null:
+			visit_close.pressed.emit()
+			_expect(_find_label(guide.card, Text.VISIT) == null, "La première visite se ferme")
+		game.navigate("cité")
+		game.navigate("marché")
+		_expect(_find_label(guide.card, Text.VISIT) == null, "La première visite ne revient pas en changeant d’onglet")
+		guide.card.find_child("FermerIris", true, false).pressed.emit()
+		game.navigate("cité")
+		_expect(guide.card.visible, "Iris revient sur l’écran où se joue l’étape")
+		guide.card.find_child("FermerIris", true, false).pressed.emit()
+		game.chronicle._follow_report_action({"route": "iris"})
+		_expect(guide.card.visible, "Continuer avec Iris depuis le bilan rouvre la leçon")
+		if guide.card.visible:
+			guide.card.find_child("FermerIris", true, false).pressed.emit()
+		game.submit_order(["upgrade", "futaie"])
+		_expect(guide.step_id() == "assign" and guide.card.visible, "Une nouvelle étape rouvre la carte réduite")
+	game.free()
+	await process_frame
+	game = _load_city("iris-repliee")
+	game.navigate("marché")
+	_expect(_find_label(game.tutorial.card, Text.VISIT) == null, "La première visite reste mémorisée après rechargement")
+	game.free()
+	_remove_saves(_test_folder.path_join("iris-repliee"))
+
+
 func _verify_first_visit(game: Control, captures: String) -> void:
 	game.navigate("cité")
-	for topic in ["city", "chronicle", "population", "valley"]:
+	for topic in ["chronicle", "valley"]:
 		match topic:
 			"chronicle": game.navigate("chronique")
-			"population": game._select_resource("population")
 			"valley":
 				game.navigate("territoires")
 				game.valley_screen.open()
@@ -273,9 +315,9 @@ func _verify_first_visit(game: Control, captures: String) -> void:
 		var font := help.get_theme_font("font")
 		var width := font.get_string_size(help.text, HORIZONTAL_ALIGNMENT_LEFT, -1, help.get_theme_font_size("font_size")).x
 		var inner_width := help.size.x - help.get_theme_stylebox("normal").get_minimum_size().x
-		_expect(absf(help.size.x - title.size.x) < 1 and inner_width >= width and help.size.y >= 44
+		_expect(absf(help.size.x - title.get_parent().size.x) < 1 and inner_width >= width and help.size.y >= 44
 			and game.get_global_rect().encloses(help.get_global_rect()), "L’aide tient sur une ligne à 390 × 844 · " + topic)
-		if topic == "city":
+		if topic == "chronicle":
 			await _capture(captures, "tutoriel-etape-6-aide")
 
 
@@ -345,7 +387,10 @@ func _verify_legacy(captures: String) -> void:
 	_expect(game.tutorial.state.is_empty() and not game.tutorial.card.visible, "Aucun accueil imposé à une cité existante")
 	_check_page(game, "city")
 	game._select_resource("bois")
-	_check_page(game, "resource")
+	var reserve_help := _find_button(game.shell._reserve_panel, "?")
+	_expect(reserve_help != null, "Le détail des réserves conserve son aide")
+	if reserve_help != null:
+		_check_page(game, "resource", reserve_help)
 	game._select_resource("population")
 	_check_page(game, "population")
 	for mode in {"héros": "heroes", "unités": "units", "technologies": "research", "forge": "forge", "armurerie": "armory"}:

@@ -76,6 +76,15 @@ func _touch_button(button: Button) -> void:
 	_touch_at(button.get_global_transform_with_canvas() * (button.size * 0.5))
 
 
+func _double_tap_at(point: Vector2) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.double_tap = true
+	touch.position = point
+	root.push_input(touch, true)
+	_atlas_finger(0, false, point)
+
+
 func _touch_at(point: Vector2) -> void:
 	# Input.parse_input_event takes window coordinates, while GUI geometry uses the canvas.
 	var window_point := root.get_final_transform() * point

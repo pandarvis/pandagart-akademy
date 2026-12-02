@@ -27,6 +27,8 @@ var current_topic := "city"
 var return_focus: WeakRef
 var naming := false
 var _caravan_delivery: Dictionary = {}
+var _previous_topic := ""
+var _visit_topic := ""
 
 
 func setup(host: Control) -> void:
@@ -52,7 +54,7 @@ func mount() -> void:
 	help_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	shelf.add_child(help_button)
 	shelf.alignment = BoxContainer.ALIGNMENT_END
-	help_button.pressed.connect(func() -> void: open_help(current_topic))
+	help_button.pressed.connect(_tap_iris)
 
 
 func _help_button() -> Button:
@@ -184,6 +186,8 @@ func refresh() -> void:
 	if not game._remote_play and local_world != game.world:
 		local_world = game.world
 		state = local_world.strategy_data.get(KEY, {})
+		_previous_topic = ""
+		_visit_topic = ""
 	if state.get("phase") == "valley_later" and game._remote_play and not state.get("battle_review", false):
 		state["phase"] = "guided"
 		state.erase("notice")
@@ -192,7 +196,6 @@ func refresh() -> void:
 		state["phase"] = "valley_later"
 		_persist()
 	current_topic = Route.topic(game)
-	help_button.accessibility_name = "%s · %s" % [Text.HELP, Text.PAGES[current_topic][0]]
 	var host := normal_host
 	if game.heroes._hero_gallery != null:
 		host = game.heroes._hero_gallery._title.get_parent().get_parent()
@@ -223,6 +226,30 @@ func _update_card() -> void:
 			state["deposit_target"] = target
 			_persist()
 	var display := _display()
+	var action_topic := _action_topic(display)
+	var topic_changed := current_topic != _previous_topic
+	if topic_changed:
+		_visit_topic = ""
+	var minimized: String = state.get("minimized_step", "")
+	if not minimized.is_empty() and (minimized != _step_key()
+			or (topic_changed and not _previous_topic.is_empty() and current_topic == action_topic)):
+		state.erase("minimized_step")
+		_persist()
+		minimized = ""
+	_previous_topic = current_topic
+	var minimized_card: bool = not minimized.is_empty() and (display[0] != "idle" or state.get("phase") == "welcome")
+	help_button.text = "Iris" if minimized_card else "?"
+	help_button.accessibility_name = "Rouvrir le guide d’Iris" if minimized_card else "%s · %s" % [Text.HELP, Text.PAGES[current_topic][0]]
+	if minimized_card:
+		display = ["idle"]
+	elif display[0] in ["step", "idle"]:
+		_update_first_visit(action_topic)
+		if display[0] == "step":
+			display.append(_visit_topic)
+		elif not _visit_topic.is_empty():
+			display = ["visit", _visit_topic]
+	else:
+		_visit_topic = ""
 	if display != last_display:
 		last_display = display
 		_draw_card(display)
@@ -230,6 +257,61 @@ func _update_card() -> void:
 		if game.shell.sheet.visible:
 			game.shell.queue_sheet_fit()
 	_highlight(false)
+
+
+func _action_topic(display: Array) -> String:
+	match display[0]:
+		"welcome": return "city"
+		"battle_review": return "battle"
+		"step":
+			if display[1] == "battle":
+				return {"Voir Maëlys": "heroes", "Voir les unités": "units"}.get(display[3], "expedition")
+			return {"upgrade": "city", "assign": "population", "claim": "tile", "deposit": "tile",
+				"research": "research", "recruit": "units", "caravan": "caravan"}.get(display[1], "")
+	return ""
+
+
+func _update_first_visit(action_topic: String) -> void:
+	if state.get("phase", "") not in ["guided", "done", "valley_later"] or state.get("skipped", false) \
+			or current_topic == action_topic or (step_id() == "battle" and current_topic in ["heroes", "units"]):
+		_visit_topic = ""
+		return
+	var visits: Dictionary = state.get("visits", {})
+	if not visits.get(current_topic, false):
+		_visit_topic = current_topic
+		visits[current_topic] = true
+		state["visits"] = visits
+		_persist()
+
+
+func _step_key() -> String:
+	return "%s/%s/%s" % [state.get("phase", ""), state.get("step", 0), state.get("battle_review", false)]
+
+
+func _dismiss_card() -> void:
+	state["minimized_step"] = _step_key()
+	_visit_topic = ""
+	_persist()
+	_update_card()
+
+
+func _tap_iris() -> void:
+	if help_button.text != "Iris":
+		open_help(current_topic)
+		return
+	state.erase("minimized_step")
+	_persist()
+	if state.get("phase") == "welcome":
+		if game.view != "cité":
+			game.navigate("cité")
+		elif game.city.inspecting or game._resource_open == "population":
+			game.dismiss_details()
+	_update_card()
+
+
+func _dismiss_visit() -> void:
+	_visit_topic = ""
+	_update_card()
 
 
 func _place_help() -> void:
@@ -266,23 +348,15 @@ func _display() -> Array:
 		if remaining > 0:
 			return ["notice", Text.DELIVERED % [_caravan_delivery["destination"], Format.duration(remaining)]]
 	var step := step_id()
-	var visit := ""
-	var relevant := {"upgrade": "city", "assign": "population", "claim": "tile", "deposit": "tile",
-		"research": "research", "recruit": "units", "battle": "expedition", "caravan": "caravan"}
-	if phase in ["guided", "done", "valley_later"] and not state.get("skipped", false):
-		if not state.get("visits", {}).get(current_topic, false) and relevant.get(step) != current_topic and not (step == "battle" and current_topic in ["heroes", "units"]):
-			visit = current_topic
 	if not step.is_empty():
 		var spec: Array = Text.STEPS[int(state["step"])]
 		var lesson := Route.lesson(game, spec, state)
-		return ["step", step, lesson[0], lesson[1], state.get("notice", ""), visit]
+		return ["step", step, lesson[0], lesson[1], state.get("notice", "")]
 	var notice: String = state.get("notice", "")
 	if notice == Text.DONE and current_topic == "battle" and battle.has("report"):
 		return ["idle"]
 	if not notice.is_empty() and not notice.begins_with(Text.DELIVERED.get_slice("%s", 0)):
 		return ["notice", notice]
-	if not visit.is_empty():
-		return ["visit", visit]
 	return ["idle"]
 
 
@@ -296,7 +370,7 @@ func _draw_card(display: Array) -> void:
 	var body := Ui.stack(4)
 	card.add_child(body)
 	if display[0] == "welcome":
-		body.add_child(Ui.label(Text.WELCOME, 26, Ui.INK, true, true))
+		_card_header(body, Text.WELCOME, 26, _dismiss_card, "FermerIris", "Réduire le guide d’Iris")
 		body.add_child(Ui.label(Text.INTRO, 16, Ui.INK, false, true))
 		input = Ui.name_field()
 		input.name = "NomDeLaCite"
@@ -318,7 +392,7 @@ func _draw_card(display: Array) -> void:
 		var heading := Text.GUIDE
 		if display[0] == "step":
 			heading += " · %d/%d" % [int(state["step"]) + 1, Text.STEPS.size()]
-		body.add_child(Ui.label(heading, 16, Ui.INK, true, true))
+		_card_header(body, heading, 16, _dismiss_card, "FermerIris", "Réduire le guide d’Iris")
 	match display[0]:
 		"step":
 			if not String(display[4]).is_empty():
@@ -339,9 +413,25 @@ func _draw_card(display: Array) -> void:
 
 
 func _draw_visit(body: VBoxContainer, topic: String) -> void:
-	body.add_child(Ui.label(Text.VISIT, 13, Ui.INK, true, true))
+	_card_header(body, Text.VISIT, 16, _dismiss_visit, "FermerPremiereVisite", "Fermer Première visite")
 	body.add_child(Ui.label(Text.page(topic).get_slice(". ", 0).trim_suffix(".") + ".", 13, Ui.INK, false, true))
 	_button(body, Text.READ_HELP, open_help.bind(topic))
+
+
+func _card_header(body: VBoxContainer, caption: String, font_size: int, close: Callable,
+		button_name: String, accessibility_caption: String) -> void:
+	var row := Ui.row(4)
+	body.add_child(row)
+	var title := Ui.label(caption, font_size, Ui.INK, true, true)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(title)
+	var dismiss := Ui.button("✕")
+	dismiss.name = button_name
+	dismiss.custom_minimum_size = Vector2(44, 44)
+	dismiss.accessibility_name = accessibility_caption
+	dismiss.pressed.connect(close)
+	row.add_child(dismiss)
 
 
 func _button(parent: Container, caption: String, action: Callable, primary := false) -> void:
@@ -380,9 +470,11 @@ func _dismiss_notice() -> void:
 func guide_to_action() -> void:
 	var step := step_id()
 	var action: String = Route.lesson(game, Text.STEPS[int(state["step"])], state)[1] if step == "battle" else ""
-	if state.erase("notice"):
+	var dismissed_notice := state.erase("notice")
+	if state.erase("minimized_step") or dismissed_notice:
 		_persist()
 	Route.visit(game, step, state.get("deposit_target", ""), action)
+	_update_card()
 	_reveal_action()
 
 
@@ -463,7 +555,7 @@ func skip() -> void:
 	clear_pending()
 	_caravan_delivery.clear()
 	close_book()
-	state = {"phase": "done", "skipped": true, "visits": {}}
+	state = {"phase": "done", "skipped": true, "visits": state.get("visits", {})}
 	_persist()
 	refresh()
 
@@ -472,7 +564,8 @@ func restart() -> void:
 	clear_pending()
 	_caravan_delivery.clear()
 	close_book()
-	state = {"phase": "guided", "step": 0, "visits": {}}
+	state = {"phase": "guided", "step": 0, "visits": state.get("visits", {})}
+	_visit_topic = ""
 	_persist()
 	guide_to_action()
 	refresh()
@@ -494,7 +587,8 @@ func open_help(id: String) -> void:
 	if state.has("visits") and not state["visits"].get(id, false):
 		state["visits"][id] = true
 		_persist()
-		_update_card()
+	if id == _visit_topic:
+		_dismiss_visit()
 
 
 func close_book() -> void:

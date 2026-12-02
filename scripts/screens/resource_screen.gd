@@ -13,24 +13,36 @@ func update_rates() -> void:
 	net["vivres"] -= game_world.population * World.FOOD_PER_RESIDENT
 
 
-func stock_text(id: String) -> String:
+func amount_text(id: String) -> String:
 	var amount: float = game_world.resources[id]
-	var stock := Format.decimal(amount) if TechCatalog.ESSENCES.has(id) else Format.number(amount)
-	return "%s / %s" % [stock, Format.number(game_world.storage_capacity(id))]
+	return Format.decimal(amount) if TechCatalog.ESSENCES.has(id) else Format.number(amount)
 
 
-func refresh(id: String) -> void:
-	context.shell.sheet_title.text = context.shell._stock_buttons[id].text
-	var line := Ui.row(12)
-	context.shell.options.add_child(line)
+func build_detail(panel: Container, id: String, close: Callable) -> Callable:
+	var body := Ui.stack(4)
+	panel.add_child(body)
+	var line := Ui.row(7)
+	body.add_child(line)
 	line.add_child(Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 26))
-	var stock := Ui.label("", 16, Ui.TEXT)
+	var title := Ui.label(game_world.resource_name(id), 20, Ui.TEXT, true, true)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	line.add_child(title)
+	context.tutorial.add_context_help(line, "resource")
+	var dismiss := Ui.button("✕")
+	dismiss.custom_minimum_size = Vector2(44, 44)
+	dismiss.accessibility_name = "Fermer le détail de la réserve"
+	dismiss.pressed.connect(close)
+	line.add_child(dismiss)
+	var balance := Ui.row(8)
+	body.add_child(balance)
+	var stock := Ui.label("", 15, Ui.TEXT, false, true)
 	stock.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	line.add_child(stock)
-	var gain := Ui.stack(1)
-	line.add_child(gain)
-	var flow := Ui.label("", 19, Ui.MOSS)
+	balance.add_child(stock)
+	var gain := Ui.stack(0)
+	balance.add_child(gain)
+	var flow := Ui.label("", 18, Ui.MOSS)
 	flow.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	gain.add_child(flow)
 	gain.add_child(Ui.label("Solde net par heure", 12, Ui.MUTED))
@@ -39,18 +51,20 @@ func refresh(id: String) -> void:
 	var city_bonus := Ui.label("", 14, Ui.MUTED, false, true)
 	var terrain_bonus := Ui.label("", 14, Ui.MUTED, false, true)
 	for label in [autonomy, base, city_bonus, terrain_bonus]:
-		context.shell.options.add_child(label)
+		body.add_child(label)
 	var consumption: Label
 	if id == "vivres":
 		consumption = Ui.label("", 14, Ui.MUTED)
-		context.shell.options.add_child(consumption)
-		var unit := "unité" if World.FOOD_PER_RESIDENT == 1 else "unités"
-		context.shell.options.add_child(Ui.label("%s %s de vivres par habitant et par heure." % [World.FOOD_PER_RESIDENT, unit],
-			13, Ui.MUTED, false, true))
-	context.live_updates.append(func() -> void:
+		body.add_child(consumption)
+	if id in ["bois", "herbes"]:
+		var visit := Ui.button("Voir la futaie" if id == "bois" else "Voir la serre lunaire")
+		body.add_child(visit)
+		visit.pressed.connect(func() -> void:
+			close.call()
+			context.city.visit_site("futaie" if id == "bois" else "serre"))
+	return func() -> void:
 		var rate: float = net[id]
-		stock.text = stock_text(id)
-		stock.add_theme_color_override("font_color", Ui.ALERT if rate < 0.0 else Ui.TEXT)
+		stock.text = "%s / %s" % [amount_text(id), Format.number(game_world.storage_capacity(id))]
 		flow.text = "%s/h" % Format.signed(rate)
 		flow.add_theme_color_override("font_color", Ui.ALERT if rate < 0.0 else (Ui.MOSS if rate > 0.0 else Ui.TEXT))
 		autonomy.text = Format.depletion(game_world.resources[id], rate)
@@ -61,8 +75,4 @@ func refresh(id: String) -> void:
 		city_bonus.text = "Bonus des recherches et bâtiments · %s/h" % Format.signed(local - unmodified)
 		terrain_bonus.text = "Bonus des terrains · %s/h" % Format.signed(float(production[id]) - local)
 		if consumption != null:
-			consumption.text = "Consommation · %s/h" % Format.signed(rate - float(production[id])))
-	if id in ["bois", "herbes"]:
-		var visit := Ui.button("Voir la futaie" if id == "bois" else "Voir la serre lunaire")
-		context.shell.options.add_child(visit)
-		visit.pressed.connect(context.city.visit_site.bind("futaie" if id == "bois" else "serre"))
+			consumption.text = "Consommation · %s/h" % Format.signed(rate - float(production[id]))

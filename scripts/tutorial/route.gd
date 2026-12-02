@@ -35,7 +35,7 @@ static func topic(game: Control) -> String:
 	if game.settlement.is_open():
 		return "settlement"
 	if game._resource_open != "":
-		return "population" if game._resource_open == "population" else "resource"
+		return "population"
 	if game.campaigns.order_action != "" or game.campaigns.opened:
 		return "campaigns"
 	match game.view:

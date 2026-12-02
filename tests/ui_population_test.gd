@@ -29,9 +29,9 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	game.save_folder = folder
 	root.add_child(game)
 	await process_frame
-	_expect(_find_label(game, "12 habitants · 18 places") != null, "Le bandeau affiche les habitants et le logement")
+	_expect(_find_label(game, "12/18") != null, "Le bandeau affiche le rapport population/logement")
 	_press(game, "Vivres")
-	_expect(_find_label(game.shell.options, "−12/h") != null, "Le compteur des vivres ouvre le solde net")
+	_expect(_find_label(game.shell._reserve_panel, "−12/h") != null, "Le compteur des vivres ouvre le solde net")
 	_press(game, "Population")
 	_expect(game.shell.sheet_title.text == "Population", "Le compteur des habitants ouvre la fiche Population")
 	for caption in ["12 habitants", "18 places de logement", "8 habitants libres", "Réserves : 2,0 h", "Gisements"]:
@@ -128,7 +128,7 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 	await process_frame
 	await process_frame
 	_expect(_find_button(game, "Ambre de lisière") != null and _find_button(game, "Givre de scories") != null
-		and _find_button(game, "Foudre de veine") != null and _find_label(game, "0,125 / 16") != null,
+		and _find_button(game, "Foudre de veine") != null and _find_label(game.shell._resource_bar, "0,125") != null,
 		"Les trois essences apparaissent dès qu’une fraction est en réserve")
 	var bar := game.find_child("ResourceBar", true, false) as Control
 	_expect(game.get_viewport_rect().encloses(bar.get_global_rect()), "Tous les compteurs tiennent dans le portrait")

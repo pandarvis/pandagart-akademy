@@ -170,7 +170,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	await _capture(screenshot_dir, "mobile-vallee-a-deux")
 	if not screenshot_dir.is_empty():
 		_map_gestures(game)
-		_press(game, "Recentrer")
+		_double_tap_at(Vector2(24, 200))
 
 	game.map.select_cell("-1:1")
 	var bourg_sheet := game.find_child("FicheBourg", true, false) as Control

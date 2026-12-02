@@ -99,9 +99,6 @@ func mount_stage(parent: Control) -> void:
 	atlas.sync(context.territory_map(), context.territory_seat(), selected_cell)
 	atlas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	atlas.location_selected.connect(select_cell)
-	atlas.camera_changed.connect(func(moved: bool) -> void:
-		context.shell.reset_map_button.text = "Recentrer" if moved else "Vue d’ensemble"
-		context.shell.reset_map_button.visible = context.view == "territoires" and not context.shell.sheet.visible)
 	parent.add_child(atlas)
 	atlas.restore_camera(camera_state)
 
