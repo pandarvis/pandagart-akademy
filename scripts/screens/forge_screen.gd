@@ -7,32 +7,67 @@ const Tech = preload("res://scripts/tech_catalog.gd")
 const Format = preload("res://scripts/ui_format.gd")
 
 
+const CATALOGS := {"artefacts": "Artefacts", "armes": "Armes"}
+
+var _catalog := "artefacts"
+var _selected := {}
+
+
 func refresh() -> void:
-	context.shell.heading("Forge", "")
-	context.city.workshop_navigation()
-	var world: World = game_world
-	var stock = context.workshop_controls.card(context.shell.options, "ReserveEssences", "Réserve d’essences")
-	stock.add_child(Ui.label("Affectez des habitants aux gisements de la vallée pour récolter des essences.",
-		14, Ui.MUTED, false, true))
+	context.shell.heading("Forge", "", "Académie", Fiche.FORGE)
+	var body: VBoxContainer = context.shell.options
+	context.workshop_controls.tabs(body, CATALOGS, _catalog, _select_catalog)
+	var items: Dictionary = Relics.ARTIFACTS if _catalog == "artefacts" else Relics.WEAPONS
+	var selected: String = _selected.get(_catalog, items.keys()[0])
+	var spec: Dictionary = items[selected]
+	var forged := game_world.forged_items()
+	var recipe := context.workshop_controls.card(body, "Recette_" + selected, spec["name"]) as VBoxContainer
+	recipe.add_child(Fiche.words(_item_details(spec), "caption", Fiche.SECONDARY))
+	recipe.add_child(Fiche.words(context.workshop_controls.bonuses(spec["modifier"]), "body", Fiche.GREEN))
+	if spec.has("research"):
+		var research: String = spec["research"]
+		action_button(recipe, "Recherche requise · " + String(Tech.TECHNOLOGIES[research]["name"]),
+			_open_research.bind(research), false, true)
+	if selected in forged:
+		recipe.add_child(Fiche.words("Forgé", "body", Fiche.GREEN))
+		recipe.add_child(Fiche.words("Coût de fabrication · " + Format.cost(spec["cost"]), "caption", Fiche.SECONDARY))
+	else:
+		context.workshop_controls.action(recipe, "Forger", ["forge", selected], game_world.forge_blocker.bind(selected), spec["cost"])
+	recipe.add_child(Fiche.words(spec["description"]))
+	body.add_child(Fiche.rule())
+	for id: String in items:
+		var caption: String = items[id]["name"]
+		if id in forged:
+			caption += " · Forgé"
+		context.workshop_controls.choice(body, "Forge_" + id, caption, id == selected, _select_recipe.bind(id))
+	_show_reserves(body)
+
+
+func _show_reserves(body: VBoxContainer) -> void:
+	var stock := context.workshop_controls.card(body, "ReserveEssences", "Réserve d’essences") as VBoxContainer
 	for id: String in Tech.ESSENCES:
-		var label := Ui.label("", 15, Ui.MUTED, false, true)
-		stock.add_child(label)
-		context.live_updates.append(func() -> void:
-			label.text = "%s · %s" % [world.resource_name(id), Format.decimal(world.resources[id])])
-	var forged := world.forged_items()
-	for kind in ["Artefacts", "Armes"]:
-		context.shell.options.add_child(Ui.label(kind, 25, Ui.TEXT, true))
-		var items: Dictionary = Relics.ARTIFACTS if kind == "Artefacts" else Relics.WEAPONS
-		for id: String in items:
-			var spec: Dictionary = items[id]
-			var card = context.workshop_controls.card(context.shell.options, "Forge_" + id, spec["name"])
-			card.add_child(Ui.label(_item_details(spec), 14, Ui.MOSS, false, true))
-			card.add_child(Ui.label(context.workshop_controls.bonuses(spec["modifier"]), 15, Ui.TEXT, false, true))
-			if id in forged:
-				card.add_child(Ui.label("Forgé", 15, Ui.MOSS))
-				card.add_child(Ui.label(Format.cost(spec["cost"]), 15, Ui.MUTED, false, true))
-			else:
-				context.workshop_controls.action(card, "Forger", ["forge", id], world.forge_blocker.bind(id), spec["cost"])
+		var line := Fiche.fact(game_world.resource_name(id), "", Fiche.INK, Ui.RESOURCE_EMBLEMS[id])
+		stock.add_child(line)
+		var total := line.get_node("Valeur") as Label
+		context.live_updates.append(func() -> void: total.text = Format.decimal(game_world.resources[id]))
+	stock.add_child(Fiche.words("Affectez des habitants aux gisements de la vallée pour récolter des essences.", "caption", Fiche.SECONDARY))
+
+
+func _select_catalog(id: String) -> void:
+	_catalog = id
+	context._feedback = ""
+	context.render(false)
+
+
+func _select_recipe(id: String) -> void:
+	_selected[_catalog] = id
+	context._feedback = ""
+	context.render(false)
+
+
+func _open_research(id: String) -> void:
+	context.research.select_study(id)
+	context.city.open_academy_detail("technologies")
 
 
 func _item_details(spec: Dictionary) -> String:

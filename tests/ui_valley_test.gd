@@ -170,7 +170,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	await _capture(screenshot_dir, "mobile-vallee-a-deux")
 	if not screenshot_dir.is_empty():
 		_map_gestures(game)
-		_press(game, "Recentrer")
+		_double_tap_at(Vector2(24, 200))
 
 	game.map.select_cell("-1:1")
 	var bourg_sheet := game.find_child("FicheBourg", true, false) as Control
@@ -190,7 +190,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	var deposit_result := Territory.perform_on_map(seat_world, atlas, "2", ["workers", "2:1", "1"])
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, deposit_result)
 	_expect(deposit_result["ok"] and game.world.free_workers() == free_before - 1
-		and _find_label(game, "1 habitant · 12/h · 2 postes libres") != null,
+		and _find_label(game, "1 / 3 postes") != null and _find_label(game, "12 vivres/h") != null,
 		"La carte reçue lie l’affectation au bon siège et actualise la fiche")
 	_press(game, "Population")
 	_expect(_find_label(game, "Prairie Lunaire") != null and _find_label(game, "12 vivres/h") != null

@@ -76,6 +76,15 @@ func _touch_button(button: Button) -> void:
 	_touch_at(button.get_global_transform_with_canvas() * (button.size * 0.5))
 
 
+func _double_tap_at(point: Vector2) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.double_tap = true
+	touch.position = point
+	root.push_input(touch, true)
+	_atlas_finger(0, false, point)
+
+
 func _touch_at(point: Vector2) -> void:
 	# Input.parse_input_event takes window coordinates, while GUI geometry uses the canvas.
 	var window_point := root.get_final_transform() * point
@@ -110,7 +119,7 @@ func _select_hex(game: Control, id: String, screenshot_dir: String) -> void:
 	_expect(game.map.selected_cell == id, "Un clic sélectionne la bonne case " + id)
 
 
-func _capture(destination: String, name: String) -> void:
+func _capture(destination: String, name: String, include_letterbox := false) -> void:
 	if destination.is_empty():
 		return
 	await create_timer(0.35).timeout
@@ -119,6 +128,11 @@ func _capture(destination: String, name: String) -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
 	var picture := root.get_texture().get_image()
+	if include_letterbox and picture != null and picture.get_size() != root.size:
+		var window := Image.create_empty(root.size.x, root.size.y, false, picture.get_format())
+		window.fill(Color.BLACK)
+		window.blit_rect(picture, Rect2i(Vector2i.ZERO, picture.get_size()), (root.size - picture.get_size()) / 2)
+		picture = window
 	_expect(picture != null and picture.save_png(destination.path_join(name + ".png")) == OK, "Capture " + name)
 
 
@@ -156,7 +170,9 @@ func _find_button(node: Node, caption: String) -> Button:
 	if node.get_meta("exiting", false):
 		return null
 	for child in node.get_children():
-		if child is Button and child.text == caption and child.is_visible_in_tree():
+		if child is Button and child.is_visible_in_tree() and (child.text == caption
+			or (caption == "Fermer" and child.accessibility_name.begins_with("Fermer la fiche "))
+			or (caption == "Retour" and child.accessibility_name.begins_with("Retour depuis "))):
 			return child
 		var result := _find_button(child, caption)
 		if result != null:

@@ -3,6 +3,7 @@ extends RefCounted
 
 const World = preload("res://scripts/world.gd")
 const Ui = preload("res://scripts/ui.gd")
+const Fiche = preload("res://scripts/ui_fiche.gd")
 const Valley = preload("res://scripts/valley_session.gd")
 const Territory = preload("res://scripts/territory.gd")
 
@@ -21,8 +22,8 @@ func territory_data() -> Dictionary:
 	return Territory.seat_view(context.territory_map(), context.territory_seat())
 
 
-func action_button(parent: Container, text: String, pressed: Callable, primary := false) -> Button:
-	var button := Ui.button(text, primary)
+func action_button(parent: Container, text: String, pressed: Callable, primary := false, on_paper := false) -> Button:
+	var button := Fiche.button(text, primary) if on_paper else Ui.button(text, primary)
 	parent.add_child(button)
 	button.pressed.connect(pressed)
 	return button

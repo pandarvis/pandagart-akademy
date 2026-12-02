@@ -12,11 +12,40 @@ const Format = preload("res://scripts/ui_format.gd")
 
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
+	await _verify_unit_selection(_test_folder.path_join("recrutement"))
 	await _verify_expedition_requirements(screenshot_dir)
 	_verify_defeat_and_archived_result()
 	await _verify_expansion_session(_test_folder.path_join("expansion"), screenshot_dir)
 	await _verify_campaigns(_test_folder.path_join("guerres"), screenshot_dir)
-	_finish("ui_army", ["expansion", "guerres"])
+	_finish("ui_army", ["recrutement", "expansion", "guerres"])
+
+
+func _verify_unit_selection(folder: String) -> void:
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	game.city.visit_site("academie", "unités")
+	var scout := game.find_child("Troupe_eclaireur", true, false) as Button
+	_expect(scout != null, "L’académie permet de sélectionner un éclaireur")
+	if scout != null:
+		scout.pressed.emit()
+		_expect(_find_label(game.shell.options, "Éclaireur") != null
+			and _find_button(game.shell.footer, "Recruter un garde") == null,
+			"Le pied suit la troupe sélectionnée")
+		_press(game.shell.footer, "Recruter un éclaireur")
+		_expect(Strategy.unit_status(game.world, "eclaireur")["training"]
+			and _find_label(game.shell.footer, "Recrutement en cours") != null,
+			"La formation remplace l’ordre par sa progression")
+		var guard := game.find_child("Troupe_garde", true, false) as Button
+		_expect(guard != null, "Le garde reste sélectionnable pendant un recrutement")
+		if guard != null:
+			guard.pressed.emit()
+			_press(game, "Fermer")
+			_press(game, "Suivre")
+			_expect(game.units.selected == "eclaireur" and _find_label(game.shell.footer, "Recrutement en cours") != null,
+				"Suivre ouvre la progression de la bonne troupe")
+	game.free()
 
 
 func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:

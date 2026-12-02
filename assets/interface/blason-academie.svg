@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="76" viewBox="0 0 72 76">
+  <title>Ex-libris de l’Académie</title>
+  <path fill="#243e40" d="M3 3h66v49Q65 67 36 74 7 67 3 52Z"/>
+  <path fill="none" stroke="#af9970" d="M6 6h60v45Q61 64 36 70 11 64 6 51Z"/>
+  <g stroke="#c6a674" stroke-width="1" stroke-linejoin="round">
+    <path fill="#4a6661" d="M14 37h12v18H14zm31-2h13v20H45z"/>
+    <path fill="#8f9580" d="M22 39h28v18H22z"/>
+    <path fill="#334e51" d="m11 37 9-16 8 16zm31-2 9-18 10 18zM19 39l17-18 17 18z"/>
+    <path fill="#304e51" d="M30 31V19h11v12l-5-5z"/>
+    <path fill="#526862" d="m27 20 9-13 9 13z"/>
+    <path fill="none" d="M20 24v11m32-14v11M36 9v8m-8 19 8-10 9 10"/>
+  </g>
+  <g fill="#f3d9a1">
+    <path d="M17 44q2-6 4 0v5h-4zm31 0q2-7 5 0v5h-5zM32 48q4-11 8 0v9h-8z"/>
+    <circle cx="36" cy="36" r="2.4"/>
+  </g>
+  <path stroke="#b89f75" fill="none" d="M13 57h46m-40 3h34m-25 3h16"/>
+</svg>

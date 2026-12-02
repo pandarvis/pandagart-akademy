@@ -47,48 +47,67 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 	await _capture(screenshot_dir, "mobile-niveau-maximum")
 	_press(game, "Recherches")
 	_press(game, "Économie")
-	_expect(_find_label(game, "Acquise") != null and _find_label(game, "Disponible") != null
-		and _find_label(game, "Verrouillée") != null, "L’arbre indique les trois états de recherche")
-	_expect(game.find_child("Recherche_ententes_des_gisements", true, false) != null,
-		"L’onglet Économie affiche la dernière étude du catalogue")
+	var studies: VBoxContainer = game.shell.options
+	_expect(_find_button(studies, "Sylviculture des futaies · Acquise") != null
+		and _find_button(studies, "Greffes lunaires · Disponible") != null
+		and _find_button(studies, "Ententes des gisements · Verrouillée") != null,
+		"L’arbre indique les trois états de recherche")
+	_expect(_find_button(game.shell.footer, "Rechercher") == null, "Une étude acquise ne propose plus d’ordre")
 	await _capture(screenshot_dir, "mobile-recherches-economie")
 	_press(game, "Militaire")
 	_expect(game.find_child("Recherche_serment_des_compagnies", true, false) != null,
 		"L’onglet Militaire affiche la dernière étude du catalogue")
-	var maneuvers := game.find_child("Recherche_manoeuvres_de_place", true, false) as Control
-	if maneuvers != null:
-		_press(maneuvers, "Rechercher")
+	_select_row(game, "Recherche_remparts_de_vitrail")
+	_press(game.shell.options, "↳ Taille de carrière · Économie")
+	_expect(_find_label(game.shell.options, "Taille de carrière") != null
+		and _find_button(game.shell.options, "Rechercher") == null, "Un prérequis croisé ouvre son détail et son pied")
+	_press(game, "Militaire")
+	_select_row(game, "Recherche_manoeuvres_de_place")
+	_press(game.shell.footer, "Rechercher")
 	_expect(game.world.research_in_progress().get("id") == "manoeuvres_de_place"
 		and game.find_child("ProgressionRecherche", true, false) is ProgressBar,
 		"L’écran lance une recherche et montre sa progression")
 	await _verify_academy_width(game, game.shell.options, game.shell.scroll)
 	await _capture(screenshot_dir, "mobile-recherches")
+	_press(game, "Retour")
 	_press(game, "Forge")
-	var seal := game.find_child("Forge_sceau_des_lanternes", true, false) as Control
 	var seal_cost: Dictionary = Relics.ARTIFACTS["sceau_des_lanternes"]["cost"]
+	game.world.resources["ambre_de_lisiere"] = 12.25
+	game.shell.refresh_live()
+	_expect(_find_label(game.shell.options, "12,25 / 15") != null
+		and _find_label(game.shell.options, "Manque 2,75") != null
+		and _find_button(game.shell.footer, "Forger") != null and _find_button(game.shell.footer, "Forger").disabled, "Une pénurie fractionnaire est visible et bloque la recette")
+	game.world.resources["ambre_de_lisiere"] = 23.0
+	game.shell.refresh_live()
 	for id in ["ambre_de_lisiere", "givre_de_scories"]:
-		var quote := Format.cost_stock(id, game.world.resources[id], seal_cost[id])
-		_expect(seal != null and _find_label(seal, quote) != null, "La forge affiche le stock et le coût · " + id)
-	var banner := game.find_child("Forge_etendard_des_compagnies", true, false) as Control
-	_expect(banner != null and _find_label(banner, "Recherche requise · Serment des compagnies") != null,
-		"La forge affiche l’artefact avancé et son prérequis")
+		var quote := Format.cost_stock(id, game.world.resources[id], seal_cost[id]).get_slice(" : ", 1)
+		_expect(_find_label(game.shell.options, quote) != null, "La forge affiche le stock et le coût · " + id)
+	_select_row(game, "Forge_etendard_des_compagnies")
+	_press(game.shell.options, "Recherche requise · Serment des compagnies")
+	_expect(_find_label(game.shell.options, "Serment des compagnies") != null, "Le prérequis de forge ouvre l’étude")
+	_press(game, "Retour")
+	_expect(_find_button(game.shell.options, "Recherche requise · Serment des compagnies") != null,
+		"Retour restaure la recette")
 	for id: String in ["clef_du_preau", "plaque_du_dernier_four", "fiole_jumelle", "cachet_des_rations", "lacet_des_depeches"]:
-		var card := game.find_child("Forge_" + id, true, false) as Control
-		_expect(card != null and _find_label(card, Relics.ARTIFACTS[id]["name"]) != null,
-			"La forge affiche la signature · " + id)
+		var row := game.find_child("Forge_" + id, true, false) as Button
+		_expect(row != null and row.text == Relics.ARTIFACTS[id]["name"], "La forge affiche la signature · " + id)
+	_select_row(game, "Forge_sceau_des_lanternes")
 	await _capture(screenshot_dir, "mobile-forge")
-	if seal != null:
-		_press(seal, "Forger")
-	var prism := game.find_child("Forge_prisme_ambre", true, false) as Control
-	if prism != null:
-		_press(prism, "Forger")
+	_press(game.shell.footer, "Forger")
+	_expect(_find_label(game.shell.options, "Forgé") != null and _find_button(game.shell.footer, "Forger") == null,
+		"La recette forgée n’offre plus l’ordre")
+	_press(game, "Armes")
+	_select_row(game, "Forge_prisme_ambre")
+	_press(game.shell.footer, "Forger")
 	_expect(game.world.snapshot().get("forged_items", []) == ["sceau_des_lanternes", "prisme_ambre"],
 		"La forge alimente l’inventaire")
 	await _verify_academy_width(game, game.shell.options, game.shell.scroll)
+	_press(game, "Retour")
 	_press(game, "Armurerie")
 	for id: String in ["veille_vitrail", "portier_du_four", "guide_du_relais"]:
 		_expect(game.find_child("Arme_" + id, true, false) != null, "Élite présente à l’armurerie · " + id)
-	_press(game, "Équiper Prisme d’ambre")
+	_select_row(game, "Arme_arcaniste")
+	_press(game.shell.footer, "Équiper Prisme d’ambre")
 	_expect(Strategy.combat_context(game.world, "")["weapons"].size() == 1, "L’armurerie équipe un type d’unité")
 	await _verify_academy_width(game, game.shell.options, game.shell.scroll)
 	await _capture(screenshot_dir, "mobile-armurerie")
@@ -100,8 +119,8 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 		var hero := gallery.find_child("Heros_runes", true, false) as Button
 		if hero != null:
 			hero.pressed.emit()
-		_expect(_find_label(gallery, "Équipement") != null
-			and _find_button(gallery, "Équiper Sceau des Lanternes") != null, "La fiche propose les artefacts forgés")
+		_expect(_find_label(gallery, "Équipement") != null, "La fiche propose les artefacts forgés")
+		_select_row(gallery, "Artefact_sceau_des_lanternes")
 		_press(gallery, "Équiper Sceau des Lanternes")
 		_expect(Strategy.combat_context(game.world, "runes")["artifacts"].size() == 1
 			and _find_button(gallery, "Retirer l’artefact") != null, "La fiche équipe l’artefact et permet son retrait")
@@ -121,6 +140,13 @@ func _verify_academy_equipment(folder: String, screenshot_dir: String) -> void:
 	game.free()
 	root.size = previous_size
 	root.content_scale_size = previous_canvas
+
+
+func _select_row(parent: Node, id: String) -> void:
+	var choice := parent.find_child(id, true, false) as Button
+	_expect(choice != null and choice.is_visible_in_tree() and not choice.disabled, "Sélection disponible · " + id)
+	if choice != null:
+		choice.pressed.emit()
 
 
 func _verify_academy_width(frame: Control, content: Control, scroll: ScrollContainer) -> void:
