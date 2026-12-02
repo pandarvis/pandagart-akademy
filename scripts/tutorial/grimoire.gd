@@ -1,6 +1,7 @@
 extends PanelContainer
 
 const Ui = preload("res://scripts/ui.gd")
+const Fiche = preload("res://scripts/ui_fiche.gd")
 const Text = preload("res://scripts/tutorial/texts.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const World = preload("res://scripts/world.gd")
@@ -30,18 +31,21 @@ var body: VBoxContainer
 var scroll: ScrollContainer
 var title: Label
 var back: Button
+var close: Button
 var previous: Callable
 
 
 func _ready() -> void:
 	name = "Grimoire"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_theme_stylebox_override("panel", Ui.box(Color(Ui.SHEET, 1.0), Ui.LINE, 14, 16, 12))
+	add_theme_stylebox_override("panel", Ui.parchment(24, 21))
 	layout = Ui.stack(8)
 	add_child(layout)
-	title = Ui.ribbon_title(30)
-	layout.add_child(title)
-	layout.add_child(Ui.separator())
+	var header := Fiche.header(Text.BOOK, "", Ui.NAV_EMBLEMS["chronique"], func() -> void: closed.emit())
+	layout.add_child(header)
+	title = header.find_child("Titre", true, false)
+	header.get_node("Fermer").hide()
+	layout.add_child(Fiche.rule())
 	scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -54,8 +58,10 @@ func _ready() -> void:
 	var footer := Ui.row(8)
 	layout.add_child(footer)
 	back = _button(footer, Text.BACK, _back)
-	var close := _button(footer, Text.CLOSE, func() -> void: closed.emit())
-	close.size_flags_stretch_ratio = 2.0
+	close = Fiche.button(Text.CLOSE, true)
+	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	close.pressed.connect(func() -> void: closed.emit())
+	footer.add_child(close)
 
 
 func _back() -> void:
@@ -104,9 +110,8 @@ func _focus_page() -> void:
 
 
 func _button(parent: Container, caption: String, action: Callable) -> Button:
-	var button := Ui.button(caption)
-	button.custom_minimum_size = Vector2(49, 49)
-	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var button := Fiche.button(caption)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(action)
 	parent.add_child(button)
@@ -114,7 +119,7 @@ func _button(parent: Container, caption: String, action: Callable) -> Button:
 
 
 func _paragraph(words: String) -> void:
-	body.add_child(Ui.label(words, 17, Ui.TEXT, false, true))
+	body.add_child(Fiche.words(words))
 
 
 func help(id: String, parent := Callable(), heading := "") -> void:
@@ -136,7 +141,7 @@ func index() -> void:
 	_section("Les premiers gestes")
 	for caption: String in GESTURES:
 		_button(body, caption, help.bind(GESTURES[caption], index, caption))
-	body.add_child(Ui.separator())
+	body.add_child(Fiche.rule())
 	_button(body, Text.RULES, rules)
 	for section: String in [Text.ORDERS, Text.HEROES, Text.UNITS, Text.RESOURCES]:
 		_button(body, section, catalogue.bind(section))
@@ -188,7 +193,7 @@ func catalogue(section: String) -> void:
 func _entry(heading: String, description: String) -> void:
 	_section(heading)
 	_paragraph(description)
-	body.add_child(Ui.separator())
+	body.add_child(Fiche.rule())
 
 
 func _order_entry(id: String) -> void:
@@ -200,11 +205,11 @@ func _order_entry(id: String) -> void:
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	heading.add_child(identity)
-	identity.add_child(Ui.label(spec["name"], 26, Ui.GOLD, true, true))
-	identity.add_child(Ui.label(Ui.BOT_FACTIONS[id]["motto"], 22, Ui.TEXT, true, true))
+	identity.add_child(Fiche.words(spec["name"], "section", Fiche.GREEN))
+	identity.add_child(Fiche.words(Ui.BOT_FACTIONS[id]["motto"], "section"))
 	_paragraph(spec["description"])
-	body.add_child(Ui.separator())
+	body.add_child(Fiche.rule())
 
 
 func _section(heading: String) -> void:
-	body.add_child(Ui.label(heading, 22, Ui.GOLD, true, true))
+	body.add_child(Fiche.words(heading, "section", Fiche.GREEN))

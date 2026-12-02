@@ -240,16 +240,22 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_expect(_find_label(game, refusal) != null, "Le refus exact du serveur apparaît dans la fiche")
 	game.map.select_cell("2:1")
 	_press(game, "Construire · Ferme")
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": true})
 	game.map.select_cell("2:3")
 	_press(game, "Améliorer")
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": true})
 	game.map.select_cell("3:1")
 	_press(game, "Réparer")
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": true})
 	game.map.select_cell("1:1")
 	_press(game, "Recherche")
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": true})
 	_expect(_find_label(game, "Depuis le grenier de Lunargent") != null, "Le ravitaillement part de la capitale du siège 2")
 	_press(game, "Envoyer 30 vivres")
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": true})
 	game.map.select_cell("2:2")
 	_press(game, "Financer la recherche")
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": true})
 	_expect(valley.orders == [
 		["territoire", ["claim", "2:4", "2:2"]], ["territoire", ["build", "2:1", "ferme"]],
 		["territoire", ["upgrade", "2:3"]], ["territoire", ["repair", "3:1"]],
@@ -392,12 +398,12 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Envoyer des renforts")
 	var reinforcement_date: String = game.campaigns.war_date(city.now + 3600)
 	var late_warning := "Vos renforts arriveront après l\u0027assaut."
-	_expect(_find_label(game.shell.options, "Arrivée prévue · " + reinforcement_date) != null
-		and _find_label(game.shell.options, late_warning) == null,
+	_expect(_find_label(game.shell.footer, "Arrivée prévue · " + reinforcement_date) != null
+		and _find_label(game.shell.footer, late_warning) == null,
 		"La composition préventive annonce la date et laisse partir les renforts à temps")
 	threatened["wars"]["attaque-alliee"]["marches"][0]["arrival_at"] = city.now + 60
 	valley._deliver(threatened, neighbor, atlas, report, {})
-	_expect(_find_label(game.shell.options, late_warning) != null,
+	_expect(_find_label(game.shell.footer, late_warning) != null,
 		"La composition prévient l’alliée si les renforts arriveront après l’assaut")
 	game.navigate("territoires")
 	_press(game, "Votre vallée")
@@ -410,7 +416,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	valley.status_changed.emit()
 	options = game.shell.options
 	var interrupted := "Connexion interrompue. Attendez le retour de l'état En ligne, puis vérifiez l’activité de votre cité avant de refaire l'action."
-	var interrupted_label := _find_label(options, interrupted)
+	var interrupted_label := _find_label(game.shell.sheet.surface, interrupted)
 	_expect(_find_label(options, "Hors ligne") != null and interrupted_label != null
 		and interrupted_label.autowrap_mode != TextServer.AUTOWRAP_OFF,
 		"Une coupure affiche Hors ligne et indique où vérifier l’ordre")
@@ -515,7 +521,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	destinations = game.find_child("DestinationCaravane", true, false) as OptionButton
 	_expect(destinations != null and destinations.selected == 1
 		and _find_label(game, "Le Bourg du Gué a 3 h de vivres") != null
-		and _find_label(game, "Trajet estimé · 1 min 26 s") != null,
+		and _find_label(game, "Trajet estimé") != null and _find_label(game, "1 min 26 s") != null,
 		"La fiche du bourg présélectionne sa destination, son autonomie et sa durée")
 	_expect(game.find_child("Caravane_bois", true, false) == null
 		and game.find_child("Caravane_vivres", true, false) != null, "Un bourg reçoit uniquement les vivres")
@@ -699,7 +705,7 @@ func _verify_invitation_controls(game: Control, valley: RecordingValley, city: W
 	var report := {"finished": [], "rivals": []}
 	valley._deliver(snapshot, neighbor, atlas, report, {})
 	game.campaigns._open_campaigns("envoyee")
-	_expect(_find_button(game.shell.options, "Retirer l'invitation") != null, "L’expéditrice peut retirer son invitation")
+	_expect(_find_button(game.shell.footer, "Retirer l'invitation") != null, "L’expéditrice peut retirer son invitation")
 	game.campaigns._open_campaigns("recue")
 	_expect(_find_button(game.shell.options, "Décliner") != null
 		and _find_label(game.shell.options, "En cas de victoire, Cendrecime rejoint Lunargent. Les deux cités participent au combat.") != null,

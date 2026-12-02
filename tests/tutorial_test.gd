@@ -80,7 +80,7 @@ func _run() -> void:
 	_press_worker(game, "Ajouter_futaie")
 	_expect(guide.step_id() == "claim" and game.world.worker_assignments()["futaie"] == slots, "Remettre l’habitant valide le poste")
 	guide.guide_to_action()
-	_press(game.shell.options, "Rattacher à Brumeclaire")
+	_press(game.shell.footer, "Rattacher à Brumeclaire")
 	_expect(guide.step_id() == "deposit", "La case est en cours de rattachement")
 	var cell: String = game.map.selected_cell
 	_press(guide.card, "Suivre le rattachement")
@@ -88,7 +88,7 @@ func _run() -> void:
 	var data := Territory.seat_view(game.territory_map(), game.territory_seat())
 	var claim: Dictionary = data["claims"][data["capital"]]
 	var seconds := ceili(float(claim["remaining"]) / Territory.pressure(game.world, data["capital"], cell, 0, data))
-	_expect(_find_label(game.shell.options, "Le Bois des Lanternes rejoint votre cité. Encore %s." %
+	_expect(_find_label(game.shell.footer, "Le Bois des Lanternes rejoint votre cité. Encore %s." %
 		Format.duration(seconds)) != null, "La fiche indique le délai réel de rattachement")
 	await _capture(captures, "tutoriel-etape-4-rattachement")
 	game.map.focus_cell_details("0:0")
@@ -138,9 +138,9 @@ func _run() -> void:
 		game.render(true)
 	_press(guide.card, "Aller aux Lanternes")
 	await _settle_layout()
-	var engage := _find_button(game.shell.options, "Engager le combat")
-	_expect(engage != null and game.shell.scroll.get_global_rect().encloses(engage.get_global_rect()),
-		"Le défilement montre le bouton Engager le combat en entier")
+	var engage := _find_button(game.shell.footer, "Engager le combat")
+	_expect(engage != null and game.shell.footer.get_global_rect().encloses(engage.get_global_rect()),
+		"Le pied fixe montre le bouton Engager le combat en entier")
 	var fewer := game.find_child("Retirer_garde", true, false) as Button
 	if fewer != null and engage != null:
 		fewer.pressed.emit()
@@ -149,7 +149,7 @@ func _run() -> void:
 		_press(fewer.get_parent(), "+")
 		_expect(not engage.disabled and engage.has_node("CibleDuGuide"), "Choisir les trois gardes rend le départ disponible")
 	await _capture(captures, "tutoriel-etape-7-lanternes")
-	_press(game.shell.options, "Engager le combat")
+	_press(game.shell.footer, "Engager le combat")
 	_expect(guide.step_id() == "battle", "Le départ laisse la leçon ouverte jusqu’à la lecture du résultat")
 	game.navigate("cité")
 	_press(guide.card, "Voir le bilan du combat")
@@ -329,12 +329,12 @@ func _verify_valley(game: Control, captures: String) -> void:
 	game.valley_screen.open()
 	var explanation := _find_label(game.shell.options,
 		"En vallée, vous jouez la cité enregistrée sur le serveur. Votre cité solo est gardée sur cet appareil. Pour y revenir, ouvrez Votre vallée, puis touchez Revenir en solo.")
-	var join := _find_button(game.shell.options, "Rejoindre la vallée")
-	_expect(explanation != null and join != null and explanation.get_index() + 1 == join.get_index(),
+	var join := _find_button(game.shell.footer, "Rejoindre la vallée")
+	_expect(explanation != null and join != null and game.shell.scroll.is_ancestor_of(explanation),
 		"Le formulaire explique la séparation des sauvegardes avant de rejoindre")
 	if join != null:
 		await _settle_layout()
-		game.shell.scroll.ensure_control_visible(join)
+		_expect(game.shell.footer.get_global_rect().encloses(join.get_global_rect()), "Rejoindre reste visible au pied")
 	await _capture(captures, "tutoriel-entree-vallee")
 	game._valley.free()
 	var valley := RecordingValley.new()

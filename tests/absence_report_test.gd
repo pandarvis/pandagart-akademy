@@ -101,14 +101,14 @@ func _check_goal_reward(in_valley: bool, carried: bool) -> void:
 		await process_frame
 		await process_frame
 		var claimable: Button
-		for claim: Button in game.shell.options.find_children("*", "Button", true, false):
+		for claim: Button in game.shell.footer.find_children("*", "Button", true, false):
 			if claim.text == "Réclamer" and claim.accessibility_name.begins_with("Produisez 200 bois"):
 				claimable = claim
 		_expect(game.view == "chronique" and game.goals._page == "daily" and claimable != null
 			and not game.chronicle.report_view.visible, "P2-04 · Le bouton ouvre la page qui permet de réclamer · " + label)
 		if claimable != null:
-			_expect(game.shell.scroll.get_global_rect().encloses(claimable.get_global_rect()),
-				"Le Conseil fait défiler jusqu’à la prime ciblée · " + label)
+			_expect(game.shell.footer.get_global_rect().encloses(claimable.get_global_rect()),
+				"Le Conseil affiche la commande fixe de la prime ciblée · " + label)
 	game.free()
 	for file in ["a.json", "b.json", Tracker.VALLEY_FILE]:
 		DirAccess.remove_absolute(folder.path_join(file))

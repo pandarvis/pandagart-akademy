@@ -35,17 +35,14 @@ func refresh() -> void:
 		context.battle.refresh()
 		context.campaigns.add_link()
 		return
-	context.shell.heading("Expéditions", "")
+	context.shell.heading("Expéditions", "", "Destination", Ui.NAV_EMBLEMS["expéditions"])
 	context.campaigns.add_link()
-	context.shell.add_job("expédition", "Patrouille des mages en cours")
-	var selector := Ui.row(7)
-	context.shell.options.add_child(selector)
-	for id in World.EXPEDITIONS:
-		var caption := "Les Lanternes" if id == "foret" else "Tour du Voile"
-		var tab := Ui.button(caption, id == selected_expedition)
-		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		selector.add_child(tab)
-		tab.pressed.connect(select_expedition.bind(id))
+	if game_world.jobs.has("expédition"):
+		var patrol: Dictionary = game_world.jobs["expédition"]
+		context.shell.show_progress(context.shell.options, "Patrouille des mages en cours", patrol["start"], patrol["end"])
+	var destinations: Array = World.EXPEDITIONS.keys()
+	context.shell.options.add_child(Fiche.tabs(["Les Lanternes", "Tour du Voile"],
+		destinations.find(selected_expedition), func(index: int) -> void: select_expedition(destinations[index])))
 
 	var id := selected_expedition
 	var spec: Dictionary = World.EXPEDITIONS[id]
@@ -60,16 +57,16 @@ func add_battle_entry(site: String) -> void:
 	var hero := Strategy.selected_hero(world)
 	var parent: VBoxContainer = context.shell.options
 	context.shell.entry(encounter["enemy"], context.battle.unit_list(encounter["units"]), "expéditions")
-	parent.add_child(Ui.rule())
-	parent.add_child(Ui.label("Votre armée", 27, Ui.TEXT, true))
+	parent.add_child(Fiche.rule())
+	parent.add_child(Fiche.words("Votre armée", "section"))
 	context.heroes.add_hero_choice(parent, "Choisir un héros" if hero.is_empty() else "Changer de héros", true)
 	var selection := {}
 	var available := Strategy.garrison(world)
 	for id: String in available:
 		_deployment_row(parent, selection, id, available[id])
+	parent.add_child(Fiche.fact("Durée maximale du combat", Format.duration(Strategy.BATTLE_LIMIT_SECONDS)))
 	var price := world.expedition_cost(site)
-	parent.add_child(Ui.label("Départ · " + Format.cost(price), 14, Ui.TEXT, false, true))
-	var loot := Ui.label("", 14, Ui.MOSS, false, true)
+	var loot := Fiche.words("", "caption", Fiche.GREEN)
 	parent.add_child(loot)
 	loot.minimum_size_changed.connect(context.shell.queue_sheet_fit)
 	context.live_updates.append(_update_loot.bind(loot, site))
@@ -86,7 +83,7 @@ func add_battle_entry(site: String) -> void:
 			return "Choisissez au moins une unité."
 		var missing := Format.missing_cost(price, game_world.resources)
 		return "" if missing.is_empty() else "Il manque " + Format.cost(missing)
-	context.shell.priced_action(parent, "Engager le combat", {}, 0,
+	context.shell.priced_action(parent, "Engager le combat", price, 0,
 		["start_battle", site, selection], blocker, "")
 
 
@@ -103,19 +100,19 @@ func _update_loot(label: Label, site: String) -> void:
 func _deployment_row(parent: Container, selection: Dictionary, id: String, maximum: int) -> void:
 	var row := Ui.row(5)
 	parent.add_child(row)
-	var title := Ui.label(Strategy.UNITS[id]["name"], 15, Ui.TEXT, false, true)
+	var title := Fiche.words(Strategy.UNITS[id]["name"])
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(title)
-	var less := Ui.button("−")
+	var less := Fiche.button("−")
 	less.name = "Retirer_" + id
 	less.accessibility_name = "Retirer une unité · " + title.text
 	row.add_child(less)
-	var count := Ui.label("", 15, Ui.GOLD)
+	var count := Fiche.words("", "body", Fiche.GREEN)
 	count.custom_minimum_size.x = 32
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(count)
-	var more := Ui.button("+")
+	var more := Fiche.button("+")
 	more.accessibility_name = "Ajouter une unité · " + title.text
 	row.add_child(more)
 	var adjust := func(change: int) -> void:

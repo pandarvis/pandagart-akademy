@@ -26,6 +26,7 @@ var _activity_page := -1
 var _connection_timed_out := false
 var _cold_overlay: ColorRect
 var _cold_status: Label
+var _cold_scroll: ScrollContainer
 var _cold_timeout: Label
 var _correcting := false
 
@@ -43,19 +44,20 @@ func refresh() -> void:
 	var connected := session.state == "connected"
 	context.shell.heading("Votre vallée" if context._remote_play else "Vallée à deux",
 		"Cité %s · votre progression est enregistrée sur le serveur." % context._valley_seat if connected
-		else "Rejoignez le serveur du foyer avec le code de votre cité.")
+		else "Rejoignez le serveur du foyer avec le code de votre cité.",
+		"Cité %s" % context._valley_seat, Ui.NAV_EMBLEMS["territoires"])
 	if context._remote_play and _activity_page >= 0:
 		_show_activity_page()
 		return
-	context.shell.options.add_child(Ui.label("En ligne" if connected else "Hors ligne", 16, Ui.MOSS if connected else Ui.ALERT))
+	context.shell.options.add_child(Fiche.words("En ligne" if connected else "Hors ligne", "body", Fiche.GREEN if connected else Fiche.RED))
 	if session.state in ["connecting", "retrying"]:
-		context.shell.options.add_child(Ui.label("Reconnexion en cours…" if context._remote_play else "Connexion en cours…", 14, Ui.MUTED))
+		context.shell.options.add_child(Fiche.words("Reconnexion en cours…" if context._remote_play else "Connexion en cours…", "caption", Fiche.SECONDARY))
 	if not session.message.is_empty() and session.state != "retrying":
-		context.shell.options.add_child(Ui.label(session.message, 14, Ui.ALERT, false, true))
+		context.shell.options.add_child(Fiche.words(session.message, "caption", Fiche.RED))
 	if _connection_timed_out:
-		context.shell.options.add_child(Ui.label(TIMEOUT_HELP, 14, Ui.MUTED, false, true))
+		context.shell.options.add_child(Fiche.words(TIMEOUT_HELP, "caption", Fiche.SECONDARY))
 	if context._remote_play:
-		action_button(context.shell.options, "Revenir en solo", context._leave_valley)
+		action_button(context.shell.options, "Revenir en solo", context._leave_valley, false, true)
 	if context._remote_play and connected:
 		var presence := "Alliée en ligne" if context._ally_summary.get("online", false) else "Alliée hors ligne"
 		var capital = context.caravan.ally_capital()
@@ -67,63 +69,70 @@ func refresh() -> void:
 		_show_project()
 		var message = context.caravan._caravan_feedback_text()
 		if message.is_empty() and context.caravan._caravan_result.get("ok", false):
-			context.shell.options.add_child(Ui.label("Envoi confirmé", 14, Ui.MOSS))
+			context.shell.options.add_child(Fiche.words("Envoi confirmé", "caption", Fiche.GREEN))
 		context.caravan.add_send_button(context.shell.options)
 		if not message.is_empty():
-			context.shell.options.add_child(Ui.label(message, 14, Ui.MUTED if context.caravan._caravan_waiting else Ui.ALERT, false, true))
+			context.shell.options.add_child(Fiche.words(message, "caption", Fiche.SECONDARY if context.caravan._caravan_waiting else Fiche.RED))
 		_show_ally_activity()
 		context.caravan._show_caravans()
 	if not context._remote_play and session.state in ["idle", "failed"]:
-		_add_form(context.shell.options)
+		_add_form(context.shell.options, context.shell.footer)
 	if not context._remote_play and session.state != "idle":
-		var leave := Ui.button("Changer de vallée / se déconnecter")
+		var leave := Fiche.button("Changer de vallée / se déconnecter")
 		leave.pressed.connect(context._leave_valley)
 		context.shell.options.add_child(leave)
-	var back := Ui.button("Retour aux territoires")
+	var back := Fiche.button("Retour aux territoires")
 	back.pressed.connect(func() -> void:
 		opened = false
 		context.render(false))
 	context.shell.options.add_child(back)
 
 
-func _add_form(parent: Container) -> void:
-	parent.add_child(Ui.label(CONNECTION_HELP, 15, Ui.TEXT, false, true))
-	var seats := Ui.row(8)
-	parent.add_child(seats)
-	for seat in [1, 2]:
-		var choose := Ui.button("Cité %s · %s" % [seat, HexMap.CAPITALS[str(seat)][1]], context._valley_seat == seat)
-		choose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		choose.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		choose.add_theme_font_size_override("font_size", 14)
-		choose.pressed.connect(func() -> void:
-			context._valley_seat = seat
-			if _correcting:
-				_build_cold_reconnect()
-			else:
-				context.render(true))
-		seats.add_child(choose)
+func _add_form(parent: Container, foot: VBoxContainer) -> void:
+	parent.add_child(Fiche.words(CONNECTION_HELP))
+	var seats := ["Cité 1 · " + HexMap.CAPITALS["1"][1], "Cité 2 · " + HexMap.CAPITALS["2"][1]]
+	parent.add_child(Fiche.tabs(seats, context._valley_seat - 1, func(index: int) -> void:
+		context._valley_seat = index + 1
+		if _correcting:
+			_build_cold_reconnect()
+		else:
+			context.render(true)))
 	var address := _valley_field(parent, "Adresse IP du Mac mini", _valley_address, false, "par exemple 192.168.1.20")
 	address.text_changed.connect(func(value: String) -> void: _valley_address = value)
+	address.name = "AdresseVallee"
 	var code := _valley_field(parent, "Code de votre cité", _valley_code, true)
+	code.name = "CodeVallee"
 	code.text_changed.connect(func(value: String) -> void: _valley_code = value)
-	parent.add_child(Ui.label(TutorialText.VALLEY_SWITCH, 15, Ui.TEXT, false, true))
-	action_button(parent, "Rejoindre la vallée", _join_valley, true)
+	parent.add_child(Fiche.words(TutorialText.VALLEY_SWITCH))
+	Fiche.footer_button(foot, "Rejoindre la vallée", _join_valley)
 
 
 func _valley_field(parent: Container, caption: String, value: String, secret: bool, example := "") -> LineEdit:
 	var field := Ui.stack(2)
 	parent.add_child(field)
-	field.add_child(Ui.label(caption, 15, Ui.TEXT, false, true))
+	field.add_child(Fiche.words(caption))
 	var input := LineEdit.new()
 	input.placeholder_text = example
 	input.accessibility_name = caption
 	input.text = value
 	input.secret = secret
 	input.max_length = Valley.CODE_LIMIT if secret else 128
-	input.custom_minimum_size.y = 46
-	input.add_theme_stylebox_override("normal", Ui.box(Ui.HUD, Ui.EDGE, 8, 11, 6))
+	Fiche.style_field(input)
 	field.add_child(input)
 	return input
+
+
+func fit_keyboard(height: int) -> void:
+	var scale_y: float = context.get_viewport().get_screen_transform().get_scale().y
+	var inset := maxf(0.0, height / scale_y + context.offset_bottom)
+	var joining: bool = opened and not context._remote_play and session.state in ["idle", "failed"]
+	context.shell.fit_keyboard(inset if joining and not cold_reconnect_visible() else 0.0)
+	if not cold_reconnect_visible() or is_equal_approx(_cold_overlay.offset_bottom, -inset):
+		return
+	_cold_overlay.offset_bottom = -inset
+	var focused: Control = context.get_viewport().gui_get_focus_owner()
+	if inset > 0.0 and focused is LineEdit and _cold_scroll.is_ancestor_of(focused):
+		_cold_scroll.ensure_control_visible.call_deferred(focused)
 
 
 func cold_reconnect_visible() -> bool:
@@ -146,6 +155,7 @@ func close_cold_reconnect() -> void:
 		_cold_overlay.queue_free()
 		_cold_overlay = null
 		_cold_status = null
+		_cold_scroll = null
 		_cold_timeout = null
 	_correcting = false
 
@@ -159,39 +169,52 @@ func _build_cold_reconnect() -> void:
 	for edge: String in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + edge, 18)
 	_cold_overlay.add_child(margin)
-	var paper := Ui.panel(Ui.box(Ui.SHEET, Ui.EDGE, 16, 16, 14))
-	paper.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var paper := Ui.panel(Ui.parchment(24, 21))
 	margin.add_child(paper)
-	var content := Ui.stack(9)
-	paper.add_child(content)
-	var heading := Ui.row(8)
-	content.add_child(heading)
-	var title := Ui.label("Vallée à deux", 29, Ui.GOLD, true, true)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_child(title)
-	context.tutorial.add_context_help(heading, "valley")
+	var layout := Ui.stack(8)
+	paper.add_child(layout)
+	var heading := Fiche.header("Vallée à deux", "Reconnexion", Ui.NAV_EMBLEMS["territoires"], Callable())
+	heading.get_node("Fermer").hide()
+	layout.add_child(heading)
+	layout.add_child(Fiche.rule())
+	var scroll := ScrollContainer.new()
+	scroll.name = "ContenuReconnexion"
+	_cold_scroll = scroll
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.follow_focus = true
+	layout.add_child(scroll)
+	var content := Ui.stack(8)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(content)
+	var help := Ui.row(0)
+	help.alignment = BoxContainer.ALIGNMENT_END
+	content.add_child(help)
+	context.tutorial.add_context_help(help, "valley", true)
+	var foot := Ui.stack(4)
+	layout.add_child(foot)
 	var seat := session.requested_seat()
 	var city: String = session._profile.get("city_name", "")
 	if city.is_empty():
 		city = HexMap.CAPITALS[str(seat)][1]
-	content.add_child(Ui.label("Reconnexion à %s · Cité %s. Votre partie est enregistrée sur le Mac mini."
-		% [city, seat], 17, Ui.TEXT, false, true))
-	_cold_status = Ui.label("", 14, Ui.MUTED, false, true)
+	content.add_child(Fiche.words("Reconnexion à %s · Cité %s. Votre partie est enregistrée sur le Mac mini."
+		% [city, seat]))
+	_cold_status = Fiche.words("", "caption", Fiche.SECONDARY)
 	content.add_child(_cold_status)
-	_cold_timeout = Ui.label(TIMEOUT_HELP, 14, Ui.MUTED, false, true)
+	_cold_timeout = Fiche.words(TIMEOUT_HELP, "caption", Fiche.SECONDARY)
 	content.add_child(_cold_timeout)
 	note_connection_status()
 	if _correcting:
-		_add_form(content)
+		_add_form(content, foot)
 		action_button(content, "Retour à la reconnexion", func() -> void:
 			_correcting = false
-			_build_cold_reconnect())
+			_build_cold_reconnect(), false, true)
 	else:
-		action_button(content, "Réessayer", _retry_connection, true)
-		action_button(content, "Corriger la connexion", _correct_connection)
-	action_button(content, "Jouer en solo", _play_solo)
-	var controls := content.find_children("*", "Control", true, false).filter(func(control: Control) -> bool:
-		return control.focus_mode == Control.FOCUS_ALL)
+		Fiche.footer_button(foot, "Réessayer", _retry_connection)
+		action_button(content, "Corriger la connexion", _correct_connection, false, true)
+	action_button(content, "Jouer en solo", _play_solo, false, true)
+	var controls := layout.find_children("*", "Control", true, false).filter(func(control: Control) -> bool:
+		return control.focus_mode == Control.FOCUS_ALL and control.is_visible_in_tree())
 	for i in controls.size():
 		controls[i].focus_next = controls[i].get_path_to(controls[(i + 1) % controls.size()])
 		controls[i].focus_previous = controls[i].get_path_to(controls[posmod(i - 1, controls.size())])
@@ -262,16 +285,16 @@ func _update_ally_threats(parent: VBoxContainer, controls: Dictionary) -> void:
 		controls["actions"] = actions
 		controls["labels"] = []
 		for row: Dictionary in rows:
-			var card := Ui.panel(Ui.box(Ui.HUD, Ui.ALERT, 10, 9, 6))
+			var card := Ui.panel(Ui.box(Fiche.CLEAR, Fiche.RED, 7, 9, 6))
 			parent.add_child(card)
 			var content := Ui.stack(4)
 			card.add_child(content)
-			var alert := Ui.label("", 15, Ui.ALERT, false, true)
+			var alert := Fiche.words("", "body", Fiche.RED)
 			content.add_child(alert)
-			var detail := Ui.label("", 13, Ui.MUTED, false, true)
+			var detail := Fiche.words("", "caption", Fiche.SECONDARY)
 			content.add_child(detail)
 			controls["labels"].append([alert, detail])
-			action_button(content, row["action"]["label"], context.campaigns._open_campaigns.bind(row["action"]["target"]))
+			action_button(content, row["action"]["label"], context.campaigns._open_campaigns.bind(row["action"]["target"]), false, true)
 		context.shell.queue_sheet_fit(context.shell.scroll.scroll_vertical)
 	for i in rows.size():
 		controls["labels"][i][0].text = rows[i]["title"]
@@ -283,14 +306,14 @@ func _show_project() -> void:
 	var project: Dictionary = context._ally_summary.get("project", {})
 	if project.is_empty():
 		return
-	var card := Ui.panel(Ui.box(Ui.HUD, Ui.EDGE, 10, 10, 7))
+	var card := Ui.panel(Ui.box(Fiche.CLEAR, Fiche.RULE, 7, 10, 7))
 	context.shell.options.add_child(card)
 	var content := Ui.stack(4)
 	card.add_child(content)
-	content.add_child(Ui.label("Projet de la semaine", 23, Ui.GOLD, true, true))
-	content.add_child(Ui.label(Project.TITLE, 16, Ui.TEXT, false, true))
+	content.add_child(Fiche.words("Projet de la semaine", "section", Fiche.GREEN))
+	content.add_child(Fiche.words(Project.TITLE))
 	var contributions: Dictionary = project["contributions"]
-	var status := Ui.label("", 14, Ui.MUTED, false, true)
+	var status := Fiche.words("", "caption", Fiche.SECONDARY)
 	content.add_child(status)
 	if contributions.size() == 2:
 		status.text = "Projet accompli · Une mention dans vos deux chroniques."
@@ -302,25 +325,24 @@ func _show_project() -> void:
 		var city: String = context.capital_name() if player == seat else context.caravan.city_name(context.caravan.ally_capital())
 		var contribution: Dictionary = contributions.get(player, {})
 		if contribution.is_empty():
-			content.add_child(Ui.label(city + " · Geste à accomplir", 14, Ui.MUTED, false, true))
+			content.add_child(Fiche.words(city + " · Geste à accomplir", "caption", Fiche.SECONDARY))
 		else:
 			var stamp := Time.get_datetime_dict_from_unix_time(int(contribution["at"]) + int(Time.get_time_zone_from_system()["bias"]) * 60)
-			content.add_child(Ui.label("%s · %02d/%02d à %02d h %02d" % [city, stamp["day"], stamp["month"], stamp["hour"], stamp["minute"]],
-				14, Ui.MOSS, false, true))
-			content.add_child(Ui.label(contribution["text"], 14, Ui.TEXT, false, true))
+			content.add_child(Fiche.words("%s · %02d/%02d à %02d h %02d" % [city, stamp["day"], stamp["month"], stamp["hour"], stamp["minute"]], "caption", Fiche.GREEN))
+			content.add_child(Fiche.words(contribution["text"], "caption"))
 	if contributions.size() < 2:
-		content.add_child(Ui.label("Chaque cité peut livrer au moins %s vivres à un bourg allié ou mener une expédition commune à la victoire."
-			% Project.SUPPLY_MIN, 14, Ui.MUTED, false, true))
+		content.add_child(Fiche.words("Chaque cité peut livrer au moins %s vivres à un bourg allié ou mener une expédition commune à la victoire."
+			% Project.SUPPLY_MIN, "caption", Fiche.SECONDARY))
 
 
 func _show_ally_activity() -> void:
-	context.shell.options.add_child(Ui.label("Depuis votre dernière visite", 22, Ui.TEXT, true, true))
-	var summary := Ui.label("", 14, Ui.MUTED, false, true)
+	context.shell.options.add_child(Fiche.words("Depuis votre dernière visite", "section"))
+	var summary := Fiche.words("", "caption", Fiche.SECONDARY)
 	context.shell.options.add_child(summary)
 	var links := Ui.stack(4)
 	context.shell.options.add_child(links)
 	context.live_updates.append(_update_ally_activity.bind(summary, links, []))
-	action_button(context.shell.options, "Voir l’activité de la vallée", _set_activity_page.bind(0))
+	action_button(context.shell.options, "Voir l’activité de la vallée", _set_activity_page.bind(0), false, true)
 	_track_activity_visit(summary)
 
 
@@ -362,7 +384,7 @@ func _update_ally_activity(summary: Label, links: VBoxContainer, targets: Array)
 			child.free()
 		targets.assign(bourgs)
 		for bourg: String in bourgs:
-			action_button(links, "Ouvrir le bourg · " + context.caravan.city_name(bourg), context.caravan.open_bourg.bind(bourg))
+			action_button(links, "Ouvrir le bourg · " + context.caravan.city_name(bourg), context.caravan.open_bourg.bind(bourg), false, true)
 	_mark_activity_read(preview, activity)
 
 
@@ -376,25 +398,25 @@ func _set_activity_page(page: int) -> void:
 func _show_activity_page() -> void:
 	var parent: VBoxContainer = context.shell.options
 	_track_activity_visit(parent)
-	parent.add_child(Ui.label("Activité de la vallée", 24, Ui.TEXT, true, true))
+	parent.add_child(Fiche.words("Activité de la vallée", "section"))
 	_load_seen_activity()
 	var activity := _ally_activity()
 	_activity_page = mini(_activity_page, maxi(0, ceili(activity.size() / float(ACTIVITY_LIMIT)) - 1))
 	var start := _activity_page * ACTIVITY_LIMIT
 	var page := activity.slice(start, start + ACTIVITY_LIMIT)
 	if page.is_empty():
-		parent.add_child(Ui.label("Aucune activité de votre alliée.", 14, Ui.MUTED, false, true))
+		parent.add_child(Fiche.words("Aucune activité de votre alliée.", "caption", Fiche.SECONDARY))
 	for row: Dictionary in page:
-		parent.add_child(Ui.label(row["text"], 15, Ui.TEXT, false, true))
+		parent.add_child(Fiche.words(row["text"]))
 		var bourg: String = row.get("bourg", "")
 		if context._remote_territory["cities"].has(bourg):
-			action_button(parent, "Ouvrir le bourg", context.caravan.open_bourg.bind(bourg))
-		parent.add_child(Ui.rule())
+			action_button(parent, "Ouvrir le bourg", context.caravan.open_bourg.bind(bourg), false, true)
+		parent.add_child(Fiche.rule())
 	if start + ACTIVITY_LIMIT < activity.size():
-		action_button(parent, "Activité plus ancienne", _set_activity_page.bind(_activity_page + 1))
+		action_button(parent, "Activité plus ancienne", _set_activity_page.bind(_activity_page + 1), false, true)
 	if _activity_page > 0:
-		action_button(parent, "Activité plus récente", _set_activity_page.bind(_activity_page - 1))
-	action_button(parent, "Retour à votre vallée", _set_activity_page.bind(-1))
+		action_button(parent, "Activité plus récente", _set_activity_page.bind(_activity_page - 1), false, true)
+	action_button(parent, "Retour à votre vallée", _set_activity_page.bind(-1), false, true)
 	_mark_activity_read(page, activity)
 
 

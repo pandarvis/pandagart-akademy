@@ -11,6 +11,7 @@ var _badge: Panel
 var _layout: Array = []
 var _meters: Array[Dictionary] = []
 var _target_prime := ""
+var _selected_goal := ""
 var _target_earned_id := ""
 
 
@@ -54,12 +55,12 @@ func update_display() -> void:
 func add_chronicle_links(parent: Container) -> void:
 	_sync_badge()
 	var reward := Goals.has_reward(game_world)
-	var daily := action_button(parent, "Objectifs du jour", _show.bind("daily"), reward)
+	var daily := action_button(parent, "Objectifs du jour", _show.bind("daily"), false, true)
 	if reward:
 		daily.accessibility_name = "Objectifs du jour, récompense disponible"
 	var saved := Goals.state(game_world)
 	var pending: bool = saved.get("attained", false) and not saved.get("celebrated", false)
-	var progress := action_button(parent, TITLE, _show.bind("progress"), pending)
+	var progress := action_button(parent, TITLE, _show.bind("progress"), false, true)
 	if pending:
 		progress.accessibility_name = TITLE + ", cérémonie disponible"
 
@@ -78,17 +79,16 @@ func refresh() -> bool:
 	var content: VBoxContainer = context.shell.options
 	match _page:
 		"daily":
-			context.shell.sheet_title.add_theme_font_size_override("font_size", 29)
-			context.shell.heading("Objectifs du jour", "")
+			context.shell.heading("Objectifs du jour", "", "Conseil de l’Académie", Fiche.ACADEMY)
 			_daily(content)
 		"progress":
-			context.shell.heading(TITLE, "")
+			context.shell.heading(TITLE, "", "Conseil de l’Académie", Fiche.ACADEMY)
 			_progress(content)
 		"ceremony":
-			context.shell.heading("Cérémonie du conseil", "")
+			context.shell.heading("Cérémonie du conseil", "", "Conseil de l’Académie", Fiche.ACADEMY)
 			_ceremony(content)
 	if _page != "ceremony":
-		action_button(content, "Retour à la Chronique", _show.bind(""))
+		action_button(content, "Retour à la Chronique", _show.bind(""), false, true)
 	return true
 
 
@@ -108,6 +108,7 @@ func _show(page: String) -> void:
 	if context.view != "chronique" or _page == page:
 		return
 	_page = page
+	_selected_goal = ""
 	context._feedback = ""
 	context.render(false)
 
@@ -135,52 +136,76 @@ func _layout_state() -> Array:
 
 
 func _daily(parent: VBoxContainer) -> void:
-	var greeting := _panel(parent, Color("#243934"), Color("#577768"))
-	greeting.add_child(Ui.label("Professeure Iris Brindelune", 23, Ui.GOLD, true, true))
-	greeting.add_child(Ui.label("« Le conseil de l’Académie vous demande… »", 16, Ui.TEXT, false, true))
-	greeting.add_child(Ui.label("Nouveaux objectifs à minuit.", 13, Ui.MUTED))
-	var ledger := _panel(parent, Ui.PANEL, Ui.EDGE)
+	var greeting := _section(parent)
+	greeting.add_child(Fiche.words("Professeure Iris Brindelune", "section", Fiche.GREEN))
+	greeting.add_child(Fiche.words("« Le conseil de l’Académie vous demande… »"))
+	greeting.add_child(Fiche.words("Nouveaux objectifs à minuit.", "caption", Fiche.SECONDARY))
+	var ledger := _section(parent)
 	var rows := Goals.daily_rows(game_world)
 	var day := str(int(Goals.state(game_world).get("day", -1)))
 	var target := _target_prime
 	var earned_id := _target_earned_id
 	_target_prime = ""
 	_target_earned_id = ""
+	if not target.is_empty() or not earned_id.is_empty():
+		for objective: Dictionary in rows:
+			var id: String = objective["id"]
+			var row_earned_id := id if "/" in id else day + "/" + id
+			if (not earned_id.is_empty() and earned_id == row_earned_id) or (earned_id.is_empty() and target == id):
+				_selected_goal = id
+				break
+	if _selected_goal == "quest" and Goals.quest(game_world).is_empty():
+		_selected_goal = ""
+	if _selected_goal != "quest" and not rows.any(func(row: Dictionary) -> bool: return row["id"] == _selected_goal):
+		_selected_goal = ""
+		for objective: Dictionary in rows:
+			if objective["ready"] and not objective["claimed"]:
+				_selected_goal = objective["id"]
+				break
+		if _selected_goal.is_empty() and not rows.is_empty():
+			_selected_goal = rows[0]["id"]
 	for i in rows.size():
 		if i > 0:
-			ledger.add_child(Ui.rule())
+			ledger.add_child(Fiche.rule())
 		var objective: Dictionary = rows[i]
-		var destination := _daily_row(ledger, objective, day)
 		var id: String = objective["id"]
 		var row_earned_id := id if "/" in id else day + "/" + id
-		if (not earned_id.is_empty() and earned_id == row_earned_id) or (earned_id.is_empty() and target == id):
+		var reached_from_report := (not earned_id.is_empty() and earned_id == row_earned_id) or (earned_id.is_empty() and target == id)
+		var destination := _daily_row(ledger, objective)
+		if id == _selected_goal:
+			_daily_detail(destination, objective, day)
+		if reached_from_report:
 			_reveal_prime(destination)
 	if rows.is_empty():
-		ledger.add_child(Ui.label("Le conseil prépare vos objectifs.", 16, Ui.MUTED, false, true))
+		ledger.add_child(Fiche.words("Le conseil prépare vos objectifs.", "body", Fiche.SECONDARY))
 	_quest(parent)
 
 
-func _daily_row(parent: VBoxContainer, objective: Dictionary, day: String) -> VBoxContainer:
-	var entry := Ui.stack(7)
+func _daily_row(parent: VBoxContainer, objective: Dictionary) -> VBoxContainer:
+	var entry := Ui.stack(4)
 	parent.add_child(entry)
-	entry.add_child(Ui.label(objective["label"], 21, Ui.TEXT, true, true))
-	var row := Ui.row(12)
-	entry.add_child(row)
-	var details := Ui.stack(4)
-	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(details)
-	var reward := _reward_text(objective)
-	var reward_label := Ui.label(reward, 14, Ui.GOLD)
-	details.add_child(reward_label)
-	var meter := _add_meter(details, objective["progress"], objective["target"])
-	_meters.append(meter)
-	if objective["claimed"]:
-		row.add_child(Ui.label("Réclamé", 14, Ui.MOSS))
-	elif objective["ready"]:
-		var claim := action_button(row, "Réclamer", context.submit_order.bind(["goal_claim", objective["id"], day]), true)
-		claim.custom_minimum_size.y = 49
-		claim.accessibility_name = "%s. Réclamer %s" % [objective["label"], reward]
+	var id: String = objective["id"]
+	var state := "Réclamé" if objective["claimed"] else ("Récompense disponible" if objective["ready"] else "À faire")
+	entry.add_child(Fiche.selection(objective["label"], "Objectif_" + id.replace("/", "_"),
+		_selected_goal == id, _select_goal.bind(id)))
+	entry.add_child(Fiche.words(state, "caption", Fiche.GREEN if objective["ready"] else Fiche.SECONDARY))
+	_meters.append(_add_meter(entry, objective["progress"], objective["target"]))
 	return entry
+
+
+func _select_goal(id: String) -> void:
+	_selected_goal = id
+	context.render(true)
+
+
+func _daily_detail(parent: VBoxContainer, objective: Dictionary, day: String) -> void:
+	var reward := _reward_text(objective)
+	parent.add_child(Fiche.fact("Récompense", reward, Fiche.GREEN))
+	if objective["ready"] and not objective["claimed"]:
+		var order := ["goal_claim", objective["id"], day]
+		var claim := footer_action("Réclamer", context.submit_order.bind(order),
+			func() -> String: return context.shell.action_reason(order))
+		claim.accessibility_name = "%s. Réclamer %s" % [objective["label"], reward]
 
 
 func _reveal_prime(entry: Control) -> void:
@@ -193,33 +218,37 @@ func _reveal_prime(entry: Control) -> void:
 
 func _quest(parent: VBoxContainer) -> void:
 	var chapter := Goals.quest(game_world)
-	var section := _panel(parent, Ui.PANEL, Ui.EDGE)
-	section.add_child(Ui.label("Quêtes de l’Académie", 25, Ui.GOLD, true))
+	var section := _section(parent)
+	section.add_child(Fiche.words("Quêtes de l’Académie", "section", Fiche.GREEN))
 	if chapter.is_empty():
-		section.add_child(Ui.label("Le registre des lanternes est complet.", 15, Ui.MOSS, false, true))
+		section.add_child(Fiche.words("Le registre des lanternes est complet.", "body", Fiche.GREEN))
 		return
-	section.add_child(Ui.label(chapter["name"], 21, Ui.TEXT, true, true))
+	section.add_child(Fiche.selection(chapter["name"], "Quete_" + String(chapter["id"]),
+		_selected_goal == "quest", _select_goal.bind("quest")))
 	if not chapter["unlocked"]:
-		section.add_child(Ui.label("Académie niveau %s requis." % chapter["level"], 15, Ui.MUTED))
+		section.add_child(Fiche.words("Académie niveau %s requis." % chapter["level"], "body", Fiche.SECONDARY))
 		return
-	section.add_child(Ui.label(chapter["story"], 16, Ui.TEXT, false, true))
+	section.add_child(Fiche.words(chapter["story"]))
 	if not chapter["ready"]:
-		section.add_child(Ui.label(chapter["hint"], 15, Ui.MUTED, false, true))
+		section.add_child(Fiche.words(chapter["hint"], "body", Fiche.SECONDARY))
 		return
-	section.add_child(Ui.label(_reward_text(chapter), 14, Ui.GOLD))
-	action_button(section, chapter["action"], context.submit_order.bind(["academy_quest", chapter["id"]]), true)
+	section.add_child(Fiche.words(_reward_text(chapter), "caption", Fiche.GREEN))
+	var order := ["academy_quest", chapter["id"]]
+	if _selected_goal == "quest" or not context.shell.footer.visible:
+		footer_action(chapter["action"], context.submit_order.bind(order),
+			func() -> String: return context.shell.action_reason(order))
 
 
 func _progress(parent: VBoxContainer) -> void:
 	var progress := Goals.progression(game_world, context.territory_map(), context.territory_seat())
 	var rank: int = progress["rank"]
-	var current := _panel(parent, Color("#243934"), Color("#577768"))
+	var current := _section(parent)
 	var banner := Ui.row(10)
 	current.add_child(banner)
 	banner.add_child(Ui.icon("academie", 30))
-	banner.add_child(Ui.label(Goals.TITLES[rank], 32, Ui.GOLD, true))
+	banner.add_child(Fiche.words(Goals.TITLES[rank], "title", Fiche.GREEN))
 
-	var conditions := _panel(parent, Ui.PANEL, Ui.EDGE)
+	var conditions := _section(parent)
 	for condition: Dictionary in progress["rows"]:
 		var row := Ui.row(8)
 		conditions.add_child(row)
@@ -228,11 +257,11 @@ func _progress(parent: VBoxContainer) -> void:
 		var item := Ui.stack(3)
 		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(item)
-		item.add_child(Ui.label(condition["label"], 17, Ui.TEXT, false, true))
+		item.add_child(Fiche.words(condition["label"]))
 		_add_meter(item, condition["value"], condition["target"])
 
-	var titles := _panel(parent, Ui.PANEL, Ui.EDGE)
-	titles.add_child(Ui.label("Titres honorifiques", 23, Ui.GOLD, true))
+	var titles := _section(parent)
+	titles.add_child(Fiche.words("Titres honorifiques", "section", Fiche.GREEN))
 	var milestones := ["Fondation de la cité", "Académie 2 et 1 recherche",
 		"Académie 4, %d recherches et 2 bourgs" % ceili(float(progress["rows"][1]["target"]) / 2.0),
 		"Les quatre conditions remplies"]
@@ -240,35 +269,37 @@ func _progress(parent: VBoxContainer) -> void:
 		var line := Ui.row(7)
 		titles.add_child(line)
 		line.add_child(Ui.icon("check" if i <= rank else "lock", 16, Ui.MOSS if i <= rank else Ui.MUTED))
-		var label := Ui.label("%s · %s" % [Goals.TITLES[i], milestones[i]], 14, Ui.TEXT if i == rank else Ui.MUTED, false, true)
+		var label := Fiche.words("%s · %s" % [Goals.TITLES[i], milestones[i]], "caption", Fiche.INK if i == rank else Fiche.SECONDARY)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(label)
 
 
 func _ceremony(parent: VBoxContainer) -> void:
-	var ceremony := _panel(parent, Color("#2c3b35"), Ui.GOLD)
+	var ceremony := _section(parent)
 	ceremony.add_child(Ui.texture_icon(Ui.NAV_EMBLEMS["chronique"], 84))
-	var title := Ui.label(TITLE, 35, Ui.GOLD, true, true)
+	var title := Fiche.words(TITLE, "title", Fiche.GREEN)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ceremony.add_child(title)
-	var speech := Ui.label("Les lanternes s’allument dans les bourgs. Au nom du conseil, Iris Brindelune vous remet les insignes de Grand Maître.", 17, Ui.TEXT, false, true)
+	var speech := Fiche.words("Les lanternes s’allument dans les bourgs. Au nom du conseil, Iris Brindelune vous remet les insignes de Grand Maître.")
 	speech.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ceremony.add_child(speech)
-	action_button(ceremony, "Poursuivre la partie", context.submit_order.bind(["academy_ceremony"]), true)
+	var order := ["academy_ceremony"]
+	footer_action("Poursuivre la partie", context.submit_order.bind(order),
+		func() -> String: return context.shell.action_reason(order))
 
 
-func _panel(parent: VBoxContainer, fill: Color, edge: Color) -> VBoxContainer:
-	var panel := Ui.panel(Ui.box(fill, edge, 12, 12, 10))
-	parent.add_child(panel)
-	var content := Ui.stack(7)
-	panel.add_child(content)
+func _section(parent: VBoxContainer) -> VBoxContainer:
+	parent.add_child(Fiche.rule())
+	var content := Ui.stack(6)
+	parent.add_child(content)
 	return content
 
 
 func _add_meter(parent: VBoxContainer, value: int, target: int) -> Dictionary:
-	var meter := {"label": Ui.label("", 13, Ui.MUTED), "bar": Ui.progress_bar()}
+	var meter := {"label": Fiche.words("", "caption", Fiche.SECONDARY), "bar": Ui.progress_bar()}
 	parent.add_child(meter["label"])
 	parent.add_child(meter["bar"])
+	Fiche.style_progress(meter["bar"])
 	_set_meter(meter, value, target)
 	return meter
 
@@ -277,6 +308,7 @@ func _set_meter(meter: Dictionary, value: int, target: int) -> void:
 	meter["label"].text = "%d / %d" % [mini(value, target), target]
 	meter["bar"].max_value = target
 	meter["bar"].value = value
+	meter["bar"].accessibility_name = "Objectif · " + meter["label"].text
 
 
 func _reward_text(spec: Dictionary) -> String:

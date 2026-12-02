@@ -27,3 +27,17 @@ func action_button(parent: Container, text: String, pressed: Callable, primary :
 	parent.add_child(button)
 	button.pressed.connect(pressed)
 	return button
+
+
+func footer_action(title: String, pressed: Callable, blocker := Callable()) -> Button:
+	var command := Fiche.footer_button(context.shell.footer, title, pressed)
+	if blocker.is_valid():
+		var reason := Fiche.words("", "caption", Fiche.RED)
+		context.shell.footer.add_child(reason)
+		var update := func() -> void:
+			reason.text = blocker.call()
+			reason.visible = not reason.text.is_empty()
+			Fiche.availability(command, reason.text)
+		update.call()
+		context.live_updates.append(update)
+	return command

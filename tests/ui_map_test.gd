@@ -133,7 +133,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Chronique")
 	var recap := _find_label(game.shell.options, "Pendant votre absence")
 	_expect(recap != null and recap.get_parent().get_parent().get_theme_stylebox("panel") is StyleBoxTexture
-		and recap.get_theme_color("font_color") == Ui.INK,
+		and recap.get_theme_color("font_color") == preload("res://scripts/ui_fiche.gd").INK,
 		"Après fermeture, la Chronique conserve le bilan en parchemin")
 	_press(game.shell.options, "Voir le bilan d’absence")
 	_expect(_find_label(game.chronicle.report_view, "Rattachement · Bois des Lanternes") != null,
@@ -152,6 +152,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Rattacher à Pandagart")
 	game._advance_world(game.world.now + 65)
 	game.render(true)
+	_press(game, "Fortin")
 	_press(game, "Construire · Fortin")
 	game._advance_world(game.world.now + 70)
 	game.render(true)
@@ -163,6 +164,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Rattacher à Pandagart")
 	game._advance_world(game.world.now + 65)
 	game.render(true)
+	_press(game, "Maison du prévôt")
 	_press(game, "Construire · Maison du prévôt")
 	game._advance_world(game.world.now + 65)
 	game.render(true)
@@ -261,9 +263,9 @@ func _verify_bourg_sheet(folder: String, screenshot_dir: String) -> void:
 		input.text = "pAnDaGaRt"
 		input.text_submitted.emit(input.text)
 		var error := _find_label(sheet, "Une autre cité porte déjà ce nom.")
-		_expect(error != null and error.autowrap_mode == TextServer.AUTOWRAP_OFF and input.visible
+		_expect(error != null and error.autowrap_mode != TextServer.AUTOWRAP_OFF and input.visible
 			and Territory.city(game.world, "1:1")["name"] == "Bourg du Gué",
-			"Un doublon conserve la saisie et affiche le refus sur une ligne")
+			"Un doublon conserve la saisie et affiche le refus complet")
 		await _capture(screenshot_dir, "mobile-bourg-renommer")
 		game.settlement.fit_keyboard(340)
 		await process_frame
@@ -296,6 +298,8 @@ func _verify_bourg_sheet(folder: String, screenshot_dir: String) -> void:
 		_expect(false, "La fiche affiche les actions des conseils")
 
 	game.map.select_cell("2:1")
+	if _find_button(game.shell.options, "Les Prés d’Or") != null:
+		_press(game.shell.options, "Les Prés d’Or")
 	_expect(_find_button(game, "Rattacher à Les Prés d’Or") != null, "La liste de rattachement reprend le nouveau nom")
 	_press(game, "Chronique")
 	_expect(_find_label(game, "La ville s’appelle désormais Les Prés d’Or.") != null, "La chronique indique le renommage")
@@ -340,8 +344,9 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 	await _capture(screenshot_dir, "mobile-cites-bots-carte")
 	await _select_hex(game, capital, screenshot_dir)
 	_expect(game.shell.sheet_title.text == "Cendrecime", "Le toucher ouvre la fiche de Cendrecime")
-	_expect(_find_label(game.shell.options, "Pacte des Cendres") != null
-		and _find_label(game.shell.options, "Spécialité · Pierre · 2 cases") != null,
+	_expect(_find_label(game.shell.sheet.surface, "Pacte des Cendres") != null
+		and _find_label(game.shell.options, "Pierre") != null
+		and _find_label(game.shell.options, "2 cases") != null,
 		"La fiche affiche la faction, la spécialité et la taille actuelle")
 	_expect(_find_label(game.shell.options, "Vend") != null and _find_label(game.shell.options, "Recherche") != null
 		and _find_label(game.shell.options, "Menace pour Pandagart") != null,
@@ -349,7 +354,7 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 	var capitals := {"aube": "-3:0", "humains": "-12:10", "cendres": capital}
 	for id in capitals:
 		game.map.select_cell(capitals[id])
-		var crest := game.shell.options.find_child("Blason_" + id, true, false) as TextureRect
+		var crest := game.shell.sheet.surface.find_child("Blason_" + id, true, false) as TextureRect
 		_expect(crest != null and crest.texture == Ui.BOT_FACTIONS[id]["crest"]
 			and _find_label(game.shell.options, Ui.BOT_FACTIONS[id]["motto"]) != null,
 			"La cité affiche son blason et sa devise · " + id)
@@ -387,7 +392,7 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 	destinations = game.find_child("DestinationMarche", true, false) as OptionButton
 	_expect(destinations != null and destinations.item_count == 5 and destinations.selected >= 0
 		and game.market.market_city != "cendres" and destinations.get_selected_metadata() == game.market.market_city
-		and _find_button(game.shell.options, "Vendre") != null,
+		and _find_button(game.shell.footer, "Vendre") != null,
 		"Le marché sélectionne un comptoir ouvert après la conquête de Cendrecime")
 	if destinations != null:
 		for i in destinations.item_count:

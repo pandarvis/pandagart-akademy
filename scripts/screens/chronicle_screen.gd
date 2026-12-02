@@ -16,7 +16,7 @@ var report_view: ReportView
 
 func mount_report() -> void:
 	report_view = ReportView.new()
-	report_view.add_help = context.tutorial.add_context_help.bind("chronicle")
+	report_view.add_help = context.tutorial.add_context_help.bind("chronicle", true)
 	context.add_child(report_view)
 	report_view.refresh_invitations = _refresh_report_invitations
 	report_view.action_requested.connect(_follow_report_action)
@@ -53,53 +53,61 @@ func _refresh_report_invitations(report: Dictionary) -> Dictionary:
 func refresh() -> void:
 	if context.goals.refresh():
 		return
-	context.shell.heading("Chronique", "%s · %s" % [context.capital_name(), game_world.city_stage()])
+	context.shell.heading("Chronique", "", "%s · %s" % [context.capital_name(), game_world.city_stage()],
+		Ui.NAV_EMBLEMS["chronique"])
 	var latest: Dictionary = context.resume_report.last_report
 	if not latest.is_empty():
 		_add_report_card(latest)
-		context.shell.options.add_child(Ui.rule())
+		context.shell.options.add_child(Fiche.rule())
 	context.goals.add_chronicle_links(context.shell.options)
-	context.shell.options.add_child(Ui.label("Événements récents", 23, Ui.TEXT, true))
+	context.shell.options.add_child(Fiche.words("Événements récents", "section"))
 	var events := game_world.chronicle
 	if not valley_renames.is_empty():
 		events = valley_renames + events
 		events.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] > b["at"])
 	if events.is_empty():
-		context.shell.options.add_child(Ui.label("Aucun événement récent.", 14, Ui.MUTED))
+		context.shell.options.add_child(Fiche.words("Aucun événement récent.", "caption", Fiche.SECONDARY))
 	for event in events:
 		var stamp := Time.get_datetime_dict_from_unix_time(int(event["at"]) + int(Time.get_time_zone_from_system()["bias"]) * 60)
 		var date := "%02d/%02d · %02d:%02d" % [stamp["day"], stamp["month"], stamp["hour"], stamp["minute"]]
 		var line := Ui.row(8)
 		context.shell.options.add_child(line)
-		line.add_child(Ui.icon("chronique", 17))
+		line.add_child(Ui.texture_icon(Ui.NAV_EMBLEMS["chronique"], 23))
 		var description := Ui.stack(2)
 		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(description)
 		var title: String = "Fondation de " + context.capital_name() if World.is_foundation(event) else event["title"]
-		description.add_child(Ui.label(title, 19, Ui.TEXT, true, true))
-		description.add_child(Ui.label(event["detail"], 14, Ui.MUTED, false, true))
-		line.add_child(Ui.label(date, 12, Ui.SOFT))
-		context.shell.options.add_child(Ui.rule())
+		description.add_child(Fiche.words(title, "section"))
+		description.add_child(Fiche.words(event["detail"], "caption", Fiche.SECONDARY))
+		var timestamp := Fiche.words(date, "caption", Fiche.SECONDARY)
+		timestamp.autowrap_mode = TextServer.AUTOWRAP_OFF
+		timestamp.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		line.add_child(timestamp)
+		context.shell.options.add_child(Fiche.rule())
 	var settings := Ui.row(8)
-	context.shell.options.add_child(Ui.label("Réglages", 23, Ui.TEXT, true))
+	context.shell.options.add_child(Fiche.words("Réglages", "section"))
 	context.shell.options.add_child(settings)
 	context.audio.add_settings_button(settings)
+	var audio_settings := settings.get_child(-1) as Button
+	if audio_settings != null:
+		Fiche.style_button(audio_settings)
+		audio_settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	context.feedback.add_launcher(settings)
-	context.shell.options.add_child(Ui.label("Version " + AppVersion.label(), 13, Ui.MUTED))
+	context.shell.options.add_child(Fiche.words("Version " + AppVersion.label(), "caption", Fiche.SECONDARY))
 
 
 func _add_report_card(report: Dictionary) -> void:
-	var recap := Ui.panel(Ui.parchment(24, 15))
+	var recap := Ui.panel(Ui.parchment(18, 12))
 	context.shell.options.add_child(recap)
 	var receipt := Ui.stack(6)
 	recap.add_child(receipt)
-	receipt.add_child(Ui.label("Pendant votre absence", 25, Ui.INK, true, true))
-	receipt.add_child(Ui.label("%s d’absence" % Format.duration(report["seconds"]), 14, Ui.INK))
+	receipt.add_child(Fiche.words("Pendant votre absence", "section"))
+	receipt.add_child(Fiche.words("%s d’absence" % Format.duration(report["seconds"]), "caption"))
 	var sections: Array = report["sections"]
 	if not sections.is_empty():
 		var first: Dictionary = sections[0]["rows"][0]
-		receipt.add_child(Ui.label(first["title"], 16, Ui.INK, false, true))
-	action_button(receipt, "Voir le bilan d’absence", open_last_report)
+		receipt.add_child(Fiche.words(first["title"]))
+	action_button(receipt, "Voir le bilan d’absence", open_last_report, false, true)
 
 
 func _follow_report_action(action: Dictionary) -> void:

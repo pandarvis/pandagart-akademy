@@ -11,34 +11,31 @@ var selected_faction := "aube"
 
 func show_allegiance(id: String) -> void:
 	selected_faction = id
-	context.shell.options.add_child(Ui.rule())
+	context.shell.options.add_child(Fiche.rule())
 	var selector := Ui.row(7)
 	context.shell.options.add_child(selector)
 	for other: String in World.FACTIONS:
-		var button := Ui.button(World.FACTIONS[other]["city"], other == id, other)
+		var button := Fiche.selection(World.FACTIONS[other]["city"], "Faction_" + other, other == id, context.map._choose_faction.bind(other))
 		button.custom_minimum_size.y = 49
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		selector.add_child(button)
-		button.pressed.connect(context.map._choose_faction.bind(other))
 
 	var faction: Dictionary = World.FACTIONS[id]
 	var rival: Dictionary = game_world.rivals[id]
-	var evolution := Ui.label("", 14, Ui.MOSS, false, true)
+	var evolution := Fiche.words("", "caption", Fiche.GREEN)
 	context.shell.options.add_child(evolution)
 	context.live_updates.append(func() -> void:
 		evolution.text = "Rang %s · prochain développement dans %s" % [int(rival["level"]), Format.duration(int(rival["next"]) - game_world.now)])
 
-	context.shell.options.add_child(Ui.rule())
+	context.shell.options.add_child(Fiche.rule())
 	context.shell.entry(faction["hero"], "Émissaire · " + faction["gift"], "academie")
 	if game_world.allegiance.is_empty():
-		var pledge := Ui.button("Prêter allégeance", true)
-		pledge.custom_minimum_size.y = 49
-		context.shell.options.add_child(pledge)
-		pledge.pressed.connect(_confirm_pledge.bind(id))
+		footer_action("Prêter allégeance", _confirm_pledge.bind(id),
+			func() -> String: return context.shell.action_reason(["pledge", id]))
 	elif game_world.allegiance == id:
-		context.shell.options.add_child(Ui.label("L’émissaire a rejoint %s." % context.capital_name(), 14, Ui.MOSS, false, true))
+		context.shell.options.add_child(Fiche.words("L’émissaire a rejoint %s." % context.capital_name(), "caption", Fiche.GREEN))
 	else:
-		context.shell.options.add_child(Ui.label("Vous avez prêté allégeance au " + World.FACTIONS[game_world.allegiance]["name"] + ".", 14, Ui.MUTED, false, true))
+		context.shell.options.add_child(Fiche.words("Vous avez prêté allégeance au " + World.FACTIONS[game_world.allegiance]["name"] + ".", "caption", Fiche.SECONDARY))
 
 
 func _confirm_pledge(id: String) -> void:
@@ -64,28 +61,15 @@ func refresh(capital: String, bot: Dictionary, data: Dictionary) -> void:
 	var parent: VBoxContainer = context.shell.options
 	var faction_id: String = bot["faction"]
 	var faction: Dictionary = Ui.BOT_FACTIONS[faction_id]
-	context.shell.heading(bot["name"], "")
-	var identity := Ui.row(11)
-	parent.add_child(identity)
-	var tint: Color = faction["tint"].lightened(0.35)
-	identity.add_child(Ui.crest(faction_id, 64))
-	var words := Ui.stack(2)
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	identity.add_child(words)
-	var caption := Ui.row(6)
-	words.add_child(caption)
-	caption.add_child(Ui.texture_icon(faction["emblem"], 24, tint))
-	var faction_name := Ui.label(faction["name"], 19, tint, false, true)
-	faction_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	caption.add_child(faction_name)
-	words.add_child(Ui.label(faction["motto"], 22, Ui.TEXT, true, true))
-	parent.add_child(Ui.label(faction["lore"], 14, Ui.MUTED, false, true))
+	context.shell.heading(bot["name"], faction["lore"], faction["name"], faction["crest"])
+	context.shell._paper_emblem.name = "Blason_" + faction_id
+	parent.add_child(Fiche.words(faction["motto"], "section"))
 	var lands: int = 1 + data["bot_tiles"].values().count(capital)
 	var specialty := world.resource_name(bot["specialty"])
-	parent.add_child(Ui.label("Spécialité · %s · %s case%s" % [specialty, lands, "s" if lands > 1 else ""],
-		16, Ui.TEXT, false, true))
-	parent.add_child(Ui.rule())
+	parent.add_child(Fiche.fact("Spécialité", specialty))
+	parent.add_child(Fiche.fact("Territoire", "%s case%s" % [lands, "s" if lands > 1 else ""]))
+
+	parent.add_child(Fiche.rule())
 	var outgoing := PackedStringArray()
 	var incoming := PackedStringArray()
 	var balance := Bots.market_balance(data, bot["id"], capital)
@@ -99,40 +83,33 @@ func refresh(capital: String, bot: Dictionary, data: Dictionary) -> void:
 				incoming.append(lot)
 	var trade := Ui.row(12)
 	parent.add_child(trade)
-	_bot_trade_column(trade, "Vend", outgoing, Ui.MOSS)
-	_bot_trade_column(trade, "Recherche", incoming, Ui.GOLD)
+	_bot_trade_column(trade, "Vend", outgoing, Fiche.GREEN)
+	_bot_trade_column(trade, "Recherche", incoming, Fiche.GREEN)
 	context.market.add_market_link(parent, bot["id"], "Commercer")
-	parent.add_child(Ui.rule())
+	parent.add_child(Fiche.rule())
 	var threat := _bot_threat(bot, world, data)
 	var status := "Pacifique"
-	var status_tint := Ui.MOSS
+	var status_tint := Fiche.GREEN
 	if threat >= Bots.RAID_MIN_THREAT:
 		status = "Hostile"
-		status_tint = Ui.ALERT
+		status_tint = Fiche.RED
 	elif threat >= 0.15:
 		status = "Méfiante"
-		status_tint = Ui.GOLD
-	var danger := Ui.row(8)
-	parent.add_child(danger)
+		status_tint = Fiche.GREEN
 	var seat_name: String = data["cities"][data["capital"]]["name"]
-	var title := Ui.label("Menace pour %s" % seat_name, 16, Ui.TEXT, false, true)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	danger.add_child(title)
-	danger.add_child(Ui.label(status, 16, status_tint))
-	parent.add_child(Ui.label("Une économie forte et des fortins découragent %s." % bot["name"],
-		14, Ui.MUTED, false, true))
-	parent.add_child(Ui.label("Griefs connus", 16))
+	parent.add_child(Fiche.fact("Menace pour %s" % seat_name, status, status_tint))
+	parent.add_child(Fiche.words("Une économie forte et des fortins découragent %s." % bot["name"], "caption", Fiche.SECONDARY))
+	parent.add_child(Fiche.words("Griefs connus"))
 	var grievances: Dictionary = bot.get("grievances", {})
 	if grievances.is_empty():
-		parent.add_child(Ui.label("Aucun grief connu.", 14, Ui.MUTED))
+		parent.add_child(Fiche.words("Aucun grief connu.", "caption", Fiche.SECONDARY))
 	for site: String in grievances:
 		var essence := world.resource_name(Map.deposit(site).get("resource", ""))
 		if essence.is_empty():
 			continue
 		var rival: Dictionary = data["kingdoms"].get(grievances[site]["against"], {})
 		var holder := " · terres de %s" % rival["name"] if not rival.is_empty() else ""
-		parent.add_child(Ui.label("Convoite « %s » à %s%s." % [essence, Map.title(site), holder],
-			14, Ui.MUTED, false, true))
+		parent.add_child(Fiche.words("Convoite « %s » à %s%s." % [essence, Map.title(site), holder], "caption", Fiche.SECONDARY))
 	context.campaigns.add_war_actions(parent, capital)
 	context.deposit.refresh(capital, Territory.deposit(world, capital, data))
 	if World.FACTIONS.has(bot["id"]):
@@ -143,9 +120,8 @@ func _bot_trade_column(parent: Container, title: String, goods: PackedStringArra
 	var column := Ui.stack(2)
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(column)
-	column.add_child(Ui.label(title, 16, tint))
-	column.add_child(Ui.label("Aucune marchandise" if goods.is_empty() else "\n".join(goods),
-		14, Ui.MUTED, false, true))
+	column.add_child(Fiche.words(title, "body", tint))
+	column.add_child(Fiche.words("Aucune marchandise" if goods.is_empty() else "\n".join(goods), "caption", Fiche.SECONDARY))
 
 
 func _bot_threat(bot: Dictionary, world: World, data: Dictionary) -> float:

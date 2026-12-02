@@ -26,6 +26,8 @@ func _choose_faction(id: String) -> void:
 func select_cell(id: String) -> void:
 	if context.valley_screen.opened or context.caravan.opened or not context.campaigns.order_action.is_empty():
 		return
+	if selected_cell != id:
+		context.tile.reset_choices()
 	selected_cell = id
 	cell_only = false
 	context._feedback = ""
@@ -37,6 +39,8 @@ func focus_cell_details(id: String) -> void:
 	context.caravan.opened = false
 	context.campaigns.clear_view()
 	context.valley_screen.opened = false
+	if selected_cell != id:
+		context.tile.reset_choices()
 	selected_cell = id
 	cell_only = true
 	context._feedback = ""
