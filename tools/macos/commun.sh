@@ -19,6 +19,33 @@ require_session() {
         fail "Ouvre ta session sur le Mac mini et lance cette commande dans Terminal, sans sudo."
 }
 
+find_godot() {
+    local candidate
+    for candidate in "/Applications/Godot.app/Contents/MacOS/Godot" "$HOME/Applications/Godot.app/Contents/MacOS/Godot" \
+        /Applications/Godot*.app/Contents/MacOS/Godot "$HOME"/Applications/Godot*.app/Contents/MacOS/Godot; do
+        if [[ -f "$candidate" && -x "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return
+        fi
+    done
+    fail "Installe l’application Godot 4 dans Applications, puis relance ce script."
+}
+
+# Remplacer un jeton par ligne en protégeant les caractères XML.
+render_plist() {
+    awk '
+        match($0, /@[A-Z0-9_]+@/) {
+            value = ENVIRON[substr($0, RSTART + 1, RLENGTH - 2)]
+            gsub(/&/, "\\&amp;", value)
+            gsub(/</, "\\&lt;", value)
+            gsub(/>/, "\\&gt;", value)
+            printf "%s%s%s\n", substr($0, 1, RSTART - 1), value, substr($0, RSTART + RLENGTH)
+            next
+        }
+        { print }
+    ' "$1"
+}
+
 unload_agent() {
     if launchctl print "$launch_service" >/dev/null 2>&1; then
         launchctl bootout "$launch_service" || fail "Impossible d’arrêter le serveur de la vallée."

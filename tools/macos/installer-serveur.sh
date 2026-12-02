@@ -7,15 +7,7 @@ project_dir=$(cd -- "$script_dir/../.." && pwd -P)
 [[ -f "$project_dir/project.godot" ]] || fail "Impossible de trouver project.godot."
 require_session
 
-godot=
-for candidate in "/Applications/Godot.app/Contents/MacOS/Godot" "$HOME/Applications/Godot.app/Contents/MacOS/Godot" \
-    /Applications/Godot*.app/Contents/MacOS/Godot "$HOME"/Applications/Godot*.app/Contents/MacOS/Godot; do
-    if [[ -f "$candidate" && -x "$candidate" ]]; then
-        godot=$candidate
-        break
-    fi
-done
-[[ -n "$godot" ]] || fail "Installe l’application Godot 4 dans Applications, puis relance ce script."
+godot=$(find_godot)
 
 code1=${PANDAGART_CITE_1:-}
 code2=${PANDAGART_CITE_2:-}
@@ -43,17 +35,8 @@ staged_plist=$(mktemp "$agents_dir/.$agent_label.XXXXXX")
 trap 'rm -f -- "$staged_plist"' EXIT
 
 # Insérer les valeurs comme texte XML, sans les interpréter comme du code.
-GODOT="$godot" PROJECT="$project_dir" LOG="$log_file" CITE_1="$code1" CITE_2="$code2" awk '
-    match($0, /@[A-Z0-9_]+@/) {
-        value = ENVIRON[substr($0, RSTART + 1, RLENGTH - 2)]
-        gsub(/&/, "\\&amp;", value)
-        gsub(/</, "\\&lt;", value)
-        gsub(/>/, "\\&gt;", value)
-        printf "%s%s%s\n", substr($0, 1, RSTART - 1), value, substr($0, RSTART + RLENGTH)
-        next
-    }
-    { print }
-' "$script_dir/$agent_label.plist" > "$staged_plist"
+GODOT="$godot" PROJECT="$project_dir" LOG="$log_file" CITE_1="$code1" CITE_2="$code2" \
+    render_plist "$script_dir/$agent_label.plist" > "$staged_plist"
 plutil -lint "$staged_plist" >/dev/null 2>&1 || fail "Le fichier LaunchAgent généré est invalide."
 
 launchctl enable "$launch_service" || fail "Impossible d’activer le serveur de la vallée."

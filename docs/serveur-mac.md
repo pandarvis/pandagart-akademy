@@ -62,6 +62,34 @@ Les deux cités et la carte partagée sont sauvegardées dans ce dossier du comp
 
 Tu peux aussi relancer l’installateur sur un serveur déjà installé. Il recharge le LaunchAgent avec les chemins et les codes saisis.
 
+## Mettre à jour à distance et garder l'app valide
+
+Sur le Mac mini, ouvre la session graphique qui héberge la vallée. Termine le premier branchement des deux iPhone, leur configuration Wi-Fi et la signature dans Xcode, puis crée le fichier de configuration local. [Préparer les iPhone et la signature](ios.md#mettre-à-jour-à-distance-et-garder-lapp-valide)
+
+Depuis le dossier du jeu, installe le LaunchAgent de déploiement une fois dans cette session.
+
+```bash
+bash tools/macos/installer-deploiement.sh
+```
+
+Ensuite, connecte-toi en SSH avec le même compte macOS. Quand les joueurs ont quitté la vallée, lance la commande suivante.
+
+```bash
+cd "$HOME/Jeux/Pandagart" && bash tools/macos/lancer-deploiement.sh
+```
+
+La commande demande à macOS de lancer le déploiement dans la session graphique, où Xcode peut accéder au trousseau. Elle suit le journal et affiche le résumé à la fin. Le déploiement récupère la nouvelle version avec `git pull --ff-only`, importe le jeu et redémarre la vallée avec les codes relus dans son LaunchAgent. Après confirmation que la vallée est prête, il signe et installe l’app sur les iPhone joignables. Laisse la session graphique ouverte et le Mac éveillé.
+
+Tous les 6 jours, le LaunchAgent reconstruit et réinstalle l’app iOS depuis le projet déjà présent. Ce passage laisse tourner la vallée et reporte l’installation sur les iPhone où Pandagart est ouvert. Pour déclencher ce même passage iOS à la demande, lance la commande suivante.
+
+```bash
+launchctl kickstart "gui/$(id -u)/com.pandagart.deploiement"
+```
+
+Le journal complet se trouve dans `~/Library/Logs/Pandagart/deploiement.log`. Le fichier `~/Library/Logs/Pandagart/deploiement-dernier.txt` donne la date, le commit et les résultats des iPhone. Si un iPhone est indiqué comme non joignable, déverrouille-le, même en Wi-Fi, puis relance le passage iOS. Pour retirer le passage automatique, utilise `bash tools/macos/desinstaller-deploiement.sh`.
+
+Si Git signale un conflit sur les réglages d’export, compare le fichier `export_presets.cfg` avec la copie locale indiquée dans le résumé. Réapplique les réglages nécessaires dans le nouveau fichier et garde l’identifiant d’équipe dans la configuration locale. Une fois la reprise terminée, retire la copie de son dossier et relance le déploiement complet.
+
 ## 6. Désinstaller
 
 Depuis le dossier du jeu, lance la commande suivante.
