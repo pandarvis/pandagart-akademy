@@ -54,8 +54,9 @@ func _run() -> void:
 	await _verify_edge_to_edge(screenshot_dir)
 	await _verify_lot3("")
 	await _verify_lot4("")
+	await _verify_lot5("")
 	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "niveaux", "niveaux-ancienne", "passage-age", "bandeau", "plan-complet", "refus", "conseil", "touchers",
-		"absence-courte", "absence-longue", "absence-trois-heures"] + LOT3_FOLDERS + LOT4_FOLDERS)
+		"absence-courte", "absence-longue", "absence-trois-heures"] + LOT3_FOLDERS + LOT4_FOLDERS + LOT5_FOLDERS)
 
 
 func _verify_opening(screenshot_dir: String) -> void:
@@ -2101,3 +2102,299 @@ func _verify_lot4_foundation(phone: Vector3i, folder: String) -> void:
 	_expect(framed, "Lot 4 · la fondation s’ouvre sur le perron, la place et les quatre emprises · " + tag)
 	await _capture(folder, "depart-fondation-%d" % phone.x)
 	game.free()
+
+
+# --- Lot 5 · rue vivante ----------------------------------------------------------------------------
+
+const LOT5_FOLDERS := ["lot5-bourg"]
+const CityLife = preload("res://scripts/city_life.gd")
+
+
+## Bourg III : Académie III, scierie à l’Estacade, mur (habit de forge) aux Remparts, marché à la Porte,
+## carrière aux Rives, jardin au Clos, infirmerie aux Halles ; le Belvédère reste libre pour un chantier.
+## Comme une ancienne cité, tous les postes sont pourvus.
+static func lot5_world(timestamp: int) -> World:
+	var city := World.new(timestamp)
+	var state := city.snapshot()
+	state["levels"] = {"futaie": 3, "serre": 3, "atelier": 3, "academie": 3}
+	state["resources"].merge({"bois": 2400.0, "herbes": 1800.0, "cristaux": 460.0, "pierre": 600.0, "ecus": 220.0}, true)
+	var plan := {"clos": "jardin", "rives": "carriere", "estacade": "scierie", "porte": "marche", "remparts": "mur",
+		"halles": "infirmerie"}
+	state["lots"].merge(plan, true)
+	for lot in plan:
+		state["lot_levels"][lot] = 2
+	state.erase("population")
+	city.restore(state)
+	return city
+
+
+## Avance l’horloge d’ambiance d’un pas et échantillonne les trois couches, comme une image de jeu.
+func _lot5_tick(stage, seconds := 0.37) -> void:
+	await process_frame
+	stage.ambience_clock += seconds
+	stage.sample_ambience()
+
+
+func _lot5_look(stage, site: String, zoom := 12.5) -> void:
+	var at: Vector3 = Layout.SITES[site]["position"]
+	stage.set_camera_view(at + Vector3(0, 0, 0.9), zoom)
+
+
+## Recette du lot 5 (rue vivante). folder non vide : captures 430 × 932.
+func _verify_lot5(folder: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(430, 932)
+	root.content_scale_size = Vector2i(430, 932)
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+	Ui.Motion.set_power_saving_reader(func() -> bool: return false)
+	var city := lot5_world(int(Time.get_unix_time_from_system()))
+	var game = await _load_city(_test_folder.path_join("lot5-bourg"), city)
+	var stage = game.city.stage
+	stage.flush_builds()
+	await process_frame
+	var world: World = game.world
+	var life = stage.life_layer()
+	var motion = stage.trades_layer()
+	_expect(stage.academy_level() == 3 and stage.ambience_allowed(), "Lot 5 · Bourg III ouvert, ambiance permise")
+
+	# Densité : les passants représentent la population.
+	_expect(life.walkers.size() == CityLife.count_for_population(world.population) and life.walkers.size() > 0,
+		"Lot 5 · %d passants pour %d habitants" % [life.walkers.size(), world.population])
+	var counts: Array[int] = []
+	for people: int in [32, 192, 64]:
+		stage.population = people
+		stage.synchronize()
+		counts.append(life.walkers.size())
+	_expect(counts[0] == CityLife.count_for_population(32) and counts[1] == CityLife.count_for_population(192)
+		and counts[2] == CityLife.count_for_population(64) and counts[0] < counts[2] and counts[2] < counts[1],
+		"Lot 5 · la densité suit la population (32 → %d, 192 → %d, 64 → %d)" % counts)
+	stage.population = 0
+	stage.synchronize()
+	_expect(life.walkers.is_empty(), "Lot 5 · aucune population, aucun passant")
+	game.city.sync_stage()
+	_expect(stage.population == world.population, "Lot 5 · la scène lit World.population")
+
+	# Destinations : les ouvriers vont aux ateliers affectés, par la chaussée, jusqu’au seuil.
+	var assigned: Dictionary = world.worker_assignments()
+	var to_work := true
+	for id: String in life.destinations:
+		to_work = to_work and int(assigned.get(id, 0)) > 0
+	_expect(to_work and not life.destinations.is_empty(), "Lot 5 · les ouvriers vont aux ateliers affectés · %s" % life.destinations)
+	_expect(life.count_of("charrette") == 1 and life.count_of("eleve") >= 1, "Lot 5 · une charrette et des élèves sur le parvis")
+	var on_road := true
+	for actor in life.walkers:
+		var road = actor.route
+		if road.loop:
+			continue
+		var s := 0.0
+		while s <= road.length:
+			var p: Vector2 = road.at(s)[0]
+			var nearest := INF
+			for name: String in stage.open_streets:
+				nearest = minf(nearest, Layout.distance_to_street(p, name))
+			for id: String in Layout.SITES:
+				var door: Array = Layout.access_segment(id)
+				var a := Vector2(door[0].x, door[0].z)
+				var b := Vector2(door[1].x, door[1].z)
+				nearest = minf(nearest, p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)) - 0.3)
+			if nearest > 0.3:
+				on_road = false
+				printerr("  hors chaussée : %s à %s (%.2f)" % [actor.node.name, p, nearest])
+				break
+			s += 0.5
+		if actor.kind == "ouvrier":
+			var door: Vector3 = Layout.access_segment(actor.site)[0]
+			on_road = on_road and road.at(road.length)[0].distance_to(Vector2(door.x, door.z)) < 0.05
+	_expect(on_road, "Lot 5 · passants et charrette restent sur la chaussée et finissent au seuil")
+
+	# Sens de marche et arrêt à la porte : un ouvrier fait demi-tour au seuil.
+	var worker = null
+	for actor in life.walkers:
+		if actor.kind == "ouvrier":
+			worker = actor
+			break
+	_expect(worker != null, "Lot 5 · au moins un ouvrier en chemin")
+	if worker != null:
+		var road = worker.route
+		var duration: float = road.length / worker.speed
+		var half: float = duration + CityLife.DWELL
+		var base: float = -worker.phase * 2.0 * half
+		var middle: Vector2 = road.at(road.length * 0.5)[0]
+		var eye := Transform3D(stage.camera.global_transform.basis, Vector3(middle.x, 0, middle.y) + stage.camera.global_transform.basis.z * 40.0)
+		var frame := Vector2(500, 500)
+		life._place(worker, base + duration * 0.5, eye, frame)
+		var going: float = worker.node.rotation.y
+		life._place(worker, base + half + duration * 0.5, eye, frame)
+		var back: float = worker.node.rotation.y
+		_expect(absf(angle_difference(going, back)) > 2.6, "Lot 5 · l’ouvrier revient en sens inverse (%.2f / %.2f)" % [going, back])
+		life._place(worker, base + duration + CityLife.DWELL * 0.4, eye, frame)
+		var door: Vector3 = Layout.access_segment(worker.site)[0]
+		_expect(Vector2(worker.node.position.x, worker.node.position.z).distance_to(Vector2(door.x, door.z)) < 0.15,
+			"Lot 5 · arrêt à la porte de " + worker.site)
+
+	# Atelier qui produit : vapeur de l’alambic ; à l’arrêt, plus rien ; à la reprise, la vapeur revient.
+	_lot5_look(stage, "atelier")
+	await _lot5_tick(stage)
+	await _lot5_tick(stage)
+	_expect(motion.station_working("atelier") and motion.emissions("atelier") > 0, "Lot 5 · l’alambic de l’atelier fume")
+	var alchemists := int(assigned.get("atelier", 0))
+	_expect(alchemists > 0 and world.release_workers("atelier", alchemists), "Lot 5 · suspendre l’alchimie (retirer ses ouvriers)")
+	game.render(true)
+	await _lot5_tick(stage)
+	_expect(not motion.station_working("atelier") and motion.emissions("atelier") == 0,
+		"Lot 5 · un atelier sans production n’émet rien")
+	_expect(not life.destinations.has("atelier"), "Lot 5 · plus aucun passant ne va à l’atelier arrêté")
+	_expect((stage._settlement["atelier"] as Node3D).get_node("Parcelle").visible, "Lot 5 · l’atelier arrêté reste dessiné")
+	await _capture(folder, "atelier-arret")
+	_expect(world.assign_workers("atelier", alchemists), "Lot 5 · reprendre l’alchimie")
+	game.render(true)
+	await _lot5_tick(stage)
+	_expect(motion.station_working("atelier") and motion.emissions("atelier") > 0 and life.destinations.has("atelier"),
+		"Lot 5 · l’atelier repart et ses ouvriers reviennent")
+
+	# Scierie : la roue mobile remplace la roue cuite et tourne ; la scie a son chevalet.
+	_lot5_look(stage, "estacade")
+	await _lot5_tick(stage)
+	await _lot5_tick(stage)
+	var parcel: Node3D = (stage._settlement["estacade"] as Node3D).get_node("Parcelle")
+	var wheel: Node3D = null
+	for pivot: Node in parcel.find_children("Animation", "Node3D", true, false):
+		if pivot.get_meta(&"anim", "") == "roue":
+			wheel = pivot
+	var own_wheel := wheel != null and not wheel.find_children("*", "MeshInstance3D", false, false).is_empty()
+	_expect(own_wheel and motion.turning("estacade") and motion.has_station("estacade"),
+		"Lot 5 · la roue de la scierie tourne (roue cuite à part, sous son ancrage)")
+
+	# Forges : marteau, lopin et étincelles du mur (habit de forge) aux Remparts.
+	_lot5_look(stage, "remparts")
+	await _lot5_tick(stage, 0.05)
+	_expect(motion.station_working("remparts") and motion.emissions("remparts") > 0, "Lot 5 · le marteau frappe et les étincelles jaillissent")
+	await _lot5_shots(stage, folder)
+
+	# Retirer puis restaurer une affectation : la futaie perd puis retrouve ses passants.
+	var woodcutters := int(world.worker_assignments().get("futaie", 0))
+	_expect(woodcutters > 0 and life.destinations.has("futaie"), "Lot 5 · des passants vont à la futaie")
+	world.release_workers("futaie", woodcutters)
+	game.render(true)
+	_expect(not life.destinations.has("futaie") and not stage.site_running("futaie"), "Lot 5 · affectation retirée : plus de passant vers la futaie")
+	world.assign_workers("futaie", woodcutters)
+	game.render(true)
+	_expect(life.destinations.has("futaie") and stage.site_running("futaie"), "Lot 5 · affectation restaurée : les passants reviennent")
+
+	# Chantier : ouvrier et palan pendant les travaux, retirés à la livraison.
+	var offered: Array[String] = world.available_buildings("belvedere")
+	var raised: String = offered[0] if not offered.is_empty() else ""
+	_expect(not raised.is_empty() and world.build_on("belvedere", raised), "Lot 5 · chantier lancé au Belvédère · " + raised)
+	game.render(true)
+	stage.flush_builds()
+	_expect(motion.has_station("chantier:belvedere"), "Lot 5 · ouvrier et palan sur le chantier")
+	_lot5_look(stage, "belvedere")
+	await _lot5_tick(stage)
+	await _capture(folder, "chantier")
+	world.advance_to(world.now + int(World.LOT_BUILDINGS.get(raised, {}).get("duration", 0)) + 1)
+	game.render(true)
+	stage.flush_builds()
+	await _lot5_tick(stage)
+	_expect(not motion.has_station("chantier:belvedere") and stage.site_state("belvedere") == "batie",
+		"Lot 5 · ouvrier et palan retirés à la livraison")
+
+	# Hors champ : seuls les passants dans le cadre sont placés ; un poste hors champ n’émet rien.
+	stage.set_camera_view(Layout.PLAZA + Vector3(0, 0, 0.6), stage.MIN_ZOOM)
+	await _lot5_tick(stage)
+	var framed := true
+	# Marge de rejet : 0,8 unité du monde autour du cadre (la silhouette d’un passant).
+	var margin: float = 0.9 * stage._viewport.size.x / stage.visible_width()
+	for actor in life.walkers:
+		if actor.node.visible:
+			var spot: Vector2 = stage.camera.unproject_position(actor.node.position)
+			if not Rect2(-Vector2.ONE * margin, Vector2(stage._viewport.size) + Vector2.ONE * margin * 2.0).has_point(spot):
+				framed = false
+				printerr("  passant hors cadre : %s en %s (%s, marge %.0f)" % [actor.node.name, spot, stage._viewport.size, margin])
+	_expect(framed and life.visible_walkers < life.walkers.size(), "Lot 5 · aucun passant placé hors champ (%d / %d)" % [life.visible_walkers, life.walkers.size()])
+	_expect(motion.station_working("remparts") and motion.emissions("remparts") == 0, "Lot 5 · la forge hors champ n’émet rien")
+	stage.set_camera_view(Vector3(-40, 0, -60), stage.MIN_ZOOM)
+	await _lot5_tick(stage)
+	await _lot5_tick(stage)
+	_expect(life.visible_walkers == 0 and motion.visible_stations == 0, "Lot 5 · rien n’est placé loin de la rue")
+
+	# Plan général : passants et métiers au repos.
+	stage.reset_camera()
+	stage.show_plan()
+	stage.settle_camera()
+	await _lot5_tick(stage)
+	_expect(stage.is_plan_view() and not stage.street_life_running() and not life.visible and motion.emissions("atelier") == 0,
+		"Lot 5 · sur le plan, l’ambiance de la rue s’arrête")
+	await _capture(folder, "plan")
+	stage.reset_camera()
+	await _lot5_tick(stage)
+	_expect(stage.street_life_running() and life.visible, "Lot 5 · retour au parvis : la rue reprend")
+
+	# Arrière-plan : plus aucune mise à jour, l’horloge d’ambiance s’arrête.
+	stage.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	var samples: int = stage.ambience_samples
+	var clock: float = stage.ambience_clock
+	var placed: int = life.updates
+	for i in 6:
+		await process_frame
+	_expect(stage.ambience_samples == samples and stage.ambience_clock == clock and life.updates == placed and not life.visible,
+		"Lot 5 · rien n’est mis à jour en arrière-plan")
+	stage.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	for i in 3:
+		await process_frame
+	_expect(stage.ambience_samples > samples, "Lot 5 · au retour au premier plan, l’ambiance reprend")
+	# Scène cachée (autre écran) : rien non plus.
+	stage.hide()
+	await process_frame
+	samples = stage.ambience_samples
+	for i in 4:
+		await process_frame
+	_expect(stage.ambience_samples == samples, "Lot 5 · rien n’est mis à jour quand la cité est cachée")
+	stage.show()
+
+	# Réduire les animations, puis mode économie d’énergie : la rue au repos, les métiers reconnaissables.
+	for setting: String in ["Réduire les animations", "économie d’énergie"]:
+		if setting == "Réduire les animations":
+			Ui.Motion.set_reduce_motion_reader(func() -> bool: return true)
+		else:
+			Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+			Ui.Motion.set_power_saving_reader(func() -> bool: return true)
+		_lot5_look(stage, "estacade")
+		await _lot5_tick(stage)
+		await _lot5_settle(stage)
+		var resting: bool = not stage.ambience_allowed() and not life.visible and motion.emissions("atelier") == 0 \
+			and not motion.turning("estacade") and parcel.is_visible_in_tree()
+		_expect(resting, "Lot 5 · %s : rue au repos, modèles et enseignes en place" % setting)
+		_expect(not stage.wants_frames(), "Lot 5 · %s : la cité immobile laisse le moteur se reposer" % setting)
+		samples = stage.ambience_samples
+		clock = stage.ambience_clock
+		for i in 4:
+			await process_frame
+		_expect(stage.ambience_samples == samples and stage.ambience_clock == clock, "Lot 5 · %s : aucune mise à jour" % setting)
+		game.city.visit_site("estacade")
+		_expect(game.city.selected_site == "estacade" and game.shell.sheet.visible, "Lot 5 · %s : la sélection reste disponible" % setting)
+		await _capture(folder, "repos-scierie" if setting == "Réduire les animations" else "economie-scierie")
+		game.dismiss_details()
+	Ui.Motion.set_power_saving_reader(Callable())
+	Ui.Motion.set_reduce_motion_reader(Callable())
+	game.free()
+	root.size = previous_size
+	root.content_scale_size = previous_canvas
+
+
+func _lot5_settle(stage) -> void:
+	var started := Time.get_ticks_msec()
+	while not stage.camera_idle() and Time.get_ticks_msec() - started < 2000:
+		await process_frame
+	await process_frame
+
+
+## Captures de la recette (rien sans dossier).
+func _lot5_shots(stage, folder: String) -> void:
+	if folder.is_empty():
+		return
+	for shot: Array in [["atelier", "atelier-alambic", 9.5], ["estacade", "scierie-roue", 9.5], ["remparts", "forge-marteau", 9.5],
+			["porte", "marche-auvent", 11.0]]:
+		_lot5_look(stage, shot[0], shot[2])
+		await _lot5_tick(stage)
+		await _capture(folder, shot[1])

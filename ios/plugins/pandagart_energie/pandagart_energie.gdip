@@ -1,0 +1,17 @@
+[config]
+
+name="PandagartEnergie"
+binary="pandagart_energie.xcframework"
+initialization="pandagart_energie_init"
+deinitialization="pandagart_energie_deinit"
+
+[dependencies]
+
+linked=[]
+embedded=[]
+system=["Foundation.framework"]
+capabilities=[]
+files=[]
+linker_flags=[]
+
+[plist]

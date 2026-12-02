@@ -359,9 +359,10 @@ func mast(root: Node3D, base: Vector3, height: float) -> Vector3:
 
 
 ## Ancrage de l’élément animé du métier (lot 5) : nœud « Animation », méta « anim » et « anchor ».
-func anchor(root: Node3D, what: String, at: Vector3) -> Node3D:
+## Les ancrages secondaires d’un même modèle (enclume, scie) prennent un nom suffixé.
+func anchor(root: Node3D, what: String, at: Vector3, label := "Animation") -> Node3D:
 	var pivot := frame(root, at)
-	pivot.name = "Animation"
+	pivot.name = label
 	pivot.set_meta(&"anim", what)
 	pivot.set_meta(&"anchor", true)
 	return pivot
@@ -537,7 +538,7 @@ func market(root: Node3D, r: int) -> Vector3:
 	win(frame(root, Vector3(0, 0, cz - d * 0.5), PI), Vector3(0, 0.40, 0), r)
 	if r == 1:
 		awning(root, Vector3(hatch, 0.64, front), 0.56, 0.22, roof)
-		anchor(root, "auvent", Vector3(hatch, 0.58, front + 0.22))
+		anchor(root, "auvent", Vector3(hatch, 0.58, front + 0.22)).set_meta(&"span", 0.56)
 	else:
 		# Grand auvent rayé sur poteaux, étal de primeurs dessous.
 		awning(root, Vector3(-0.22, h - 0.02, front), 0.78, 0.50, roof)
@@ -548,7 +549,7 @@ func market(root: Node3D, r: int) -> Vector3:
 			m._solid(root, Vector3(-0.44 + i * 0.15, 0.36, front + 0.30), Vector3(0.12, 0.10, 0.12),
 				["#cb835e", "#a3af74", "#cba653", "#c65e6a"][i], 6)
 		crate(root, Vector3(0.72, 0, front + 0.22), 0.24)
-		anchor(root, "auvent", Vector3(-0.22, h - 0.10, front + 0.50))
+		anchor(root, "auvent", Vector3(-0.22, h - 0.10, front + 0.50)).set_meta(&"span", 0.78)
 	if r >= 3:
 		var face := frame(root, Vector3(0, 0, front + 0.014))
 		timbering(face, w, 0.74, h, [-0.22, 0.22])
@@ -947,6 +948,8 @@ func smithy(root: Node3D, r: int) -> Vector3:
 	block(root, cx - 0.18, 0.10, front + 0.024, Vector3(0.28, 0.20, 0.02), EMBER, true)
 	m._solid(root, Vector3(cx - 0.18, 0.42, front + 0.02), Vector3(0.42, 0.16, 0.06), "#7a4433", 8)
 	anvil(root, Vector3(cx - 0.24, 0.0, front + 0.30))
+	# Table de l’enclume : le forgeron du lot 5 y frappe le lopin.
+	anchor(root, "enclume", Vector3(cx - 0.24, 0.715, front + 0.30), "AnimationEnclume")
 	if r >= 2:
 		var shed := lean_to(root, Vector3(cx + w * 0.5, 0, cz + 0.05), PI / 2, 0.70, 0.28, 0.62, 0.78, BRICK, roof, true)
 		m._cylinder(shed, Vector3(0.10, 0.22, 0.16), 0.16, 0.16, 0.05, "#a8b7b2", 12).rotation.z = PI / 2
@@ -1060,9 +1063,13 @@ func sawmill(root: Node3D, r: int) -> Vector3:
 		for side: float in [-1.0, 1.0]:
 			block(root, wx + side * 0.20, 0, -0.10, Vector3(0.06, 0.12, 1.66), NOBLE)
 	var wheel_at := Vector3(wx, wr + 0.04, cz - 0.05)
-	waterwheel(frame(root, wheel_at, PI / 2), Vector3.ZERO, wr)
+	# La roue est dessinée sous son ancrage : la scène la cuit à part et la fait tourner (lot 5), si bien
+	# qu’aucune roue figée ne double la roue mobile.
+	var wheel := anchor(root, "roue", wheel_at)
+	waterwheel(frame(wheel, Vector3.ZERO, PI / 2), Vector3.ZERO, wr)
 	m._cylinder(root, wheel_at - Vector3(0.12, 0, 0), 0.05, 0.05, 0.28, IRON, 8).rotation.z = PI / 2
-	anchor(root, "roue", wheel_at)
+	# Chevalet de la scie circulaire, devant l’atelier, à droite de l’allée.
+	anchor(root, "scie", Vector3(wx + 0.02, 0.44, front + 0.45), "AnimationScie")
 	for j in 3:
 		cut_log(root, Vector3(-0.98 + (j % 2) * 0.18 + 0.09 * floori(j / 2.0), 0.13 + 0.20 * floori(j / 2.0), 0.66), 0.45, 0.12)
 	if r >= 2:
@@ -1150,10 +1157,12 @@ func quarry(root: Node3D, r: int) -> Vector3:
 			beam(root, foot, apex, 0.06, OAK)
 		var pulley := Vector3(-0.62, 1.32, -0.34)
 		m._cylinder(root, pulley, 0.08, 0.08, 0.05, BRASS, 8).rotation.x = PI / 2
-		block(root, -0.62, 0.70, -0.30, Vector3(0.012, 0.62, 0.012), TIMBER)
-		block(root, -0.62, 0.52, -0.30, Vector3(0.24, 0.18, 0.20), NOBLE)
 		if r < 5:
+			# Corde et bloc sont levés par la poulie (lot 5, city_trades_motion.gd).
 			anchor(root, "treuil", pulley)
+		else:
+			block(root, -0.62, 0.70, -0.30, Vector3(0.012, 0.62, 0.012), TIMBER)
+			block(root, -0.62, 0.52, -0.30, Vector3(0.24, 0.18, 0.20), NOBLE)
 	else:
 		anchor(root, "treuil", Vector3(-0.60, 0.40, -0.30))
 	if r >= 3:
@@ -1353,7 +1362,7 @@ func greenhouse(root: Node3D, r: int) -> Vector3:
 		block(hut, 0, 0, 0, Vector3(0.34, 0.55, 0.56), PLANK)
 		shed_roof(frame(hut, Vector3.ZERO, PI / 2), Vector3(0, 0.55, 0), 0.56, 0.30, 0.10, glass)
 		win(hut, Vector3(0, 0.30, 0.28), r, 0.13, 0.18)
-	anchor(root, "brume", Vector3(0, top + 0.04, cz))
+	anchor(root, "brume", Vector3(0, top + 0.04, cz)).set_meta(&"span", L if r < 3 else 0.95)
 	if r >= 4:
 		var tank := frame(root, Vector3(-0.86, 0, -0.66))
 		for x: float in [-0.10, 0.10]:
