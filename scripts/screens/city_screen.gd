@@ -105,6 +105,7 @@ func sync_stage() -> void:
 	stage.selected = selected_site if inspecting else ""
 	stage.lots = game_world.lots
 	stage.levels = game_world.levels
+	stage.lot_levels = game_world.lot_levels
 	stage.lot_requirements = World.LOT_REQUIREMENTS
 	var access := {}
 	for site in World.LOTS:

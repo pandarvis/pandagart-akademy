@@ -1,0 +1,9 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://assets/ville/vitrage.gdshader" id="1_vitrage"]
+
+[resource]
+resource_name = "vitrage"
+shader = ExtResource("1_vitrage")
+shader_parameter/glow = 0.5
+shader_parameter/far_glow = 0.0

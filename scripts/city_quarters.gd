@@ -3,12 +3,20 @@ extends RefCounted
 ## Les maisons de décor (logis et échoppes) bordent les rues ouvertes ; elles ne sont jamais des
 ## adresses jouables : les 14 parcelles et l’Académie restent gérées par la scène de la cité.
 ## Chaque maison garde son palier d’occupation (« band ») pour le raccord à la population (lot 5).
+## Lot 2 : chaque maison tire son gabarit (un ou deux niveaux, pignon sur rue ou long pan), ses teintes,
+## son jardinet, sa clôture, son appentis, ses cheminées et un léger décalage dans son emprise d’un
+## générateur semé par son adresse : la même ville revient à chaque chargement.
 const Layout = preload("res://scripts/city_layout.gd")
-const WALL := ["#beaf98","#b7b29b","#c2b8a2","#baa397","#b3aba1"]
-const SLATE := ["#697177","#82716a","#6d7a76","#76717b","#80736a"]
-const BEAM := "#837669"
+const Palette = preload("res://scripts/city_palette.gd")
+const Kit = preload("res://scripts/city_kit.gd")
+const BEAM := "#6b4f3d"
 const WOOD := "#a28461"
 const STONE := "#978c7c"
+const PLANKS := "#8a6a4e"
+const LIT_GLASS := "#f0b874"
+const DARK_GLASS := "#7f8e99"
+## Recul de cour admis derrière l’emprise d’une maison (appentis, couches, étendoir).
+const YARD := 0.55
 enum Crop { WHEAT, CABBAGE, SUNFLOWER, LAVENDER }
 ## Huit champs de la rive nord-ouest : centre X/Z, largeur/profondeur, espèce, rangs transversaux.
 const PLOTS := [
@@ -23,15 +31,23 @@ const PLOTS := [
 ]
 const KILNS := [Vector2(-13.54,9.56), Vector2(-11.41,9.82)]
 const CRANE := Vector2(-18.95,14.96)
-var m: Control
+## Dessinateur : le kit des modèles (city_kit.gd) ou, à défaut, la scène de la cité.
+var m
 var gable := PrismMesh.new()
 var frontages: Array = []
 var district_rank := 1
 var lot_number := 0
-## Maisons posées : {"position": Vector2, "yaw": degrés, "size": Vector2, "trade": échoppe, "band": palier}.
+## Maisons posées : {"position": Vector2, "yaw": degrés, "size": Vector2, "trade": échoppe, "band": palier,
+## "look": gabarit tiré pour l’adresse}.
 var houses: Array[Dictionary] = []
 ## Repères de quartier posés : moulin, champs, fours, grue, porte des Hauts, jardinets.
 var landmarks := {}
+## Emprises déjà prises (chaussées, adresses jouables, maisons posées) : un gabarit qui déborderait
+## retombe sur une variante plus sobre.
+var _blocked: Array[Rect2] = []
+## Maisons posées : [emprise avec cour, corps de logis]. Deux cours peuvent se toucher en angle de rue,
+## jamais un corps de logis et l’emprise d’une voisine.
+var _placed: Array = []
 
 static func row_count(across: float) -> int:
 	return maxi(2,floori(across / .57))
@@ -45,7 +61,7 @@ func _next_lot_band() -> int:
 	var spacing: float = [.85,.65,.60,.59][district_rank-2]
 	return first_band + floori(index*spacing)
 
-func _init(stage: Control) -> void:
+func _init(stage) -> void:
 	m = stage
 	gable.size = Vector3.ONE
 
@@ -61,20 +77,59 @@ func _at(parent: Node3D,x: float,z: float,yaw:=0.) -> Node3D:
 	parent.add_child(part)
 	return part
 
+func _hint(finish: StringName) -> StringName:
+	if not "finish_hint" in m:
+		return &""
+	var previous: StringName = m.finish_hint
+	m.finish_hint = finish
+	return previous
+
+## Graine stable d’une adresse de décor (centre de la maison au vingtième d’unité).
+static func address_seed(x: float, z: float) -> int:
+	return hash(Vector2i(roundi(x * 20.0), roundi(z * 20.0)))
+
+## Rectangle au sol d’une emprise tournée : demi-largeur, avant (côté rue) et arrière (côté cour).
+static func envelope(position: Vector2, yaw: float, half_width: float, front: float, rear: float) -> Rect2:
+	var turn := Transform2D(-deg_to_rad(yaw), position)
+	var area := Rect2(turn * Vector2(-half_width, -rear), Vector2.ZERO)
+	for corner: Vector2 in [Vector2(half_width, -rear), Vector2(-half_width, front), Vector2(half_width, front)]:
+		area = area.expand(turn * corner)
+	return area
+
+## Toit à deux pans (prisme), faîtage, rives et deux rangs de tuiles par pan. Le faîtage suit Z.
 func _roof(root: Node3D,p: Vector3,w: float,d: float,h: float,color: String) -> void:
-	# La rive continue et les deux pans d'ardoise donnent leur silhouette aux maisons lointaines.
+	var previous := _hint(Kit.ARDOISE)
 	var shell: MeshInstance3D = m._mesh(root,p+Vector3.UP*h*.5,gable,color,false)
 	shell.scale = Vector3(w,h,d)
-	m._box(root,p+Vector3.UP*(h+.016),Vector3(.095,.06,d+.04),color)
+	var course := "#" + Color(color).darkened(0.22).to_html(false)
+	m._box(root,p+Vector3.UP*(h+.016),Vector3(.095,.06,d+.04),course)
+	var pitch := atan2(h, w*.5)
+	for side: float in [-1,1]:
+		var normal := Vector3(side*h, w*.5, 0).normalized()
+		for f: float in [.34,.67]:
+			var strip: MeshInstance3D = m._box(root,p+Vector3(side*w*.5*(1.0-f),h*f,0)+normal*.012,Vector3(.06,.026,d+.01),course)
+			strip.rotation.z = -side*pitch
+	_hint(previous)
 	for side: float in [-1,1]:
 		m._box(root,p+Vector3(side*w*.495,0,0),Vector3(.07,.09,d+.04),BEAM)
 
-func _window(root: Node3D,x: float,y: float,facade_z: float,shutters: String) -> void:
+## Pignon d’enduit sous la rive (triangle), posé dans le plan XY du nœud.
+func _gable_end(root: Node3D, center: Vector3, width: float, height: float, color: String) -> void:
+	var end: MeshInstance3D = m._mesh(root,center,gable,color,false)
+	end.scale = Vector3(width,height,.035)
+
+func _window(root: Node3D,x: float,y: float,facade_z: float,shutters: String,lit:=false,flowers:=false) -> void:
 	m._box(root,Vector3(x,y,facade_z),Vector3(.28,.39,.042),"#66584e")
-	m._box(root,Vector3(x,y,facade_z+.026),Vector3(.19,.28,.028),"#c9b99a")
+	m._box(root,Vector3(x,y,facade_z+.026),Vector3(.19,.28,.028),LIT_GLASS if lit else DARK_GLASS,lit)
+	m._box(root,Vector3(x,y,facade_z+.043),Vector3(.022,.28,.012),"#66584e")
+	m._box(root,Vector3(x,y+.03,facade_z+.043),Vector3(.19,.02,.012),"#66584e")
 	m._box(root,Vector3(x,y-.22,facade_z+.022),Vector3(.38,.057,.12),"#a89980")
 	for side: float in [-1,1]:
 		m._box(root,Vector3(x+side*.182,y,facade_z+.016),Vector3(.09,.35,.042),shutters)
+	if flowers:
+		m._box(root,Vector3(x,y-.27,facade_z+.09),Vector3(.30,.08,.11),PLANKS)
+		for i in 3:
+			m._solid(root,Vector3(x-.09+i*.09,y-.20,facade_z+.10),Vector3(.10,.09,.09),["#c8908a","#d9b45f","#b0789e"][i],5)
 
 func _awning(root: Node3D,w: float,y: float,z: float,color: String) -> void:
 	for i in 5:
@@ -86,76 +141,288 @@ func _awning(root: Node3D,w: float,y: float,z: float,color: String) -> void:
 	for side: float in [-1,1]:
 		m._box(root,Vector3(side*w*.48,y*.49,z+.24),Vector3(.042,y*.96,.05),BEAM)
 
+func _pick(rng: RandomNumberGenerator, all: Array, preferred: Array) -> String:
+	if rng.randf() < .72:
+		return all[preferred[rng.randi_range(0, preferred.size()-1)]]
+	return all[rng.randi_range(0, all.size()-1)]
+
+## Gabarit d’une adresse : tiré une fois, dans l’ordre, du générateur semé par l’adresse.
+func _draw_look(rng: RandomNumberGenerator, trade: bool) -> Dictionary:
+	var style: Dictionary = Palette.QUARTER_STYLES.get(district_rank, Palette.QUARTER_STYLES[2])
+	var look := {}
+	look["plaster"] = _pick(rng, Palette.HOUSE_PLASTERS, style["plasters"])
+	look["roof"] = _pick(rng, Palette.HOUSE_ROOFS, style["roofs"])
+	look["shutters"] = Palette.HOUSE_SHUTTERS[rng.randi_range(0, Palette.HOUSE_SHUTTERS.size()-1)]
+	look["door"] = Palette.HOUSE_DOORS[rng.randi_range(0, Palette.HOUSE_DOORS.size()-1)]
+	look["chimney_color"] = Palette.HOUSE_CHIMNEYS[rng.randi_range(0, Palette.HOUSE_CHIMNEYS.size()-1)]
+	look["storeys"] = 2 if rng.randf() < (.62 if trade else .42) else 1
+	look["long"] = rng.randf() < .42
+	if look["long"]:
+		look["w"] = rng.randf_range(1.55, 1.90)
+		look["d"] = rng.randf_range(1.06, 1.24)
+		look["rise"] = rng.randf_range(.46, .60)
+	else:
+		look["w"] = rng.randf_range(1.18, 1.46)
+		look["d"] = rng.randf_range(1.22, 1.48)
+		look["rise"] = rng.randf_range(.58, .80)
+	look["h"] = rng.randf_range(.86, 1.02) if look["storeys"] == 1 else rng.randf_range(1.42, 1.60)
+	look["shift"] = rng.randf_range(-.16, .16)
+	look["setback"] = rng.randf_range(0.0, .12)
+	look["tilt"] = rng.randf_range(-3.5, 3.5)
+	look["timber"] = rng.randf() < .32
+	look["door_side"] = -1.0 if rng.randf() < .5 else 1.0
+	var chimneys := rng.randf()
+	look["chimneys"] = 0 if chimneys < .18 else (1 if chimneys < .78 else 2)
+	look["chimney_side"] = -1.0 if rng.randf() < .5 else 1.0
+	look["dormer"] = look["long"] and rng.randf() < .45
+	look["boxes"] = rng.randf() < .40
+	look["lean"] = 0.0
+	if rng.randf() < .38:
+		look["lean"] = -1.0 if rng.randf() < .5 else 1.0
+	var garden := rng.randf()
+	look["garden"] = "side" if garden < .32 else ("rear" if garden < .58 else "none")
+	look["garden_side"] = -look["lean"] if look["lean"] != 0.0 else (-1.0 if rng.randf() < .5 else 1.0)
+	look["lit"] = rng.randi()
+	look["shrub"] = rng.randi_range(0, 2)
+	return look
+
+## Demi-largeur et avant de l’emprise d’un gabarit (l’arrière vaut l’avant plus la cour).
+func _extent(look: Dictionary) -> Vector2:
+	var half: float = look["w"] * .5 + .05
+	var left: float = half - look["shift"]
+	var right: float = half + look["shift"]
+	if look["lean"] < 0.0: left += .48
+	elif look["lean"] > 0.0: right += .48
+	if look["garden"] == "side":
+		if look["garden_side"] < 0.0: left += .62
+		else: right += .62
+	var front: float = look["d"] * .5 + .09 - look["setback"]
+	var rear: float = look["d"] * .5 + .09 + look["setback"] + (.50 if look["garden"] == "rear" else 0.0)
+	return Vector2(maxf(left, right) + .04, maxf(front, rear - YARD))
+
+func _fits(x: float, z: float, yaw: float, extent: Vector2) -> bool:
+	var area := envelope(Vector2(x, z), yaw, extent.x, extent.y, extent.y + YARD).grow(-.05)
+	for blocked in _blocked:
+		if area.intersects(blocked):
+			return false
+	var body := envelope(Vector2(x, z), yaw, extent.x, extent.y, extent.y).grow(-.05)
+	for other: Array in _placed:
+		if area.intersects((other[1] as Rect2).grow(.02)) or body.intersects((other[0] as Rect2).grow(.02)):
+			return false
+	return true
+
+## Le gabarit tiré s’il tient dans l’emprise ; sinon sans annexes, puis une variante compacte.
+func _settle(x: float, z: float, yaw: float, look: Dictionary) -> Dictionary:
+	if _fits(x, z, yaw, _extent(look)):
+		return look
+	var plain := look.duplicate()
+	plain["lean"] = 0.0
+	plain["garden"] = "none"
+	if _fits(x, z, yaw, _extent(plain)):
+		return plain
+	plain["shift"] = 0.0
+	plain["setback"] = 0.0
+	plain["tilt"] = 0.0
+	plain["long"] = false
+	plain["dormer"] = false
+	plain["w"] = 1.30
+	plain["d"] = 1.28
+	plain["rise"] = .65
+	return plain
+
 func _house(root: Node3D,x: float,z: float,yaw: float,variant: int,trade:=false) -> void:
 	var threshold := 0 if trade else _next_lot_band()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = address_seed(x, z)
+	var drawn := _draw_look(rng, trade)
+	if district_rank == 5 and z > Layout.BRIDGE.z and not trade and drawn["garden"] == "rear":
+		# La cour des Hauts garde son étendoir ou ses couches : le potager passe sur le côté.
+		drawn["garden"] = "side"
+	var look := _settle(x, z, yaw, drawn)
+	var extent := _extent(look)
+	_placed.append([envelope(Vector2(x, z), yaw, extent.x, extent.y, extent.y + YARD),
+		envelope(Vector2(x, z), yaw, extent.x, extent.y, extent.y)])
 	var local := _at(root,x,z,yaw)
-	var wall: String = WALL[posmod(variant,WALL.size())]
-	var roof: String = SLATE[posmod(variant*3,SLATE.size())]
-	if district_rank==5 and not trade:
-		wall = ["#d3baa0","#bbada0","#c5b6a1","#d3c4a8","#c2a098"][posmod(variant,5)]
-		roof = ["#856c65","#667784","#98796c","#777483","#617875"][posmod(variant,5)]
-	var shutters: String = ["#697c74","#9e6860","#617480"][posmod(variant,3)]
-	var w := 1.30+posmod(variant,4)*.10
-	var d := 1.28+posmod(variant*3,4)*.09
-	var h := .96+posmod(variant,3)*.18
-	houses.append({"position": Vector2(x,z), "yaw": yaw, "size": Vector2(w+.10,d+.10), "trade": trade,
-		"band": threshold, "district": district_rank})
-	m._box(local,Vector3.UP*.11,Vector3(w+.10,.22,d+.10),STONE)
-	m._box(local,Vector3.UP*(h*.5+.12),Vector3(w,h,d),wall)
+	houses.append({"position": Vector2(x,z), "yaw": yaw, "size": Vector2(extent.x*2.0, extent.y*2.0), "trade": trade,
+		"band": threshold, "district": district_rank, "look": look})
+	var body := _at(local, look["shift"], -look["setback"], look["tilt"])
+	var w: float = look["w"]
+	var d: float = look["d"]
+	var h: float = look["h"]
+	var wall: String = look["plaster"]
+	var roof: String = look["roof"]
+	var shutters: String = look["shutters"]
+	var lit_bits: int = look["lit"]
+	var lit := func(slot: int) -> bool: return (lit_bits >> slot) % 3 == 0
 	var front := d*.5+.013
-	m._box(local,Vector3(.23,.44,front),Vector3(.38,.72,.066),"#68564b")
-	m._box(local,Vector3(.23,.095,front+.16),Vector3(.61,.12,.33),"#b9ad97")
-	_window(local,-w*.25,h*.56,front,shutters)
+	# Socle, murs, sablière ; bandeau d’étage et colombages pour les maisons hautes.
+	m._box(body,Vector3.UP*.11,Vector3(w+.10,.22,d+.10),STONE)
+	m._box(body,Vector3.UP*(h*.5+.12),Vector3(w,h,d),wall)
+	m._box(body,Vector3(0,h+.075,0),Vector3(w+.08,.09,d+.079),BEAM)
+	var upper: float = h*.52+.10
+	if look["storeys"] == 2:
+		m._box(body,Vector3(0,upper,0),Vector3(w+.07,.08,d+.05),BEAM)
 	for side: float in [-1,1]:
-		m._box(local,Vector3(side*(w*.5-.035),h*.51+.1,front),Vector3(.075,h,.07),BEAM)
-	m._box(local,Vector3(0,h+.075,0),Vector3(w+.08,.09,d+.079),BEAM)
-	if h>1.28:
-		m._box(local,Vector3(0,.94,0),Vector3(w+.07,.08,d+.05),BEAM)
-		_window(local,.30,1.10,front,shutters)
-	_roof(local,Vector3(0,h+.16,0),w+.23,d+.25,.65,roof)
-	# Le pignon d'enduit affleure la sous-face de l'avancée de toiture.
-	var gable_end: MeshInstance3D = m._mesh(local,Vector3(0,h+.39,d*.5+.118),gable,wall,false)
-	gable_end.scale=Vector3(w-.14,.44,.035)
-	m._box(local,Vector3(0,h+.34,d*.5+.14),Vector3(.13,.18,.03),BEAM)
-	m._box(local,Vector3(w*.30,h+.53,-d*.25),Vector3(.25,.87,.28),"#a08270")
-	m._box(local,Vector3(w*.30,h+1.00,-d*.25),Vector3(.32,.095,.35),"#85695e")
-	var rear := _at(local,0,-front,180)
-	_window(rear,.21,h*.56,0,shutters)
-	m._box(rear,Vector3(0,.27,.005),Vector3(w+.035,.073,.065),BEAM)
-	m._box(rear,Vector3(-w*.5+.064,h*.51+.1,.008),Vector3(.09,h,.062),BEAM)
-	if h>1.28: _window(rear,-.42,1.10,0,shutters)
-	var rear_gable: MeshInstance3D = m._mesh(rear,Vector3(0,h+.39,.105),gable,wall,false)
-	rear_gable.scale=Vector3(w-.14,.44,.035)
-	m._box(rear,Vector3(0,h+.34,.13),Vector3(.14,.18,.035),BEAM)
-	for face: float in [-1,1]:
-		var flank := _at(local,face*(w*.5+.017),-.08,face*90)
-		if face==1:
-			_window(flank,0,h*.57,0,shutters)
+		if look["timber"]:
+			m._box(body,Vector3(side*(w*.5-.035),h*.51+.1,front),Vector3(.075,h,.07),BEAM)
 		else:
-			m._box(flank,Vector3(0,h*.63,.004),Vector3(.25,.33,.041),BEAM)
-			m._box(flank,Vector3(0,h*.63,.030),Vector3(.16,.23,.022),"#e0c49a")
-			m._box(flank,Vector3(0,h*.63-.19,.021),Vector3(.38,.057,.12),"#a89980")
-	if posmod(variant,3)==1:
-		m._box(rear,Vector3(0,.035,.23),Vector3(w*.87,.13,.48),"#a4997c")
-		for i in 3:
-			m._solid(rear,Vector3((i-1)*w*.27,.21,.33),Vector3(w*.35,.34,.36),"#6f8569",6)
-	elif posmod(variant,3)==2:
-		var hood: MeshInstance3D = m._box(rear,Vector3(-.44,.69,.22),Vector3(.58,.066,.49),roof)
-		hood.rotation.x=.21
-		m._box(rear,Vector3(-.44,.36,.15),Vector3(.43,.58,.30),WOOD)
-		m._box(rear,Vector3(-.44,.25,.319),Vector3(.35,.063,.036),BEAM)
-	if posmod(variant,9)==1:
-		var dormer := _at(local,w*.31,-.14,90)
-		dormer.position.y=h+.48
-		m._box(dormer,Vector3.UP*.13,Vector3(.40,.27,.34),wall)
-		_roof(dormer,Vector3.UP*.27,.53,.46,.24,roof)
-		m._box(dormer,Vector3(0,.15,.183),Vector3(.17,.18,.03),BEAM)
-	if trade: _awning(local,w*.74,.91,front+.27,shutters)
-	elif district_rank==5 and z>Layout.BRIDGE.z: _garden(local,rear,front,w,variant,shutters)
-	_door_path(local,front)
+			for j in 3:
+				m._box(body,Vector3(side*(w*.5-.05),.30+j*.24,front+.004),Vector3(.12 if j%2==0 else .17,.10,.05),"#cfc3ad")
+	if look["timber"] and look["storeys"] == 2:
+		for u: float in [-.25,.25]:
+			m._box(body,Vector3(u*w,(upper+h+.12)*.5,front+.004),Vector3(.06,h+.12-upper,.05),BEAM)
+		for side: float in [-1,1]:
+			var brace: MeshInstance3D = m._box(body,Vector3(side*w*.37,(upper+h+.12)*.5,front+.006),Vector3(.05,(h-upper)*1.15,.045),BEAM)
+			brace.rotation.z = side*.55
+	# Porte, seuil et fenêtres sur rue.
+	var door_x: float = look["door_side"] * (w*.5-.34) if not look["long"] else look["door_side"] * .16
+	m._box(body,Vector3(door_x,.44,front),Vector3(.38,.72,.066),"#5a4a40")
+	m._box(body,Vector3(door_x,.42,front+.02),Vector3(.28,.62,.04),look["door"])
+	m._box(body,Vector3(door_x,.82,front+.02),Vector3(.46,.07,.08),"#cfc3ad")
+	m._box(body,Vector3(door_x,.095,front+.16),Vector3(.61,.12,.33),"#b9ad97")
+	var ground: Array[float] = []
+	if look["long"]:
+		for u: float in [-.36,.36]:
+			if absf(u*w-door_x) > .45: ground.append(u*w)
+	else:
+		ground.append(-door_x*.9 if absf(door_x) > .1 else -w*.27)
+	for i in ground.size():
+		_window(body,ground[i],h*.30+.28 if look["storeys"] == 2 else h*.56,front,shutters,lit.call(i),look["boxes"])
+	if look["storeys"] == 2:
+		var tops: Array[float] = []
+		tops.assign([-.33,0.0,.33] if look["long"] else [-.24,.24])
+		for i in tops.size():
+			_window(body,tops[i]*w,upper+.36,front,shutters,lit.call(i+3),look["boxes"] and i != 1)
+	# Toiture : pignon sur rue (faîtage perpendiculaire) ou long pan (faîtage parallèle à la rue).
+	var rise: float = look["rise"]
+	var eave := h+.16
+	if look["long"]:
+		var pivot := _at(body,0,0,90)
+		_roof(pivot,Vector3(0,eave,0),d+.25,w+.23,rise,roof)
+		var gable_h := rise*(d-.14)/(d+.25)
+		for end: float in [-1,1]:
+			_gable_end(pivot,Vector3(0,eave+gable_h*.5,end*(w*.5+.004)),d-.14,gable_h,wall)
+			var flank := _at(body,end*(w*.5+.017),0,end*90)
+			_window(flank,0,h*.56 if look["storeys"] == 1 else upper+.36,0,shutters,lit.call(6+int(end > 0)))
+		if look["dormer"]:
+			var dormer := _at(body,-look["door_side"]*w*.22,(d+.25)*.5*.52-.06,0)
+			dormer.position.y = eave+rise*.40
+			m._box(dormer,Vector3.UP*.12,Vector3(.38,.28,.34),wall)
+			_roof(dormer,Vector3.UP*.27,.50,.44,.20,roof)
+			m._box(dormer,Vector3(0,.13,.176),Vector3(.18,.17,.02),LIT_GLASS if lit.call(8) else DARK_GLASS,lit.call(8))
+	else:
+		_roof(body,Vector3(0,eave,0),w+.23,d+.25,rise,roof)
+		var gable_h := rise*(w-.14)/(w+.23)
+		for end: float in [-1,1]:
+			_gable_end(body,Vector3(0,eave+gable_h*.5,end*(d*.5+.004)),w-.14,gable_h,wall)
+		if gable_h > .34:
+			m._box(body,Vector3(0,eave+gable_h*.32,front+.012),Vector3(.15,.17,.03),BEAM)
+			m._box(body,Vector3(0,eave+gable_h*.32,front+.03),Vector3(.10,.12,.02),LIT_GLASS if lit.call(6) else DARK_GLASS,lit.call(6))
+		var flank := _at(body,w*.5+.017,0,90)
+		_window(flank,0,h*.56 if look["storeys"] == 1 else upper+.36,0,shutters,lit.call(7))
+	# Cheminées : elles sortent du pan, côté pignon ou au faîtage.
+	for i in look["chimneys"]:
+		var side: float = look["chimney_side"] * (1.0 if i == 0 else -1.0)
+		var top := eave+rise+.32
+		var cx: float
+		var cz: float
+		var base: float
+		if look["long"]:
+			cx = side*w*.30
+			cz = -.08
+			base = eave+rise*(1.0-absf(cz)/((d+.25)*.5))-.15
+		else:
+			cx = side*(w+.23)*.5*.42
+			cz = -d*.18
+			base = eave+rise*(1.0-absf(cx)/((w+.23)*.5))-.15
+		var stack := top-base
+		m._box(body,Vector3(cx,base+stack*.5,cz),Vector3(.21,stack,.19),look["chimney_color"])
+		m._box(body,Vector3(cx,top+.02,cz),Vector3(.29,.08,.26),look["chimney_color"])
+		m._box(body,Vector3(cx,top+.065,cz),Vector3(.17,.02,.15),"#494752")
+	# Façade sur cour : fenêtre, porte basse et sablière, lisibles quand la rue tourne le dos à la caméra.
+	var rear := _at(body,0,-front,180)
+	_window(rear,.21*w,h*.56 if look["storeys"] == 1 else h*.30+.28,0,shutters,lit.call(9))
+	if look["storeys"] == 2:
+		_window(rear,-.22*w,upper+.36,0,shutters,lit.call(10))
+	m._box(rear,Vector3(-.24*w,.40,.01),Vector3(.30,.58,.05),look["door"])
+	m._box(rear,Vector3(0,.27,.005),Vector3(w+.035,.073,.065),BEAM)
+	if look["lean"] != 0.0:
+		_lean_to(body,look["lean"],w,d,roof)
+	if look["garden"] == "side":
+		_side_garden(local,look,w,d)
+	elif look["garden"] == "rear":
+		_rear_garden(local,look,w,d)
+	if trade:
+		_awning(body,w*.74,.91,front+.27,shutters)
+		var arm := _at(body,-door_x*.2+w*.42*look["door_side"],front+.05,0)
+		arm.position.y = .98
+		m._box(arm,Vector3(0,0,.12),Vector3(.04,.04,.26),"#505461")
+		m._box(arm,Vector3(0,-.12,.22),Vector3(.03,.20,.18),shutters)
+	elif district_rank==5 and z>Layout.BRIDGE.z:
+		_garden(body,rear,front,w,variant,shutters,Vector2(x,z))
+	_door_path(body,local.transform*body.transform,door_x,front)
 
-func _garden(house: Node3D,rear: Node3D,front: float,w: float,variant: int,shutters: String) -> void:
-	_mark("gardens",Vector2(house.position.x,house.position.z))
+## Appentis de planches contre un pignon, toit à un pan dans la teinte de la toiture.
+func _lean_to(body: Node3D, side: float, w: float, d: float, roof: String) -> void:
+	var shed := _at(body, side*(w*.5+.23), -d*.16, 0)
+	m._box(shed,Vector3.UP*.33,Vector3(.42,.62,d*.60),PLANKS)
+	for i in 3:
+		m._box(shed,Vector3(side*.214,.33,-d*.2+i*d*.2),Vector3(.02,.60,.05),BEAM)
+	m._box(shed,Vector3(side*.214,.28,d*.18),Vector3(.02,.46,.24),"#5a4a40")
+	var previous := _hint(Kit.ARDOISE)
+	var top: MeshInstance3D = m._box(shed,Vector3(0,.70,0),Vector3(.54,.05,d*.68),roof)
+	top.rotation.z = side*.42
+	_hint(previous)
+
+## Jardinet de côté : palissade basse, carrés de légumes et arbuste ou petit fruitier.
+func _side_garden(local: Node3D, look: Dictionary, w: float, d: float) -> void:
+	var side: float = look["garden_side"]
+	var edge: float = look["shift"] + side*(w*.5+.05)
+	var cx := edge + side*.33
+	var depth := d*.82
+	var cz: float = -look["setback"] - d*.05
+	var garden := _at(local, cx, cz, 0)
+	_picket(garden, Vector3(side*.29,0,0), depth, 90)
+	_picket(garden, Vector3(0,0,depth*.5), .58, 0)
+	_picket(garden, Vector3(0,0,-depth*.5), .58, 0)
+	m._box(garden,Vector3(0,.03,0),Vector3(.52,.05,depth-.06),"#7d6a52")
+	match int(look["shrub"]):
+		0:
+			for j in 3:
+				m._solid(garden,Vector3(-.08+(j%2)*.16,.13,-depth*.3+j*depth*.3),Vector3(.20,.16,.20),"#6f8a5e",6)
+		1:
+			m._cylinder(garden,Vector3(0,.28,0),.04,.055,.56,BEAM,6)
+			m._solid(garden,Vector3(0,.66,0),Vector3(.46,.42,.46),"#6c8a60",7)
+			for k in 3:
+				m._solid(garden,Vector3(-.13+k*.13,.62+.06*(k%2),.18),Vector3.ONE*.08,"#c58868",5)
+		_:
+			for j in 2:
+				m._box(garden,Vector3(-.12+j*.24,.08,0),Vector3(.14,.08,depth*.8),"#866d5b")
+				for k in 3:
+					m._solid(garden,Vector3(-.12+j*.24,.15,-depth*.27+k*depth*.27),Vector3(.13,.12,.13),"#7f9a63",5)
+
+## Potager de cour derrière la maison, fermé d’une clôture basse.
+func _rear_garden(local: Node3D, look: Dictionary, w: float, d: float) -> void:
+	var back: float = -look["setback"] - d*.5 - .07
+	var garden := _at(local, look["shift"], back - .26, 0)
+	var width := w*.86
+	_picket(garden, Vector3(0,0,-.24), width, 0)
+	for side: float in [-1,1]:
+		_picket(garden, Vector3(side*width*.5,0,0), .48, 90)
+	for i in 3:
+		var u := (i-1)*width*.3
+		m._box(garden,Vector3(u,.05,0),Vector3(width*.22,.07,.36),"#866d5b")
+		m._solid(garden,Vector3(u,.13,0),Vector3(width*.18,.13,.28),["#7f9a63","#93a35e","#6b8a62"][i],6)
+
+## Clôture de piquets blonds, centrée sur at, tournée de yaw degrés.
+func _picket(root: Node3D, at: Vector3, length: float, yaw: float) -> void:
+	var fence := _at(root, at.x, at.z, yaw)
+	var n := maxi(2, ceili(length/.16))
+	for i in range(n+1):
+		m._box(fence,Vector3(-length*.5+i*length/n,.13,0),Vector3(.035,.26,.035),"#c8b48f")
+	m._box(fence,Vector3(0,.18,0),Vector3(length,.03,.025),"#b49b74")
+func _garden(house: Node3D,rear: Node3D,front: float,w: float,variant: int,shutters: String,address := Vector2.ZERO) -> void:
+	_mark("gardens",address)
 	match posmod(variant,3):
 		0:
 			# Les draps pendent sur la corde tendue dans la cour, entre deux montants.
@@ -178,9 +445,9 @@ func _garden(house: Node3D,rear: Node3D,front: float,w: float,variant: int,shutt
 				m._box(house,Vector3(.22+side*.26,.78,front+.13),Vector3(.045,.23,.055),BEAM).rotation.x=.64
 
 # Les dalles partent de la marche réelle et rejoignent la première chaussée devant la porte.
-func _door_path(house: Node3D, front: float) -> void:
-	var start := house.transform*Vector3(.23,0,front+.27)
-	var axis := house.basis*Vector3.BACK
+func _door_path(house: Node3D, pose: Transform3D, door_x: float, front: float) -> void:
+	var start := pose*Vector3(door_x,0,front+.27)
+	var axis := pose.basis*Vector3.BACK
 	var along_x := absf(axis.x)>.5
 	var cross := start.z if along_x else start.x
 	var origin := start.x if along_x else start.z
@@ -196,7 +463,7 @@ func _door_path(house: Node3D, front: float) -> void:
 		if maxf(a,b)<0: continue
 		distance=minf(distance,maxf(0,minf(a,b)))
 	if distance>.015 and distance<4.2:
-		m._box(house,Vector3(.23,.054,front+.27+distance*.5),Vector3(.51,.084,distance+.04),"#b9ad97")
+		m._box(house,Vector3(door_x,.054,front+.27+distance*.5),Vector3(.51,.084,distance+.04),"#b9ad97")
 
 func _row(root: Node3D, x: float,z: float,dx: float,dz: float,n: int,yaw: float,seed_value: int,trade:=false) -> void:
 	for i in n:
@@ -455,6 +722,10 @@ func _heights(root: Node3D) -> void:
 func populate(root: Node3D, rank: int, roads: Array) -> void:
 	frontages = roads
 	houses.clear()
+	_placed.clear()
+	_blocked.assign(Layout.street_rects(Layout.STREETS.keys()))
+	for id: String in Layout.SITES:
+		_blocked.append(Layout.footprint(id))
 	landmarks.clear()
 	for ring in range(2,mini(rank,5)+1):
 		district_rank = ring

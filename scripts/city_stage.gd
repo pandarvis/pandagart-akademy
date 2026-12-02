@@ -16,6 +16,11 @@ const World = preload("res://scripts/world.gd")
 const Layout = preload("res://scripts/city_layout.gd")
 const Streets = preload("res://scripts/city_streets.gd")
 const Quarters = preload("res://scripts/city_quarters.gd")
+const Kit = preload("res://scripts/city_kit.gd")
+const Trades = preload("res://scripts/city_trades.gd")
+## Source chaude du perron et lanterne d’angle du parvis (seules lampes de la cité ; les vitrages luisent).
+const PERRON_LIGHT := Vector3(0.12, 1.15, -1.70)
+const LANTERN_LIGHT := Vector3(2.99, 0.80, 1.79)
 ## camera.size est la hauteur visible (en unités du château) ; 430 × 932 montre 0,46 de largeur par unité.
 const DEFAULT_ZOOM := 19.0
 ## La fondation cadre le perron, le parvis, la traverse et les quatre emprises.
@@ -46,6 +51,8 @@ var lots: Dictionary = {}
 var lot_access: Dictionary = {}
 var lot_requirements: Dictionary = {}
 var levels: Dictionary = {}
+## Niveau du bâtiment de chaque lot occupé (World.lot_levels) ; 1 par défaut.
+var lot_levels: Dictionary = {}
 var active_site := ""
 var mages := 1
 var home_center := Vector3.ZERO
@@ -57,6 +64,10 @@ var _field: Node3D
 var _architecture: Architecture
 var _streets: Streets
 var _quarters: Quarters
+## Kit de matériaux partagé et modèles des familles (lot 2) ; l’Académie garde les matériaux de la scène.
+var _kit: Kit
+var _trades: Trades
+var _academy_trades: Trades
 ## Rues, seuils et maçonnerie du réseau ouvert ; reconstruits quand le tracé ouvert change.
 var _network: Node3D
 ## Façades de décor des quartiers ouverts ; reconstruites quand le rang de l’Académie change.
@@ -117,7 +128,10 @@ func _ready() -> void:
 	_viewport.add_child(_field)
 	_architecture = Architecture.new(self)
 	_streets = Streets.new(self)
-	_quarters = Quarters.new(self)
+	_kit = Kit.new()
+	_trades = Trades.new(_kit)
+	_academy_trades = Trades.new(self)
+	_quarters = Quarters.new(_kit)
 	_light_scene()
 	_make_terrain()
 	for id in SITES:
@@ -191,7 +205,9 @@ func synchronize() -> void:
 func _sync_site(point: Node3D, id: String) -> void:
 	var building: String = lots.get(id, id if levels.get(id, 1) > 0 else "")
 	var is_building := building.is_empty() and id == active_site
-	if point.get_meta("building", "?") == building and point.get_meta("building_work", false) == is_building:
+	var rank := site_rank(id)
+	if point.get_meta("building", "?") == building and point.get_meta("building_work", false) == is_building \
+			and point.get_meta("rank", 0) == rank:
 		return
 	for part in point.get_children():
 		_magic.erase(part)
@@ -199,10 +215,17 @@ func _sync_site(point: Node3D, id: String) -> void:
 		part.queue_free()
 	point.set_meta("building", building)
 	point.set_meta("building_work", is_building)
+	point.set_meta("rank", rank)
 	if building.is_empty():
 		_prepared_plot(point, is_building)
 	else:
-		_build_site(point, building)
+		_build_site(point, building, rank)
+
+
+## Rang du modèle posé sur un site (1 à 5) : niveau du bâtiment de fondation ou du lot occupé.
+func site_rank(id: String) -> int:
+	var level: int = int(lot_levels.get(id, 1)) if lots.has(id) else int(levels.get(id, 1))
+	return clampi(level, 1, 5)
 
 
 func _prepared_plot(point: Node3D, in_progress: bool) -> void:
@@ -402,7 +425,7 @@ func _sync_network() -> void:
 		if int(Layout.STREETS[name][1]) <= level:
 			frontages.append([Layout.STREETS[name][0], Layout.STREETS[name][2]])
 	_quarters.populate(_district, level, frontages)
-	Streets.bake_sectors(_district)
+	_kit.bake_sectors(_district)
 
 
 func _light_scene() -> void:
@@ -441,6 +464,8 @@ func _place_camera() -> void:
 	camera.far = distance + 110.0
 	_sun.shadow_enabled = width < 26.0
 	_sun.directional_shadow_max_distance = distance + width
+	# Les vitrages lointains gagnent en éclat quand la vue recule vers le plan.
+	Kit.MATERIALS[Kit.VITRAGE].set_shader_parameter("far_glow", smoothstep(14.0, 60.0, width))
 	_place_markers()
 	_refresh_fog()
 
@@ -495,33 +520,29 @@ func _make_terrain() -> void:
 	_street_stalls = Node3D.new()
 	_street_stalls.name = "Comptoir"
 	_field.add_child(_street_stalls)
-	_architecture.trader(_street_stalls)
+	_kit.bake(_architecture.trader(_street_stalls, _trades))
+	_warm_light("LumierePerron", PERRON_LIGHT, "#ffc27a", 0.85, 3.4)
+	_warm_light("LumiereLanterne", LANTERN_LIGHT, "#ffbf79", 0.55, 2.6)
 	for z: float in [-1.15, 1.40]:
 		_architecture.stall(_street_stalls, Vector3(-3.95, -0.01, z), PI * 0.5, "#67547e" if z < 0.0 else "#73517a")
 
 
-func _build_site(root: Node3D, id: String) -> void:
-	match id:
-		"academie":
-			_architecture.academy(root)
-		"serre":
-			_architecture.conservatory(root)
-		"atelier":
-			_architecture.shops(root)
-		"futaie":
-			_timber_yard(root, false)
-		"jardin":
-			_foundation(root, Vector3(1.65, 0.14, 1.35))
-			for row in [-0.43, 0.0, 0.43]:
-				_box(root, Vector3(row, 0.11, 0), Vector3(0.28, 0.15, 0.94), "#b19d78")
-				for bed in [-0.32, 0.0, 0.32]:
-					_solid(root, Vector3(row, 0.25, bed), Vector3(0.24, 0.29, 0.24), "#6a987a", 12)
-		"observatoire":
-			_foundation(root, Vector3(1.68, 0.24, 1.5))
-			_cylinder(root, Vector3(0, 0.46, 0), 0.50, 0.67, 0.75, "#8791a4", 16)
-			_cylinder(root, Vector3(0, 0.91, 0), 0.17, 0.64, 0.26, "#53677f", 16)
-			_crystal(root, Vector3(0, 1.29, 0), "#9be2e7", 0.22)
-		_: _district_building(root, id)
+func _build_site(root: Node3D, id: String, rank := 1) -> void:
+	rank = clampi(rank, 1, 5)
+	if id == "academie":
+		# Le château du jeu, enrichi à chaque rang (horloges, vitraux, tourelles, lanterne de faîte).
+		_architecture.academy(root)
+		var details := Node3D.new()
+		root.add_child(details)
+		_academy_trades.academy(details, rank)
+		_architecture._bake(details)
+		return
+	if Trades.FAMILIES.has(id):
+		# Les familles du bourg : modèle du lot 2 sur sa parcelle, cuit au kit de matériaux.
+		_trades.plot(root, id, rank, root.rotation.y)
+		_kit.bake(root)
+		return
+	_district_building(root, id)
 	var parts := []
 	for part in root.get_children():
 		if part is MeshInstance3D and part.material_override != null and not part.has_meta("height"):
@@ -529,6 +550,7 @@ func _build_site(root: Node3D, id: String) -> void:
 	_architecture.bake_parts(root, parts)
 
 
+## Services et dépendances qui gardent leur silhouette du jeu en attendant le lot 3.
 func _district_building(root: Node3D, building: String) -> void:
 	_foundation(root, Vector3(1.82, 0.18, 1.54))
 	match building:
@@ -538,13 +560,6 @@ func _district_building(root: Node3D, building: String) -> void:
 				_box(root, Vector3(x, 0.84, 0), Vector3(0.20, 0.23, 0.35), "#a3a0a1")
 			for x in [-0.88, 0.88]:
 				_cylinder(root, Vector3(x, 0.48, 0), 0.21, 0.29, 0.88, "#777e91", 10)
-		"scierie":
-			_timber_yard(root, true)
-		"carriere":
-			for x in [-0.53, -0.06, 0.44]:
-				_solid(root, Vector3(x, 0.33 + (0.12 if x < 0 else 0.0), 0.0),
-					Vector3(0.58, 0.7, 0.67), "#8994a0", 9)
-			_box(root, Vector3(0.20, 0.20, 0.64), Vector3(0.57, 0.24, 0.22), "#aaa099")
 		"infirmerie":
 			_cylinder(root, Vector3(0, 0.59, 0), 0.70, 0.76, 1.02, "#aaa5a0", 12)
 			_solid(root, Vector3(0, 1.14, 0), Vector3(1.46, 0.70, 1.46), "#57767d", 16)
@@ -566,19 +581,9 @@ func _district_building(root: Node3D, building: String) -> void:
 			for x in [-0.38, 0.38]:
 				_box(root, Vector3(x, 0.31, 0.29), Vector3(0.58, 0.34, 0.07), "#9c8066")
 				_box(root, Vector3(x, 0.40, 0.68), Vector3(0.44, 0.17, 0.25), "#b29269")
-		"marche":
-			for x in [-0.43, 0.43]:
-				_cylinder(root, Vector3(x, 0.75, 0), 0.02, 0.46, 0.46,
-					"#a76e78" if x < 0 else "#698e8a", 8)
-				_box(root, Vector3(x, 0.25, 0.11), Vector3(0.54, 0.27, 0.42), "#b18f6b")
-				for pole in [-0.30, 0.30]:
-					_box(root, Vector3(x + pole, 0.31, 0.05), Vector3(0.048, 0.55, 0.048), "#796554")
-		"bibliotheque":
-			_cylinder(root, Vector3(0, 0.64, 0), 0.54, 0.62, 1.1, "#9b8ca0", 12)
-			_cylinder(root, Vector3(0, 1.38, 0), 0.17, 0.67, 0.45, "#4e577c", 12)
-			_window(root, Vector3(0, 0.79, 0.59), 0.30, 0.48, "#bbaddd")
-			_banner(root, Vector3(0.32, 0.45, 0.54), "#635583")
 		"grenier":
+			# Silos d’origine : le jeu dessine désormais le grenier avec city_trades.gd, mais le
+			# prototype de référence (ville/parcelles.gd) les lit encore ici.
 			for x in [-0.34, 0.34]:
 				_cylinder(root, Vector3(x, 0.54, 0), 0.29, 0.32, 0.88, "#b39067", 10)
 				_cylinder(root, Vector3(x, 1.09, 0), 0.04, 0.37, 0.33, "#77664f", 10)
@@ -587,30 +592,6 @@ func _district_building(root: Node3D, building: String) -> void:
 
 func _foundation(root: Node3D, dimensions: Vector3, color := "#65707d") -> void:
 	_box(root, Vector3(0, dimensions.y * 0.5 - 0.03, 0), dimensions, color)
-
-
-func _timber_yard(root: Node3D, mill: bool) -> void:
-	_foundation(root, Vector3(1.80, 0.15, 1.52), "#74736f")
-	_box(root, Vector3(-0.29, 0.53, -0.50), Vector3(1.16, 0.78, 0.15), "#806b61")
-	_roof(root, Vector3(-0.28, 0.97, -0.21), 1.25, 1.09, 0.30, "#475466", "#8c7364")
-	for x in [-0.80, 0.25]:
-		_box(root, Vector3(x, 0.56, 0.27), Vector3(0.145, 0.97, 0.15), "#a89172")
-		_box(root, Vector3(x, 0.24, 0.27), Vector3(0.20, 0.22, 0.20), "#8a8890")
-	for index in 4:
-		var x := 0.42 + (index % 2) * 0.24
-		var y := 0.22 + floori(index / 2.0) * 0.17
-		var trunk := _cylinder(root, Vector3(x, y, 0.40), 0.098, 0.11, 0.75, "#ad8969", 10)
-		trunk.rotation.x = PI / 2
-		_cylinder(root, Vector3(x, y, 0.786), 0.069, 0.069, 0.016, "#d2ab7a", 10).rotation.x = PI / 2
-	if mill:
-		var wheel := _cylinder(root, Vector3(-0.25, 0.69, 0.33), 0.34, 0.34, 0.08, "#a2acac", 16)
-		wheel.rotation.x = PI / 2
-		for spoke in 4:
-			var bar := _box(root, Vector3(-0.25, 0.69, 0.382), Vector3(0.035, 0.62, 0.019), "#4d5664")
-			bar.rotation.z = float(spoke) * PI / 4
-	else:
-		_box(root, Vector3(-0.31, 0.43, 0.35), Vector3(0.59, 0.11, 0.41), "#a98866")
-		_solid(root, Vector3(-0.30, 0.55, 0.38), Vector3(0.16, 0.20, 0.16), "#f3ba72", 12, true)
 
 
 func _roof(root: Node3D, pos: Vector3, span: float, length: float, rise: float, roof: String, gable: String) -> void:
@@ -996,3 +977,14 @@ func _solid(parent: Node3D, pos: Vector3, dimensions: Vector3, color: String, fa
 	var part := _mesh(parent, pos, shape, color, glow)
 	part.scale = dimensions
 	return part
+
+
+## Source chaude nommée de la scène (perron, lanterne) : une omni douce, sans ombre.
+func _warm_light(label: String, pos: Vector3, tint: String, strength: float, reach: float) -> void:
+	var glow := OmniLight3D.new()
+	glow.name = label
+	glow.position = pos
+	glow.light_color = Color(tint)
+	glow.light_energy = strength
+	glow.omni_range = reach
+	_field.add_child(glow)
