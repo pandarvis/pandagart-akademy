@@ -6,6 +6,7 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/deploiement-commun.sh"
 source "$script_dir/appareils-ios.sh"
 project_dir=$(cd -- "$script_dir/../.." && pwd -P)
+source "$project_dir/tools/version.sh"
 
 ios=1
 server=1
@@ -44,7 +45,7 @@ if (( simulation )); then
     if (( pull )); then
         printf 'Mettre de côté export_presets.cfg, lancer git pull --ff-only et réappliquer les réglages locaux.\n'
     fi
-    printf 'Importer le projet avec Godot en mode headless.\n'
+    printf 'Préparer le numéro de build et importer le projet avec Godot en mode headless.\n'
     if (( server )); then
         printf 'Réinstaller le serveur avec les codes existants et attendre « vallée prête ».\n'
     fi
@@ -85,11 +86,20 @@ read_signing_config() {
 
 # Retrouver les options du preset iOS même si des presets sont ajoutés avant lui.
 write_ios_settings() {
-    IOS_TEAM="$2" IOS_BUNDLE="$3" awk '
+    IOS_TEAM="$2" IOS_BUNDLE="$3" IOS_RELEASE="$4" IOS_BUILD="$5" awk '
         { sub(/\r$/, "") }
         /^\[preset\.[0-9]+\]$/ { preset = $0; sub(/\]$/, "", preset) }
         /^platform="iOS"$/ { ios = preset ".options]" }
         /^\[/ { in_ios = (ios != "" && $0 == ios) }
+        in_ios && ENVIRON["IOS_RELEASE"] != "" {
+            if ($0 == ios) {
+                print
+                print "application/short_version=\"" ENVIRON["IOS_RELEASE"] "\""
+                print "application/version=\"" ENVIRON["IOS_BUILD"] "\""
+                next
+            }
+            if (/^application\/(short_version|version)=/) next
+        }
         in_ios && /^application\/app_store_team_id=/ {
             $0 = "application/app_store_team_id=\"" ENVIRON["IOS_TEAM"] "\""
             team_found = 1
@@ -113,7 +123,7 @@ update_checkout() {
         git -C "$project_dir" show HEAD:export_presets.cfg |
             awk '{ sub(/\r$/, ""); print }' > "$work/presets-base"
         # La valeur de signature saisie dans Godot est remplacée par la configuration locale.
-        write_ios_settings "$presets" '' '' > "$work/presets-locaux" ||
+        write_ios_settings "$presets" '' '' '' '' > "$work/presets-locaux" ||
             fail "Impossible de lire le préréglage iOS local."
         presets_backup=$(mktemp "$deploy_dir/export_presets.XXXXXX")
         if ! cp -- "$presets" "$presets_backup"; then
@@ -157,8 +167,10 @@ build_ios() {
     # Copier seulement les fichiers suivis, avec leur contenu local, dans un dossier hors Git.
     git -C "$project_dir" ls-files -z |
         tar -C "$project_dir" -cf - --null -T - | tar -C "$ios_project" -xf -
-    write_ios_settings "$presets" "$team_id" "$bundle_id" > "$ios_project/export_presets.cfg" ||
+    write_ios_settings "$presets" "$team_id" "$bundle_id" "$version_marketing" "$version_build" \
+        > "$ios_project/export_presets.cfg" ||
         fail "Impossible de préparer le préréglage iOS."
+    write_version_build "$ios_project/version_build.json" || fail "Impossible d’écrire la version de l’app iOS."
     run_ios "$godot" --headless --path "$ios_project" --import
     xcode_project="$ios_project/build/ios/Pandagart.xcodeproj"
     run_ios "$godot" --headless --path "$ios_project" --export-debug iOS "$xcode_project"
@@ -176,6 +188,9 @@ build_ios() {
     app_bundle=$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")
     app_executable=$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
     [[ -n "$app_bundle" && -n "$app_executable" ]] || fail "Impossible d’identifier l’app compilée."
+    [[ $(plutil -extract CFBundleShortVersionString raw -o - "$app/Info.plist") == "$version_marketing" &&
+       $(plutil -extract CFBundleVersion raw -o - "$app/Info.plist") == "$version_build" ]] ||
+        fail "L’app iOS signée ne porte pas la version $version_marketing (build $version_build)."
 }
 
 record_device() {
@@ -270,6 +285,9 @@ finish_deployment() {
     fi
     {
         printf 'Date : %s\nCommit : %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$commit"
+        if [[ -n "$version_marketing" && -n "$version_build" ]]; then
+            printf 'Version : %s (build %s)\n' "$version_marketing" "$version_build"
+        fi
         if [[ -s "$summary" ]]; then cat "$summary"; fi
         if [[ -n "$presets_backup" && -f "$presets_backup" ]]; then
             printf 'Réglages d’export locaux conservés dans %s\n' "$presets_backup"
@@ -308,6 +326,8 @@ presets_backup=
 restore_presets=0
 step="préparation"
 commit=inconnu
+version_marketing=
+version_build=
 token=
 explicit=0
 trap finish_deployment EXIT
@@ -339,6 +359,13 @@ if (( pull )); then
     printf 'Mise à jour du dépôt…\n'
     update_checkout
     commit=$(git -C "$project_dir" rev-parse HEAD)
+fi
+if (( server || ios )); then
+    step="préparation de la version"
+    load_app_version "$project_dir" "$commit" || fail "Impossible de déterminer la version du déploiement."
+fi
+if (( server )); then
+    write_version_build "$project_dir/version_build.json" || fail "Impossible d’écrire la version de la vallée."
 fi
 if (( server || ! ios )); then
     step="import Godot"

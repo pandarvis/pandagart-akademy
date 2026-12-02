@@ -18,6 +18,7 @@ const Format = preload("res://scripts/ui_format.gd")
 const Activity = preload("res://scripts/valley_activity.gd")
 const Project = preload("res://scripts/valley_project.gd")
 const FeedbackTransfer = preload("res://scripts/feedback_transfer.gd")
+const AppVersion = preload("res://scripts/app_version.gd")
 const PORT := 24422
 const PROTOCOL := 8
 const HANDSHAKE_MS := 7500
@@ -54,6 +55,7 @@ var _codes := PackedStringArray()
 var _seats := {}
 var _devices := {}
 var _waiting := {}
+var _peer_versions := {}
 var _worlds := {}
 var _caravans: Array = []
 var _order_requests := {"1": {}, "2": {}}
@@ -89,6 +91,7 @@ func _ready() -> void:
 	_network.server_disconnected.connect(_lost_connection)
 	_network.peer_connected.connect(_peer_arrived)
 	_network.peer_disconnected.connect(_peer_left)
+	_network.peer_packet.connect(_receive_version)
 	# Garder les nouvelles RPC hors du nœud de connexion, dont la signature doit rester compatible.
 	feedback = FeedbackTransfer.new()
 	feedback.name = "Retours"
@@ -537,7 +540,7 @@ func _process(_delta: float) -> void:
 	if _hosting:
 		for id in _waiting.keys():
 			if now >= _waiting[id]:
-				_waiting.erase(id)
+				_peer_left(id)
 				_peer.disconnect_peer(id)
 		if now >= _next_map_check:
 			_next_map_check = now + 1000
@@ -566,6 +569,7 @@ func _peer_arrived(id: int) -> void:
 
 func _peer_left(id: int) -> void:
 	_waiting.erase(id)
+	_peer_versions.erase(id)
 	_devices.erase(id)
 	if _seats.has(id):
 		_pending_finished.erase(_seats[id])
@@ -573,8 +577,29 @@ func _peer_left(id: int) -> void:
 
 
 func _send_login() -> void:
-	# Keep the login RPC shape compatible so older builds can report a version mismatch.
-	_login.rpc_id(1, PROTOCOL, _profile["seat"], _profile["device"] + ":" + _profile["code"])
+	_login_with_version(PROTOCOL)
+
+
+func _app_version() -> Dictionary:
+	return AppVersion.info()
+
+
+func _login_with_version(protocol: int) -> void:
+	# Même canal fiable que _login : le serveur reçoit la version avant la connexion.
+	# Les anciens serveurs ignorent ce paquet et reçoivent toujours la même RPC.
+	var details := JSON.stringify(_app_version()).to_utf8_buffer()
+	if _network.send_bytes(details, 1, MultiplayerPeer.TRANSFER_MODE_RELIABLE) != OK:
+		_lost_connection()
+		return
+	_login.rpc_id(1, protocol, _profile["seat"], _profile["device"] + ":" + _profile["code"])
+
+
+func _receive_version(id: int, packet: PackedByteArray) -> void:
+	if not _hosting or not _waiting.has(id) or _peer_versions.has(id) or packet.size() > 256:
+		return
+	var json := JSON.new()
+	if json.parse(packet.get_string_from_utf8()) == OK and AppVersion.valid_peer_version(json.data):
+		_peer_versions[id] = json.data
 
 
 func _lost_connection() -> void:
@@ -592,8 +617,13 @@ func _login(version: int, seat: int, credentials: String) -> void:
 	var sender := _network.get_remote_sender_id()
 	if not _hosting or not _waiting.has(sender):
 		return
+	var client_version: Dictionary = _peer_versions.get(sender, {})
+	var client_label := "version inconnue" if client_version.is_empty() else AppVersion.format_label(client_version)
+	print("Vallée · connexion (protocole %d) · %s · commit %s" %
+		[version, client_label, client_version.get("commit", "inconnu")])
 	if version != PROTOCOL:
-		_denied.rpc_id(sender, "Cette vallée utilise une autre version de Pandagart.")
+		_denied.rpc_id(sender, "Le Mac mini a la version %s, cet iPhone %s. Mettez-les à jour ensemble." %
+			[AppVersion.format_label(_app_version()), client_label])
 		return
 	if seat not in [1, 2]:
 		_denied.rpc_id(sender, INVALID_SEAT)
@@ -614,6 +644,7 @@ func _login(version: int, seat: int, credentials: String) -> void:
 		_peer_left(previous)
 		_peer.disconnect_peer(previous)
 	_waiting.erase(sender)
+	_peer_versions.erase(sender)
 	_seats[sender] = seat
 	_devices[sender] = parts[0]
 	_send_snapshot(sender, _advance(seat), {})

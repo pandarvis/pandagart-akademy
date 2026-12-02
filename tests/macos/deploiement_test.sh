@@ -47,6 +47,7 @@ export fixture_project="$fixture/Projet de test"
 mkdir "$fixture_project"
 mkdir "$fixture_project/tools"
 cp -R "$tools" "$fixture_project/tools/macos"
+cp "$project_dir/tools/version.sh" "$fixture_project/tools/"
 cp "$project_dir/project.godot" "$project_dir/export_presets.cfg" "$fixture_project/"
 cp "$fixture_project/export_presets.cfg" "$fixture_project/presets-base"
 export trace="$fixture/commandes.txt"
@@ -67,6 +68,10 @@ set -euo pipefail
 if [[ "$4" == --export-debug ]]; then
     grep -Fxq 'application/app_store_team_id="AB12CDE345"' "$3/export_presets.cfg"
     grep -Fxq 'application/bundle_identifier="com.exemple.pandagart"' "$3/export_presets.cfg"
+    grep -Fxq 'application/short_version="0.9.0"' "$3/export_presets.cfg"
+    grep -Fxq 'application/version="412"' "$3/export_presets.cfg"
+    grep -Fq 'include_filter="assets/*-OFL.txt,version_build.json"' "$3/export_presets.cfg"
+    grep -Eq '^\{"build":412,"commit":"0123456","date":"[^"]+Z"\}$' "$3/version_build.json"
     mkdir "$6"
     touch "$6/project.pbxproj"
 fi
@@ -76,7 +81,11 @@ chmod +x "$HOME/Applications/Godot.app/Contents/MacOS/Godot"
 git() {
     shift 2
     case "$1" in
-        rev-parse) printf '0123456789abcdef\n' ;;
+        rev-parse)
+            if [[ "$2" == --short ]]; then printf '0123456\n'; else printf '0123456789abcdef\n'; fi ;;
+        rev-list)
+            [[ "$*" == 'rev-list --count 0123456789abcdef' ]] || return 1
+            printf '412\n' ;;
         ls-files) printf 'project.godot\0export_presets.cfg\0' ;;
         diff) [[ "$*" == 'diff --cached --quiet -- export_presets.cfg' ]] ;;
         status)
@@ -157,6 +166,8 @@ plutil() {
         EnvironmentVariables.PANDAGART_CITE_2) printf 'code>deux-secret' ;;
         CFBundleIdentifier) printf 'com.exemple.pandagart' ;;
         CFBundleExecutable) printf 'Pandagart' ;;
+        CFBundleShortVersionString) printf '0.9.0' ;;
+        CFBundleVersion) printf '%s' "${IOS_PLIST_BUILD:-412}" ;;
         ExpirationDate) printf '2099-12-31T12:00:00Z' ;;
         *) return 1 ;;
     esac
@@ -261,10 +272,16 @@ verifier "$(cat "$trace")" "$(printf '%s\n' \
 verifier "$sortie" 'Installation échouée — iPhone de Kévin (jeu-ouvert)'
 verifier "$sortie" 'Mis à jour — iPhone salon (wifi)'
 verifier "$sortie" 'Commit : 0123456789abcdef'
+verifier "$sortie" 'Version : 0.9.0 (build 412)'
+verifier "$(cat "$fixture_project/version_build.json")" '"build":412,"commit":"0123456"'
 verifier "$(cat "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist")" 'code&lt;un&amp;secret'
 verifier "$(cat "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist")" 'code&gt;deux-secret'
 verifier "$(cat "$fixture_project/export_presets.cfg")" '# Nouvelle version'
 verifier "$(cat "$fixture_project/export_presets.cfg")" 'export_filter="customized"'
+if grep -Eq '^application/(short_version|version)=' "$fixture_project/export_presets.cfg"; then
+    printf 'La version iOS doit rester dans la copie temporaire.\n' >&2
+    exit 1
+fi
 if grep -Eq 'AB12CDE345|ZZ99ZZZZZZ|code<un|code>deux' "$log" "$state" "$fixture_project/export_presets.cfg"; then
     printf 'Un code local a été conservé dans le dépôt ou écrit dans le journal.\n' >&2
     exit 1
@@ -273,6 +290,14 @@ fi
 sortie=$(TOUS_DISPONIBLES=1 bash "$deployer" --sans-serveur --sans-git --lancer-ios)
 verifier "$sortie" 'iPhone mis à jour : 3. Non joignables : 0. Reportés : 0. Erreurs : 0.'
 verifier "$(cat "$trace")" 'process launch wifi'
+
+: > "$trace"
+if IOS_PLIST_BUILD=1 bash "$deployer" --sans-serveur --sans-git; then
+    printf 'Un build iOS signé avec un numéro incorrect doit être refusé.\n' >&2
+    exit 1
+fi
+verifier "$(cat "$log")" 'L’app iOS signée ne porte pas la version 0.9.0 (build 412).'
+[[ $(cat "$trace") != *'install app'* ]]
 
 if sortie=$(perl -MFcntl=:flock -e '
     open my $lock, ">>", shift @ARGV or die $!;

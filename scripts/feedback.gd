@@ -2,6 +2,7 @@ extends RefCounted
 ## Construit un retour sans modifier la partie ni accéder à ses sauvegardes.
 
 const World = preload("res://scripts/world.gd")
+const AppVersion = preload("res://scripts/app_version.gd")
 const CATEGORIES := ["Bug", "Pas clair", "Équilibrage", "Idée"]
 const TEXT_LIMIT := 2000
 const JSON_LIMIT := 16 * 1024
@@ -12,13 +13,15 @@ const PNG_HEADER := [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 8
 
 
 static func describe(screen: Dictionary, city: String, seat: int, world: World, screen_size: Vector2i,
-		platform: String, version: String, territory := {}) -> Dictionary:
+		platform: String, territory := {}) -> Dictionary:
 	return {
 		"context": screen.duplicate(true),
 		"city": city,
 		"seat": seat,
 		"platform": platform,
-		"version": version,
+		"marketing": AppVersion.marketing(),
+		"build": AppVersion.build(),
+		"commit": AppVersion.commit(),
 		"screen_size": {"width": screen_size.x, "height": screen_size.y},
 		"game": {
 			"day": null if world.founded_at < 0 else 1 + floori(maxi(0, world.now - world.founded_at) / 86400.0),

@@ -2,3 +2,5 @@
 build/*
 !build/hero_sheet.png
 *.tmp
+/version_build.json
+/version_build.json.tmp.*

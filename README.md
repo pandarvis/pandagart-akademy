@@ -6,6 +6,8 @@ Jeu de gestion d’une cité magique. Le solo est enregistré sur l’appareil. 
 
 Depuis un clone du dépôt, ouvrez `project.godot` dans Godot 4.7.2 standard, attendez la fin de l’import puis appuyez sur **F5**. Pour produire `build/Pandagart.exe`, installez les modèles d’export de cette version et lancez le préréglage **Windows**. La fenêtre reprend le format iPhone en portrait (390 × 844).
 
+Pour identifier un export Windows, lancez `bash tools/version.sh` depuis Git Bash avant l’export. Le script génère `version_build.json` avec le numéro de build et le commit. Les nouveautés de chaque version sont dans le [journal des nouveautés](CHANGELOG.md).
+
 ### Première partie
 
 1. Sur l’écran de titre, choisissez **Entrer à l’Académie**.
@@ -161,6 +163,7 @@ godot --headless --path . --script res://tests/audio_test.gd
 godot --headless --path . --script res://tests/absence_report_test.gd
 godot --headless --path . --script res://tests/playtest_test.gd
 godot --headless --path . --script res://tests/feedback_test.gd
+godot --headless --path . --script res://tests/version_test.gd
 ```
 
 Les suites `game` et `ui_*` acceptent un dossier de captures après `--` en mode graphique. La suite `ui_city` capture notamment la Cité après une absence courte, au retour après 20 minutes et après fermeture du bilan.
