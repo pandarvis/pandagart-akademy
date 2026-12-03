@@ -98,6 +98,28 @@ static func _load(path: String) -> Texture2D:
 
 ## Illustration qui couvre son cadre en gardant le visage visible, avec un fondu bas facultatif.
 class Illustration extends Control:
+	# Source normalisée de l’éclat, teinte du motif peint et forme (braise, gravure, feuille).
+	const MOTIFS := {
+		"flamme": [Vector2(.80,.37), Color("#ffb55b"), 0],
+		"runes": [Vector2(.65,.39), Color("#ffe39c"), 1],
+		"vie": [Vector2(.82,.59), Color("#c4ffac"), 2],
+		"givre": [Vector2(.83,.14), Color("#8eeaff"), 1],
+		"ombre": [Vector2(.32,.44), Color("#dfafff"), 1],
+		"agathe": [Vector2(.26,.65), Color("#d8c6ff"), 1],
+		"silve": [Vector2(.76,.46), Color("#e3b2ca"), 1],
+		"izel": [Vector2(.24,.29), Color("#e4fc83"), 2],
+		"bastien": [Vector2(.65,.46), Color("#f8d295"), 1],
+		"constance": [Vector2(.34,.24), Color("#ffad94"), 1],
+		"aubin": [Vector2(.27,.20), Color("#f2c489"), 1],
+		"ysee": [Vector2(.82,.41), Color("#ffe493"), 0],
+	}
+	var _hero_id := ""
+	var _has_illustration := false
+	var _breath := 0.0
+	var _seconds := 0.0
+	var _tick := 0.0
+	var _scroll: ScrollContainer
+	var _paused := false
 	var texture: Texture2D
 	var focus := Vector2(0.5, 0.3)
 	## Hauteur du visage dans le cadre, en fraction de la hauteur visible.
@@ -119,7 +141,9 @@ class Illustration extends Control:
 
 
 	func setup(hero_id: String) -> void:
+		_hero_id = hero_id
 		texture = Portraits.illustration_for(hero_id)
+		_has_illustration = texture != null
 		if texture == null:
 			texture = Portraits.texture_for(hero_id)
 			anchor = Vector2(0.5, 0.5)
@@ -137,15 +161,89 @@ class Illustration extends Control:
 		_material.set_shader_parameter("grey", grey)
 		material = _material
 		resized.connect(queue_redraw)
+		var motif: Array = MOTIFS.get(_hero_id, [])
+		if not motif.is_empty() and _has_illustration:
+			_material.set_shader_parameter("motif_center", motif[0])
+			_material.set_shader_parameter("motif_tint", motif[1])
+			_material.set_shader_parameter("motif_kind", motif[2])
+			_material.set_shader_parameter("face", focus)
+		else:
+			set_process(false)
+			return
+		var ancestor := get_parent()
+		while ancestor != null and not ancestor is ScrollContainer:
+			ancestor = ancestor.get_parent()
+		_scroll = ancestor as ScrollContainer
+		if _scroll != null:
+			_scroll.get_v_scroll_bar().value_changed.connect(func(_value: float) -> void: _visibility())
+		visibility_changed.connect(_visibility)
+		_visibility.call_deferred()
+
+
+	func ambient_active() -> bool:
+		return is_processing() and _seconds < 8.0 and _material != null
+
+
+	func _visibility() -> void:
+		if _material == null:
+			return
+		var visible_here := is_visible_in_tree() and not _paused and grey < .01
+		if visible_here and _scroll != null:
+			visible_here = get_global_rect().intersects(_scroll.get_global_rect())
+		if visible_here and Ui.Motion.has_movement() and not Ui.Motion.power_saving():
+			if not is_processing():
+				_seconds = 0.0
+			set_process(true)
+		else:
+			_rest()
+
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_APPLICATION_PAUSED:
+			_paused = true
+			_rest()
+		elif what == NOTIFICATION_APPLICATION_RESUMED:
+			_paused = false
+			_visibility()
+
+
+	func _rest() -> void:
+		set_process(false)
+		_breath = 0.0
+		if _material != null:
+			_material.set_shader_parameter("motif_energy", 0.0)
+		queue_redraw()
+
+
+	func _process(delta: float) -> void:
+		if _material == null:
+			return
+		_tick += delta
+		if _tick < 1.0 / 20.0:
+			return
+		if not Ui.Motion.has_movement() or Ui.Motion.power_saving() or grey > .01:
+			_rest()
+			return
+		_seconds += _tick
+		_tick = 0.0
+		if _seconds >= 8.0:
+			_rest()
+			return
+		var envelope := smoothstep(0.0, .35, _seconds) * (1.0 - smoothstep(7.0, 8.0, _seconds))
+		_breath = (.5 - .5 * cos(_seconds * TAU / 4.0)) * envelope
+		_material.set_shader_parameter("motif_phase", _seconds)
+		_material.set_shader_parameter("motif_energy", envelope)
+		queue_redraw()
 
 
 	func source_rect() -> Rect2:
 		if texture == null or size.x <= 0.0 or size.y <= 0.0:
 			return Rect2()
 		var full := texture.get_size()
-		var scale := maxf(size.x / full.x, size.y / full.y) * maxf(1.0, zoom)
+		var scale := maxf(size.x / full.x, size.y / full.y) * maxf(1.0, zoom) * (1.0 + _breath * .026)
 		var region := size / scale
-		var origin := (focus * full - region * anchor).clamp(Vector2.ZERO, full - region)
+		var drift := Vector2(sin(_seconds * 1.6) * 2.8, -2.0) * _breath / scale
+		var origin := (focus * full - region * anchor + drift).clamp(Vector2.ZERO, full - region)
 		return Rect2(origin, region)
 
 

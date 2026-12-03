@@ -2,6 +2,7 @@ extends Node
 ## Le lecteur musical de l’autoload accompagne toute la navigation.
 
 const THEME_PATH := "res://assets/audio/musique/theme.ogg"
+const Motion = preload("res://scripts/ui_motion.gd")
 const EFFECTS := ["bouton", "ouverture", "fermeture", "chantier_lance", "chantier_termine", "ressources",
 	"habitant", "recherche_terminee", "forge", "caravane", "frappe", "sort", "alerte", "victoire", "defaite"]
 const DEFAULT_MUSIC_VOLUME := 0.64
@@ -217,6 +218,8 @@ func battle_tick(state: Dictionary) -> void:
 func order_result(order: Array, result: Dictionary) -> void:
 	if order.is_empty() or not result.get("ok", false):
 		return
+	if not suspended and order[0] in ["goal_claim", "academy_quest", "academy_ceremony"]:
+		Motion.reward_pulse()
 	if order[0] == "forge":
 		play_effect("forge")
 	elif order[0] in ["build", "upgrade"] or (order[0] == "territoire" and order[1] in ["build", "upgrade", "repair"]):
@@ -241,6 +244,8 @@ func completions(events: Array) -> void:
 		elif title in ["Construction", "Amélioration", "Réparation", "Bourg fondé"]:
 			id = "chantier_termine"
 		if not id.is_empty() and not heard.has(id):
+			if not suspended and id in ["chantier_termine", "victoire", "recherche_terminee", "caravane"]:
+				Motion.reward_pulse()
 			play_effect(id)
 			heard[id] = true
 		var delivery := (category == "commerce" and title != "Caravane arrivée") or (category == "territoire" and title == "Caravane arrivée")

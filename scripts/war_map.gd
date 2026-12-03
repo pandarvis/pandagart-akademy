@@ -672,22 +672,34 @@ static func seat_view(atlas: Dictionary, seat: String) -> Dictionary:
 			row["expires_at"] = int(campaign["expires_at"])
 			row["conquest_recipient"] = conquest_recipient(atlas, campaign["target"], campaign["lead"])
 		for trip: Dictionary in state.get("marches", []):
-			row["marches"].append(_trip_view(trip))
+			row["marches"].append(_trip_view(trip, seat))
 		for reinforcement: Dictionary in state.get("reinforcements", []):
-			var view := _trip_view(reinforcement["march"])
+			var view := _trip_view(reinforcement["march"], seat)
 			if reinforcement["status"] != "marching":
 				view["status"] = reinforcement["status"]
 			row["reinforcements"].append(view)
 		for trip: Dictionary in state.get("retreats", []):
-			row["returns"].append(_trip_view(trip))
+			row["returns"].append(_trip_view(trip, seat))
 		result[id] = row
 	return result
 
 
-static func _trip_view(trip: Dictionary) -> Dictionary:
-	return {"seat": trip["army"]["owner"], "hero": trip["army"].get("hero", ""),
+static func _trip_view(trip: Dictionary, viewer: String) -> Dictionary:
+	var army: Dictionary = trip["army"]
+	var row := {"seat": army["owner"], "hero": army.get("hero", ""),
 		"origin": trip["path"][0], "destination": trip["path"][-1], "position": March.position(trip),
 		"path": trip["path"], "status": trip["status"], "arrival_at": _arrival(trip)}
+	if viewer == army["owner"]:
+		var index := int(trip["index"])
+		var fraction := 0.0
+		if index + 1 < trip["step_ms"].size():
+			fraction = float(trip["step_elapsed_ms"]) / maxi(1, int(trip["step_ms"][index + 1]))
+		var strength := 0
+		for count in army["units"].values():
+			strength += int(count)
+		row["strength"] = strength
+		row["fraction"] = fraction
+	return row
 
 
 static func _arrival(trip: Dictionary) -> int:

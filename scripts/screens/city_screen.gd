@@ -1,6 +1,7 @@
 extends "res://scripts/screens/screen.gd"
 
 const CityStage = preload("res://scripts/city_stage.gd")
+const PhotoMode = preload("res://scripts/screens/city_photo.gd")
 const WorldMap = preload("res://scripts/territory_map.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
 const Format = preload("res://scripts/ui_format.gd")
@@ -36,6 +37,8 @@ var _bar: HBoxContainer
 var _bar_home: Button
 var _bar_title: Label
 var _bar_plan: Button
+var _bar_photo: Button
+var photo: PhotoMode
 var _plan_shown := false
 
 
@@ -69,6 +72,25 @@ func mount_bar(shell: VBoxContainer) -> void:
 	_bar_plan.accessibility_name = "Ouvrir le plan de la cité"
 	_bar_plan.pressed.connect(toggle_plan)
 	_bar.add_child(_bar_plan)
+	_bar_photo = Ui.button("")
+	_bar_photo.name = "OuvrirPhoto"
+	_bar_photo.icon = preload("res://assets/interface/appareil-photo.svg")
+	_bar_photo.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bar_photo.add_theme_constant_override("icon_max_width", 23)
+	_bar_photo.accessibility_name = "Ouvrir le mode photo de la cité"
+	_bar_photo.pressed.connect(open_photo)
+	_bar.add_child(_bar_photo)
+	_bar_photo.visible = Ui.Motion.preferences.photo
+
+
+func open_photo() -> void:
+	if not Ui.Motion.preferences.photo or not is_instance_valid(stage) or is_instance_valid(photo):
+		return
+	var focus := context.get_viewport().gui_get_focus_owner()
+	photo = PhotoMode.new()
+	context.add_child(photo)
+	photo.closed.connect(func() -> void: photo = null)
+	photo.open(stage, focus if is_instance_valid(focus) else _bar_photo, context.safe_insets)
 
 
 func fit_bar(height: float, font_size: int) -> void:
@@ -77,12 +99,14 @@ func fit_bar(height: float, font_size: int) -> void:
 	for button: Button in [_bar_home, _bar_plan]:
 		button.custom_minimum_size = Vector2(0, height)
 		button.add_theme_font_size_override("font_size", font_size)
+	_bar_photo.custom_minimum_size = Vector2(height, height)
 	_bar_title.add_theme_font_size_override("font_size", font_size + 2)
 
 
 func sync_bar() -> void:
 	if _bar == null:
 		return
+	_bar_photo.visible = Ui.Motion.preferences.photo
 	_bar.visible = context.view == "cité"
 	_refresh_bar()
 

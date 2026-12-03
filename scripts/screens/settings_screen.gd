@@ -33,6 +33,7 @@ var body: VBoxContainer
 var scroll: TouchScroll
 var back: Button
 var motion_status: Label
+var vibrations: CheckButton
 var _caller: WeakRef
 var _swipe_finger := NO_FINGER
 var _swipe_start := Vector2.ZERO
@@ -131,7 +132,7 @@ func _add_sound() -> void:
 func _add_display() -> void:
 	var section := _section("Affichage", "SectionAffichage")
 	var path := DisplaySettings.path_in(game.save_folder)
-	var reduce := Fiche.switch(REDUCE_MOTION, DisplaySettings.saved_reduce_motion(path))
+	var reduce := Fiche.switch(REDUCE_MOTION, Ui.Motion.preferences.reduce_motion)
 	reduce.name = "ReduireAnimations"
 	section.add_child(reduce)
 	section.add_child(Fiche.words("Moins de mouvements dans la cité, les fiches et les transitions.",
@@ -140,6 +141,28 @@ func _add_display() -> void:
 	motion_status = Fiche.words(Ui.Motion.motion_status(), "caption", Fiche.SECONDARY)
 	motion_status.name = "EtatAnimations"
 	section.add_child(motion_status)
+	vibrations = Fiche.switch("Vibrations de récompense", Ui.Motion.preferences.vibrations)
+	vibrations.name = "VibrationsRecompenses"
+	section.add_child(vibrations)
+	vibrations.toggled.connect(func(on: bool) -> void:
+		Ui.Motion.preferences.vibrations = on
+		Ui.Motion.preferences.save())
+	_update_motion_status()
+	var photo := Fiche.switch("Mode photo de la cité", Ui.Motion.preferences.photo)
+	photo.name = "ModePhotoCite"
+	section.add_child(photo)
+	photo.toggled.connect(func(on: bool) -> void:
+		Ui.Motion.preferences.photo = on
+		Ui.Motion.preferences.save()
+		game.city.sync_bar())
+	var weather := Fiche.switch("Météo de la cité", Ui.Motion.preferences.weather)
+	weather.name = "MeteoCite"
+	section.add_child(weather)
+	weather.toggled.connect(func(on: bool) -> void:
+		Ui.Motion.preferences.weather = on
+		Ui.Motion.preferences.save()
+		if is_instance_valid(game.city.stage):
+			game.city.stage._sync_palette(true))
 	reduce.toggled.connect(func(on: bool) -> void:
 		DisplaySettings.set_reduce_motion(path, on)
 		game.shell.refresh_motion_preference()
@@ -214,6 +237,8 @@ func _process(delta: float) -> void:
 func _update_motion_status() -> void:
 	if is_instance_valid(motion_status):
 		motion_status.text = Ui.Motion.motion_status()
+	if is_instance_valid(vibrations):
+		vibrations.disabled = Ui.Motion.Transition.reduced_by_system() or Ui.Motion.Transition.reduced_by_game()
 
 
 ## Réglage caché : cinq touchers rapprochés sur la version lancent le banc de mesure de la cité
