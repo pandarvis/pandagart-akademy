@@ -4,11 +4,21 @@ extends CanvasLayer
 
 const Ui = preload("res://scripts/ui.gd")
 const Stage = preload("res://scripts/city_stage.gd")
+const PhotoShare = preload("res://scripts/photo_share.gd")
 const PHOTO_LAYER := 1 << 19
-const BRIDGE := &"PandagartEnergie"
 
 signal closed
 signal captured(path: String)
+## Fin d’un partage natif (PhotoShare.DONE, CANCELLED, FAILED ou MISSING).
+signal shared(outcome: String)
+
+## Sur iOS, la photo part par la feuille de partage native (plugin PandagartPartage, voir scripts/photo_share.gd).
+var native_share := OS.get_name() == "iOS"
+var share := PhotoShare.new()
+## Message système du repli iOS (remplaçable par les tests : OS.alert bloque).
+var alert := func(text: String, title: String) -> void: OS.alert(text, title)
+var _share_picture: Image
+var _share_timer: Timer
 
 var stage: Stage
 var surface: Control
@@ -240,22 +250,8 @@ func take_photo() -> void:
 		JavaScriptBridge.download_buffer(picture.save_png_to_buffer(), _filename(), "image/png")
 		_message("Photo téléchargée")
 		return
-	if OS.get_name() == "iOS":
-		if Engine.has_singleton(BRIDGE):
-			var bridge := Engine.get_singleton(BRIDGE)
-			if bridge.has_method("share_photo") and bridge.call("share_photo", picture.save_png_to_buffer()):
-				return
-		# L’image réelle est figée pour la capture système, sans accès aux sauvegardes.
-		_frozen = Ui.texture_icon(ImageTexture.create_from_image(picture), 1)
-		_frozen.visibility_layer = PHOTO_LAYER
-		_frozen.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_frozen.stretch_mode = TextureRect.STRETCH_SCALE
-		surface.add_child(_frozen)
-		surface.move_child(_frozen, 0)
-		_frozen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_message("Masquer les commandes")
-		status.grab_focus()
-		OS.alert("Masquez les commandes, puis utilisez la capture d’écran de votre iPhone. Touchez ensuite la photo pour reprendre le cadrage.", "Enregistrer dans Photos")
+	if native_share:
+		share_picture(picture)
 		return
 	var directory := photo_directory
 	if directory.is_empty():
@@ -267,6 +263,63 @@ func take_photo() -> void:
 	last_path = path
 	_message("Photo enregistrée · Ouvrir le dossier")
 	captured.emit(path)
+
+
+## iOS : feuille de partage native si le plugin s’est annoncé, sinon capture d’écran système.
+func share_picture(picture: Image) -> void:
+	if share.start(picture.save_png_to_buffer(), _filename()).is_empty():
+		_freeze(picture)
+		return
+	_share_picture = picture
+	_pending = true
+	_message("Partage…")
+	if _share_timer == null:
+		_share_timer = Timer.new()
+		_share_timer.name = "AttentePartage"
+		_share_timer.wait_time = PhotoShare.POLL_INTERVAL
+		_share_timer.timeout.connect(poll_share)
+		add_child(_share_timer)
+	_share_timer.start()
+
+
+## Lit la réponse du plugin : « Photo partagée », rien si la feuille est fermée sans choix, repli en cas d’échec.
+func poll_share() -> void:
+	var outcome := share.poll()
+	if outcome == PhotoShare.WAITING:
+		return
+	if _share_timer != null:
+		_share_timer.stop()
+	_pending = false
+	var picture := _share_picture
+	_share_picture = null
+	match outcome:
+		PhotoShare.DONE:
+			_message("Photo partagée")
+		PhotoShare.CANCELLED:
+			status.hide()
+			_fit()
+			if controls.visible:
+				shutter.grab_focus()
+		_:
+			if picture != null:
+				_freeze(picture)
+			else:
+				status.hide()
+	shared.emit(outcome)
+
+
+## L’image réelle est figée pour la capture système, sans accès aux sauvegardes.
+func _freeze(picture: Image) -> void:
+	_frozen = Ui.texture_icon(ImageTexture.create_from_image(picture), 1)
+	_frozen.visibility_layer = PHOTO_LAYER
+	_frozen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frozen.stretch_mode = TextureRect.STRETCH_SCALE
+	surface.add_child(_frozen)
+	surface.move_child(_frozen, 0)
+	_frozen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_message("Masquer les commandes")
+	status.grab_focus()
+	alert.call("Masquez les commandes, puis utilisez la capture d’écran de votre iPhone. Touchez ensuite la photo pour reprendre le cadrage.", "Enregistrer dans Photos")
 
 
 func _filename() -> String:
@@ -306,6 +359,7 @@ func close() -> void:
 
 func _restore() -> void:
 	_open = false
+	share.abandon()
 	_window.canvas_cull_mask = _mask
 	_host.focus_behavior_recursive = _previous_focus_behavior
 	_host.mouse_behavior_recursive = _previous_mouse_behavior
