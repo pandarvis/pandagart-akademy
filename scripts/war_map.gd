@@ -76,7 +76,7 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 	if action == "inviter":
 		campaign.merge({"army": army, "expires_at": world.now + INVITATION_SECONDS, "invited": ally}, true)
 	else:
-		campaign["state"] = _begin_campaign(tiles, [trip], world.now)
+		campaign["state"] = _begin_campaign(tiles, [trip], world.now, true)
 		if campaign["state"].is_empty():
 			return _failure("Impossible d’engager cette armée.")
 	atlas["wars"][id] = campaign
@@ -120,7 +120,7 @@ static func _join(atlas: Dictionary, worlds: Dictionary, seat: String, id: Strin
 	var second := _trip(tiles, atlas, army["home_city"], target, army, world.now)
 	if first.is_empty() or second.is_empty():
 		return _failure("Les deux armées doivent disposer d’un trajet terrestre autorisé.")
-	var state := _begin_campaign(tiles, [first, second], world.now)
+	var state := _begin_campaign(tiles, [first, second], world.now, true)
 	if state.is_empty():
 		return _failure("Impossible d’engager cette expédition.")
 	campaign["state"] = state
@@ -716,11 +716,15 @@ static func _trip(tiles: Dictionary, atlas: Dictionary, origin: String, target: 
 	return March.begin(March.find_path(origin, target, cost), army, cost, at * 1000)
 
 
-static func _begin_campaign(tiles: Dictionary, trips: Array, at: int) -> Dictionary:
+## Les campagnes des joueurs suivent le rythme selon la taille des armées. Les raids
+## bots contre leurs terres gardent le rythme de siège : renforts, évacuation et
+## guerre de zone se jouent en heures.
+static func _begin_campaign(tiles: Dictionary, trips: Array, at: int, size_rhythm := false) -> Dictionary:
 	var first: Dictionary = trips[0]
 	var origin: String = first["path"][0]
 	var target: String = first["path"][-1]
-	var options := {"marches": trips, "battle_limit_ms": SIEGE_LIMIT_SECONDS * 1000, "battle_time_factor": SIEGE_TIME_FACTOR}
+	var options := {"marches": trips, "battle_limit_ms": SIEGE_LIMIT_SECONDS * 1000, "battle_time_factor": SIEGE_TIME_FACTOR,
+		"size_rhythm": size_rhythm}
 	if trips.size() == 2:
 		return Siege.begin_joint(origin, target, first["army"], trips[1]["army"], tiles, at, options)
 	return Siege.begin(origin, target, first["army"], tiles, at, options)

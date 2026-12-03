@@ -8,8 +8,12 @@ const RelicCatalog = preload("res://scripts/relic_catalog.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const DailyGoals = preload("res://scripts/daily_goals.gd")
+const Map = preload("res://scripts/territory_map.gd")
 
+## Plafond d’un combat d’expédition, en temps moteur (72 tours de référence) : le
+## rythme selon la taille des armées change sa durée réelle, jamais son issue.
 const BATTLE_LIMIT_SECONDS := 6 * 3600
+const BATTLE_LIMIT_TURNS := 72
 const GUIDED_GUARD_COUNT := 3
 const INVALID_ARMY := "Choisissez des unités disponibles et indiquez un nombre entier positif pour chacune."
 const ENCOUNTERS := {
@@ -17,7 +21,15 @@ const ENCOUNTERS := {
 	"tour": {"enemy": "Garnison du Voile", "terrain": "colline",
 		"description": "La garnison tient les hauteurs et garde l’accès au dépôt de cristaux.",
 		"hero": "bastien", "units": {"fusilier": 4, "artilleur": 2}},
+	# Premières minutes : battue par Maëlys et ses cinq gardes en une minute environ,
+	# trop forte pour cinq gardes sans héros. Le terrain est celui de la case menacée.
+	"pillards": {"enemy": "Bande de pillards", "terrain": "plaine",
+		"description": "Une petite bande rôde à la lisière de vos terres. Elle ne détruit rien, mais la case reste menacée tant qu’elle y campe.",
+		"units": {"fusilier": 4, "tirailleur": 1}},
 }
+const PILLAGERS := "pillards"
+## Clé de strategy_data tenue par first_steps.gd (cadeau de Maëlys et pillards).
+const FIRST_STEPS_KEY := "first_steps"
 
 ## Formation d’un héros selon son niveau d’académie requis (indice 1 à 4), avant
 ## l’accélération de la bibliothèque. Un héros vaut 20 à 40 % d’effectifs en plus
@@ -177,6 +189,8 @@ static func battle_blocker(world, site: String) -> String:
 		return "Une expédition est déjà engagée."
 	if site == "tour" and world.building_level("academie") < 2:
 		return "Académie niveau 2 requis."
+	if site == PILLAGERS and pillagers(world).get("status") != "threat":
+		return "Aucun pillard en vue."
 	if selected_hero(world).is_empty():
 		return "Formez un héros à l’académie."
 	if hero_in_war(world, selected_hero(world)):
@@ -196,12 +210,17 @@ static func start_battle(world, site: String, requested: Dictionary) -> Dictiona
 	var data: Dictionary = world.strategy_data
 	var context := combat_context(world, selected_hero(world))
 	var encounter: Dictionary = ENCOUNTERS[site]
+	var terrain: String = encounter["terrain"]
+	if site == PILLAGERS:
+		terrain = Map.terrain(Map.coordinates(pillagers(world)["tile"]))
 	var state := Battle.begin({"units": troops, "context": context},
-		{"units": encounter["units"], "context": {"hero": encounter.get("hero", "")}}, encounter["terrain"], world.now)
+		{"units": encounter["units"], "context": {"hero": encounter.get("hero", "")}}, terrain, world.now)
+	Battle.pace_by_size(state)
 	if not world.spend(world.expedition_cost(site)):
 		return _failure("Ressources insuffisantes.")
 	_reserve_units(world, troops)
-	var reserved: bool = world.reserve_expedition_reward()
+	# Chasser les pillards ne consomme aucun crédit de butin : leur prime est offerte.
+	var reserved: bool = site == PILLAGERS or world.reserve_expedition_reward()
 	data["battle"] = {"site": site, "state": state, "log": [], "reward": {}, "reward_reserved": reserved}
 	return {"ok": true} if reserved else {"ok": true, "message": Format.expedition_reward_notice(world.expedition_reward_wait())}
 
@@ -250,13 +269,16 @@ static func advance_battle(world, timestamp: int) -> int:
 	var state: Dictionary = encounter["state"]
 	var started_at := int(state["started_at"])
 	var elapsed_ms := int(state["elapsed_ms"])
-	var target_ms := mini(timestamp - started_at, BATTLE_LIMIT_SECONDS) * 1000
-	Battle.advance_logged(state, (target_ms - elapsed_ms) / 1000.0, encounter["log"])
+	var limit_ms := BATTLE_LIMIT_SECONDS * 1000
+	# L’horloge réelle devient du temps moteur au rythme propre de la bataille.
+	var target_ms := mini(Battle.engine_ms_at(state, (timestamp - started_at) * 1000), limit_ms)
+	if target_ms > elapsed_ms:
+		Battle.advance_logged(state, (target_ms - elapsed_ms) / 1000.0, encounter["log"])
 	elapsed_ms = int(state["elapsed_ms"])
-	if elapsed_ms == BATTLE_LIMIT_SECONDS * 1000:
+	if elapsed_ms == limit_ms:
 		state["status"] = "finished"
 	if state["status"] == "finished":
-		return maxi(world.now, started_at + ceili(elapsed_ms / 1000.0))
+		return maxi(world.now, started_at + ceili(Battle.real_ms_of(state, elapsed_ms) / 1000.0))
 	return -1
 
 
@@ -276,14 +298,28 @@ static func settle_battle(world) -> Dictionary:
 				world.resources[resource] += encounter["reward"][resource]
 		"defender":
 			result = "Défaite"
-	if report["winner"] != "attacker" and encounter.get("reward_reserved", false):
+	var site: String = encounter["site"]
+	if report["winner"] != "attacker" and encounter.get("reward_reserved", false) and site != PILLAGERS:
 		world.refund_expedition_reward()
+	if site == PILLAGERS and report["winner"] == "attacker":
+		var camp := pillagers(world)
+		camp["status"] = "defeated"
+		camp["defeated_at"] = world.now
 	encounter["report"] = report
 	encounter["finished_at"] = world.now
 	encounter.erase("reward_reserved")
-	var site: String = encounter["site"]
-	return world.record("combat", result + " · " + world.EXPEDITIONS[site]["name"],
-		"%s survivants · %s blessés rentrés · %s morts" % [player["survivors"], player["wounded"], player["dead"]])
+	var detail := "%s survivants · %s blessés rentrés · %s morts" % [player["survivors"], player["wounded"], player["dead"]]
+	if site == PILLAGERS and report["winner"] == "attacker":
+		detail += " · La case est libre : vous pouvez la rattacher."
+	return world.record("combat", result + " · " + world.EXPEDITIONS[site]["name"], detail)
+
+
+## Bande de pillards des premières minutes : {tile, since, status (threat ou
+## defeated), defeated_at?}. Vide tant qu’elle n’est pas apparue.
+static func pillagers(world) -> Dictionary:
+	var steps: Variant = world.strategy_data.get(FIRST_STEPS_KEY)
+	var camp: Variant = steps.get("pillagers") if steps is Dictionary else null
+	return camp if camp is Dictionary and camp.get("tile") is String and Map.valid(camp["tile"]) else {}
 
 
 static func _available_units(world, requested: Dictionary) -> Dictionary:

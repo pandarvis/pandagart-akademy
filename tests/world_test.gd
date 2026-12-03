@@ -99,23 +99,29 @@ func _check_founding() -> void:
 	if city.building_level("futaie") != 0:
 		return
 	var initial := city.resources.duplicate()
-	_expect(not city.build_on("clos", "scierie") and city.resources == initial,
+	# La fondation finance tout le début ; la réserve des deux premiers bâtiments tient toujours.
+	city.resources["bois"] = 70.0
+	city.resources["herbes"] = 20.0
+	_expect(not city.build_on("clos", "scierie") and city.resources["bois"] == 70.0,
 		"Un chantier concurrent ne peut pas consommer la réserve des deux premiers bâtiments")
 	city.resources["bois"] = 73.0
 	Strategy.ensure(city)
 	_expect(Strategy.trade_quote(city, "aube", "bois")["max_sell"] == 3,
 		"Le marché ne propose à la vente que le bois qui dépasse les deux chantiers")
 	city.resources = initial
+	_expect(city.resources["cristaux"] >= World.BUILDINGS["academie"]["cost"]["cristaux"],
+		"La fondation finance aussi l’Académie II des premières minutes")
 	_expect(Actions.perform(city, "upgrade", ["futaie"])["ok"], "La Futaie peut être construite au niveau 1")
-	city.advance_to(START + 44)
+	city.advance_to(START + 19)
 	_expect(city.building_level("futaie") == 0 and city.jobs.has("construction"), "La Futaie attend la fin de son chantier")
 	var saved := World.new(START)
 	_expect(saved.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "Une cité vide avec chantier peut être rechargée")
-	saved.advance_to(START + 45)
-	_expect(saved.building_level("futaie") == 1 and saved.assign_workers("futaie", 1),
-		"La Futaie ouvre un poste que le joueur peut pourvoir")
+	saved.advance_to(START + 20)
+	_expect(saved.building_level("futaie") == 1 and saved.worker_assignments().get("futaie") == 1
+		and saved.production_rates()["bois"] > 0.0 and saved.assign_workers("futaie", 1),
+		"La Futaie livrée en 20 s emploie un bûcheron et garde un poste que le joueur peut pourvoir")
 	_expect(Actions.perform(saved, "upgrade", ["serre"])["ok"], "La Serre peut suivre immédiatement la Futaie")
-	saved.advance_to(START + 105)
+	saved.advance_to(START + 50)
 	_expect(saved.building_level("serre") == 1 and saved.food_balance_per_hour() > 0.0,
 		"La Serre produit assez de vivres pour les quatre habitants")
 

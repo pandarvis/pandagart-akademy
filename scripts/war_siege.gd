@@ -87,6 +87,8 @@ static func _begin(origin: String, destination: String, armies: Array, tiles: Di
 		state["battle_limit_ms"] = options["battle_limit_ms"]
 		state["battle_time_factor"] = options["battle_time_factor"]
 		state["siege_elapsed_ms"] = 0
+		if options.get("size_rhythm", false):
+			state["size_rhythm"] = true
 	if _outbound(state).all(func(trip: Dictionary) -> bool: return trip["status"] == "arrived"):
 		_reach_target(state)
 	return state
@@ -162,7 +164,7 @@ static func next_event_ms(state: Dictionary, limit: int) -> int:
 		"besieging":
 			var battle: Dictionary = state["battle"]
 			var before := _siege_elapsed(state)
-			var until_zone := ZONE_AFTER_SECONDS * March.MS_PER_SECOND + 1 - before
+			var until_zone := _zone_after_ms(state) + 1 - before
 			if until_zone > 0:
 				next = mini(next, until_zone)
 			next = _battle_step(state, next)
@@ -174,10 +176,11 @@ static func attacked_tiles(state: Dictionary) -> Array:
 	return [state["target"]] if state.get("status") == "besieging" else []
 
 
-## Strictement après 24 h de bataille active, malus de production chez le
+## Strictement après 24 h de bataille active (12 tours pour une campagne au rythme
+## selon la taille des armées), malus de production chez le
 ## même propriétaire. La case assiégée elle-même figure dans attacked_tiles.
 static func zone_penalty(state: Dictionary) -> Dictionary:
-	if state.get("status") != "besieging" or _siege_elapsed(state) <= ZONE_AFTER_SECONDS * March.MS_PER_SECOND:
+	if state.get("status") != "besieging" or _siege_elapsed(state) <= _zone_after_ms(state):
 		return {}
 	return {"tiles": state["zone_tiles"].duplicate(), "production_multiplier": ZONE_PRODUCTION_MULTIPLIER}
 
@@ -283,8 +286,27 @@ static func _arrive(state: Dictionary) -> void:
 			attacker["units"] = partner["units"]
 			var other := Battle.begin(attacker, state["defender"], terrain, started_at)
 			state["unopposed_partner"] = Battle.report(other)["forces"]["attacker"]["sources"]
+	if battle["status"] == "active" and state.get("size_rhythm", false):
+		_pace_by_size(state, battle)
 	if battle["status"] == "finished":
 		_finish_battle(state)
+
+
+## Les campagnes lancées par un joueur suivent le rythme selon la taille des
+## armées. Le plafond et la guerre de zone gardent leur nombre de tours de
+## référence : 36 et 12 tours au rythme de siège historique (×24).
+static func _pace_by_size(state: Dictionary, battle: Dictionary) -> void:
+	Battle.pace_by_size(battle)
+	var reference := Battle.BASE_TURN_MS * int(state.get("battle_time_factor", 1))
+	var pace := Battle.turn_ms(battle)
+	@warning_ignore("integer_division")
+	state["battle_limit_ms"] = maxi(1, int(state["battle_limit_ms"]) / reference * pace)
+	@warning_ignore("integer_division")
+	state["zone_after_ms"] = ZONE_AFTER_SECONDS * March.MS_PER_SECOND / reference * pace
+
+
+static func _zone_after_ms(state: Dictionary) -> int:
+	return int(state.get("zone_after_ms", ZONE_AFTER_SECONDS * March.MS_PER_SECOND))
 
 
 static func _enroll_opening_reinforcements(state: Dictionary) -> void:
@@ -323,6 +345,12 @@ static func _siege_elapsed(state: Dictionary) -> int:
 
 static func _elapse_battle(state: Dictionary, battle: Dictionary, step: int) -> int:
 	var before := _siege_elapsed(state)
+	if battle.has("turn_ms"):
+		var target := Battle.engine_ms_at(battle, before + step)
+		Battle.advance(battle, float(target - int(battle["elapsed_ms"])) / March.MS_PER_SECOND)
+		if battle["status"] != "finished":
+			return step
+		return clampi(Battle.real_ms_of(battle, int(battle["elapsed_ms"])) - before, 0, step)
 	var factor := int(state.get("battle_time_factor", 1))
 	@warning_ignore("integer_division")
 	var simulated_step := (before + step) / factor - int(battle["elapsed_ms"])

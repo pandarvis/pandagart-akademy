@@ -79,8 +79,11 @@ func watch_arrivals() -> void:
 		_training_heroes = training
 		_arrivals.clear()
 		return
+	# Maëlys offerte au passage de l’Académie au niveau II arrive sans formation.
+	var gifted: Variant = data.get(Strategy.FIRST_STEPS_KEY, {})
+	var welcome: String = str(gifted.get("welcome_hero", "")) if gifted is Dictionary else ""
 	for id: String in trained:
-		if not _known_heroes.has(id) and _training_heroes.has(id) and id not in _arrivals:
+		if not _known_heroes.has(id) and (_training_heroes.has(id) or id == welcome) and id not in _arrivals:
 			_arrivals.append(id)
 	_known_heroes = trained
 	_training_heroes = training
