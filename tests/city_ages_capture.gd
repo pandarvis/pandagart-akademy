@@ -36,7 +36,7 @@ func _run() -> void:
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_press(game, "Jouer sans le guide")
+	game.tutorial.skip()
 	var stage = game.city.stage
 	var world = game.world
 	_hide_hud(game, stage)
@@ -95,7 +95,7 @@ func _capture_shift(folder: String) -> void:
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_press(game, "Jouer sans le guide")
+	game.tutorial.skip()
 	var stage = game.city.stage
 	var world = game.world
 	world.levels["academie"] = 4

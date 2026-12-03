@@ -25,7 +25,7 @@ func _run() -> void:
 		game.save_folder = _test_folder.path_join(str(dimensions.x))
 		root.add_child(game)
 		game.set_process(false)
-		_press(game, "Jouer sans le guide")
+		game.tutorial.skip()
 		CityFixture.develop(game.world)
 		await _verify_pages(game, dimensions.x, destination)
 		await _verify_world_pages(game, dimensions.x, destination)

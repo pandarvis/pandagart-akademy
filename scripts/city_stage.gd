@@ -92,8 +92,6 @@ const SERVICE_DRESS := {"mur": "forge", "caserne": "forge", "infirmerie": "maiso
 ## lisible dans la brume, qui ne s’ouvre pas pour autant.
 const HALO_CAPACITY := 6 # Matches MAX_HALOS in valley_fog.gdshader.
 const HALO_RADIUS := 1.05
-## Le cartouche guidé de la fondation ne s’affiche qu’à hauteur de rue.
-const GUIDE_WIDTH := 26.0
 ## Matériaux du kit de chantier (ville/parcelles.gd).
 const STAKE := "#71554e"
 const CORD := "#ddcba2"
@@ -188,10 +186,6 @@ var _limits_key := ""
 var _limits := Rect2()
 var _quarter_buttons: Dictionary = {}
 var _chooser: PanelContainer
-## Cartouche guidé de la fondation : un seul, sur le site que désigne le guide (vide : aucun).
-var guide_site := ""
-var guide_caption := ""
-var _guide: Button
 var _fog_rect: ColorRect
 ## Voile retiré au dernier niveau de l’Académie.
 var _veil_retired := false
@@ -274,7 +268,6 @@ func _ready() -> void:
 		_sync_site(site, id)
 		_create_marker(id)
 	lap = _lap("sites (modèles)", lap)
-	_create_guide()
 	_create_quarter_shortcuts()
 	_life = CityLife.new()
 	_life.name = "Habitants"
@@ -2233,52 +2226,6 @@ func _create_marker(id: String) -> void:
 	_markers[id] = marker
 
 
-## Cartouche guidé de la fondation (« +  Futaie ») : un seul, au-dessus du site que désigne le guide.
-## Comme les repères, il laisse passer le geste ; un toucher dessus ouvre la fiche du site.
-func _create_guide() -> void:
-	_guide = Ui.button("")
-	_guide.name = "CartoucheGuide"
-	_guide.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_guide.custom_minimum_size = Vector2(86, 40)
-	_guide.add_theme_font_size_override("font_size", 15)
-	var face := Ui.box(Ui.HUD, Ui.GOLD, 12, 10, 5)
-	Ui.button_surfaces(_guide, face, face)
-	_guide.add_theme_color_override("font_color", Ui.GOLD)
-	_guide.pressed.connect(func() -> void:
-		if not guide_site.is_empty():
-			site_selected.emit(guide_site))
-	_guide.hide()
-	add_child(_guide)
-
-
-func refresh_guide() -> void:
-	if camera != null and camera.is_inside_tree() and _viewport != null and _viewport.size.x >= 2 and _viewport.size.y >= 2:
-		_place_guide(SafeArea.bounds(size, safe_insets), maxf(68.0, framing_area().position.y + 4.0))
-
-
-func guide_visible() -> bool:
-	return _guide != null and _guide.visible
-
-
-func _place_guide(safe: Rect2, top := 68.0) -> void:
-	if _guide == null:
-		return
-	var shown := SITES.has(guide_site) and selected.is_empty() and _site_accessible(guide_site) \
-		and visible_width() < GUIDE_WIDTH and guide_site != active_site
-	if shown:
-		_guide.text = guide_caption
-		_guide.accessibility_name = "Guide · " + guide_caption.trim_prefix("+").strip_edges()
-		_guide.size = _guide.get_combined_minimum_size()
-		var marker: Button = _markers[guide_site]
-		var point: Vector3 = SITES[guide_site]["position"] + Vector3.UP * float(SITES[guide_site]["size"]) * 0.48
-		var screen := camera.unproject_position(point) * size / Vector2(_viewport.size)
-		var above := screen - Vector2(_guide.size.x * 0.5, marker.size.y * 0.5 + _guide.size.y + 4.0)
-		_guide.position = Vector2(clampf(above.x, safe.position.x + 8.0,
-			maxf(safe.position.x + 8.0, safe.end.x - _guide.size.x - 8.0)), above.y).round()
-		shown = above.y >= top and screen.y <= size.y - 70.0 and safe.encloses(_guide.get_rect())
-	_guide.visible = shown
-
-
 func _place_markers() -> void:
 	# Hors de l’arbre (scène mise de côté, changement de parent) : rien à projeter.
 	if camera == null or not camera.is_inside_tree() or _viewport.size.x < 2 or _viewport.size.y < 2:
@@ -2286,7 +2233,6 @@ func _place_markers() -> void:
 	var safe := SafeArea.bounds(size, safe_insets)
 	# Repères et étiquettes restent sous le bandeau : rien ne dépasse entre ses compteurs.
 	var top := maxf(68.0, framing_area().position.y + 4.0)
-	_place_guide(safe, top)
 	_place_quarter_shortcuts(framing_area())
 	for id in _markers:
 		var marker: Button = _markers[id]
@@ -2521,9 +2467,6 @@ func _end_pan(at: Vector2) -> void:
 		return
 	if _double_tap:
 		go_home()
-		return
-	if guide_visible() and _guide.get_rect().has_point(at):
-		site_selected.emit(guide_site)
 		return
 	var landmark := _landmark_at(at)
 	if landmark == "comptoir":

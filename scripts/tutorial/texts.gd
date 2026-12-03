@@ -6,37 +6,20 @@ const Valley = preload("res://scripts/valley_session.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
 
-const GUIDE := "Professeure Iris Brindelune"
-const INTRO := "Je suis Iris Brindelune. Cette lanterne veillera sur votre cité. Donnez-lui un nom et je vous montrerai comment la faire grandir."
-const WELCOME := "La première lanterne"
-const NAME_LABEL := "Nom de votre cité"
-const NAME_CITY := "Nommer la cité"
-const FOUND := "Fonder ma cité"
 const SKIP := "Jouer sans le guide"
 const HELP := "Aide"
-const READ_HELP := "Aide sur cet écran"
 const BOOK := "Grimoire"
 const BACK := "Retour"
 const CLOSE := "Revenir au jeu"
 const SETTINGS := "Réglages du guide"
 const RESTART := "Relancer le tutoriel"
-const VISIT := "Première visite"
-const GOT_IT := "Compris"
-const UPGRADE_STARTED := "Futaie en chantier. Iris vous attend dans Population."
-const RESEARCH_STARTED := "Étude lancée. Vous pouvez recruter pendant qu’elle avance."
-const DONE := "Un dernier exercice vous attend si vous rejoignez la vallée à deux. Vous y enverrez une caravane à votre alliée."
 const VALLEY_SWITCH := "En vallée, vous jouez la cité enregistrée sur le serveur. Votre cité solo est gardée sur cet appareil. Pour y revenir, ouvrez Votre vallée, puis touchez Revenir en solo."
-const DELIVERED := "La caravane est en route vers %s. Livraison dans %s. Suivez-la dans Votre vallée."
 const REVIEW := "Voir le bilan du combat"
-const BATTLE_STARTED := "Le combat est lancé. Retrouvez son résultat ici avec le bouton Voir le bilan du combat."
-const BATTLE_FINISHED := "Votre combat est terminé."
-const BATTLE_IN_PROGRESS := "Combat en cours"
 const SEE_RESULT := "Voir le résultat"
 const FORM_GUARDS := "Formez %s gardes. Vous pouvez préparer Maëlys pendant leur formation."
 const RETRY_LANTERNS := "Reformez votre troupe à l’Académie pour retenter les Lanternes."
 const TRAIN_GUARDS := "Former des gardes"
 const STAFF_GROVE := "Affectez un second habitant à la futaie pour financer les gardes."
-const STAFF_GROVE_SHORT := "Affectez un bûcheron"
 const HERO_TIP := "Maëlys mènera votre troupe. Touchez Former Maëlys."
 const WAIT_HERO := "Maëlys se prépare. Encore %s. Vous pouvez fermer le jeu et revenir."
 const WAIT_GUARD := "Formation des gardes en cours · %s/%s prêts. Encore %s."
@@ -44,17 +27,12 @@ const RETURN_WORKER := "Touchez + à la futaie pour remettre l’habitant au tra
 const WAIT_WORK := "À la futaie, touchez − pour libérer un poste, puis + pour y remettre l’habitant. Vous pourrez répartir le travail de la même façon dans les autres bâtiments."
 const SEE_FREE_PLOT := "Voir la parcelle libre"
 const SEE_WORK := "Voir le chantier"
-const FIRST_WORK := "Votre premier chantier"
 const CHOOSE_BUILDING := "Choisissez un bâtiment pour cette parcelle."
-const CONFIRM_BUILD := "Confirmez la construction pour lancer le chantier."
 const BUILD_GREENHOUSE_HINT := "Construisez la Serre lunaire pour produire des vivres."
 const BUILD_GROVE_HINT := "Construisez la Futaie pour y ouvrir des postes."
-const UPGRADE_GROVE_HINT := "Ouvrez %d postes de bûcherons."
-const WATCH_WORK_HINT := "Retrouvez ce bâtiment à la fin du chantier."
 const WAIT_WORK_AT := "%s en chantier · %s"
 const ASSIGN_POST_HINT := "Affectez un habitant à ce bâtiment dans Population."
 const RELEASE_POST_HINT := "Libérez un poste dans Population, puis réaffectez un habitant."
-const RELEASE_POST_SHORT := "Libérez un poste"
 const CLAIM_PENDING := "%s rejoint votre cité. Encore %s."
 const CLAIM_FOLLOW := "Suivre le rattachement"
 const CLAIM_HINT := "Ce terrain rejoindra votre cité dans environ %s."
@@ -65,18 +43,6 @@ const ORDERS := "Factions et ordres"
 const HEROES := "Héros"
 const UNITS := "Unités"
 const RESOURCES := "Ressources"
-
-const CITY_CONTEXT := {
-	"upgrade": "Un chantier pour la Futaie",
-	"build_futaie": FIRST_WORK,
-	"build_serre": "Des vivres pour la cité",
-	"assign": "Affecter un habitant",
-	"claim": "Du terrain pour la cité",
-	"deposit": "Exploiter un gisement",
-	"research": "Étudier la sylviculture",
-	"recruit": "Former les premiers gardes",
-	"caravan": "Livrer du bois à votre alliée",
-}
 
 # Identifiant, appel à l’action, conseil du professeur.
 const LEGACY_STEPS := [

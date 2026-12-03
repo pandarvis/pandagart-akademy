@@ -11,8 +11,8 @@ Pour identifier un export Windows, lancez `bash tools/version.sh` depuis Git Bas
 ### Première partie
 
 1. Sur l’écran de titre, choisissez **Entrer à l’Académie**.
-2. À l’accueil **La première lanterne**, Iris Brindelune vous invite à nommer votre cité. Choisissez **Fonder ma cité** pour suivre ses étapes ou **Jouer sans le guide** pour explorer librement.
-3. Iris commence par la futaie et l’affectation d’un habitant dans **Population**. Elle vous accompagne ensuite vers un rattachement, un gisement, une recherche, le recrutement d’un garde, la formation de Maëlys et un premier combat aux Lanternes. Un exercice de caravane devient accessible en vallée à deux. Les boutons **?** ouvrent l’aide contextuelle et le **Grimoire** rassemble les règles, les héros, les unités et les ressources.
+2. La cité s’ouvre directement, sans carte ni bouton flottant. Pour changer son nom, ouvrez la fiche de la capitale dans **Territoires**.
+3. Le parcours d’Iris suit vos actions réelles : la futaie et l’affectation d’un habitant dans **Population**, puis un rattachement, un gisement, une recherche, le recrutement d’un garde, la formation de Maëlys et un premier combat aux Lanternes. Un exercice de caravane devient accessible en vallée à deux. Dans la **Chronique**, le bilan d’absence propose de reprendre l’étape en cours. Les boutons **?** ouvrent l’aide contextuelle. Le **Grimoire** rassemble les règles, les héros, les unités et les ressources ; ses **Réglages du guide** relancent le tutoriel ou le passent (**Jouer sans le guide**).
 
    Aux Lanternes, une victoire rapporte du butin si un crédit a été réservé au départ. Elle compte pour le Conseil même sans butin. Au retour, les blessés entrent selon les places libres. Les autres attendent en convalescence.
 

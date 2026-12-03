@@ -150,6 +150,25 @@ func _press(node: Node, caption: String) -> void:
 		button.pressed.emit()
 
 
+## Noms des anciennes cartes, cartouches et pastilles flottantes signées Iris (retirés).
+const IRIS_FLOATING := ["ProchaineEtape", "GuideAcademie", "ArdoiseIris", "ActionIris", "FermerIris",
+	"FermerPremiereVisite", "CartoucheGuide", "ConsigneIris"]
+
+
+## Aucun élément flottant d’Iris : ni carte, ni cartouche, ni pastille « Iris ». Le « ? » reste l’aide.
+func _expect_no_floating_iris(game: Control, where: String) -> void:
+	var found: Array[String] = []
+	for name: String in IRIS_FLOATING:
+		if game.find_child(name, true, false) != null:
+			found.append(name)
+	for node in game.find_children("*", "Label", true, false) + game.find_children("*", "Button", true, false):
+		var text: String = node.text
+		if node.is_visible_in_tree() and (text == "Iris" or text.begins_with("Iris ·")):
+			found.append(text)
+	_expect(found.is_empty() and game.tutorial.help_button.text == "?",
+		"Aucune carte ni pastille d’Iris · %s %s" % [where, found])
+
+
 func _press_site(node: Node, id: String) -> void:
 	var button := node.find_child("site_" + id, true, false) as Button
 	_expect(button != null and button.is_visible_in_tree(), "Le lieu est accessible sur la carte · " + id)

@@ -32,7 +32,7 @@ func _run() -> void:
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_press(game, "Jouer sans le guide")
+	game.tutorial.skip()
 	var stage = game.city.stage
 	var world = game.world
 	for level in [1, 3, 5]:

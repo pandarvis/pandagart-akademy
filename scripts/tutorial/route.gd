@@ -113,30 +113,6 @@ static func city_site(world: World, step: String, state: Dictionary) -> String:
 	return ""
 
 
-static func city_instruction(world: World, step: String, site: String, state: Dictionary) -> String:
-	if site.is_empty():
-		return ""
-	if step == "build_futaie":
-		var active_site := world.construction_site(active_construction(world))
-		if site == active_site:
-			return Text.WATCH_WORK_HINT
-		if active_site.is_empty() and free_site(world, site):
-			return Text.CHOOSE_BUILDING if World.LOTS.has(site) else Text.CONFIRM_BUILD
-		return ""
-	if site != city_site(world, step, state):
-		return ""
-	match step:
-		"upgrade": return Text.UPGRADE_GROVE_HINT % World.WORKER_SLOTS_PER_LEVEL
-		"build_serre": return Text.BUILD_GREENHOUSE_HINT
-		"assign":
-			if not assignment_work(world, site, state).is_empty():
-				return Text.WATCH_WORK_HINT
-			if world.building_level(site) == 0:
-				return Text.CONFIRM_BUILD
-			return Text.RELEASE_POST_HINT if assignment_order(world, site)[0] == "release_worker" else Text.ASSIGN_POST_HINT
-	return ""
-
-
 static func topic(game: Control) -> String:
 	if game.heroes._hero_gallery != null:
 		return "heroes"
