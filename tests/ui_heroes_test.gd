@@ -21,7 +21,192 @@ func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
 	await _verify_hero_gallery(_test_folder.path_join("heroes"), screenshot_dir)
 	await _verify_touch_scrolling(_test_folder.path_join("heroes-touch"), screenshot_dir)
-	_finish("ui_heroes", ["heroes", "heroes-touch"])
+	await _verify_locked_heroes(_test_folder.path_join("heroes-locked"), screenshot_dir)
+	_finish("ui_heroes", ["heroes", "heroes-touch", "heroes-locked"])
+
+
+## Retour de Kévin : les héros ne sont pas tous accessibles dès le début. En début de partie (Académie I),
+## seuls les héros de niveau 1 sont en couleurs ; les autres sont grisés, avec cadenas et niveau requis,
+## sans bouton de formation. Une montée de niveau de l’Académie colore les cartes débloquées.
+func _verify_locked_heroes(folder: String, screenshot_dir: String) -> void:
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()))
+	city.levels["academie"] = 1
+	Strategy.ensure(city)
+	city.strategy_data["heroes"] = {}
+	city.strategy_data["selected_hero"] = ""
+	for resource: String in ["bois", "herbes", "pierre", "cristaux"]:
+		city.resources[resource] = 500.0
+	_expect(Store.new(folder).save(city), "Verrou · sauvegarde en début de partie, Académie I")
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = PHONE
+	root.content_scale_size = PHONE
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	game.simulated_safe_area = Rect2(Vector2(root.position) + Vector2(0, NOTCH),
+		Vector2(PHONE.x, PHONE.y - NOTCH - HOME_INDICATOR))
+	game._update_safe_area()
+	_press_site(game, "academie")
+	_press(game, "Héros")
+	_press(game, "Ouvrir la galerie des héros")
+	var gallery := game.find_child("GalerieHeros", true, false) as Gallery
+	var scroll := game.find_child("DefilementHeros", true, false) as TouchScroll
+	_expect(gallery != null and scroll != null, "Verrou · la galerie s’ouvre à l’Académie I")
+	if gallery == null or scroll == null:
+		game.free()
+		root.content_scale_size = previous_canvas
+		root.size = previous_size
+		return
+	await _settle()
+	_expect_colours(gallery, 1, "Académie I")
+	var cards := scroll.get_child(0) as Control
+	_expect(cards.get_child(0).name in ["Heros_flamme", "Heros_runes"] and cards.get_child(1).name in ["Heros_flamme", "Heros_runes"],
+		"Verrou · les héros disponibles ouvrent la galerie")
+	_expect_gallery_order(gallery, cards)
+	var liora := gallery.find_child("Heros_vie", true, false) as Button
+	_expect(liora != null and _find_label(liora, "Académie niveau 2 requise") != null
+		and _find_label(liora, "Liora Sèveclaire") != null and liora.find_child("Cadenas", true, false) != null
+		and liora.accessibility_name.contains("Académie niveau 2 requise"),
+		"Verrou · la carte grisée garde le nom, montre le cadenas et le niveau requis")
+	var maelys := gallery.find_child("Heros_flamme", true, false) as Button
+	_expect(maelys != null and _find_label(maelys, "Disponible · formation " + Gallery.Format.duration(Strategy.hero_status(game.world, "flamme")["seconds"])) != null
+		and maelys.find_child("Cadenas", true, false) == null, "Verrou · la carte disponible annonce la formation")
+	var constance := gallery.find_child("Heros_constance", true, false) as Button
+	_expect(constance != null and constance.get_meta(&"hero_state") == "reserved"
+		and _find_label(constance, "Réservé aux Royaumes humains") != null and cards.get_child(cards.get_child_count() - 1).name
+		in ["Heros_constance", "Heros_bastien"], "Verrou · les héros d’une autre armée ferment la galerie, grisés")
+	await _capture(screenshot_dir, "1-galerie-academie-1")
+
+	# Fiche d’un héros verrouillé : grisée, citation et rôle, stats et capacité plus discrètes, sans formation.
+	for id: String in Strategy.HEROES:
+		if int(Strategy.HEROES[id]["level"]) <= 1:
+			continue
+		var card := gallery.find_child("Heros_" + id, true, false) as Button
+		if card == null:
+			_expect(false, "Verrou · carte présente · " + id)
+			continue
+		card.pressed.emit()
+		var first_name := String(Strategy.HEROES[id]["name"]).get_slice(" ", 0)
+		_expect(_find_button(gallery, "Former " + first_name) == null and _buttons_from(gallery, "Former").is_empty(),
+			"Verrou · aucune formation proposée sur la fiche verrouillée · " + id)
+		_expect(_find_label(gallery, "Académie niveau %s requise pour former %s." % [Strategy.HEROES[id]["level"], first_name]) != null,
+			"Verrou · le pied indique le niveau d’Académie à atteindre · " + id)
+		var detail := scroll.get_child(0) as Control
+		var banner := detail.find_child("Illustration_" + id, true, false) as Control
+		var headline := detail.find_child("StatsPrincipales", true, false) as Control
+		var hero: Dictionary = Catalog.HEROES[id]
+		_expect(banner != null and is_equal_approx(banner.get("grey"), 1.0) and detail.find_child("Verrou", true, false) != null,
+			"Verrou · l’illustration de la fiche est grisée, avec le cadenas · " + id)
+		_expect(_find_label(gallery, "« %s »" % hero["chara_design"]["quote"]) != null
+			and _find_label(gallery, "%s · %s" % [Catalog.FACTIONS[hero["faction"]]["name"], hero["role"]]) != null,
+			"Verrou · la fiche garde la citation et le rôle · " + id)
+		_expect(headline != null and headline.modulate.a < 1.0 and headline.modulate.a >= 0.5
+			and _find_label(gallery, hero["active"]["name"]) != null,
+			"Verrou · stats et capacité restent visibles, en plus discret · " + id)
+		if id == "vie":
+			await _capture(screenshot_dir, "2-fiche-verrouillee-liora")
+		_press(gallery, "Retour")
+	maelys = gallery.find_child("Heros_flamme", true, false) as Button
+	maelys.pressed.emit()
+	var detail := scroll.get_child(0) as Control
+	_expect(_find_button(gallery, "Former Maëlys") != null and detail.find_child("Verrou", true, false) == null
+		and is_equal_approx(detail.find_child("Illustration_flamme", true, false).get("grey"), 0.0)
+		and _find_label(gallery, "Durée") != null, "Disponible · la fiche en couleurs propose la formation avec coût et durée")
+	await _capture(screenshot_dir, "3-fiche-disponible-maelys")
+	_press(gallery, "Former Maëlys")
+	_press(gallery, "Retour")
+	await _settle()
+	maelys = gallery.find_child("Heros_flamme", true, false) as Button
+	_expect(maelys != null and maelys.get_meta(&"hero_state") == "training" and _find_label(maelys, "Formation en cours") != null
+		and is_equal_approx(Gallery.Portraits.grey_of(maelys.find_child("Portrait_flamme", true, false)), 0.0),
+		"En formation · la carte en couleurs porte le badge « Formation en cours »")
+
+	# Académie III pendant la session : les cartes débloquées passent aux couleurs, avec mouvement.
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+	Ui.Motion.set_system_preference_reader(func() -> int: return 0)
+	game.world.levels["academie"] = 3
+	game.render(true)
+	await process_frame
+	var fresh := ["vie", "givre", "ombre", "agathe", "izel", "ysee"]
+	var unlocked: Array[String] = gallery.unlocked_now.duplicate()
+	unlocked.sort()
+	fresh.sort()
+	_expect(unlocked == fresh, "Académie III · les six héros débloqués passent aux couleurs (%s)" % ", ".join(unlocked))
+	var liora_card := gallery.find_child("Heros_vie", true, false) as Button
+	var liora_portrait := liora_card.find_child("Portrait_vie", true, false) as Control
+	_expect(liora_card.get_meta(&"hero_unlock_motion") == true and Gallery.Portraits.grey_of(liora_portrait) > 0.0,
+		"Académie III · la carte de Liora part du gris, avec une courte pulsation")
+	await create_timer(Gallery.UNLOCK_SECONDS + 0.2).timeout
+	_expect(is_equal_approx(Gallery.Portraits.grey_of(liora_portrait), 0.0) and liora_portrait.scale.is_equal_approx(Vector2.ONE),
+		"Académie III · la transition se termine en couleurs, à sa taille")
+	_expect_colours(gallery, 3, "Académie III")
+	_expect_gallery_order(gallery, scroll.get_child(0))
+	await _capture(screenshot_dir, "4-galerie-academie-3")
+
+	# Académie IV avec « Réduire les animations » : fondu seul, sans pulsation.
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return true)
+	game.world.levels["academie"] = 4
+	game.render(true)
+	await process_frame
+	await process_frame
+	var silve := gallery.find_child("Heros_silve", true, false) as Button
+	var silve_portrait := silve.find_child("Portrait_silve", true, false) as Control
+	_expect("silve" in gallery.unlocked_now and "aubin" in gallery.unlocked_now and silve.get_meta(&"hero_unlock_motion") == false
+		and Gallery.Portraits.grey_of(silve_portrait) > 0.0 and silve_portrait.scale == Vector2.ONE,
+		"Académie IV réduite · le passage aux couleurs est un fondu, sans pulsation")
+	await create_timer(Gallery.UNLOCK_SECONDS_REDUCED + 0.2).timeout
+	_expect(is_equal_approx(Gallery.Portraits.grey_of(silve_portrait), 0.0) and silve_portrait.scale == Vector2.ONE,
+		"Académie IV réduite · le fondu se termine en couleurs")
+	_expect_colours(gallery, 4, "Académie IV")
+	game.render(true)
+	_expect(gallery.unlocked_now.is_empty(), "Académie IV · un nouvel affichage ne rejoue pas la transition")
+	Ui.Motion.set_reduce_motion_reader(Callable())
+	Ui.Motion.set_system_preference_reader(Callable())
+	game.free()
+	root.content_scale_size = previous_canvas
+	root.size = previous_size
+
+
+## Les héros dont le niveau requis est atteint sont en couleurs ; les autres grisés, avec cadenas.
+func _expect_colours(gallery: Control, academy: int, step: String) -> void:
+	for id: String in Catalog.HEROES:
+		var card := gallery.find_child("Heros_" + id, true, false) as Button
+		var portrait := card.find_child("Portrait_" + id, true, false) if card != null else null
+		var unlocked := Strategy.HEROES.has(id) and int(Strategy.HEROES[id]["level"]) <= academy
+		var grey := Gallery.Portraits.grey_of(portrait) if portrait != null else -1.0
+		var state: String = card.get_meta(&"hero_state", "") if card != null else ""
+		_expect(card != null and (is_equal_approx(grey, 0.0) if unlocked else is_equal_approx(grey, 1.0))
+			and (state in ["available", "training", "trained"]) == unlocked
+			and (card.find_child("Cadenas", true, false) == null) == unlocked
+			and _buttons_from(card, "Former").is_empty(),
+			"%s · %s %s, sans bouton de formation sur la carte" % [step, id, "en couleurs" if unlocked else "grisé"])
+
+
+## Ordre : formés et en formation, disponibles, puis verrouillés par niveau requis croissant.
+func _expect_gallery_order(gallery: Control, cards: Control) -> void:
+	var previous := -1
+	var ordered := true
+	for card in cards.get_children():
+		var id := String(card.name).trim_prefix("Heros_")
+		var state: String = card.get_meta(&"hero_state", "")
+		var rank: int = Gallery.STATE_ORDER.find(state) * 10
+		if state == "locked":
+			rank += int(Strategy.HEROES[id]["level"])
+		ordered = ordered and rank >= previous
+		previous = rank
+	_expect(ordered and cards.get_child_count() == Catalog.HEROES.size(),
+		"Verrou · ordre : formés, disponibles, puis verrouillés par niveau requis")
+
+
+func _buttons_from(node: Node, prefix: String) -> Array[Button]:
+	var found: Array[Button] = []
+	for child in node.get_children():
+		if child is Button and child.is_visible_in_tree() and child.text.begins_with(prefix):
+			found.append(child)
+		found.append_array(_buttons_from(child, prefix))
+	return found
 
 
 func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
