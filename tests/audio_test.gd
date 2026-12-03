@@ -149,6 +149,49 @@ func _verify_settings() -> void:
 		var index := AudioServer.get_bus_index(pair[0])
 		_expect(not AudioServer.is_bus_mute(index) and is_equal_approx(
 			db_to_linear(AudioServer.get_bus_volume_db(index)), pair[1]), "Volume appliqué · " + str(pair[0]))
+	_verify_game_sound_switch()
+
+
+## « Son du jeu » : la coupure générale agit sur le bus Master, revient du fichier et ne touche pas aux
+## volumes. Le silence imposé aux tests (PANDAGART_MUET) est levé le temps de voir le bus Master suivre
+## l’interrupteur, sous le pilote Dummy.
+func _verify_game_sound_switch() -> void:
+	_expect(audio.sound_on, "Le son du jeu est actif par défaut")
+	OS.set_environment("PANDAGART_MUET", "")
+	audio.set_sound_on(true)
+	_expect(not AudioServer.is_bus_mute(0), "Son du jeu actif : le bus Master joue")
+	audio.set_sound_on(false)
+	_expect(AudioServer.is_bus_mute(0), "Son du jeu coupé : le bus Master est muet")
+	_expect(is_equal_approx(audio.music_volume, 0.25) and is_equal_approx(audio.effects_volume, 0.81)
+		and not audio.effects_muted, "La coupure générale garde les volumes et la case des bruitages")
+	audio.play_effect("ouverture")
+	_expect(_playing("ouverture") == 0, "Aucun bruitage ne démarre quand le son du jeu est coupé")
+	var saved := ConfigFile.new()
+	_expect(saved.load(audio.settings_path) == OK and saved.get_value("son", "jeu", true) == false,
+		"La coupure générale est écrite dans le fichier des réglages du son")
+	# Relancement : un gestionnaire neuf relit le fichier et rend le bus Master muet de lui-même.
+	audio.sound_on = true
+	audio._apply_mix()
+	_expect(not AudioServer.is_bus_mute(0), "Le bus Master rejoue avant le rechargement")
+	var reloaded := Director.new()
+	reloaded.settings_path = audio.settings_path
+	reloaded.load_settings()
+	_expect(not reloaded.sound_on and AudioServer.is_bus_mute(0),
+		"Après rechargement, le son du jeu reste coupé et le bus Master muet")
+	reloaded.free()
+	audio.load_settings()
+	_expect(not audio.sound_on and AudioServer.is_bus_mute(0), "Le gestionnaire du jeu reprend la coupure au lancement")
+	audio.set_sound_on(true)
+	_expect(not AudioServer.is_bus_mute(0), "Son du jeu rétabli : le bus Master rejoue")
+	var legacy := ConfigFile.new()
+	legacy.set_value("son", "musique", 0.5)
+	legacy.set_value("son", "jeu", "oui")
+	_expect(legacy.save(audio.settings_path) == OK, "Réglage illisible écrit dans le fichier de test")
+	audio.load_settings()
+	_expect(audio.sound_on and not AudioServer.is_bus_mute(0), "Un réglage ancien ou illisible laisse le son du jeu actif")
+	OS.set_environment("PANDAGART_MUET", "1")
+	audio.set_levels(0.25, 0.81, false, true)
+	_expect(AudioServer.is_bus_mute(0), "Le silence des tests revient sur le bus Master")
 
 
 func _verify_playback() -> void:
@@ -224,10 +267,13 @@ func _background_players() -> Array[AudioStreamPlayer]:
 
 func _verify_sound_panel(game: Control) -> void:
 	game.navigate("chronique")
-	_press(game, "Son")
-	var dialog := audio.get_child(-1) as AcceptDialog
-	_expect(dialog != null and dialog.visible, "Le panneau Son s’ouvre depuis la Chronique")
-	if dialog != null:
+	_expect(_find_button(game.shell.options, "Son") == null and _find_button(game.shell.options, "Son du jeu") == null,
+		"Le son ne se règle plus depuis la Chronique")
+	game.shell.settings_button.pressed.emit()
+	var dialog: Control = game.settings
+	_expect(dialog.visible and dialog.find_child("SectionSon", true, false) != null,
+		"La section Son s’ouvre depuis le bouton ⚙ des Réglages")
+	if dialog.visible:
 		_expect(_find_label(dialog, "Musique : Willow Lane Waltz — turning_pages (Pixabay)") != null,
 			"Le panneau affiche le crédit de la musique")
 		var sliders := dialog.find_children("*", "HSlider", true, false)
@@ -244,15 +290,40 @@ func _verify_sound_panel(game: Control) -> void:
 			sliders[1].value = 44
 			_expect(is_equal_approx(audio.music_volume, 0.37) and is_equal_approx(audio.effects_volume, 0.44),
 				"Le curseur Bruitages laisse le niveau de la musique en place")
-		var switches := dialog.find_children("*", "CheckButton", true, false)
-		_expect(switches.size() == 1 and switches[0].text == "Couper les bruitages", "La coupure est accessible")
-		if switches.size() == 1:
-			switches[0].button_pressed = true
+		var section := dialog.find_child("SectionSon", true, false) as Control
+		var switches: Array = section.find_children("*", "CheckButton", true, false) if section != null else []
+		_expect(switches.size() == 2 and switches[0].text == "Son du jeu" and switches[1].text == "Couper les bruitages",
+			"« Son du jeu » vient en tête, puis la coupure des bruitages")
+		if switches.size() == 2:
+			var master: CheckButton = switches[0]
+			var effects: CheckButton = switches[1]
+			_expect(master.button_pressed and not sliders.is_empty()
+				and master.get_index() < (sliders[0] as Control).get_parent().get_index(),
+				"L’interrupteur général est actif et placé au-dessus des volumes")
+			effects.button_pressed = true
 			_expect(AudioServer.is_bus_mute(AudioServer.get_bus_index("Effets")) and
 				not AudioServer.is_bus_mute(AudioServer.get_bus_index("Musique")), "La case coupe le bus Effets")
-			switches[0].button_pressed = false
-		dialog.hide()
-		dialog.queue_free()
+			effects.button_pressed = false
+			OS.set_environment("PANDAGART_MUET", "")
+			audio._apply_mix()
+			master.button_pressed = false
+			var silent := dialog.find_child("SonCoupe", true, false) as Control
+			_expect(AudioServer.is_bus_mute(0) and not audio.sound_on and silent != null and silent.visible,
+				"Un geste sur « Son du jeu » coupe le bus Master et l’écran le signale")
+			_expect(is_equal_approx(audio.music_volume, 0.37) and is_equal_approx(audio.effects_volume, 0.44),
+				"Les volumes restent en place sous la coupure générale")
+			var reloaded := Director.new()
+			reloaded.settings_path = audio.settings_path
+			reloaded.load_settings()
+			_expect(not reloaded.sound_on, "La coupure faite à l’écran est mémorisée pour le prochain lancement")
+			reloaded.free()
+			master.button_pressed = true
+			_expect(not AudioServer.is_bus_mute(0) and audio.sound_on and not silent.visible,
+				"Un second geste rétablit la musique et les bruitages")
+			OS.set_environment("PANDAGART_MUET", "1")
+			audio._apply_mix()
+		_press(dialog, "Retour")
+		_expect(not dialog.visible, "Le retour ‹ ferme les Réglages")
 
 
 func _playing(id: String) -> int:

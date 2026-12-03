@@ -2436,13 +2436,13 @@ func _verify_motion_preference() -> void:
 		await process_frame
 	_expect(stage.ambience_clock > clock, "iPhone · l’horloge d’ambiance avance d’image en image")
 
-	# Réglages de la Chronique : l’indicateur en lecture seule.
-	_press(game, "Chronique")
-	var status := game.find_child("EtatAnimations", true, false) as Label
-	_expect(status != null and status.text == Ui.Motion.motion_status() and status.text.begins_with("Animations : actives")
-		and status.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+	# Écran Réglages (bouton ⚙), section Affichage : l’indicateur en lecture seule.
+	_press_settings(game)
+	var status := game.settings.find_child("EtatAnimations", true, false) as Label
+	_expect(status != null and status.is_visible_in_tree() and status.text == Ui.Motion.motion_status()
+		and status.text.begins_with("Animations : actives") and status.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 		"iPhone · les Réglages affichent « %s »" % (status.text if status != null else "rien"))
-	_press(game, "Cité")
+	game.settings.close()
 	await process_frame
 	stage = game.city.stage
 
@@ -2829,8 +2829,16 @@ func _verify_lot6_course(save_folder: String, reduced: bool, folder: String) -> 
 	game.free()
 
 
-## Le banc intégré : lancé par cinq touchers sur la version (Réglages de la Chronique), il mesure ses
-## cinq scénarios et écrit son relevé dans user://perf/.
+func _press_settings(game: Control) -> void:
+	var gear: Button = game.shell.settings_button
+	_expect(gear != null and gear.is_visible_in_tree() and not gear.disabled, "Bouton ⚙ disponible")
+	if gear != null:
+		gear.pressed.emit()
+	_expect(game.settings.visible, "Le bouton ⚙ ouvre les Réglages")
+
+
+## Le banc intégré : lancé par cinq touchers sur la version (écran Réglages, section À propos), il
+## mesure ses cinq scénarios et écrit son relevé dans user://perf/.
 func _verify_lot6_bench() -> void:
 	var game = Game.instantiate()
 	game.save_folder = _test_folder.path_join("lot6-banc")
@@ -2839,8 +2847,11 @@ func _verify_lot6_bench() -> void:
 	await process_frame
 	game.tutorial.skip()
 	_press(game, "Chronique")
-	var version := game.find_child("VersionJeu", true, false) as Label
-	_expect(version != null and version.mouse_filter != Control.MOUSE_FILTER_IGNORE, "Lot 6 · la version des Réglages écoute les touchers")
+	_expect(game.shell.options.find_child("VersionJeu", true, false) == null, "Lot 6 · la Chronique ne porte plus la version")
+	_press_settings(game)
+	var version := game.settings.find_child("VersionJeu", true, false) as Label
+	_expect(version != null and version.is_visible_in_tree() and version.mouse_filter != Control.MOUSE_FILTER_IGNORE,
+		"Lot 6 · la version des Réglages écoute les touchers")
 	if version == null:
 		game.free()
 		return

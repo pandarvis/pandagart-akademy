@@ -412,6 +412,25 @@ func restart() -> void:
 
 
 func open_help(id: String) -> void:
+	_mount_book()
+	book.help(id)
+	if state.has("visits") and not state["visits"].get(id, false):
+		state["visits"][id] = true
+		_persist()
+
+
+## Ouvre le Grimoire sur son sommaire (écran Réglages, section Aide).
+func open_book() -> void:
+	_mount_book()
+	book.index()
+
+
+## Le guide accompagne la partie (parcours d’Iris en cours) : faux s’il est terminé ou passé.
+func guiding() -> bool:
+	return not state.is_empty() and state.get("phase") != "done"
+
+
+func _mount_book() -> void:
 	if not is_instance_valid(book):
 		_feedback_draft = game.feedback.capture()
 		var focus := game.get_viewport().gui_get_focus_owner()
@@ -424,10 +443,6 @@ func open_help(id: String) -> void:
 		book.restart_requested.connect(restart)
 		book.skip_requested.connect(skip)
 		book.feedback_requested.connect(func() -> void: game.feedback.present(_feedback_draft))
-	book.help(id)
-	if state.has("visits") and not state["visits"].get(id, false):
-		state["visits"][id] = true
-		_persist()
 
 
 func fit_safe_area() -> void:

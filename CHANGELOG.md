@@ -8,7 +8,8 @@
 - **La rue vivante.** Les habitants vont travailler aux ateliers où vous les avez affectés. Les ateliers s’animent quand ils produisent (forge, scierie, alambic, marché), les champs poussent, mûrissent et se récoltent rang par rang, les verrières s’animent et une charrette relie la scierie aux Forges et au marché.
 - **Gestes.** Glissez d’un doigt, pincez pour zoomer, lâchez pour profiter de l’inertie. Le bouton **Plan** montre la vue d’ensemble et ses raccourcis de quartier ; le bouton **Académie** (ou un double toucher) vous ramène au parvis.
 - **Plus fluide.** La cité affiche des modèles allégés à distance et ne dessine plus ce qui sort de l’écran. L’ouverture d’un nouveau quartier se prépare sans à-coup et le retour à la cité depuis un autre écran est immédiat.
-- **Outil de mesure.** Un banc de mesure caché est intégré au jeu : dans la Chronique, onglet Réglages, touchez cinq fois de suite la ligne de version pour le lancer. Il tourne seul sur sa propre cité de démonstration, sans toucher à la partie.
+- **Écran Réglages.** Le bouton ⚙, en haut à droite sur tous les écrans principaux, ouvre les Réglages : **Son du jeu** coupe la musique et les bruitages d’un geste (choix mémorisé au prochain lancement), puis volumes, **Réduire les animations**, Grimoire et guide d’Iris, envoi d’un retour, version. La Chronique garde le journal et les objectifs.
+- **Outil de mesure.** Un banc de mesure caché est intégré au jeu : dans l’écran Réglages (bouton ⚙), section À propos, touchez cinq fois de suite la ligne de version pour le lancer. Il tourne seul sur sa propre cité de démonstration, sans toucher à la partie.
 
 ## 0.9.0 — 2026-12-02
 

@@ -161,7 +161,7 @@ s’affiche dans la console et s’écrit dans `%APPDATA%\Godot\app_userdata\Pan
 **Sur iPhone** (voir aussi `docs/ios.md`, section 6) :
 
 1. Installe la version à mesurer et laisse l’app tourner une minute.
-2. **Chronique** → **Réglages** : touche cinq fois de suite la ligne **Version …** (en moins de 4 s).
+2. Bouton **⚙** → **Réglages** → **À propos** : touche cinq fois de suite la ligne **Version …** (en moins de 4 s).
 3. Pose l’iPhone ≈ 25 s : le banc tourne seul au-dessus de la partie, qu’il ne touche pas.
 4. Le relevé s’affiche : capture d’écran, puis **Fermer le banc**.
 5. Les fichiers `banc-<date>.json` et `.txt` sont dans `Documents/perf/` de l’app : Xcode → **Window →
