@@ -14,7 +14,8 @@ const Flight = preload("res://scripts/tutorial/title_flight.gd")
 const DisplaySettings = preload("res://scripts/display_settings.gd")
 const Store = preload("res://scripts/world_store.gd")
 const WORDMARK = preload("res://assets/titre/lettrage.svg")
-const CREST = preload("res://assets/interface/blason-academie.svg")
+const SIGNET = preload("res://assets/titre/sceau-lanterne.svg")
+const Glass = preload("res://scripts/tutorial/title_glass.gd")
 
 var news_settings_path := WhatsNew.SETTINGS_PATH
 var valley_connection_path := "user://" + Valley.CONNECTION_FILE
@@ -23,6 +24,7 @@ var _enter: Button
 var _version: Label
 var _header: Control
 var _opening := false
+var _revealing := false
 
 
 func _ready() -> void:
@@ -61,12 +63,15 @@ func _ready() -> void:
 	_place_button()
 	_enter.grab_focus()
 	if not notes.is_empty():
-		_show_news.call_deferred(news, notes, returning_to_valley)
-	if not returning_to_valley:
+		_show_news.call_deferred(news, notes, returning_to_valley, illustration)
+	if not returning_to_valley and (notes.is_empty() or not Ui.Motion.has_movement() or Ui.Motion.power_saving()):
 		_reveal_saved_city(illustration)
 
 
 func _reveal_saved_city(cover: TextureRect) -> void:
+	if _revealing:
+		return
+	_revealing = true
 	# Rendre la commande disponible dès la première image, y compris au rang V.
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -96,19 +101,23 @@ func _reveal_saved_city(cover: TextureRect) -> void:
 	add_child(_header)
 	move_child(_header, cover.get_index())
 	_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var seal := Ui.texture_icon(CREST, 0)
+	if store.new_city and Ui.Motion.has_movement() and not Ui.Motion.power_saving():
+		var glass := Glass.new()
+		glass.name = "PortailVitrail"
+		add_child(glass)
+		move_child(glass, _header.get_index())
+		glass.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var seal := Ui.texture_icon(SIGNET, 0)
 	seal.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_header.add_child(seal)
-	seal.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	seal.offset_left = -22
-	seal.offset_right = 22
-	seal.offset_bottom = 44
+	seal.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	seal.offset_bottom = 76
 	var logo := Ui.texture_icon(WORDMARK, 0)
 	logo.accessibility_name = "Pandagart Akademy"
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_header.add_child(logo)
 	logo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	logo.offset_top = 48.0
+	logo.offset_top = 76.0
 	var gilt := ShaderMaterial.new()
 	gilt.shader = preload("res://assets/titre/reflet.gdshader")
 	logo.material = gilt
@@ -123,9 +132,9 @@ func _place_button() -> void:
 	var insets := SafeArea.viewport_margins(get_viewport())
 	var safe := SafeArea.bounds(size, insets)
 	if is_instance_valid(_header):
-		var width := minf(355.0, safe.size.x * 0.86)
-		_header.size = Vector2(width, 48.0 + width * 0.32)
-		_header.position = Vector2(safe.get_center().x - width * 0.5, safe.position.y + safe.size.y * 0.06)
+		var width := minf(395.0, safe.size.x * 0.93)
+		_header.size = Vector2(width, 76.0 + width * 0.335)
+		_header.position = Vector2(safe.get_center().x - width * 0.5, safe.position.y + safe.size.y * 0.038)
 	var original := ILLUSTRATION.get_size()
 	var factor := maxf(size.x / original.x, size.y / original.y)
 	var origin := (size - original * factor) / 2.0
@@ -145,8 +154,11 @@ func _notification(what: int) -> void:
 		_place_button()
 
 
-func _show_news(news: WhatsNew, notes: Array, returning_to_valley: bool) -> void:
+func _show_news(news: WhatsNew, notes: Array, returning_to_valley: bool, cover: TextureRect) -> void:
 	var card := WhatsNewCard.new(notes)
+	if not returning_to_valley and not FileAccess.file_exists(save_folder.path_join("a.json")) \
+			and not FileAccess.file_exists(save_folder.path_join("b.json")):
+		card.ok_button_text = "Ouvrir les portes"
 	add_child(card)
 	var close := func() -> void:
 		if news.remember(AppVersion.marketing(), AppVersion.build()) != OK:
@@ -156,9 +168,10 @@ func _show_news(news: WhatsNew, notes: Array, returning_to_valley: bool) -> void
 			_open_city.call_deferred()
 		else:
 			_enter.grab_focus.call_deferred()
+			_reveal_saved_city(cover)
 	card.confirmed.connect(close)
 	card.canceled.connect(close)
-	card.popup_centered(Vector2i(mini(350, int(size.x) - 32), mini(420, int(size.y) - 32)))
+	card.popup_centered(Vector2i(mini(360, int(size.x) - 32), mini(468, int(size.y) - 32)))
 
 
 func _open_city() -> void:

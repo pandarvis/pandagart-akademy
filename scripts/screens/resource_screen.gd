@@ -77,6 +77,18 @@ func build_detail(panel: Container, id: String, close: Callable) -> Callable:
 	flow.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	gain.add_child(flow)
 	gain.add_child(Ui.label("Solde net par heure", 12, Ui.MUTED))
+	var fill := ProgressBar.new()
+	fill.name = "RemplissageReserve"
+	fill.show_percentage = false
+	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fill.add_theme_stylebox_override("background", Ui.box(Color("#2e4545"), Ui.EDGE, 3))
+	fill.add_theme_stylebox_override("fill", Ui.box(Color("#d4af69"), Color.TRANSPARENT, 3))
+	fill.custom_minimum_size.y = 7
+	body.add_child(fill)
+	var opening_stock := floori(game_world.resources[id])
+	var change := Ui.label("", 13, Ui.MOSS)
+	change.hide()
+	body.add_child(change)
 	var autonomy := Ui.label("", 14, Ui.ALERT)
 	var base := Ui.label("", 14, Ui.TEXT)
 	var city_bonus := Ui.label("", 14, Ui.MUTED, false, true)
@@ -96,6 +108,14 @@ func build_detail(panel: Container, id: String, close: Callable) -> Callable:
 	return func() -> void:
 		var rate: float = net[id]
 		stock.text = "%s / %s" % [amount_text(id), Format.number(game_world.storage_capacity(id))]
+		fill.max_value = maxf(1, game_world.storage_capacity(id))
+		fill.accessibility_name = "Stock · " + stock.text
+		var difference := floori(game_world.resources[id]) - opening_stock
+		change.visible = difference != 0
+		if change.visible:
+			change.text = Format.signed(difference) + " depuis l’ouverture"
+			change.add_theme_color_override("font_color", Ui.MOSS if difference > 0 else Ui.ALERT)
+		Ui.Motion.gauge(fill, game_world.resources[id], 0.0 if Ui.Motion.power_saving() else Ui.Motion.GAUGE)
 		flow.text = "%s/h" % Format.signed(rate)
 		flow.add_theme_color_override("font_color", Ui.ALERT if rate < 0.0 else (Ui.MOSS if rate > 0.0 else Ui.TEXT))
 		autonomy.text = Format.depletion(game_world.resources[id], rate)

@@ -14,6 +14,14 @@ const RIVER := [
 	Vector2(0.55, 0.49), Vector2(0.52, 0.57), Vector2(0.58, 0.70), Vector2(0.66, 0.84), Vector2(0.62, 1.08),
 ]
 
+const VIEWS := {
+	"marché": preload("res://assets/interface/gestion/comptoir.svg"),
+	"expéditions": preload("res://assets/interface/gestion/expedition.svg"),
+	"chronique": preload("res://assets/interface/gestion/chronique.svg"),
+}
+
+var section := "marché"
+var impression := 1.0
 var expeditions := false
 var markers: Dictionary = {}
 
@@ -22,6 +30,9 @@ func update_layout() -> void:
 	for id in markers:
 		var marker: Control = markers[id]
 		var target: Vector2 = POINTS[id] * size
+		if expeditions and id in ["foret", "tour"]:
+			var area := _illustration_rect()
+			target = area.position + area.size * Vector2(0.24 if id == "foret" else 0.76, 0.80)
 		var wanted := target - marker.size * 0.5
 		marker.position = Vector2(clampf(wanted.x, 6.0, size.x - marker.size.x - 6.0), wanted.y)
 	queue_redraw()
@@ -30,6 +41,10 @@ func update_layout() -> void:
 func _ready() -> void:
 	resized.connect(update_layout)
 	update_layout.call_deferred()
+	if Ui.Motion.has_movement() and not Ui.Motion.power_saving():
+		Ui.Motion.Transition.run(self, &"apparition_gravure", 0.24, func(t: float) -> void:
+			impression = t
+			queue_redraw())
 
 
 func _draw() -> void:
@@ -61,6 +76,18 @@ func _draw() -> void:
 	var origin := size * Vector2(0.90, 0.12)
 	draw_line(origin - Vector2(0, 24), origin + Vector2(0, 24), Ui.GOLD, 1.1, true)
 	draw_line(origin - Vector2(24, 0), origin + Vector2(24, 0), Color("#ac9770"), 1.0, true)
+
+	# Les trois planches sont imprimées sur le même support que la carte des actions.
+	var art: Texture2D = VIEWS[section]
+	var area := _illustration_rect()
+	area.position.y += (1.0 - impression) * 8.0
+	draw_texture_rect(art, area, false, Color(1, 1, 1, lerpf(0.72, 1.0, impression)))
+
+
+func _illustration_rect() -> Rect2:
+	var width := maxf(1, minf(size.x - 12.0, size.y * 0.62))
+	var art: Texture2D = VIEWS[section]
+	return Rect2((size.x - width) * 0.5, size.y * 0.161, width, width * art.get_height() / art.get_width())
 
 
 func _draw_range(center: Vector2, base: Color, count: int, width: float, phase: float) -> void:

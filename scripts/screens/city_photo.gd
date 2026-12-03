@@ -123,10 +123,15 @@ func _make_controls() -> void:
 	shutter.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, Ui.GOLD, 40, 0, 0, 2))
 	shutter.pressed.connect(take_photo)
 	middle.add_child(shutter)
-	var spacer := Control.new()
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	spacer.custom_minimum_size.x = back.get_combined_minimum_size().x
-	rail.add_child(spacer)
+	var sky := Ui.button("Ciel")
+	sky.name = "CadrerCiel"
+	sky.toggle_mode = true
+	sky.accessibility_name = "Cadrer le ciel et les toits"
+	sky.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sky.toggled.connect(func(enabled: bool) -> void:
+		stage.set_sky_photo(enabled)
+		sky.text = "Ville" if enabled else "Ciel")
+	rail.add_child(sky)
 	_fit()
 	surface.resized.connect(_fit)
 	for node in surface.find_children("*", "CanvasItem", true, false):
@@ -202,6 +207,9 @@ func _move(before: Vector2, after: Vector2) -> void:
 			return
 		before = _start
 		_dragged = true
+	if stage.sky_photo:
+		stage.turn_sky_photo(after - before)
+		return
 	var drift := stage._ground_point(before) - stage._ground_point(after)
 	stage.set_camera_view(stage.camera_offset() + drift, stage.camera.size)
 
@@ -315,6 +323,7 @@ func _restore() -> void:
 	_layers.clear()
 	if is_instance_valid(stage) and is_instance_valid(stage.camera):
 		stage._selection_ring.layers = _ring_layers
+		stage.set_sky_photo(false)
 		stage.cancel_gesture()
 		stage.set_camera_view(_offset, _zoom)
 		stage._intent = _intent

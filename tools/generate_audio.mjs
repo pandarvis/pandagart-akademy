@@ -230,6 +230,26 @@ function write(folder, id, piece, peak = null) {
   total += buffer.length;
 }
 const effectsOnly = process.argv.includes('--effets');
+// Trois cloches de bronze. Le bourdon, la tierce mineure et la nominale
+// décroissent à des vitesses distinctes après le choc du battant.
+const chime = track(2.82);
+for (const [start, hz, gain] of [[0,392,1],[.40,493.88,.84],[.86,587.33,.75]]) {
+  const duration = 2.82 - start;
+  paint(chime, start, duration, t => {
+    const attack = Math.min(1, t / .016) ** 2;
+    const tail = Math.min(1, (duration - t) / .16);
+    let bell = 0;
+    for (const [ratio, weight, damping] of [[.5,.39,1.4],[1,.65,1.7],[1.196,.29,2.1],[1.51,.19,4],[2.013,.27,3],[2.73,.11,6],[4.19,.08,9]]) {
+      bell += weight * exp(-t*damping) * sin(tau*hz*ratio*t);
+    }
+    return gain * attack * tail * bell;
+  });
+}
+// Les chocs simultanés gardent leur attaque sans imposer leur crête à toute la résonance.
+for (let i = 0; i < chime.pcm.length; i++) chime.pcm[i] = Math.tanh(2.7 * chime.pcm[i]);
+masterEffect(chime, false);
+write('effets','carillon',chime);
+if (process.argv.includes('--carillon')) process.exit(0);
 if (!effectsOnly) {
   write('musique','victoire',cadence(true),.65);
   write('musique','defaite',cadence(false),.60);

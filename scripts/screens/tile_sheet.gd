@@ -94,6 +94,12 @@ func _stability(id: String) -> void:
 	var line := Fiche.words("", "body", Fiche.RED)
 	line.name = "CaseInstable"
 	context.shell.options.add_child(line)
+	var remaining := ProgressBar.new()
+	remaining.show_percentage = false
+	remaining.custom_minimum_size.y = 5
+	remaining.max_value = Influence.GRACE
+	Fiche.style_progress(remaining, Fiche.RED)
+	context.shell.options.add_child(remaining)
 	var update := func() -> void:
 		var plot: Dictionary = context.territory_map()["tiles"].get(id, {})
 		var missing: int = context.map.influence_summary()["missing"].get(id, -1)
@@ -104,6 +110,10 @@ func _stability(id: String) -> void:
 		else:
 			line.text = ""
 		line.visible = not line.text.is_empty()
+		remaining.visible = Influence.is_unstable(plot) and missing >= 0
+		if remaining.visible:
+			remaining.value = maxi(0, int(plot[Influence.SINCE]) + Influence.GRACE - game_world.now)
+			remaining.accessibility_name = "Délai avant perte · " + Format.duration(int(remaining.value))
 	update.call()
 	context.live_updates.append(update)
 

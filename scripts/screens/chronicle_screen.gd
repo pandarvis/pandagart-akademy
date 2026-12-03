@@ -73,7 +73,7 @@ func refresh() -> void:
 		_add_report_card(latest)
 		context.shell.options.add_child(Fiche.rule())
 	context.goals.add_chronicle_links(context.shell.options)
-	context.shell.options.add_child(Fiche.words("Événements récents", "section"))
+	context.shell.options.add_child(Fiche.chapter("Événements récents"))
 	var events := game_world.chronicle
 	if not valley_renames.is_empty():
 		events = valley_renames + events

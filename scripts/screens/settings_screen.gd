@@ -48,11 +48,13 @@ func _ready() -> void:
 	name = "EcranReglages"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fit_safe_area()
+	Fiche.grain_paper(self)
 	var layout := Ui.stack(8)
 	add_child(layout)
 	var header := Fiche.header(TITLE, NOTE, Ui.image("réglages"), close, true)
 	header.name = "EnteteReglages"
-	(header.get_node("Embleme") as TextureRect).modulate = Fiche.GREEN
+	Fiche.bind_header(header, Color("#354958"))
+	(header.get_node("Embleme") as TextureRect).modulate = Color("#f0d7a3")
 	back = header.get_node("Fermer")
 	back.name = "RetourReglages"
 	layout.add_child(header)
@@ -121,7 +123,7 @@ func _section(title: String, id: String) -> VBoxContainer:
 	var section := Ui.stack(6)
 	section.name = id
 	body.add_child(section)
-	section.add_child(Fiche.words(title, "section", Fiche.GREEN))
+	section.add_child(Fiche.chapter(title))
 	return section
 
 

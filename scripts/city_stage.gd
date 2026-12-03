@@ -145,6 +145,12 @@ var _country_rank := -1
 var _ground_material: ShaderMaterial
 var _atmosphere: Environment
 var climate := preload("res://scripts/city_climate.gd").new()
+const Festival = preload("res://scripts/city_festival.gd")
+var festival: Festival
+var age_ribbon: Rewards.Ribbon
+var sky_photo := false
+var sky_yaw := 0.0
+var sky_pitch := 0.0
 var _sun: DirectionalLight3D
 var _palette_level := -1
 var _palette_transition: Tween
@@ -234,6 +240,8 @@ func _ready() -> void:
 	climate.install(self)
 	_field = Node3D.new()
 	_viewport.add_child(_field)
+	festival = Festival.new()
+	_field.add_child(festival)
 	_architecture = Architecture.new(self)
 	_streets = Streets.new(self)
 	_kit = Kit.new()
@@ -726,6 +734,8 @@ func _sync_palette(force := false) -> void:
 	_palette_level = level
 	climate.weather_enabled = with_weather
 	var colors := climate.palette(self, Palette.LEVELS[level])
+	if _life != null:
+		_life.set_weather(climate.rain > 0.5, climate.snow > 0.5)
 	if weather_changed:
 		_visibility_pending = true
 	climate.sample(self, ambience_allowed() and (not _overview() or _crops.enabled))
@@ -922,10 +932,15 @@ static func _cell_reach(cell: Vector2i) -> float:
 ## Lot 3 : le choix des pièces du nouvel âge (15 à 60 ms) se fait à l’image suivante, hors de l’image
 ## de transition (_prepare_shift).
 func _begin_age_shift(from: int, to: int) -> void:
-	if Ages.age_of(to) > Ages.age_of(from):
-		var ribbon := Rewards.Ribbon.new()
+	if Ages.age_of(to) > Ages.age_of(from) and _in_foreground and climate.confirm_age(Ages.age_of(to)):
+		_sync_palette(true)
+		festival.celebrate(climate.night > 0.25, ambience_allowed())
+		var sound := get_node_or_null("/root/AudioDirector")
+		if sound != null:
+			sound.play_effect("carillon")
+		age_ribbon = Rewards.Ribbon.new()
 		var roman: String = ["I", "II", "III", "IV", "V"][Ages.age_of(to) - 1]
-		ribbon.show_reward(self, "ÂGE " + roman, Ages.title(to), Rewards.Fiche.ACADEMY, view_area)
+		age_ribbon.show_reward(self, "ÂGE " + roman, Ages.title(to), Rewards.Fiche.ACADEMY, view_area)
 	var reach := 1.0
 	var old_groups := {}
 	for group: Node in _district.get_children():
@@ -938,7 +953,7 @@ func _begin_age_shift(from: int, to: int) -> void:
 	_field.add_child(next_district)
 	# Lot 6 : pendant le passage d’âge, tout le décor reste complet et affiché (la caméra recule).
 	_visibility.suspend()
-	var moving := Ui.Motion.has_movement()
+	var moving := Ui.Motion.has_movement() and not Ui.Motion.power_saving()
 	_shift = {"from": Ages.age_of(from), "to": Ages.age_of(to), "time": 0.0, "cells": {}, "order": [],
 		"built": {}, "swapped": {}, "old_groups": old_groups, "reach": reach,
 		"next": next_district, "moving": moving, "camera": moving, "zoom": camera.size, "fading": false, "tweens": [],
@@ -1155,6 +1170,7 @@ func _finish_age_shift() -> void:
 	_district.name = "Quartiers"
 	_streets.set_ground(_shift["to"])
 	if _shift["camera"]:
+		_shift["camera"] = false
 		camera.size = clampf(float(_shift["zoom"]), MIN_ZOOM, max_zoom())
 		_place_camera()
 	if _shift.has("veil"):
@@ -1256,10 +1272,37 @@ func _orient_camera(center: Vector3, zoom: float) -> float:
 	var map_weight := smoothstep(20.0, Layout.OVERVIEW_WIDTH, width)
 	var axis := CAMERA_BEARING.normalized().lerp(MAP_BEARING.normalized(), map_weight).normalized()
 	var distance := maxf(38.0, width * 2.35)
+	var lift := 1.0 if sky_photo else 0.0
+	if not sky_photo and _shift.get("camera", false) and festival.celebrating():
+		var t: float = _shift["time"]
+		lift = smoothstep(0.0, RECOIL_IN, t) * (1.0 - smoothstep(RECOIL_OUT, AGE_SHIFT, t))
+	if lift > 0.005:
+		var horizon := Vector3(0.34, 0.055 - sky_pitch, 1.0).normalized().rotated(Vector3.UP, sky_yaw)
+		axis = axis.lerp(horizon, lift).normalized()
+		var subject := center if sky_photo else Layout.ACADEMY
+		center = center.lerp(subject + Vector3.UP * 3.8, lift)
+		camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+		camera.fov = lerpf(8.0, 51.0, lift)
+		distance = zoom * 0.5 / tan(deg_to_rad(camera.fov) * 0.5)
+	else:
+		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.position = center + axis * distance
 	camera.look_at(center)
 	camera.far = distance + 110.0
 	return distance
+
+
+func set_sky_photo(enabled: bool) -> void:
+	sky_photo = enabled
+	sky_yaw = 0.0
+	sky_pitch = 0.0
+	_place_camera()
+
+
+func turn_sky_photo(drag: Vector2) -> void:
+	sky_yaw = wrapf(sky_yaw - drag.x / maxf(size.x, 1.0) * 1.2, -PI, PI)
+	sky_pitch = clampf(sky_pitch + drag.y / maxf(size.y, 1.0) * 0.9, -0.16, 0.37)
+	_place_camera()
 
 
 ## Largeur de sol visible au centre de l’écran, en unités du château.
@@ -2060,6 +2103,8 @@ func sample_ambience() -> void:
 	_crops.sample(ambience_clock, camera, width, active)
 	_streets.water.set_shader_parameter("clock", ambience_clock)
 	climate.sample(self, active and (not _overview() or _crops.enabled))
+	festival.sample(ambience_clock, active, climate.summer and climate.weather_enabled and climate.night > 0.38
+		and climate.rain < 0.5 and width < 26.0)
 	ambience_samples += 1
 
 
@@ -2356,6 +2401,9 @@ func _track_drag(event: InputEventScreenDrag) -> void:
 ## Pincement : le zoom change autour du point entre les deux doigts, et le sol qui était sous ce point
 ## suit son déplacement.
 func _pinch(old_mid: Vector2, mid: Vector2, factor: float) -> void:
+	if sky_photo:
+		_zoom_at(camera.size * factor, mid)
+		return
 	_take_camera()
 	close_choices()
 	_dragging = true
@@ -2369,6 +2417,9 @@ func _pinch(old_mid: Vector2, mid: Vector2, factor: float) -> void:
 
 ## Molette : zoom autour du pointeur, centre ramené dans ses limites.
 func _zoom_at(wanted: float, midpoint: Vector2) -> void:
+	if sky_photo:
+		_orient_camera(_offset, clampf(wanted, MIN_ZOOM, max_zoom()))
+		return
 	_take_camera()
 	var anchor := _ground_point(midpoint)
 	_orient_camera(_offset, clampf(wanted, MIN_ZOOM, max_zoom()))

@@ -4,7 +4,7 @@ extends Node
 const THEME_PATH := "res://assets/audio/musique/theme.ogg"
 const Motion = preload("res://scripts/ui_motion.gd")
 const EFFECTS := ["bouton", "ouverture", "fermeture", "chantier_lance", "chantier_termine", "ressources",
-	"habitant", "recherche_terminee", "forge", "caravane", "frappe", "sort", "alerte", "victoire", "defaite"]
+	"habitant", "recherche_terminee", "forge", "caravane", "frappe", "sort", "alerte", "victoire", "defaite", "carillon"]
 const DEFAULT_MUSIC_VOLUME := 0.64
 const DEFAULT_EFFECTS_VOLUME := 0.60
 const EFFECT_COOLDOWN_MS := 80

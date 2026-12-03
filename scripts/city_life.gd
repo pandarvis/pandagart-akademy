@@ -11,6 +11,7 @@ extends Node3D
 
 const Layout = preload("res://scripts/city_layout.gd")
 const Kit = preload("res://scripts/city_kit.gd")
+const Costumes = preload("res://scripts/city_costumes.gd")
 
 ## Au-delà de cette largeur visible (plan général), la rue se met au repos.
 const STREET_WIDTH := 26.0
@@ -21,9 +22,6 @@ const END_LINK := 2.2
 ## Une place se parcourt sur un anneau intérieur, en retrait de son contour.
 const SQUARE_RING := 0.68
 const SQUARE_HALF := 0.7
-const CLOTH := ["#657da4", "#974f61", "#517f77", "#b57342"]
-const SKIN := ["#eac095", "#aa7558", "#dbab86", "#956349"]
-const HAIR := ["#59434b", "#5a4039", "#8d604b", "#493b3b"]
 const WHEEL_RADIUS := 0.153
 ## Fours des Forges (city_quarters.gd KILNS) : étape de la charrette.
 const KILNS := Vector2(-12.35, 9.7)
@@ -80,6 +78,11 @@ class Walker extends RefCounted:
 	var body: MeshInstance3D
 	var wheels: MeshInstance3D
 	var poses: Array = []
+	var winter_poses: Array = []
+	var companion: MeshInstance3D
+	var pet_poses: Array = []
+	var style := "civil"
+	var weather_group := 0
 	var route: Route
 	var speed := 0.5
 	var phase := 0.0
@@ -102,7 +105,11 @@ var _graph: AStar2D
 var _nodes := PackedVector2Array()
 var _halves := PackedFloat32Array()
 var _graph_key := ""
-var _costumes: Array = []
+var _costumes := {}
+var _wardrobe := Kit.new()
+var _weather := 0
+var _weather_batches: Array[MultiMeshInstance3D] = []
+var _pets := {}
 var _cart_body: Mesh
 var _cart_wheels: Mesh
 
@@ -128,8 +135,10 @@ static func _near(homes: Array, at: Vector2, rank: int) -> Vector2:
 ## pupils : élèves à poser sur le parvis. cart : [départ, arrivée] de la charrette (Vector2), ou vide.
 func configure(streets: Array, sites: Dictionary, workers: Dictionary, people: int, homes: Array,
 		pupils: int, cart: Array) -> void:
-	for child in get_children():
-		child.free()
+	for actor in walkers:
+		actor.node.free()
+	for batch in _weather_batches:
+		batch.multimesh.visible_instance_count = 0
 	walkers.clear()
 	routes.clear()
 	destinations.clear()
@@ -139,7 +148,7 @@ func configure(streets: Array, sites: Dictionary, workers: Dictionary, people: i
 	var count := count_for_population(people)
 	if count == 0:
 		return
-	if _costumes.is_empty():
+	if _cart_body == null:
 		_prepare_meshes()
 	_build_graph(streets)
 	# Élèves du parvis : un tour de la cour de l’Académie, autour de la fontaine.
@@ -153,7 +162,9 @@ func configure(streets: Array, sites: Dictionary, workers: Dictionary, people: i
 	routes.append(court)
 	var used := 0
 	for i in mini(pupils, mini(3, count)):
-		var pupil := _walker(i % 2, "Eleve%d" % i)
+		var pupil := _walker("eleve", i % 2, "Eleve%d" % i)
+		if i == 0:
+			_add_companion(pupil, true)
 		pupil.kind = "eleve"
 		pupil.route = court
 		pupil.phase = fposmod(0.17 + i * 0.37, 1.0)
@@ -172,6 +183,8 @@ func configure(streets: Array, sites: Dictionary, workers: Dictionary, people: i
 			wagon.wheels.position.y = WHEEL_RADIUS
 			wagon.node.add_child(wagon.wheels)
 			wagon.node.add_child(wagon.body)
+			wagon.style = "marchand"
+			_add_trade_sign(wagon, Vector3(0, 0.84, 0.53))
 			wagon.route = path
 			wagon.speed = 0.62
 			wagon.phase = 0.12
@@ -200,7 +213,10 @@ func configure(streets: Array, sites: Dictionary, workers: Dictionary, people: i
 			var path := _path_to(home, door)
 			if path == null:
 				continue
-			var worker := _walker(2 + index % 2, "Ouvrier_%s_%d" % [id, k])
+			var style := Costumes.profession(sites[id]["building"])
+			var worker := _walker(style, index % 2 + 2, "Ouvrier_%s_%d" % [id, k])
+			if index == 0:
+				_add_companion(worker, false)
 			worker.kind = "ouvrier"
 			worker.site = id
 			worker.route = path
@@ -211,13 +227,21 @@ func configure(streets: Array, sites: Dictionary, workers: Dictionary, people: i
 			index += 1
 			used += 1
 	# Habitants qui flânent : du parvis vers une maison du quartier, puis retour.
+	var market := ""
+	for id: String in sites:
+		if sites[id]["building"] == "marche":
+			market = id
+			break
 	var stroll := 0
 	while used < count:
 		var home := _near(homes, Vector2(0, 4.5), stroll * 2) if not homes.is_empty() else Vector2(0, 5.29)
-		var path := _path_between(Vector2(0, 2.6), home)
+		var trader := stroll == 0 and not market.is_empty()
+		var path := _path_to(home, sites[market]["door"]) if trader else _path_between(Vector2(0, 2.6), home)
 		if path == null:
 			break
-		var resident := _walker(stroll % CLOTH.size(), "Habitant%d" % stroll)
+		var resident := _walker("marchand" if trader else "civil", stroll % 4, "Habitant%d" % stroll)
+		if index == 0 and stroll == 0:
+			_add_companion(resident, false)
 		resident.route = path
 		resident.phase = fposmod(0.61 + stroll * 0.271, 1.0)
 		resident.speed = 0.40 + 0.04 * (stroll % 4)
@@ -253,15 +277,69 @@ static func _shares(ids: Array[String], workers: Dictionary, count: int) -> Dict
 	return shares
 
 
-func _walker(costume: int, label: String) -> Walker:
+func _walker(style: String, variant: int, label: String) -> Walker:
 	var actor := Walker.new()
-	actor.poses = _costumes[costume % _costumes.size()]
+	actor.style = style
+	actor.weather_group = walkers.size() % 2
+	actor.poses = _poses_for(style, variant, false)
+	if style == "jardin":
+		actor.winter_poses = _poses_for(style, variant, true)
 	actor.body = _part(actor.poses[0])
 	actor.node.name = label
-	actor.node.scale = Vector3.ONE * ([0.87, 0.92, 1.06, 1.0][costume % 4] as float)
+	actor.node.scale = Vector3.ONE * (1.13 if style == "eleve" else 1.24)
 	actor.node.add_child(actor.body)
+	if style == "marchand":
+		_add_trade_sign(actor, Vector3(0, 0.87, 0))
 	_install(actor)
 	return actor
+
+
+func _poses_for(style: String, variant: int, winter: bool) -> Array:
+	var key := "%s%d%s" % [style, variant, "h" if winter else ""]
+	if not _costumes.has(key):
+		var poses := []
+		for step: float in [0.0, 0.056, -0.056]:
+			var model := Node3D.new()
+			Costumes.person(_wardrobe, model, style, variant, step, winter)
+			poses.append(_bake(_wardrobe, model))
+		_costumes[key] = poses
+	return _costumes[key]
+
+
+func _add_companion(actor: Walker, cat: bool) -> void:
+	if not _pets.has(cat):
+		var poses := []
+		for step: float in [0.0, 0.028, -0.028]:
+			var model := Node3D.new()
+			Costumes.animal(_wardrobe, model, cat, step)
+			poses.append(_bake(_wardrobe, model))
+		_pets[cat] = poses
+	actor.pet_poses = _pets[cat]
+	actor.companion = _part(actor.pet_poses[0])
+	actor.companion.name = "Chat" if cat else "Chien"
+	actor.companion.position = Vector3(0.30 if cat else -0.34, 0, -0.19)
+	actor.node.add_child(actor.companion)
+
+
+func _add_trade_sign(actor: Walker, at: Vector3) -> void:
+	var bubble := Sprite3D.new()
+	bubble.name = "BulleEcus"
+	bubble.texture = preload("res://assets/resources/parole_marchand.svg")
+	bubble.pixel_size = 0.0071
+	bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bubble.position = at
+	actor.node.add_child(bubble)
+
+
+func set_weather(rain: bool, winter: bool) -> void:
+	var mode := 2 if rain else (1 if winter else 0)
+	if mode == _weather:
+		return
+	_weather = mode
+	_last_tick = -2
+	for batch in _weather_batches:
+		batch.multimesh.visible_instance_count = 0
 
 
 func _install(actor: Walker) -> void:
@@ -512,6 +590,7 @@ func sample(t: float, camera: Camera3D, width: float, active: bool) -> void:
 				and absf(delta.dot(view.basis.y)) <= frame.y * 0.5 + road.extent.dot(view.basis.y.abs())
 	updates += 1
 	visible_walkers = 0
+	var weather_counts := [0, 0, 0]
 	for actor in walkers:
 		if not actor.route.in_view:
 			actor.node.visible = false
@@ -519,6 +598,15 @@ func sample(t: float, camera: Camera3D, width: float, active: bool) -> void:
 		_place(actor, t, view, frame)
 		if actor.node.visible:
 			visible_walkers += 1
+			if _weather > 0:
+				var group := 0 if _weather == 1 else 1 + actor.weather_group
+				var pose := actor.node.transform
+				if actor.wheels != null:
+					pose.origin = pose * Vector3(0, 0, 0.53)
+				_weather_batches[group].multimesh.set_instance_transform(weather_counts[group], pose)
+				weather_counts[group] += 1
+	for group in _weather_batches.size():
+		_weather_batches[group].multimesh.visible_instance_count = weather_counts[group]
 
 
 ## Avancée d’un passant au temps t : [abscisse, retour, temps écoulé dans le trajet, durée du trajet].
@@ -583,8 +671,12 @@ func _place(actor: Walker, t: float, view: Transform3D, frame: Vector2) -> void:
 		return
 	var stride := travelled / 0.39
 	var beat := floori(stride * 4.0) % 4
-	var pose: Mesh = actor.poses[[1, 0, 2, 0][beat] if moving else 0]
+	var poses := actor.winter_poses if _weather == 1 and not actor.winter_poses.is_empty() else actor.poses
+	var pose: Mesh = poses[[1, 0, 2, 0][beat] if moving else 0]
 	actor.body.mesh = pose
+	if actor.companion != null:
+		var pet_beat := floori(stride * 6.0 + actor.phase * 4.0) % 4
+		actor.companion.mesh = actor.pet_poses[[1, 0, 2, 0][pet_beat] if moving else 0]
 	actor.body.position.y = absf(sin(stride * TAU)) * 0.016 if moving else 0.0
 
 
@@ -592,18 +684,24 @@ func _place(actor: Walker, t: float, view: Transform3D, frame: Vector2) -> void:
 
 func _prepare_meshes() -> void:
 	var kit := Kit.new()
-	for i in CLOTH.size():
-		var poses := []
-		for step: float in [0.0, 0.056, -0.056]:
-			var body := Node3D.new()
-			_person(kit, body, i, step)
-			poses.append(_bake(kit, body))
-		_costumes.append(poses)
+	for i in 3:
+		var model := Node3D.new()
+		Costumes.accessory(kit, model, i != 0, i - 1)
+		var instances := MultiMesh.new()
+		instances.transform_format = MultiMesh.TRANSFORM_3D
+		instances.mesh = _bake(kit, model)
+		instances.instance_count = MAX_WALKERS
+		instances.visible_instance_count = 0
+		var batch := MultiMeshInstance3D.new()
+		batch.multimesh = instances
+		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(batch)
+		_weather_batches.append(batch)
 	var wagon := Node3D.new()
 	var driver := Node3D.new()
 	driver.position = Vector3(0, 0, 0.53)
 	wagon.add_child(driver)
-	_person(kit, driver, 3, 0.035)
+	Costumes.person(kit, driver, "marchand", 3, 0.035)
 	kit._box(wagon, Vector3(0, 0.204, -0.09), Vector3(0.40, 0.078, 0.60), "#765340")
 	for side: float in [-1, 1]:
 		kit._box(wagon, Vector3(side * 0.203, 0.266, -0.09), Vector3(0.035, 0.12, 0.62), "#ad8059")
@@ -632,39 +730,3 @@ static func _bake(kit: Kit, root: Node3D) -> Mesh:
 	var mesh: Mesh = made[0].mesh if not made.is_empty() else null
 	root.free()
 	return mesh
-
-
-static func _person(m: Kit, root: Node3D, i: int, step: float) -> void:
-	var coat: String = CLOTH[i]
-	var skin: String = SKIN[i]
-	var hair: String = HAIR[i]
-	for side: float in [-1, 1]:
-		var forward := side * step
-		m._box(root, Vector3(side * 0.044, 0.09, forward * 0.55), Vector3(0.062, 0.15, 0.067), "#4c4652").rotation.x = -forward * 5.5
-		m._box(root, Vector3(side * 0.045, 0.032, forward + 0.014), Vector3(0.068, 0.056, 0.104), "#514036")
-	var tunic := m._cylinder(root, Vector3.UP * 0.243, 0.086, 0.131, 0.208, coat, 7)
-	tunic.scale.z = 0.87
-	m._cylinder(root, Vector3.UP * 0.321, 0.078, 0.117, 0.077, coat, 7)
-	m._solid(root, Vector3(0, 0.413, 0.009), Vector3(0.162, 0.185, 0.157), skin, 7)
-	m._solid(root, Vector3(0, 0.457, -0.006), Vector3(0.17, 0.115, 0.163), hair, 7)
-	for side: float in [-1, 1]:
-		var reach := -side * step
-		m._box(root, Vector3(side * 0.098, 0.263, reach * 0.48), Vector3(0.06, 0.145, 0.066), coat).rotation.x = -reach * 4.6
-		m._solid(root, Vector3(side * 0.098, 0.195, reach), Vector3(0.059, 0.073, 0.059), skin, 6)
-	if i < 2:
-		# Élève : pèlerine, chapeau d’école, ruban d’or et livre sous le bras.
-		m._cylinder(root, Vector3.UP * 0.326, 0.068, 0.142, 0.077, coat, 7)
-		m._cylinder(root, Vector3.UP * 0.478, 0.122, 0.13, 0.024, coat, 8)
-		m._cylinder(root, Vector3(0.012, 0.531, 0), 0.009, 0.095, 0.135, coat, 7).rotation.z = -0.16
-		m._cylinder(root, Vector3.UP * 0.487, 0.092, 0.098, 0.022, "#e7bb78", 7)
-		m._box(root, Vector3(-0.106, 0.227, 0.029), Vector3(0.052, 0.109, 0.106), "#b48a5c").rotation.x = -0.16
-	elif i == 2:
-		# Artisane : tablier et chignon.
-		m._cylinder(root, Vector3.UP * 0.294, 0.094, 0.1, 0.032, "#c0a472", 7)
-		m._box(root, Vector3(0, 0.245, 0.095), Vector3(0.113, 0.173, 0.027), "#e2c29b")
-		m._solid(root, Vector3(0, 0.464, -0.075), Vector3(0.107, 0.087, 0.088), hair, 7)
-	else:
-		# Ouvrier : chapeau de paille et outil à l’épaule.
-		m._cylinder(root, Vector3.UP * 0.477, 0.124, 0.139, 0.028, "#cfab73", 8)
-		m._cylinder(root, Vector3.UP * 0.505, 0.071, 0.091, 0.058, "#c79a65", 8)
-		m._box(root, Vector3(0.027, 0.261, 0.093), Vector3(0.032, 0.176, 0.025), "#725441").rotation.z = -0.44

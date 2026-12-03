@@ -45,11 +45,13 @@ func _ready() -> void:
 	_margin.offset_bottom = -PAGE_INSET.y
 	add_child(_margin)
 	_paper = Ui.panel(Ui.parchment())
+	Fiche.grain_paper(_paper)
 	_paper.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_margin.add_child(_paper)
 	var content := Ui.stack(SECTION_GAP)
 	_paper.add_child(content)
 	var header := Fiche.header("Pendant votre absence", "", null, close)
+	Fiche.bind_header(header, Color("#60464c"))
 	header.add_theme_constant_override("separation", 8)
 	content.add_child(header)
 	_title = header.find_child("Titre", true, false)
@@ -62,6 +64,8 @@ func _ready() -> void:
 		_help = header.get_child(-1) as Button
 		if _help != null and _help != _close:
 			header.move_child(_help, _close.get_index())
+			for state in Ui.BUTTON_TEXT_STATES:
+				_help.add_theme_color_override(state, Color("#fff1cc"))
 		else:
 			_help = null
 	content.add_child(Fiche.rule())
@@ -231,7 +235,7 @@ func _fill_rows() -> void:
 				_rows.add_child(block)
 				var heading: String = Report.prime_heading(group.size()) if id == "objectifs" else section["title"]
 				var color := Fiche.RED if id == "menaces" else Fiche.INK
-				block.add_child(Fiche.words(heading, "section", color))
+				block.add_child(Fiche.chapter(heading, color))
 			buttons.append(_add_row(block, id, group))
 	if count == 0:
 		_rows.add_child(Fiche.words("Aucun événement à signaler pendant cette absence.", "body", Fiche.SECONDARY))
@@ -339,7 +343,7 @@ func _add_stock(words: VBoxContainer, entry: Dictionary) -> void:
 	chips.add_theme_constant_override("v_separation", 4)
 	stock.add_child(chips)
 	for id: String in changes:
-		var chip := Ui.panel(Ui.box(Fiche.SOFT, Fiche.CLEAR, 6, 6, 2))
+		var chip := Ui.panel(Ui.box(Color("#cee0c9") if gained else Color("#edd0b8"), Color("#a6aa89") if gained else Color("#c6957d"), 4, 6, 2, 1))
 		chip.name = "Ressource_" + id
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chips.add_child(chip)
