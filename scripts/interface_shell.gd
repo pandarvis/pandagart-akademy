@@ -229,6 +229,7 @@ func mount() -> void:
 	_legacy_frame = Ui.parchment(14, 12)
 	_paper_frame = Ui.parchment(16, 8)
 	sheet.mount(context, _legacy_frame)
+	Fiche.grain_paper(sheet.surface)
 	sheet.closed.connect(_release_closed_contents)
 	shell.add_child(sheet)
 	var sheet_content := Ui.stack(2)
@@ -965,6 +966,7 @@ func update_stage() -> void:
 		return
 
 	var map := StrategyBackdrop.new()
+	map.section = context.view if StrategyBackdrop.VIEWS.has(context.view) else "marché"
 	map.expeditions = context.view == "expéditions"
 	map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -974,7 +976,7 @@ func update_stage() -> void:
 	if context.view == "chronique":
 		var paper := ColorRect.new()
 		paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		paper.color = Color("#13263270")
+		paper.color = Color("#27283310")
 		paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_stage.add_child(paper)
 		return
@@ -1002,7 +1004,8 @@ func begin_tab_change() -> void:
 	for layer in _stage.get_children():
 		layer.reparent(_outgoing_stage, false)
 	_stage.modulate.a = 0.0
-	Ui.Motion.fade(_stage, 1.0, Ui.Motion.TAB, _finish_tab_fade)
+	var duration := 0.24 if Ui.Motion.has_movement() and not Ui.Motion.power_saving() else Ui.Motion.FADE_REDUCED
+	Ui.Motion.fade(_stage, 1.0, duration, _finish_tab_fade)
 
 
 ## Conteneur caché de la scène de la cité mise de côté (aucun rendu, aucune saisie).
@@ -1032,8 +1035,8 @@ func _finish_tab_fade() -> void:
 func reveal_destination() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	options.modulate.a = 0.45
-	Ui.Motion.fade(options, 1.0)
+	options.modulate.a = 0.78
+	Ui.Motion.fade(options, 1.0, 0.2 if not Ui.Motion.power_saving() else Ui.Motion.FADE_REDUCED)
 
 
 func _add_marker(map: Control, id: String, caption: String, active: bool, action: Callable) -> void:
@@ -1095,6 +1098,9 @@ func help_host() -> Container:
 func heading(title: String, text: String, note := "", picture: Texture2D = null) -> void:
 	sheet_title.text = title
 	if on_paper:
+		var tint: Color = {"marché": Color("#754936"), "expéditions": Color("#324851"),
+			"chronique": Color("#57414b"), "territoires": Color("#435447")}.get(context.view, Fiche.GREEN)
+		Fiche.bind_header(_paper_header, tint)
 		_paper_note.text = note
 		_paper_note.visible = not note.is_empty()
 		_paper_emblem.texture = picture

@@ -673,6 +673,8 @@ func mount_stage(parent: Control) -> void:
 		_remount_stage(parent)
 		return
 	stage = CityStage.new()
+	if not context.demo_city:
+		stage.climate.remember_city(context.save_folder, context.world.founded_at)
 	stage.safe_insets = context.safe_insets
 	if context.demo_city:
 		stage.home_center = CityDemo.CAMERA_CENTER
@@ -698,6 +700,8 @@ func mount_stage(parent: Control) -> void:
 func _remount_stage(parent: Control) -> void:
 	stage = parked_stage
 	parked_stage = null
+	if not context.demo_city:
+		stage.climate.remember_city(context.save_folder, context.world.founded_at)
 	stage.safe_insets = context.safe_insets
 	sync_stage()
 	stage.complete_age_transition()

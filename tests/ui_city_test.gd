@@ -42,6 +42,10 @@ func _run() -> void:
 		await _verify_countryside(_test_folder.path_join("campagne"))
 		_finish("ui_city · sans brouillard", ["campagne"])
 		return
+	if "--fete-only" in OS.get_cmdline_user_args():
+		await _verify_festival_rehearsal()
+		_finish("ui_city · répétition de la fête", [])
+		return
 	if "--motion-only" in OS.get_cmdline_user_args():
 		await _verify_motion_preference()
 		_finish("ui_city · préférence de mouvement", MOTION_FOLDERS)
@@ -54,6 +58,7 @@ func _run() -> void:
 		return
 	await _verify_city_levels(_test_folder.path_join("niveaux"), screenshot_dir)
 	await _verify_age_passage(_test_folder.path_join("passage-age"))
+	await _verify_festival_rehearsal()
 	await _verify_compact_hud(_test_folder.path_join("bandeau"))
 	await _verify_city(screenshot_dir)
 	await _verify_absence_return(_test_folder.path_join("absence-courte"), screenshot_dir, 120)
@@ -273,6 +278,95 @@ func _verify_age_passage(folder: String) -> void:
 	game.free()
 	root.size = previous_size
 	root.content_scale_size = previous_canvas
+
+
+## Rendu passe 2 · performance : la cité prépare la fête au chargement (répétition hors écran), une
+## étape par image, sans rien montrer au joueur ni toucher au rejet hors champ au-delà d’une image.
+func _verify_festival_rehearsal() -> void:
+	var Festival = load("res://scripts/city_festival.gd")
+	var make_stage := func(warm: bool) -> Control:
+		var demo: World = CityDemo.create_world(1_800_000_000)
+		var stage: Control = load("res://scripts/city_stage.gd").new()
+		stage.festival_warmup = warm
+		stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		stage.lots = demo.lots
+		stage.levels = demo.levels
+		stage.lot_levels = demo.lot_levels
+		stage.lot_requirements = World.LOT_REQUIREMENTS
+		stage.mages = demo.mages
+		stage.population = demo.population
+		stage.workers = demo.worker_assignments()
+		root.add_child(stage)
+		stage.zoom_limit = CityDemo.CAMERA_ZOOM_LIMIT
+		stage.set_camera_view(Vector3(0, 0, 8), stage.zoom_for_width(16.0))
+		stage.complete_age_transition()
+		return stage
+	# Sans pilote graphique, il n’y a rien à compiler : aucune répétition.
+	var stage: Control = make_stage.call(true)
+	for i in 8:
+		await process_frame
+	_expect(stage.festival.rehearsal_step == Festival.REHEARSAL_PROPS and stage.festival.find_child("RepetitionFete", true, false) == null,
+		"Fête · sans pilote graphique, la cité ne lance pas de répétition")
+	stage.free()
+	# Avec un pilote graphique (simulé ici) : accessoires, puis cadrage de fête, puis libération.
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+	stage = make_stage.call(true)
+	stage._headless_display = false
+	_expect(stage.camera.cull_mask & Festival.REHEARSAL_LAYER == 0,
+		"Fête · la caméra de la cité (et le mode photo) ignore la couche des accessoires de répétition")
+	var steps: Array[int] = []
+	var revealed_frames := 0
+	var props_hidden := true
+	var props_seen := false
+	var rest: int = stage.estimated_draw_calls()
+	for i in 14:
+		await process_frame
+		steps.append(stage.festival.rehearsal_step)
+		if stage.visibility().suspended:
+			revealed_frames += 1
+		var viewport: SubViewport = stage.festival.find_child("RepetitionFete", true, false)
+		if viewport != null:
+			var props: Array = stage.festival.get_children().filter(func(node: Node) -> bool:
+				return node is GeometryInstance3D and node != stage.festival.insects)
+			props_seen = props_seen or props.size() >= 3
+			props_hidden = props_hidden and props.all(func(node: GeometryInstance3D) -> bool:
+				return node.layers == Festival.REHEARSAL_LAYER)
+			var eye: Camera3D = viewport.get_node("OeilRepetition")
+			props_hidden = props_hidden and eye.current and eye.cull_mask & Festival.REHEARSAL_LAYER != 0 \
+				and eye.projection == Camera3D.PROJECTION_PERSPECTIVE
+	_expect(steps.has(Festival.REHEARSAL_VIEW) and steps.back() == Festival.REHEARSAL_DONE
+		and not stage.festival.rehearsal_pending(),
+		"Fête · la répétition passe des accessoires au cadrage de fête puis se termine (%s)" % [steps])
+	_expect(props_seen and props_hidden,
+		"Fête · guirlandes, gerbes et lucioles de répétition ne sont vues que par la caméra hors écran")
+	_expect(revealed_frames == 1 and not stage.visibility().suspended and stage.estimated_draw_calls() == rest,
+		"Fête · le décor entier n’est affiché que le temps d’une image, puis le rejet hors champ reprend (%d images, %d appels)" % [revealed_frames, stage.estimated_draw_calls()])
+	await process_frame
+	var leftovers: Array = stage.festival.get_children().filter(func(node: Node) -> bool:
+		return node is SubViewport or node is GeometryInstance3D and node != stage.festival.insects)
+	_expect(leftovers.is_empty() and not stage.festival.celebrating(),
+		"Fête · viewport et accessoires de répétition libérés, aucune fête en cours")
+	stage.free()
+	# Un passage d’âge pendant la répétition l’interrompt : la fête garde la main.
+	stage = make_stage.call(true)
+	stage._headless_display = false
+	while stage.festival.rehearsal_step == Festival.REHEARSAL_PROPS:
+		await process_frame
+	stage.festival.celebrate(true, true)
+	await process_frame
+	_expect(not stage.festival.rehearsal_pending() and stage.festival.celebrating()
+		and stage.festival.find_child("RepetitionFete", true, false) == null,
+		"Fête · un passage d’âge pendant la répétition l’arrête et garde ses guirlandes")
+	stage.free()
+	# Banc témoin : sans chauffe, rien n’est préparé.
+	stage = make_stage.call(false)
+	stage._headless_display = false
+	for i in 8:
+		await process_frame
+	_expect(stage.festival.rehearsal_step == Festival.REHEARSAL_PROPS and stage.festival.find_child("RepetitionFete", true, false) == null,
+		"Fête · sans chauffe (banc témoin), aucune répétition")
+	stage.free()
+	Ui.Motion.set_reduce_motion_reader()
 
 
 ## Le seuil du site touche le bord du tronçon qui le dessert, dans une interruption de la bordure :

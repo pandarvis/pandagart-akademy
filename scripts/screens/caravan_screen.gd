@@ -1,5 +1,6 @@
 extends "res://scripts/screens/screen.gd"
 
+const RouteDrawing = preload("res://scripts/screens/route_illustration.gd")
 const HexMap = preload("res://scripts/territory_map.gd")
 const CARAVAN_ARRIVAL_TITLE := "Caravane arrivée · "
 const CARAVAN_DELIVERY_PREFIX := "Livraison depuis "
@@ -297,7 +298,7 @@ func _show_caravans() -> void:
 	var sorted_routes := routes.duplicate()
 	sorted_routes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["due_at"] < b["due_at"])
 	for route: Dictionary in sorted_routes:
-		var card := Ui.panel(Ui.box(Ui.HUD, Ui.EDGE, 10, 9, 6))
+		var card := Ui.panel(Ui.box(Fiche.SOFT, Fiche.RULE, 6, 9, 6))
 		context.shell.options.add_child(card)
 		var row := Ui.row(8)
 		card.add_child(row)
@@ -323,7 +324,11 @@ func _show_caravans() -> void:
 		if not route.get("returning", false):
 			var clock := Fiche.words("", "caption", Fiche.GREEN)
 			words.add_child(clock)
-			_caravan_countdowns[clock] = int(route["due_at"])
+			var trip := RouteDrawing.new()
+			var start := int(route.get("started_at", 0))
+			trip.visible = start > 0
+			words.add_child(trip)
+			_caravan_countdowns[clock] = {"start": start, "end": int(route["due_at"]), "drawing": trip}
 
 
 func note_arrivals(previous: Array) -> void:
@@ -368,8 +373,11 @@ func update_time() -> void:
 	var ticks := Time.get_ticks_msec()
 	var server_now = game_world.now + floori((ticks - context._remote_snapshot_tick) / 1000.0)
 	for clock: Label in _caravan_countdowns:
-		var remaining: int = _caravan_countdowns[clock] - server_now
-		clock.text = "Arrivée dans " + Format.duration(remaining)
+		var trip: Dictionary = _caravan_countdowns[clock]
+		var remaining: int = trip.end - server_now
+		clock.text = "Arrivée dans " + Format.duration(remaining) if remaining > 0 else "En attente de confirmation"
+		if trip.start > 0:
+			trip.drawing.set_journey(trip.start, trip.end, server_now)
 	if ticks >= _caravan_arrival_until:
 		var arrival := {}
 		if not _caravan_arrivals.is_empty():

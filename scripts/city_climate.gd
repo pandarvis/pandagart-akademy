@@ -30,6 +30,49 @@ var mist := 0.0
 var sunset := Color.WHITE
 var particles := 0
 var canvas := ShaderMaterial.new()
+var celebration_file := ""
+var celebration_evening := ""
+var celebrated_rank := 0
+var aurora := 0.0
+var summer := false
+
+
+func remember_city(folder: String, founded_at: int) -> void:
+	# Une donnée de présentation par fondation. Les sauvegardes de la simulation restent indépendantes.
+	var key := "user://veillees/%s.cfg" % (folder + "|" + str(founded_at)).sha256_text()
+	if key == celebration_file:
+		return
+	celebration_file = key
+	celebration_evening = ""
+	celebrated_rank = 0
+	aurora = 0.0
+	minute_key = ""
+	next_read = 0
+	var memo := ConfigFile.new()
+	if memo.load(celebration_file) == OK:
+		celebration_evening = str(memo.get_value("fete", "soir", ""))
+		celebrated_rank = int(memo.get_value("fete", "rang", 0))
+
+
+func evening_key() -> String:
+	var civil := Time.get_unix_time_from_datetime_dict(now)
+	if int(now.hour) < 5:
+		civil -= 86400
+	return Time.get_date_string_from_unix_time(civil)
+
+
+func confirm_age(rank: int) -> bool:
+	if rank <= celebrated_rank or now.is_empty():
+		return false
+	celebrated_rank = rank
+	celebration_evening = evening_key()
+	if not celebration_file.is_empty():
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(celebration_file.get_base_dir()))
+		var memo := ConfigFile.new()
+		memo.set_value("fete", "soir", celebration_evening)
+		memo.set_value("fete", "rang", rank)
+		memo.save(celebration_file)
+	return true
 
 
 func install(stage: Control) -> void:
@@ -65,6 +108,7 @@ func palette(stage: Control, base: Dictionary) -> Dictionary:
 	var b: Array = LIGHT[i]
 	var t := smoothstep(float(a[0]), float(b[0]), hour)
 	var month := int(now.month)
+	summer = month in [6, 7, 8]
 	var winter := weather_enabled and month in [12, 1, 2]
 	autumn = 1.0 if weather_enabled and month in [9, 10, 11] else 0.0
 	snow = 1.0 if winter else 0.0
@@ -89,6 +133,8 @@ func palette(stage: Control, base: Dictionary) -> Dictionary:
 	sky.set_shader_parameter("zenith", zenith.lerp(Color("#667c91"), rain * 0.52))
 	sky.set_shader_parameter("horizon", sunset.lerp(Color("#acb9bb"), rain * 0.48))
 	sky.set_shader_parameter("night", night)
+	aurora = night * (1.0 - rain) if celebration_evening == evening_key() and (hour > 17.0 or hour < 5.0) else 0.0
+	sky.set_shader_parameter("aurora", aurora)
 	stage._atmosphere.ambient_light_energy = lerpf(a[6], b[6], t) * (1.0 - snow * 0.09)
 	var azimuth := lerpf(-18, -77, smoothstep(5.5, 19.5, hour))
 	stage._sun.rotation_degrees = Vector3(-lerpf(a[8], b[8], t), lerpf(azimuth, -52.0, night), 0)
@@ -123,6 +169,8 @@ func palette(stage: Control, base: Dictionary) -> Dictionary:
 
 
 func sample(stage: Control, active: bool) -> void:
+	if aurora > 0.01 and active:
+		stage._atmosphere.sky.sky_material.set_shader_parameter("veille", stage.ambience_clock)
 	var layer: ColorRect = stage._viewport.get_node("Precipitations")
 	layer.visible = particles != 0 and active
 	if layer.visible:

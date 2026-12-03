@@ -13,6 +13,7 @@ const SQRT_THREE := 1.7320508075688772
 const PITCH := 0.72
 const DEFAULT_ZOOM := 0.80
 const WATER := Color("#203746")
+const Influence = preload("res://scripts/territory_influence.gd")
 const TERRAIN_COLORS := {
 	"plaine": Color("#89966e"), "foret": Color("#597a62"), "colline": Color("#898b74"),
 	"montagne": Color("#737c8b"), "lande": Color("#82778a"), "eau": Color("#477687"),
@@ -542,7 +543,7 @@ func _refresh_land_strip(strip: Dictionary, row: Array[Vector2i], order: int, ro
 			for step: Vector2i in Map.NEIGHBORS:
 				var neighbor: Dictionary = ownership.get(Map.key(cell + step), {})
 				adjacent.append([neighbor.get("city"), neighbor.get("building")])
-			lands.append([id, city, _owner_color(city), adjacent, plot.has(Map.UNSTABLE_KEY)])
+			lands.append([id, city, _owner_color(city), adjacent, plot.has(Map.UNSTABLE_KEY), plot.get(Influence.WARNED, false)])
 			if roads and not String(plot["building"]).is_empty():
 				paths.append(id)
 		elif kingdoms.has(id) or bot_tiles.has(id):
@@ -563,7 +564,7 @@ func _refresh_land_strip(strip: Dictionary, row: Array[Vector2i], order: int, ro
 		if item.is_valid():
 			_ink = Art.Ink.new(item, true)
 			for entry: Array in lands:
-				_owned_border(entry[0], _surface(Map.coordinates(entry[0])), entry[1], entry[2], 1.0 / DEFAULT_ZOOM, entry[4])
+				_owned_border(entry[0], _surface(Map.coordinates(entry[0])), entry[1], entry[2], 1.0 / DEFAULT_ZOOM, entry[4], entry[5])
 			for entry: Array in bot_lands:
 				_draw_bot_land(entry[0], _surface(Map.coordinates(entry[0])), kingdoms, bot_tiles, 1.0 / DEFAULT_ZOOM)
 			_ink.flush()
@@ -1101,9 +1102,9 @@ func _draw_paths(ids: Array[String]) -> void:
 
 
 
-func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line: float, unstable := false) -> void:
+func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line: float, unstable := false, warned := false) -> void:
 	if unstable:
-		_unstable_land(origin, tint, line)
+		_unstable_land(origin, tint, line, warned)
 		return
 	_ink.draw_colored_polygon(_hex(origin, 0.985), Color(tint, 0.24 if _data["seats"].has("2") else 0.10))
 	var coords := Map.coordinates(id)
@@ -1118,11 +1119,12 @@ func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line:
 
 
 ## Case instable : couleur pâlie, hachures obliques et contour en tirets sur les six côtés.
-func _unstable_land(origin: Vector2, tint: Color, line: float) -> void:
-	var faded := Color(tint.lerp(Color("#d8d2c4"), 0.55), 0.20)
+func _unstable_land(origin: Vector2, tint: Color, line: float, warned: bool) -> void:
+	# La simulation confirme l’alerte trois heures avant la perte.
+	var faded := Color(tint.lerp(Color("#f4ead4"), 0.88), 0.68 if warned else 0.39)
 	var outline := _hex(origin, 0.94)
 	_ink.draw_colored_polygon(outline, faded)
-	var hatch := Color(UNSTABLE_TINT, 0.80)
+	var hatch := Color("#8b5254") if warned else Color("#92685d")
 	var reach := CELL * 1.1
 	for step in range(-5, 6):
 		var offset := Vector2(step * CELL * 0.24, 0.0)

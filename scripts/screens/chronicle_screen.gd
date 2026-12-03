@@ -83,7 +83,7 @@ func refresh() -> void:
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		objective.add_child(words)
 		action_button(objective, "Voir", context.tutorial.resume_action, false, true)
-	context.shell.options.add_child(Fiche.words("Événements récents", "section"))
+	context.shell.options.add_child(Fiche.chapter("Événements récents"))
 	var events := game_world.chronicle
 	if not valley_renames.is_empty():
 		events = valley_renames + events
