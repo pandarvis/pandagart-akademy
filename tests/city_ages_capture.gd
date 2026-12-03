@@ -90,6 +90,8 @@ func _run() -> void:
 ## Le passage d’âge en jeu (IV → V), mouvement actif : trois instants de l’onde.
 func _capture_shift(folder: String) -> void:
 	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+	# Capture animée même si le PC demande moins d’animations : préférence du système simulée « animer ».
+	Ui.Motion.set_system_preference_reader(func() -> int: return 0)
 	var game := Game.instantiate()
 	game.save_folder = _test_folder.path_join("passage")
 	root.add_child(game)
@@ -120,6 +122,7 @@ func _capture_shift(folder: String) -> void:
 	await _capture(folder, "passage-age-apres")
 	game.free()
 	Ui.Motion.set_reduce_motion_reader()
+	Ui.Motion.set_system_preference_reader()
 
 
 ## Pose la caméra sans les bornes du niveau : même cadre à tous les âges.

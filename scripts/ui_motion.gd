@@ -9,31 +9,76 @@ const PRESSED_SCALE := 0.96
 
 
 class Transition:
+	## Réglage du jeu « Réduire les animations » (vrai : réduire) ; point d’injection des tests.
 	static var _reduce_motion_reader: Callable
+	## Préférence du système injectée (tests) : 1 réduire, 0 animer, -1 inconnue.
+	static var _system_preference_reader: Callable
+	## Nom de plateforme injecté (tests) à la place d’OS.get_name().
+	static var _platform_reader: Callable
 
 
-	## Pont facultatif pour un export qui expose UIAccessibility.isReduceMotionEnabled.
+	## Pont du réglage du jeu « Réduire les animations » (vrai : réduire).
 	static func set_reduce_motion_reader(reader := Callable()) -> void:
 		_reduce_motion_reader = reader
 
 
+	## Pont de la préférence du système (1, 0 ou -1), pour simuler un appareil.
+	static func set_system_preference_reader(reader := Callable()) -> void:
+		_system_preference_reader = reader
+
+
+	## Pont du nom de plateforme (« iOS », « Windows »…), pour simuler un appareil.
+	static func set_platform_reader(reader := Callable()) -> void:
+		_platform_reader = reader
+
+
+	static func platform() -> String:
+		return String(_platform_reader.call()) if _platform_reader.is_valid() else OS.get_name()
+
+
+	## Tests headless sans pont : les transitions s’appliquent d’un coup.
 	static func _instant() -> bool:
-		return DisplayServer.get_name() == "headless" and not _reduce_motion_reader.is_valid()
+		return DisplayServer.get_name() == "headless" and not _reduce_motion_reader.is_valid() \
+			and not _system_preference_reader.is_valid()
 
 
 	static func _screen_points(control: Control) -> float:
-		var density := DisplayServer.screen_get_scale() if OS.get_name() == "iOS" else 1.0
+		var density := DisplayServer.screen_get_scale() if platform() == "iOS" else 1.0
 		return maxf(0.001, control.get_viewport().get_final_transform().get_scale().y / maxf(1.0, density))
 
 
-	static func has_movement() -> bool:
-		if "--reduce-motion" in OS.get_cmdline_user_args() or _instant():
-			return false
-		if _reduce_motion_reader.is_valid():
-			return not _reduce_motion_reader.call()
+	## Préférence « Réduire les animations » du système : 1 réduire, 0 animer, -1 inconnue. Le pilote iOS de
+	## Godot 4.7 renvoie -1 ; le singleton natif PandagartEnergie, s’il est présent, lit alors
+	## UIAccessibility.isReduceMotionEnabled.
+	static func system_preference() -> int:
+		if _system_preference_reader.is_valid():
+			return int(_system_preference_reader.call())
 		var preference := DisplayServer.accessibility_should_reduce_animation()
-		# Le pilote iOS 4.7 peut renvoyer -1. Dans ce cas, éviter les déplacements.
-		return preference == 0 or (preference < 0 and OS.get_name() != "iOS")
+		if preference < 0 and Engine.has_singleton(POWER_SINGLETON):
+			var bridge := Engine.get_singleton(POWER_SINGLETON)
+			if bridge.has_method("is_reduce_motion_enabled"):
+				return int(bool(bridge.call("is_reduce_motion_enabled")))
+		return preference
+
+
+	## Le système demande clairement moins d’animations (1). Préférence inconnue (-1) : rien n’est réduit.
+	static func reduced_by_system() -> bool:
+		return system_preference() == 1
+
+
+	## Le jeu demande moins d’animations : réglage « Réduire les animations » ou « -- --reduce-motion ».
+	static func reduced_by_game() -> bool:
+		if "--reduce-motion" in OS.get_cmdline_user_args():
+			return true
+		return _reduce_motion_reader.is_valid() and bool(_reduce_motion_reader.call())
+
+
+	## Mouvement permis sur toutes les plateformes (iOS compris, même si la préférence est inconnue), sauf
+	## demande claire du système (1) ou du jeu.
+	static func has_movement() -> bool:
+		if _instant():
+			return false
+		return not reduced_by_game() and not reduced_by_system()
 
 
 	static func cancel(owner: Node, channel: StringName) -> void:
@@ -79,6 +124,14 @@ static func set_reduce_motion_reader(reader := Callable()) -> void:
 	Transition.set_reduce_motion_reader(reader)
 
 
+static func set_system_preference_reader(reader := Callable()) -> void:
+	Transition.set_system_preference_reader(reader)
+
+
+static func set_platform_reader(reader := Callable()) -> void:
+	Transition.set_platform_reader(reader)
+
+
 ## Singleton natif de l’export iOS (ios/plugins/pandagart_energie) : NSProcessInfo.lowPowerModeEnabled.
 const POWER_SINGLETON := "PandagartEnergie"
 static var _power_saving_reader: Callable
@@ -105,6 +158,34 @@ static func power_saving() -> bool:
 
 static func has_movement() -> bool:
 	return Transition.has_movement()
+
+
+const MOTION_CAPTIONS := {
+	"actives": "actives",
+	"systeme": "réduites (système)",
+	"jeu": "réduites (jeu)",
+	"economie": "économie d’énergie",
+}
+
+
+## État des animations pour le diagnostic (Réglages, banc de mesure) : « actives », « systeme », « jeu » ou
+## « economie ». Un mouvement réduit l’emporte sur l’économie d’énergie, qui ne met au repos que la cité.
+static func motion_state() -> String:
+	if Transition.reduced_by_system():
+		return "systeme"
+	if Transition.reduced_by_game() or Transition._instant():
+		return "jeu"
+	if power_saving():
+		return "economie"
+	return "actives"
+
+
+## Ligne lisible, en lecture seule : « Animations : actives · préférence système inconnue (-1) · iOS ».
+static func motion_status() -> String:
+	var preference := Transition.system_preference()
+	var known := {1: "réduire", 0: "animer"}
+	return "Animations : %s · préférence système %s (%d) · %s" % [MOTION_CAPTIONS[motion_state()],
+		known.get(preference, "inconnue"), preference, Transition.platform()]
 
 
 static func cancel(owner: Node, channel: StringName) -> void:

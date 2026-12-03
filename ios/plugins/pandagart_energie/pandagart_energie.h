@@ -16,6 +16,7 @@ protected:
 
 public:
 	bool is_low_power_mode_enabled() const;
+	bool is_reduce_motion_enabled() const;
 };
 
 void pandagart_energie_init();

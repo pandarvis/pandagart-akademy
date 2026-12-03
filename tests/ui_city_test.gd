@@ -36,6 +36,10 @@ func _run() -> void:
 		await _verify_lot6("")
 		_finish("ui_city · lot 6", LOT6_FOLDERS)
 		return
+	if "--motion-only" in OS.get_cmdline_user_args():
+		await _verify_motion_preference()
+		_finish("ui_city · préférence de mouvement", MOTION_FOLDERS)
+		return
 	await _verify_opening(screenshot_dir)
 	for phone in [Vector2i(430, 932), Vector2i(390, 844)]:
 		await _verify_building_sheets(phone, screenshot_dir)
@@ -60,8 +64,10 @@ func _run() -> void:
 	await _verify_lot4("")
 	await _verify_lot5("")
 	await _verify_lot6("")
+	await _verify_motion_preference()
 	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "niveaux", "niveaux-ancienne", "passage-age", "bandeau", "plan-complet", "refus", "conseil", "touchers",
-		"absence-courte", "absence-longue", "absence-trois-heures"] + LOT3_FOLDERS + LOT4_FOLDERS + LOT5_FOLDERS + LOT6_FOLDERS)
+		"absence-courte", "absence-longue", "absence-trois-heures"] + LOT3_FOLDERS + LOT4_FOLDERS + LOT5_FOLDERS + LOT6_FOLDERS
+		+ MOTION_FOLDERS)
 
 
 func _verify_opening(screenshot_dir: String) -> void:
@@ -2387,6 +2393,95 @@ func _verify_lot5(folder: String) -> void:
 	root.content_scale_size = previous_canvas
 
 
+# --- iPhone · préférence de mouvement (build 225 : « la ville n’est pas du tout animée ») -------------
+
+const MOTION_FOLDERS := ["iphone-mouvement"]
+
+
+## Les cas de la préférence : -1 (inconnue, pilote iOS de Godot 4.7) laisse tout animé, sur toutes les
+## plateformes ; seuls le système (1) et le réglage du jeu « Réduire les animations » coupent le mouvement.
+func _verify_motion_preference() -> void:
+	var cases := [
+		["iOS", -1, false, true, "actives"], ["Windows", -1, false, true, "actives"], ["iOS", 0, false, true, "actives"],
+		["iOS", 1, false, false, "systeme"], ["iOS", -1, true, false, "jeu"], ["iOS", 1, true, false, "systeme"]]
+	Ui.Motion.set_power_saving_reader(func() -> bool: return false)
+	for case: Array in cases:
+		Ui.Motion.set_platform_reader(func() -> String: return case[0])
+		Ui.Motion.set_system_preference_reader(func() -> int: return case[1])
+		Ui.Motion.set_reduce_motion_reader(func() -> bool: return case[2])
+		_expect(Ui.Motion.Transition.platform() == case[0] and Ui.Motion.has_movement() == case[3]
+			and Ui.Motion.motion_state() == case[4],
+			"iPhone · %s, préférence %d, réglage du jeu %s : mouvement %s (%s)" % case)
+	Ui.Motion.set_platform_reader(func() -> String: return "iOS")
+	Ui.Motion.set_system_preference_reader(func() -> int: return -1)
+	Ui.Motion.set_reduce_motion_reader(Callable())
+	_expect(Ui.Motion.has_movement(), "iPhone · sans réglage du jeu, la préférence inconnue laisse le mouvement")
+	Ui.Motion.set_power_saving_reader(func() -> bool: return true)
+	_expect(Ui.Motion.has_movement() and Ui.Motion.motion_state() == "economie"
+		and Ui.Motion.motion_status().begins_with("Animations : économie d’énergie"),
+		"iPhone · économie d’énergie : signalée, les transitions de l’interface restent permises")
+	Ui.Motion.set_power_saving_reader(func() -> bool: return false)
+	_expect(Ui.Motion.motion_status() == "Animations : actives · préférence système inconnue (-1) · iOS",
+		"iPhone · l’indicateur lit « %s »" % Ui.Motion.motion_status())
+
+	# La cité d’un iPhone (préférence -1) au cadrage de départ : passants, métiers et cultures tournent.
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(430, 932)
+	root.content_scale_size = Vector2i(430, 932)
+	var game = await _load_city(_test_folder.path_join("iphone-mouvement"), lot5_world(int(Time.get_unix_time_from_system())))
+	var stage = game.city.stage
+	stage.flush_builds()
+	stage.reset_camera()
+	await _lot5_settle(stage)
+	await _lot5_tick(stage)
+	var life = stage.life_layer()
+	_expect(game.shell._movement_enabled and not stage._overview() and stage.ambience_allowed()
+		and stage.ambience_blocker().is_empty() and stage.street_life_running() and life.visible
+		and life.walkers.size() > 0 and stage.wants_frames(),
+		"iPhone · préférence inconnue : la rue s’anime dès le cadrage de départ (largeur %.1f)" % stage.visible_width())
+	var clock: float = stage.ambience_clock
+	for i in 3:
+		await process_frame
+	_expect(stage.ambience_clock > clock, "iPhone · l’horloge d’ambiance avance d’image en image")
+
+	# Réglages de la Chronique : l’indicateur en lecture seule.
+	_press(game, "Chronique")
+	var status := game.find_child("EtatAnimations", true, false) as Label
+	_expect(status != null and status.text == Ui.Motion.motion_status() and status.text.begins_with("Animations : actives")
+		and status.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"iPhone · les Réglages affichent « %s »" % (status.text if status != null else "rien"))
+	_press(game, "Cité")
+	await process_frame
+	stage = game.city.stage
+
+	# Le système demande clairement moins d’animations (1), puis le réglage du jeu : la rue au repos.
+	for setting: String in ["système", "jeu"]:
+		Ui.Motion.set_system_preference_reader(func() -> int: return 1 if setting == "système" else -1)
+		Ui.Motion.set_reduce_motion_reader(func() -> bool: return setting == "jeu")
+		stage.reset_camera()
+		await _lot5_settle(stage)
+		await _lot5_tick(stage)
+		_expect(not Ui.Motion.has_movement() and not stage.ambience_allowed() and not stage.street_life_running()
+			and not life.visible and not stage.wants_frames()
+			and stage.ambience_blocker() == "animations réduites (%s)" % setting,
+			"iPhone · réduites (%s) : la rue au repos, le moteur peut se reposer (%s)" % [setting, stage.ambience_blocker()])
+		clock = stage.ambience_clock
+		for i in 3:
+			await process_frame
+		_expect(stage.ambience_clock == clock, "iPhone · réduites (%s) : l’horloge d’ambiance s’arrête" % setting)
+	Ui.Motion.set_reduce_motion_reader(Callable())
+	Ui.Motion.set_system_preference_reader(func() -> int: return -1)
+	await _lot5_tick(stage)
+	_expect(stage.street_life_running() and life.visible, "iPhone · préférence de nouveau inconnue : la rue reprend")
+	game.free()
+	Ui.Motion.set_power_saving_reader(Callable())
+	Ui.Motion.set_system_preference_reader(Callable())
+	Ui.Motion.set_platform_reader(Callable())
+	root.size = previous_size
+	root.content_scale_size = previous_canvas
+
+
 func _lot5_settle(stage) -> void:
 	var started := Time.get_ticks_msec()
 	while not stage.camera_idle() and Time.get_ticks_msec() - started < 2000:
@@ -2781,6 +2876,10 @@ func _verify_lot6_bench() -> void:
 			and FileAccess.file_exists(path.get_basename() + ".txt") and float(report.get("first_display_ms", 0.0)) > 0.0,
 			"Lot 6 · le banc écrit moyenne, P95, pire image et appels de rendu de ses cinq scénarios · %s" % path)
 		_expect(bench.find_child("FermerBanc", true, false) != null, "Lot 6 · le relevé s’affiche avec un bouton de fermeture")
+		var animations := String(report.get("animations", ""))
+		_expect(animations == Ui.Motion.motion_status() and report.get("motion_state", "") == Ui.Motion.motion_state()
+			and report.has("ambience") and CityBench.as_text(report).contains(animations),
+			"iPhone · le relevé du banc indique l’état des animations · %s" % animations)
 		bench.free()
 		await process_frame
 		_expect(not CityBench.running, "Lot 6 · le banc fermé rend la main à la partie")
