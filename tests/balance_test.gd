@@ -10,6 +10,9 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
+const Battle = preload("res://scripts/battle_engine.gd")
+const Catalog = preload("res://scripts/army_catalog.gd")
+const Gallery = preload("res://scripts/hero_gallery.gd")
 const DAY := 86_400
 const HOUR := 3600
 var failures := 0
@@ -28,8 +31,11 @@ func _initialize() -> void:
 	_check_clock()
 	_check_playthroughs()
 	_check_perfect_playthroughs()
+	_check_hero_worth()
+	_check_hero_training()
+	_check_hero_saves()
 	if failures == 0:
-		print("OK — plancher de durée, marchés, expéditions, progression jusqu’à J120 et forge")
+		print("OK — plancher de durée, marchés, expéditions, progression jusqu’à J120, forge et poids des héros")
 	quit(failures)
 
 
@@ -370,6 +376,74 @@ func _check_perfect_playthroughs() -> void:
 		if scenario.begins_with("marche"):
 			_expect(run["sales"] + run["buys"] > 0, "Le parcours marchand utilise les comptoirs")
 
+
+
+# Un héros vaut 20 à 40 % d’effectifs en plus, à toute taille d’armée : 5 combattants menés battent 6,
+# 20 battent 24 sans battre 28, 80 battent 96 sans battre 112. Chaque héros est mesuré avec des gardes
+# et avec sa troupe de prédilection de sa faction, en attaque comme en défense.
+func _check_hero_worth() -> void:
+	for role: String in ["attacker", "defender"]:
+		_expect(not _led_wins("garde", 5, "", 6, role) and not _led_wins("garde", 20, "", 21, role),
+			"Sans héros, des gardes ne battent pas une troupe plus nombreuse · " + role)
+	for id: String in Strategy.HEROES:
+		var troops := ["garde"]
+		var favorite := Gallery.favorite_unit(id)
+		_expect(not favorite.is_empty() and Catalog.UNITS[favorite]["faction"] == Catalog.HEROES[id]["faction"],
+			"%s a une troupe de prédilection dans sa faction" % id)
+		if favorite != "garde":
+			troops.append(favorite)
+		for unit: String in troops:
+			for role: String in ["attacker", "defender"]:
+				var place := "%s · %s · %s" % [id, unit, role]
+				_expect(_led_wins(unit, 5, id, 6, role), "5 combattants menés battent 6 combattants · " + place)
+				_expect(_led_wins(unit, 20, id, 24, role) and not _led_wins(unit, 20, id, 28, role),
+					"20 combattants menés battent 24 combattants, pas 28 · " + place)
+				_expect(_led_wins(unit, 80, id, 96, role) and not _led_wins(unit, 80, id, 112, role),
+					"80 combattants menés battent 96 combattants, pas 112 · " + place)
+
+
+func _led_wins(unit: String, count: int, hero: String, opponents: int, role: String) -> bool:
+	var led := {"units": {unit: count}, "context": {"hero": hero}}
+	var plain := {"units": {unit: opponents}}
+	var state: Dictionary = Battle.begin(led, plain) if role == "attacker" else Battle.begin(plain, led)
+	Battle.advance(state, DAY)
+	return state["winner"] == role
+
+
+# Formation en heures selon le niveau requis ; la bibliothèque accélère toujours.
+func _check_hero_training() -> void:
+	var hours := {1: 2, 2: 4, 3: 8, 4: 12}
+	var city := World.new(Audit.START)
+	Strategy.ensure(city)
+	for id: String in Strategy.HEROES:
+		var spec: Dictionary = Strategy.HEROES[id]
+		_expect(int(spec["seconds"]) == hours[int(spec["level"])] * HOUR,
+			"%s se forme en %d h au niveau %d" % [id, hours[int(spec["level"])], spec["level"]])
+		_expect(Strategy.hero_status(city, id)["seconds"] == spec["seconds"], "%s · durée sans bibliothèque" % id)
+	city.lots["bosquet"] = "bibliotheque"
+	city.lot_levels["bosquet"] = 2
+	_expect(Strategy.hero_status(city, "flamme")["seconds"] < 2 * HOUR, "La bibliothèque accélère la formation des héros")
+	var first: Dictionary = Strategy.HEROES["flamme"]["cost"]
+	_expect(first.get("bois", 0) >= 5 * Catalog.GUARD_TRAINING_COST["bois"] and first.get("herbes", 0) >= 5 * Catalog.GUARD_TRAINING_COST["herbes"],
+		"Maëlys, héroïne de niveau I, coûte au moins cinq gardes")
+
+
+# Une sauvegarde d’avant la formation en heures garde ses héros et l’échéance de la formation en cours.
+func _check_hero_saves() -> void:
+	var city := CityFixture.established(Audit.START)
+	Strategy.ensure(city)
+	city.strategy_data["heroes"] = {"flamme": true}
+	city.strategy_data["selected_hero"] = "flamme"
+	city.strategy_data["training"] = [{"kind": "hero", "id": "runes", "quantity": 1,
+		"started_at": city.now - 10, "due_at": city.now + 35}]
+	var restored := World.new(city.now)
+	_expect(restored.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "L’ancienne sauvegarde se recharge")
+	Strategy.ensure(restored)
+	_expect(Strategy.hero_status(restored, "flamme")["trained"] and Strategy.selected_hero(restored) == "flamme"
+		and Strategy.hero_status(restored, "runes")["due_at"] == city.now + 35,
+		"Le héros formé reste à la tête de la troupe et la formation garde son échéance")
+	Actions.advance(restored, city.now + 35)
+	_expect(Strategy.hero_status(restored, "runes")["trained"], "La formation en cours se termine à son ancienne échéance")
 
 func _expect(condition: bool, message: String) -> void:
 	if not condition:

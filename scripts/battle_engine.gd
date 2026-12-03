@@ -258,14 +258,7 @@ static func _profile(force: Dictionary) -> Dictionary:
 			if alive == 0:
 				continue
 			if stats.is_empty():
-				var unit_context := context
-				if morale_boost > 0.0:
-					var morale: Variant = context.get("morale")
-					if not (morale is int or morale is float) or not is_finite(float(morale)):
-						morale = Catalog.UNITS[unit]["stats"]["morale"]
-					unit_context = context.duplicate()
-					unit_context["morale"] = clampf(float(morale), 0.0, 100.0) + morale_boost
-				stats = ArmyStats.effective_unit(unit, unit_context)
+				stats = _unit_stats(unit, context, morale_boost)
 			targets.append({"source": source, "unit": unit, "count": alive, "hp": maxi(_scaled(stats["hp"]), 1)})
 			count += alive
 		if count > 0:
@@ -318,42 +311,107 @@ static func _active(force: Dictionary) -> Dictionary:
 	return Catalog.HEROES.get(force["context"].get("hero", ""), {}).get("active", {})
 
 
+# Les effets se mesurent sur la force menée au moment de l’activation : les
+# dégâts bonus et la percée ajoutent une part de l’attaque totale à la frappe
+# suivante, la barrière et le soin une part des PV totaux encore debout, le
+# ralliement des points de moral (au-delà de 100, jusqu’au double de l’apport).
+# L’apport du héros suit ainsi la taille de l’armée.
 static func _activate_hero(force: Dictionary, enemy: Dictionary) -> Dictionary:
 	var active := _active(force)
 	if active.is_empty() or force["hero_charge"] < int(active["recharge"]["max"]) * BASE_TURN_MS:
 		return {}
 	force["hero_charge"] = 0
 	force["hero_activations"] = int(force["hero_activations"]) + 1
-	var effect: Dictionary = active["effect"]
+	var effect: Dictionary = active["effect"].duplicate()
+	var share := float(effect.get("percent", 0.0)) / 100.0
 	match effect["kind"]:
 		"bonus_damage":
-			force["pending_damage"] = float(effect["amount"])
+			force["pending_damage"] = _profile(force)["attack"] * share
 		"piercing_strike":
 			force["shield_bypass_percent"] = clampf(effect["shield_bypass_percent"], 0.0, 100.0)
+			force["pending_damage"] = _profile(force)["attack"] * share
 		"barrier":
-			force["barrier"] = maxi(int(force["barrier"]), _scaled(effect["amount"]))
+			force["barrier"] = maxi(int(force["barrier"]), _scaled(_total_hp(force) * share))
+		"heal":
+			effect["healing"] = _scaled(_total_hp(force) * share)
 		"restore_morale":
-			force["morale_boost"] = minf(float(force["morale_boost"]) + float(effect["amount"]), 100.0)
+			var amount := float(effect["amount"])
+			force["morale_boost"] = minf(float(force["morale_boost"]) + amount, 2.0 * amount)
 		"interrupt_retaliation":
 			enemy["interrupt_next_strike"] = true
 	return effect
 
 
+## PV totaux des combattants encore debout, en points de stat.
+static func _total_hp(force: Dictionary) -> float:
+	var total := 0
+	for group: Dictionary in _profile(force)["targets"]:
+		total += int(group["count"]) * int(group["hp"])
+	return float(total) / STAT_SCALE
+
+
+# Le soin efface d’abord les dégâts partiels, puis relève des blessés de cette
+# bataille (ordre du catalogue, propriétaire d’abord) tant qu’un combattant tient.
 static func _heal(force: Dictionary, effect: Dictionary) -> void:
-	if effect.get("kind") == "heal":
-		force["damage_carry"] = maxi(int(force["damage_carry"]) - _scaled(effect["amount"]), 0)
+	if effect.get("kind") != "heal" or _living_count(force) == 0:
+		return
+	var healing := int(effect.get("healing", 0))
+	var carried := int(force["damage_carry"])
+	force["damage_carry"] = maxi(carried - healing, 0)
+	healing -= mini(carried, healing)
+	var senders: Array = force["sources"].keys()
+	senders.sort()
+	senders.erase(force["owner"])
+	senders.push_front(force["owner"])
+	for unit in Catalog.UNITS:
+		if healing <= 0:
+			return
+		var hp := maxi(_scaled(_unit_stats(unit, force["context"], float(force["morale_boost"]))["hp"]), 1)
+		for sender in senders:
+			var source: Dictionary = force["sources"][sender]
+			var raised := mini(int(source["wounded"].get(unit, 0)), _whole_units(healing, hp))
+			if raised <= 0:
+				continue
+			healing -= raised * hp
+			source["wounded"][unit] = int(source["wounded"][unit]) - raised
+			if source["wounded"][unit] == 0:
+				source["wounded"].erase(unit)
+			_add_count(source["survivors"], unit, raised)
+
+
+# ArmyStats borne le moral à 100 ; le ralliement du héros le dépasse le temps
+# du combat, et ce surplus multiplie encore l’attaque et la défense.
+static func _unit_stats(unit: String, context: Dictionary, morale_boost: float) -> Dictionary:
+	if morale_boost <= 0.0:
+		return ArmyStats.effective_unit(unit, context)
+	var morale: Variant = context.get("morale")
+	if not (morale is int or morale is float) or not is_finite(float(morale)):
+		morale = Catalog.UNITS[unit]["stats"]["morale"]
+	var raised := clampf(float(morale), 0.0, 100.0) + morale_boost
+	var unit_context := context.duplicate()
+	unit_context["morale"] = raised
+	var stats := ArmyStats.effective_unit(unit, unit_context)
+	if raised > 100.0:
+		for key in ["attack", "defense"]:
+			stats[key] *= raised / 100.0
+	return stats
 
 
 static func _strike(force: Dictionary, target: Dictionary, attack: Dictionary, defense: Dictionary) -> void:
 	if force["initiative"] < INITIATIVE_LIMIT:
 		return
 	force["initiative"] = int(force["initiative"]) - INITIATIVE_LIMIT
+	# L’interruption du héros adverse retient une part de cette frappe (toute la
+	# frappe à 100 %, la valeur par défaut).
+	var held := 0.0
 	if force["interrupt_next_strike"]:
 		force["interrupt_next_strike"] = false
-		return
+		held = clampf(float(_active(target).get("effect", {}).get("percent", 100.0)), 0.0, 100.0) / 100.0
+		if held >= 1.0:
+			return
 	force["strikes"] = int(force["strikes"]) + 1
 	var shield: float = defense["shield"] * (1.0 - float(force["shield_bypass_percent"]) / 100.0)
-	var damage := _scaled(maxf(attack["attack"] - shield - defense["defense"], 0.0) + force["pending_damage"])
+	var damage := _scaled((maxf(attack["attack"] - shield - defense["defense"], 0.0) + force["pending_damage"]) * (1.0 - held))
 	force["pending_damage"] = 0.0
 	force["shield_bypass_percent"] = 0.0
 	var absorbed := mini(damage, int(target["barrier"]))

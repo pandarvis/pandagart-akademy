@@ -39,8 +39,8 @@ func _test_initiative() -> void:
 	defender["fortifications"] = [{"flat": {"initiative": 9}}]
 	state = battle.begin(attacker, defender, "lande")
 	battle.advance(state, 510)
-	_expect(_force(state, "attacker")["strikes"] == 3 and _force(state, "defender")["strikes"] == 2,
-		"La passive de Givre, la lande et les fortifications modifient la cadence, et le gel annule une riposte")
+	_expect(_force(state, "attacker")["strikes"] == 2 and _force(state, "defender")["strikes"] == 3,
+		"La lande et les fortifications modifient la cadence ; le gel de Givre retient une part de la riposte sans l’annuler")
 
 
 func _test_damage() -> void:
@@ -108,8 +108,8 @@ func _test_mortality() -> void:
 		"hero": "ombre", "morale": 100, "weapons": [{"flat": {"attack": 1000}}]})
 	state = battle.begin(shooters, _army("garde", 100))
 	battle.advance(state, 200)
-	_expect(battle.report(state)["forces"]["defender"]["dead"] == 32,
-		"La passive d’Ombre ajoute 4 points aux 13 points d’efficacité des tireurs")
+	_expect(battle.report(state)["forces"]["defender"]["dead"] == 31,
+		"La passive d’Ombre ajoute 30 % aux 13 points d’efficacité des tireurs (15 + 16,9 = 31,9 % de morts)")
 
 
 func _test_reinforcements() -> void:
@@ -132,20 +132,21 @@ func _test_reinforcements() -> void:
 	_expect(sources["ville"]["reinforcements"] == {"garde": 2} and sources["ville"]["wounded"] == {"garde": 3},
 		"Les pertes du propriétaire sont comptées à part")
 
-	state = battle.begin(_army("eclaireur", 1, {"hero": "flamme", "morale": 0}),
-		_army("cerf_lanterne", 10, {"morale": 0, "weapons": [
-			{"conditions": {"unit": "arcaniste"}, "flat": {"hp": -12}},
+	# Le bouclier renforcé absorbe toute la frappe ; seul Brasier (50 % de 13,2) passe au premier coup.
+	state = battle.begin(_army("eclaireur", 1, {"hero": "flamme", "morale": 100}),
+		_army("cerf_lanterne", 10, {"morale": 0, "weapons": [{"flat": {"shield": 20}},
+			{"conditions": {"unit": "arcaniste"}, "flat": {"hp": -16}},
 		]}))
 	battle.advance(state, 150)
 	battle.reinforce(state, "defender", "defender", {"arcaniste": 1})
 	battle.advance(state, 150)
 	_expect(battle.report(state)["forces"]["defender"]["survivors"] == 11
-		and _force(state, "defender")["damage_carry"] == 14 * battle.STAT_SCALE,
+		and _force(state, "defender")["damage_carry"] == 6600,
 		"Un coup à zéro dégât ne consomme pas le report après l’arrivée de renforts")
 
 
 func _test_offline_and_save() -> void:
-	var attacker := _army("eclaireur", 200, {"hero": "flamme", "morale": 0})
+	var attacker := _army("eclaireur", 200, {"hero": "flamme", "morale": 0, "weapons": [{"flat": {"attack": 0.05}}]})
 	var defender := _army("cendromancien", 200, {"hero": "givre", "morale": 0})
 	var whole: Dictionary = battle.begin(attacker, defender, "lande", 1_800_000_000)
 	var stepped := whole.duplicate(true)
@@ -166,48 +167,84 @@ func _test_offline_and_save() -> void:
 
 
 func _test_hero_charge() -> void:
+	# Dix éclaireurs menés par Maëlys : 10 × 12 × 1,10 = 132 d’attaque. Brasier ajoute 50 %, soit 66.
+	# Les artilleurs sans moral n’opposent que les 2 points de défense du territoire : 196 dégâts.
 	var state: Dictionary = battle.begin(
-		_army("eclaireur", 10, {"hero": "flamme", "morale": 0}), _army("artilleur", 20, {"morale": 0}))
+		_army("eclaireur", 10, {"hero": "flamme", "morale": 100}), _army("artilleur", 60, {"morale": 0}))
 	battle.advance(state, 149.999)
 	_expect(_force(state, "attacker")["hero_activations"] == 0, "Un actif plein attend la première résolution")
 	battle.advance(state, 0.001)
 	_expect(_force(state, "attacker")["hero_activations"] == 1 and _force(state, "attacker")["hero_charge"] == 0
-		and _force(state, "defender")["damage_carry"] == 14 * battle.STAT_SCALE,
-		"Brasier se déclenche à la première frappe, ajoute 14 dégâts et vide la jauge")
+		and battle.report(state)["forces"]["defender"]["survivors"] == 53
+		and _force(state, "defender")["damage_carry"] == 21 * battle.STAT_SCALE,
+		"Brasier se déclenche à la première frappe, ajoute la moitié de l’attaque de la troupe et vide la jauge")
 	battle.advance(state, 899.999)
 	_expect(_force(state, "attacker")["hero_activations"] == 1, "La jauge de Brasier se recharge en trois tours de base")
 	battle.advance(state, 0.001)
 	_expect(_force(state, "attacker")["hero_activations"] == 2, "L’actif se redéclenche à sa pleine recharge")
+	var small: Dictionary = battle.begin(
+		_army("eclaireur", 5, {"hero": "flamme", "morale": 100}), _army("artilleur", 20, {"morale": 0}))
+	var large: Dictionary = battle.begin(
+		_army("eclaireur", 20, {"hero": "flamme", "morale": 100}), _army("artilleur", 40, {"morale": 0}))
+	battle.advance(small, 150)
+	battle.advance(large, 150)
+	_expect(is_equal_approx(_dealt(large) - 4.0 * _dealt(small), 3.0 * battle.DEFENDER_TERRITORY_DEFENSE),
+		"Les dégâts de Brasier suivent la taille de la troupe menée")
 
 
 func _test_hero_effects() -> void:
+	# Orren : chaque garde a 34 × 1,10 × 1,08 PV ; la barrière vaut 15 % des PV des dix gardes.
+	# Deux arcanistes frappent 36 − 7,5 de bouclier (6 × 1,25) − 18 de défense = 10,5.
 	var state: Dictionary = battle.begin(
 		_army("arcaniste", 2, {"morale": 100}), _army("garde", 10, {"morale": 100, "hero": "runes"}))
 	battle.advance(state, 220)
-	_expect(_force(state, "defender")["barrier"] == 2 * battle.STAT_SCALE
+	var barrier := roundi(0.15 * 10 * 34.0 * 1.10 * 1.08 * battle.STAT_SCALE)
+	_expect(_force(state, "defender")["barrier"] == barrier - 10_500
 		and _force(state, "defender")["damage_carry"] == 0, "La passive et la barrière de Runes protègent dès le premier coup")
+	# Liora : la troupe de dix cerfs (31 × 1,10 × 1,12 PV chacun) est soignée de 20 % de ses PV.
+	# Dix éclaireurs infligent 120 − 2 − 13 = 105 : deux cerfs tombent blessés, il reste 28,6 dégâts partiels.
 	state = battle.begin(
-		_army("eclaireur", 3, {"morale": 100}), _army("cerf_lanterne", 10, {"morale": 100, "hero": "vie",
+		_army("eclaireur", 10, {"morale": 100}), _army("cerf_lanterne", 10, {"morale": 100, "hero": "vie",
 			"weapons": [{"flat": {"initiative": -10}}]}))
 	battle.advance(state, 150)
-	_expect(_force(state, "defender")["damage_carry"] == 5 * battle.STAT_SCALE,
-		"Sève vive soigne 16 des 21 dégâts partiels avant la frappe suivante")
+	var healed: Dictionary = battle.report(state)["forces"]["defender"]
+	_expect(_force(state, "defender")["damage_carry"] == 0 and healed["survivors"] == 9 and healed["wounded"] == 1
+		and healed["dead"] == 0, "Sève vive efface les dégâts partiels, puis relève un blessé")
+	state = battle.begin(
+		_army("eclaireur", 20, {"morale": 100}), _army("cerf_lanterne", 10, {"morale": 0, "hero": "vie",
+			"weapons": [{"flat": {"initiative": -10, "hp": -31}}]}))
+	battle.advance(state, 150)
+	_expect(state["winner"] == "attacker" and battle.report(state)["forces"]["defender"]["survivors"] == 0,
+		"Le soin ne relève personne quand la troupe est entièrement tombée")
+	# Constance : 30 + 16 points de moral ; deux dragons à 15 × 0,46 × 1,08 contre 8 de défense.
 	state = battle.begin(
 		_army("dragon_monte", 2, {"morale": 30, "hero": "constance"}), _army("artilleur", 10, {"morale": 100}))
 	battle.advance(state, 125)
-	_expect(_force(state, "defender")["damage_carry"] == 6400, "Ralliement ajoute 18 points de moral avant le calcul des dégâts")
+	_expect(_force(state, "defender")["damage_carry"] == 6904, "Ralliement ajoute 16 points de moral avant le calcul des dégâts")
+	# Sans moral fourni, la base de 90 passe à 106 : l’attaque garde 6 % de plus que le plafond de 100.
 	state = battle.begin(
 		_army("dragon_monte", 2, {"morale": null, "hero": "constance"}), _army("artilleur", 10, {"morale": 100}))
 	battle.advance(state, 125)
-	_expect(_force(state, "defender")["damage_carry"] == 22 * battle.STAT_SCALE,
-		"Ralliement utilise le moral de base si le contexte ne donne pas un nombre")
+	_expect(battle.report(state)["forces"]["defender"]["survivors"] == 9 and _force(state, "defender")["damage_carry"] == 1344,
+		"Ralliement part du moral de base et le porte au-delà de 100")
+	# Sélène : 17 × 1,10 × 1,08 d’attaque, +50 % par la percée ; bouclier ignoré, défense 8 + 2 appliquée.
 	state = battle.begin(
 		_army("arbaletrier_scories", 1, {"morale": 100, "hero": "ombre"}), _army("garde", 10, {"morale": 50}))
 	battle.advance(state, 200)
-	_expect(_force(state, "defender")["damage_carry"] == 7 * battle.STAT_SCALE,
-		"L’actif d’Ombre traverse le bouclier et laisse la défense s’appliquer")
+	_expect(_force(state, "defender")["damage_carry"] == roundi((17.0 * 1.10 * 1.08 * 1.5 - 10.0) * battle.STAT_SCALE),
+		"L’actif d’Ombre traverse le bouclier, renforce la frappe et laisse la défense s’appliquer")
+	# Agathe : quatre arcanistes frappent 72 − 6 − (16 × 1,20 + 2) = 44,8, dont la grille retient 60 %.
+	state = battle.begin(
+		_army("arcaniste", 4, {"morale": 100}), _army("garde", 10, {"morale": 100, "hero": "agathe"}))
+	battle.advance(state, 220)
+	_expect(_force(state, "attacker")["strikes"] == 1 and _force(state, "defender")["damage_carry"] == 17_920,
+		"Tour de clef retient 60 % de la prochaine frappe adverse")
 
 
+func _dealt(state: Dictionary) -> float:
+	var defender: Dictionary = battle.report(state)["forces"]["defender"]
+	var lost: int = defender["initial"] - defender["survivors"]
+	return float(lost * 25 * battle.STAT_SCALE + int(_force(state, "defender")["damage_carry"])) / battle.STAT_SCALE
 func _test_end() -> void:
 	var state: Dictionary = battle.begin(_artillery(), _army("garde", 2))
 	battle.reinforce(state, "defender", "defender", {"garde": 3})

@@ -82,18 +82,27 @@ func _test_hero_catalog() -> void:
 			and recharge.get("per_turn", 0) > 0 and recharge.get("initial", -1) >= 0
 			and recharge.get("initial", -1) <= recharge.get("max", 0),
 			"%s possède une capacité active avec une jauge de recharge valide" % hero_id)
-		_expect(not hero.get("passives", []).is_empty(), "%s possède une passive" % hero_id)
+		var passives: Array = hero.get("passives", [])
+		_expect(passives.size() >= 2 and passives[0].get("conditions", {}).is_empty()
+			and passives.slice(1).all(func(passive: Dictionary) -> bool: return not passive.get("conditions", {}).is_empty()),
+			"%s possède une part générale, puis une passive pour ses troupes de prédilection" % hero_id)
+		_expect(passives.all(func(passive: Dictionary) -> bool:
+				return passive.get("flat", {}).is_empty() and not passive.get("percent", {}).is_empty()),
+			"Les passives de %s sont en pourcentage, sans points fixes" % hero_id)
 		var effect: Dictionary = active["effect"]
+		var share := float(effect.get("percent", 0))
 		match effect.get("kind"):
-			"heal", "barrier", "restore_morale":
-				_expect(effect.get("amount", 0) > 0 and effect.get("target") == "allies", "Soutien valide · " + hero_id)
+			"heal", "barrier":
+				_expect(share > 0 and share <= 100 and effect.get("target") == "allies", "Soutien proportionnel · " + hero_id)
+			"restore_morale":
+				_expect(effect.get("amount", 0) > 0 and effect.get("target") == "allies", "Ralliement valide · " + hero_id)
 			"bonus_damage":
-				_expect(effect.get("amount", 0) > 0 and effect.get("target") == "enemy", "Assaut valide · " + hero_id)
+				_expect(share > 0 and effect.get("target") == "enemy", "Assaut proportionnel · " + hero_id)
 			"piercing_strike":
 				var bypass := int(effect.get("shield_bypass_percent", 0))
-				_expect(bypass > 0 and bypass <= 100 and effect.get("target") == "enemy", "Percée valide · " + hero_id)
+				_expect(bypass > 0 and bypass <= 100 and share > 0 and effect.get("target") == "enemy", "Percée valide · " + hero_id)
 			"interrupt_retaliation":
-				_expect(effect.get("target") == "enemy", "Interruption valide · " + hero_id)
+				_expect(share > 0 and share <= 100 and effect.get("target") == "enemy", "Interruption valide · " + hero_id)
 			_:
 				_expect(false, "Effet actif inconnu · " + hero_id)
 		var affected := false
@@ -187,24 +196,33 @@ func _test_morale() -> void:
 
 func _test_modifier_order() -> void:
 	var context := {"hero": "flamme", "terrain": "foret", "morale": 50}
-	# Arcaniste : 18 × 0,50 = 9, puis Brasier de veille +3 et forêt × 1,25.
+	# Arcaniste : 18 × 0,50 = 9, puis les passives de Maëlys (+10 % pour toute troupe, +4 % pour les mages)
+	# et la forêt × 1,25.
+	var passives := 9.0 * 1.10 * 1.04
 	var combined: Dictionary = stats.effective_unit("arcaniste", context)
-	_expect(is_equal_approx(combined.get("attack", -1.0), 15.0), "Le moral précède la passive, puis la forêt multiplie le résultat")
+	_expect(is_equal_approx(combined.get("attack", -1.0), passives * 1.25), "Le moral précède les passives, puis la forêt multiplie le résultat")
 	context["technologies"] = [{"flat": {"attack": 5}}]
 	context["artifacts"] = [{"percent": {"attack": 10}}]
 	context["weapons"] = [{"flat": {"attack": 2}}]
 	var equipped: Dictionary = stats.effective_unit("arcaniste", context)
-	_expect(is_equal_approx(equipped.get("attack", -1.0), 24.0), "Les technologies, artefacts et armes s’appliquent après le terrain, dans cet ordre")
+	var before_weapons := (passives * 1.25 + 5.0) * 1.10
+	_expect(is_equal_approx(equipped.get("attack", -1.0), before_weapons + 2.0), "Les technologies, artefacts et armes s’appliquent après le terrain, dans cet ordre")
 	context["weapons"] = [{"flat": {"attack": 2}, "percent": {"attack": 25}}]
 	equipped = stats.effective_unit("arcaniste", context)
-	_expect(is_equal_approx(equipped.get("attack", -1.0), 30.0), "Un modificateur ajoute ses points avant d’appliquer son pourcentage")
+	_expect(is_equal_approx(equipped.get("attack", -1.0), (before_weapons + 2.0) * 1.25), "Un modificateur ajoute ses points avant d’appliquer son pourcentage")
 
 
 func _test_modifier_conditions() -> void:
 	var guard: Dictionary = stats.effective_unit("garde", {"morale": 100, "hero": "flamme", "terrain": "foret"})
-	_expect(guard.get("attack") == 10.0, "Le garde sans magie ne reçoit ni la passive de Maëlys ni le bonus de forêt")
+	_expect(is_equal_approx(guard.get("attack"), 11.0),
+		"Le garde sans magie ne reçoit que la part générale de Maëlys, sans la part des mages ni le bonus de forêt")
 	var ash_mage: Dictionary = stats.effective_unit("cendromancien", {"morale": 100, "hero": "flamme"})
-	_expect(ash_mage.get("attack") == 20.0, "Une passive de héros s’applique seulement à sa faction")
+	_expect(is_equal_approx(ash_mage.get("attack"), 20.0 * 1.10 * 1.04),
+		"Les passives d’un héros s’appliquent aussi aux troupes des autres factions")
+	var shooters: Dictionary = stats.effective_unit("tirailleur", {"morale": 100, "hero": "ysee"})
+	var guards: Dictionary = stats.effective_unit("garde", {"morale": 100, "hero": "ysee"})
+	_expect(guards.get("attack") > 10.0 and guards.get("hp") > 34.0 and shooters.get("attack") / 16.0 > guards.get("attack") / 10.0,
+		"Ysée renforce aussi les gardes, et davantage ses tireurs de prédilection")
 	var creature: Dictionary = stats.effective_unit("cerf_lanterne", {"morale": 100, "terrain": "foret"})
 	_expect(creature.get("attack") == 20.0, "La forêt renforce aussi les créatures magiques")
 	var modifiers := [{"conditions": {"terrain": "plaine", "role": "ligne"}, "flat": {"shield": 3}}]
@@ -238,7 +256,7 @@ func _test_army() -> void:
 	var effective: Dictionary = stats.effective_army(army, context)
 	_expect(effective.size() == 2 and effective.get("garde", {}).get("count") == 3
 		and effective.get("arcaniste", {}).get("count") == 2, "L’armée conserve les effectifs entiers des unités présentes")
-	_expect(effective.get("arcaniste", {}).get("stats", {}).get("attack") == 15.0,
+	_expect(is_equal_approx(effective.get("arcaniste", {}).get("stats", {}).get("attack", 0.0), 9.0 * 1.10 * 1.04 * 1.25),
 		"Les statistiques de l’armée restent exprimées par unité de chaque type")
 
 

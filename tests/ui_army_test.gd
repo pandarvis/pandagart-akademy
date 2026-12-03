@@ -56,9 +56,15 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	Strategy.ensure(city)
 	_expect(not city.lot_unlocked("belvedere"), "Un terrain futur reste dans la brume au niveau 1")
 	_expect(city.start_upgrade("academie"), "L’académie peut démarrer son premier chantier")
+	var price: Dictionary = Strategy.HEROES["flamme"]["cost"]
+	for good: String in price:
+		city.resources[good] = float(city.resources[good]) + float(price[good])
 	var training := Strategy.train_hero(city, "flamme")
 	_expect(training.get("ok", false), "La magie peut être étudiée en parallèle du premier chantier")
-	city.strategy_data["units"]["eclaireur"] = 6
+	# Sauvegarde d’avant les formations en heures : la formation en cours garde son échéance de 30 s.
+	var job: Dictionary = city.strategy_data["training"].back()
+	job["due_at"] = int(job["started_at"]) + 30
+	city.strategy_data["units"]["eclaireur"] = 4
 	city.strategy_data["units"]["garde"] = 2
 	var sale := Strategy.dispatch_trade(city, "aube", "bois", "sell", 4)
 	_expect(sale.get("ok", false), "La première caravane est expédiée")
@@ -124,7 +130,7 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 		reserve.pressed.emit()
 		reserve.pressed.emit()
 	var engage := _find_button(game, "Engager le combat")
-	_expect(engage != null and engage.get_meta("guide_order")[2] == {"eclaireur": 6},
+	_expect(engage != null and engage.get_meta("guide_order")[2] == {"eclaireur": 4},
 		"L’ordre affiché omet les gardes laissés en réserve et les unités absentes")
 	_press(game, "Engager le combat")
 	var battle := Strategy.battle(game.world)
