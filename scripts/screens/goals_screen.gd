@@ -78,6 +78,10 @@ func _reward_bounds() -> Rect2:
 	if context.view == "cité":
 		var clear: Rect2 = context.shell.stage_view_rect(false)
 		if clear.size.x > 0.0:
+			var stage = context.city.stage
+			if is_instance_valid(stage) and is_instance_valid(stage.age_ribbon):
+				# L’âge garde la première place, le conseil affiche sa confirmation au bas de la cité.
+				clear.position.y += maxf(0.0, clear.size.y - 78.0 / Ui.point_scale(layer))
 			return layer.get_global_transform().affine_inverse() * clear
 	var bar: Rect2 = context.shell._resource_bar.get_global_rect()
 	return layer.get_global_transform().affine_inverse() * Rect2(Vector2(bar.position.x, bar.end.y), bar.size)

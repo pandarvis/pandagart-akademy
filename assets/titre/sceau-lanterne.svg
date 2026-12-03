@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="374" height="90" viewBox="0 0 374 90">
+  <defs>
+    <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff5c3"/><stop offset=".50" stop-color="#ddb666"/><stop offset="1" stop-color="#a77c49"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#ffce71" stop-opacity=".85"/><stop offset=".43" stop-color="#daa35d" stop-opacity=".23"/><stop offset="1" stop-color="#b8955d" stop-opacity="0"/></radialGradient>
+    <g id="wing" fill="none" stroke="#d7b676"><path d="M37 48h78q16 0 26-10l11-12m-98 26h66q11 0 20-6l12-9"/><path opacity=".6" d="M72 44h43q11 0 18-6l10-10"/><path fill="#d9b677" d="m27 48 5-2 5 2-5 2zm94 8 3-2 3 2-3 2z"/></g>
+  </defs>
+  <circle cx="187" cy="45" r="44" fill="url(#halo)"/>
+  <use href="#wing"/><use href="#wing" transform="translate(374 0) scale(-1 1)"/>
+  <g fill="none" stroke="url(#gold)" stroke-width="1.25">
+    <circle cx="187" cy="44" r="32" fill="#162e39"/><path d="M163 24a30 30 0 0 1 43-2m4 41a30 30 0 0 1-47 0"/><path d="m187 2 3 8-3 4-3-4zm0 73 3 4-3 8-3-8zm-43-31 6-2 4 2-4 2zm76 0 4-2 6 2-6 2z"/>
+  </g>
+  <g stroke="#c89d60" stroke-linejoin="round"><path fill="#35616d" d="m187 18 13 16-3 2v20l-10 8-10-8V36l-3-2z"/>
+    <path fill="#82bdd0" d="m187 30-7 6 2 16 5 6z"/><path fill="#6997a8" d="m187 30 7 6-2 16-5 6z"/>
+    <path fill="#f3ce7b" d="m187 17 2 6 10 10-12-4-12 4 10-10z"/><path fill="#e1bb73" d="m176 55 11 4 11-4-11 11z"/>
+  </g><path fill="#fff3b7" d="m187 34 2 6 4 3-4 3-2 9-2-9-4-3 4-3z"/>
+  <g fill="#e1c387"><circle cx="158" cy="49" r="1.3"/><circle cx="216" cy="39" r="1.3"/><circle cx="166" cy="62" r="1"/><circle cx="205" cy="25" r="1"/></g>
+</svg>

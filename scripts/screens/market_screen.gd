@@ -1,6 +1,7 @@
 extends "res://scripts/screens/screen.gd"
 
 const Strategy = preload("res://scripts/strategy.gd")
+const RouteDrawing = preload("res://scripts/screens/route_illustration.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Format = preload("res://scripts/ui_format.gd")
 
@@ -27,6 +28,7 @@ func add_market_link(parent: Container, city: String, caption := "Ouvrir le marc
 
 func refresh() -> void:
 	var world := game_world
+	_clear_finished_notice(world)
 	var parent: VBoxContainer = context.shell.options
 	context.shell.heading("Marché", "", "Comptoirs des cités", Ui.NAV_EMBLEMS["marché"])
 	var atlas: Dictionary = context.territory_map()
@@ -62,6 +64,10 @@ func refresh() -> void:
 	market_city = destinations.get_selected_metadata()
 	destinations.item_selected.connect(func(index: int) -> void: select_market_city(destinations.get_item_metadata(index)))
 	parent.add_child(destinations)
+	_add_shipments(parent, world)
+	var market_status := Fiche.words("", "caption", Fiche.GREEN)
+	market_status.name = "StockComptoir"
+	parent.add_child(market_status)
 	var demand_hint := Fiche.words("Marchandises recherchées · prix de vente par unité", "caption", Fiche.GREEN)
 	parent.add_child(demand_hint)
 	var goods := GridContainer.new()
@@ -90,8 +96,6 @@ func refresh() -> void:
 		count.add_child(button)
 	lower.pressed.connect(_adjust_quantity.bind(-1))
 	higher.pressed.connect(_adjust_quantity.bind(1))
-	var market_status := Fiche.words("", "caption", Fiche.SECONDARY)
-	parent.add_child(market_status)
 	var buying := _side == "buy"
 	var resource := "ecus" if buying else _good
 	var initial := Strategy.trade_quote(world, market_city, _good, _quantity)
@@ -110,6 +114,7 @@ func refresh() -> void:
 	var warning := Fiche.words("", "caption", Fiche.RED)
 	context.shell.footer.add_child(warning)
 	context.live_updates.append(func() -> void:
+		_clear_finished_notice(world)
 		var quote := Strategy.trade_quote(world, market_city, _good, _quantity)
 		if not quote.has("stock"):
 			for control in [demand_hint, goods, count, market_status, price, terms, payment]:
@@ -151,16 +156,39 @@ func refresh() -> void:
 		warning.text = reason
 		warning.visible = not reason.is_empty())
 
-	_add_shipments(parent, world)
+
+func _clear_finished_notice(world: World) -> void:
+	if not context._feedback.begins_with("Caravane en route vers "):
+		return
+	for trip: Dictionary in world.strategy_data["shipments"]:
+		if context._feedback == "Caravane en route vers %s." % Strategy.CITIES[trip["city"]]["name"]:
+			return
+	context._feedback = ""
 
 
 func _add_shipments(parent: Container, world: World) -> void:
 	for trip in world.strategy_data["shipments"]:
-		parent.add_child(Fiche.rule())
+		var receipt := Ui.stack(0)
+		parent.add_child(receipt)
 		var city: String = Strategy.CITIES[trip["city"]]["name"]
-		var label := "Achat" if trip["side"] == "buy" else "Vente"
-		context.shell.countdown(parent, "%s à %s · %s %s" % [label, city, trip["quantity"],
-			world.resource_name(trip["good"]).to_lower()], trip["due_at"])
+		var direction := "Achat" if trip["side"] == "buy" else "Vente"
+		var caption := Fiche.words("", "caption", Fiche.GREEN)
+		receipt.add_child(caption)
+		var route := RouteDrawing.new()
+		route.name = "TrajetCaravane"
+		receipt.add_child(route)
+		var start := int(trip["started_at"])
+		var finish := int(trip["due_at"])
+		var contract := "%s à %s · %s %s" % [direction, city, trip["quantity"], world.resource_name(trip["good"]).to_lower()]
+		var amount := int(trip["total"])
+		contract += " · %d écus" % amount
+		var update := func() -> void:
+			receipt.visible = world.now < finish
+			if receipt.visible:
+				caption.text = "%s · %s" % [contract, Format.duration(finish - world.now)]
+				route.set_journey(start, finish, world.now)
+		update.call()
+		context.live_updates.append(update)
 
 
 func _choose_side(index: int) -> void:

@@ -1,0 +1,228 @@
+{
+	"adapter": "NVIDIA GeForce RTX 2080",
+	"ambience": "",
+	"animations": "Animations : actives · préférence système animer (0) · Windows",
+	"build_profile": {
+		"ambiance (couches)": 2.201,
+		"ambiance (couches) (max)": 2.201,
+		"quartiers · cuisson": 696.573000000002,
+		"quartiers · cuisson (max)": 9.285,
+		"quartiers · dessin": 625.709999999999,
+		"quartiers · dessin (max)": 7.998,
+		"relief et bois": 773.212,
+		"relief et bois (max)": 773.212,
+		"sites (modèles)": 192.919,
+		"sites (modèles) (max)": 192.919,
+		"synchro · palette, campagne, ambiance": 55.358,
+		"synchro · palette, campagne, ambiance (max)": 55.358,
+		"synchro · réseau et quartiers": 1568.365,
+		"synchro · réseau et quartiers (max)": 1568.365,
+		"synchro · sites": 3.011,
+		"synchro · sites (max)": 3.011
+	},
+	"date": "2026-12-03 23:28:54",
+	"display": "Windows",
+	"first_display_ms": 2609.419,
+	"first_frame_ms": 1.005,
+	"godot": "4.7.2-stable (official)",
+	"model": "ROG STRIX Z390-H GAMING",
+	"motion_state": "actives",
+	"os": "Windows",
+	"plan_tier": "moyenne",
+	"plan_width": 55.2618644779844,
+	"processor": "Intel(R) Core(TM) i9-9900K CPU @ 3.60GHz",
+	"scenarios": [
+		{
+			"cpu_ms": 2.35595625752417,
+			"cpu_p95_ms": 3.74899998521805,
+			"draw_calls": 549.0,
+			"draw_calls_max": 549.0,
+			"estimated_draw_calls": 536.0,
+			"estimated_draw_calls_max": 536.0,
+			"fps": 337.431883801285,
+			"frames": 1326,
+			"gpu_ms": 0.657630467745244,
+			"gpu_p95_ms": 1.0299999974668,
+			"id": "fixe",
+			"mean_ms": 2.96356108597285,
+			"name": "Vue fixe au niveau V",
+			"p50_ms": 2.735,
+			"p95_ms": 4.562,
+			"pending_builds": 0,
+			"slow_frames": [],
+			"static_mem_mib": 64.4368467330933,
+			"video_mem_mib": 72.1721773147583,
+			"worst_ms": 6.888
+		},
+		{
+			"cpu_ms": 2.35169580920151,
+			"cpu_p95_ms": 3.50299997448921,
+			"draw_calls": 543.842997323818,
+			"draw_calls_max": 579.0,
+			"estimated_draw_calls": 525.693333333333,
+			"estimated_draw_calls_max": 553.0,
+			"fps": 283.228716410489,
+			"frames": 1121,
+			"gpu_ms": 0.778035681708039,
+			"gpu_p95_ms": 1.6540000140667,
+			"id": "glissement",
+			"mean_ms": 3.53071543264942,
+			"name": "Glissement continu",
+			"p50_ms": 3.222,
+			"p95_ms": 5.107,
+			"pending_builds": 0,
+			"slow_frames": [
+				{
+					"frame": 13,
+					"ms": 86.46,
+					"steps": {}
+				},
+				{
+					"frame": 61,
+					"ms": 68.03,
+					"steps": {}
+				}
+			],
+			"static_mem_mib": 64.4917898178101,
+			"video_mem_mib": 72.1728029251099,
+			"worst_ms": 86.455
+		},
+		{
+			"cpu_ms": 3.14260095495527,
+			"cpu_p95_ms": 3.16400011754036,
+			"draw_calls": 351.165289256198,
+			"draw_calls_max": 541.0,
+			"estimated_draw_calls": 316.59649122807,
+			"estimated_draw_calls_max": 524.0,
+			"fps": 179.59990992439,
+			"frames": 847,
+			"gpu_ms": 0.848260920697113,
+			"gpu_p95_ms": 2.20099997520447,
+			"id": "pincement",
+			"mean_ms": 5.56793152302243,
+			"name": "Pincement",
+			"p50_ms": 3.751,
+			"p95_ms": 7.184,
+			"pending_builds": 0,
+			"slow_frames": [
+				{
+					"frame": 62,
+					"ms": 68.25,
+					"steps": {}
+				},
+				{
+					"frame": 63,
+					"ms": 48.31,
+					"steps": {}
+				},
+				{
+					"frame": 100,
+					"ms": 894.77,
+					"steps": {
+						"plan · lots assemblés": 6.8
+					}
+				}
+			],
+			"static_mem_mib": 64.7635488510132,
+			"video_mem_mib": 87.9580068588257,
+			"worst_ms": 894.773
+		},
+		{
+			"cpu_ms": 2.36313843854076,
+			"cpu_p95_ms": 3.63599993681908,
+			"draw_calls": 622.884408602151,
+			"draw_calls_max": 723.0,
+			"estimated_draw_calls": 437.92,
+			"estimated_draw_calls_max": 639.0,
+			"fps": 187.720315905033,
+			"frames": 744,
+			"gpu_ms": 0.843129031820804,
+			"gpu_p95_ms": 2.02100002765656,
+			"id": "anneau",
+			"mean_ms": 5.32707392473118,
+			"name": "Ouverture d’un anneau (IV → V)",
+			"p50_ms": 3.004,
+			"p95_ms": 16.216,
+			"pending_builds": 0,
+			"profile": {
+				"passage d’âge · cases": 1303.265,
+				"passage d’âge · choix des pièces": 13.322,
+				"préparation · reseau": 182.204,
+				"préparation · site": 45.133,
+				"quartiers · cuisson": 693.451000000003,
+				"quartiers · dessin": 599.115,
+				"synchro · palette, campagne, ambiance": 1.269,
+				"synchro · réseau et quartiers": 8.51999999999998,
+				"synchro · sites": 7.356
+			},
+			"rebuild_spike_ms": 45.395,
+			"slow_frames": [
+				{
+					"frame": 0,
+					"ms": 41.35,
+					"steps": {
+						"synchro · sites": 8.1
+					}
+				},
+				{
+					"frame": 2,
+					"ms": 38.51,
+					"steps": {
+						"passage d’âge · cases": 11.0,
+						"préparation · site": 19.9,
+						"quartiers · cuisson": 5.9,
+						"quartiers · dessin": 5.0
+					}
+				},
+				{
+					"frame": 4,
+					"ms": 45.4,
+					"steps": {
+						"passage d’âge · cases": 12.9,
+						"préparation · site": 17.0,
+						"quartiers · cuisson": 7.3,
+						"quartiers · dessin": 5.6
+					}
+				}
+			],
+			"static_mem_mib": 64.639178276062,
+			"sync_ms": 17.167,
+			"video_mem_mib": 72.419041633606,
+			"worst_ms": 45.395
+		},
+		{
+			"cpu_ms": 2.08121507678354,
+			"cpu_p95_ms": 3.18500009799004,
+			"draw_calls": 558.656319290466,
+			"draw_calls_max": 594.0,
+			"estimated_draw_calls": 536.426229508197,
+			"estimated_draw_calls_max": 538.0,
+			"fps": 367.906181476454,
+			"frames": 902,
+			"gpu_ms": 0.574600888886995,
+			"gpu_p95_ms": 0.873999979346991,
+			"id": "livraison",
+			"mean_ms": 2.71808425720621,
+			"name": "Livraison d’un chantier",
+			"p50_ms": 2.469,
+			"p95_ms": 4.196,
+			"pending_builds": 0,
+			"profile": {
+				"synchro · palette, campagne, ambiance": 2.74,
+				"synchro · sites": 10.471
+			},
+			"rebuild_spike_ms": 25.322,
+			"slow_frames": [],
+			"static_mem_mib": 64.5653944015503,
+			"sync_ms": 13.286,
+			"video_mem_mib": 72.6110048294067,
+			"worst_ms": 25.322
+		}
+	],
+	"size": [
+		430,
+		932
+	],
+	"static_mem_peak_mib": 198.663012504578,
+	"version": "0.10.0 (build dev)"
+}

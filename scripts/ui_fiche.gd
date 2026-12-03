@@ -198,6 +198,7 @@ static func header(title: String, note: String, picture: Texture2D, close: Calla
 		row.add_theme_constant_override("separation", roundi(8.0 / points))
 		emblem.custom_minimum_size = Vector2.ONE * (28.0 / points)
 		heading.custom_minimum_size.y = 32.0 / points)
+	bind_header(row, Color("#304e4c"))
 	if handle:
 		var handle_style := Ui.box(SECONDARY, CLEAR, 2)
 		row.draw.connect(func() -> void:
@@ -206,6 +207,66 @@ static func header(title: String, note: String, picture: Texture2D, close: Calla
 			row.draw_style_box(handle_style, Rect2((row.size.x - width) * 0.5, 0.0, width, 3.0 / points)))
 		row.resized.connect(row.queue_redraw)
 	return row
+
+static func chapter(title: String, color := GREEN) -> HBoxContainer:
+	var row := Ui.row(8)
+	var nameplate := words(title, "section", color)
+	nameplate.autowrap_mode = TextServer.AUTOWRAP_OFF
+	row.add_child(nameplate)
+	var end := Control.new()
+	end.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	end.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(end)
+	end.draw.connect(func() -> void:
+		var y := floorf(end.size.y * 0.57)
+		var gold := Color("#af9468")
+		end.draw_line(Vector2(0, y), Vector2(end.size.x, y), gold)
+		end.draw_colored_polygon(PackedVector2Array([Vector2(0, y), Vector2(4, y - 2),
+			Vector2(8, y), Vector2(4, y + 2)]), gold))
+	return row
+
+
+static func grain_paper(panel: PanelContainer) -> void:
+	panel.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	panel.draw.connect(_draw_paper.bind(panel))
+	panel.resized.connect(panel.queue_redraw)
+
+
+static func _draw_paper(panel: PanelContainer) -> void:
+	var area := Rect2(Vector2(12, 12), panel.size - Vector2(24, 24))
+	if area.has_area():
+		panel.draw_texture_rect(preload("res://assets/interface/gestion/fibres.svg"), area, true)
+
+
+## Reliure teinte, filet en laiton et couture. Le dessin ne reçoit ni focus ni geste.
+static func bind_header(row: HBoxContainer, color: Color) -> void:
+	row.set_meta(&"cuir", color)
+	if not row.has_meta(&"reliure"):
+		row.set_meta(&"reliure", true)
+		row.draw.connect(_draw_binding.bind(row))
+		row.resized.connect(row.queue_redraw)
+		var heading := row.find_child("Titre", true, false) as Label
+		var note := row.find_child("Contexte", true, false) as Label
+		heading.add_theme_color_override("font_color", Color("#fff1cc"))
+		note.add_theme_color_override("font_color", Color("#e0cba6"))
+		var close := row.get_node("Fermer") as Button
+		for state in Ui.BUTTON_TEXT_STATES:
+			close.add_theme_color_override(state, Color("#fff1cc"))
+	row.queue_redraw()
+
+
+static func _draw_binding(row: HBoxContainer) -> void:
+	var w := row.size.x
+	var h := row.size.y
+	var dye: Color = row.get_meta(&"cuir")
+	row.draw_rect(Rect2(-4, 1, w + 8, h - 2), dye)
+	row.draw_rect(Rect2(-4, h - 5, w + 8, 4), dye.darkened(0.23))
+	var brass := Color("#bfa674")
+	row.draw_line(Vector2(-4, 3), Vector2(w + 4, 3), Color(brass, 0.66))
+	row.draw_line(Vector2(-4, h - 3), Vector2(w + 4, h - 3), brass)
+	for x in range(0, ceili(w), 9):
+		row.draw_line(Vector2(x, 6), Vector2(x + 4, 6), Color(brass, 0.36))
+
 
 static func tabs(names: PackedStringArray, active: int, select: Callable) -> HBoxContainer:
 	var row := Ui.row(3)

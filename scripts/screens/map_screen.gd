@@ -144,8 +144,14 @@ func mount_header(shell: VBoxContainer) -> void:
 	var heading := VBoxContainer.new()
 	heading.add_theme_constant_override("separation", 0)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_atlas_bar.add_child(heading)
+	var legend_plate := Ui.panel(Ui.box(Color("#263e3ded"), Color("#9e8766"), 5, 9, 3, 1))
+	legend_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	legend_plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_atlas_bar.add_child(legend_plate)
+	legend_plate.add_child(heading)
 	var atlas_title := Ui.label("Carte du monde", 25, Ui.TEXT, true)
+	atlas_title.add_theme_font_override("font", Fiche.face("title"))
+	atlas_title.add_theme_color_override("font_color", Color("#f0dbad"))
 	atlas_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	heading.add_child(atlas_title)
 	_influence_label = Ui.label("", 14, Ui.MUTED)
