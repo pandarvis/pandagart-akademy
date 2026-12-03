@@ -194,6 +194,8 @@ func _input(event: InputEvent) -> void:
 	if _built and not _background and (event is InputEventScreenTouch or event is InputEventScreenDrag
 			or event is InputEventMouse or event.is_pressed()):
 		_wake_rendering()
+		if is_instance_valid(city.photo):
+			return
 		shell.handle_drawer_gesture(event)
 		shell.dismiss_reserve_outside(event)
 
@@ -291,6 +293,7 @@ func _catch_up(elapsed := 0) -> void:
 	if elapsed > AbsenceTracker.Report.MIN_ABSENCE_SECONDS:
 		before = AbsenceTracker.snapshot(world, territory_map(), "1")
 	var report := _advance_world(_timestamp(), false)
+	goals.watch_rewards(true)
 	var finished: Array = report["finished"].filter(func(event: Dictionary) -> bool: return event["category"] != BotChronicle.BOT_EVENT)
 	var after := {} if before.is_empty() else AbsenceTracker.snapshot(world, territory_map(), "1",
 		[], {}, false, AbsenceTracker.objectives(self))
@@ -578,6 +581,8 @@ func _receive_valley(response: Dictionary) -> void:
 	# Keep the last received map visible if the transport clears its snapshot on disconnect.
 	_remote_territory = _valley.territory_map.duplicate()
 	var wars_changed := campaigns.receive_wars(wars)
+	if reconnecting and not first:
+		goals.watch_rewards(true)
 	redraw = redraw or (wars_changed and campaigns.is_viewing())
 	target.bind_deposit_map(_remote_territory, str(_valley_seat))
 	Strategy.ensure(target)
@@ -668,11 +673,15 @@ func _update_safe_area() -> void:
 		settings.fit_safe_area()
 	if is_instance_valid(city.stage):
 		city.stage.safe_insets = insets
+	if is_instance_valid(city.photo):
+		city.photo.fit_safe_area(insets)
 	if is_instance_valid(map.atlas):
 		map.atlas.safe_insets = insets
 
 
 func navigate(next: String) -> void:
+	if is_instance_valid(city.photo):
+		city.photo.close()
 	if next == view:
 		if shell.close_reserve():
 			return
@@ -820,6 +829,7 @@ func render(keep_scroll: bool) -> void:
 	shell.sync_navigation()
 	heroes.refresh_hero_gallery()
 	heroes.watch_arrivals()
+	goals.watch_rewards()
 	if _hero_counter_focus and not is_instance_valid(heroes._hero_gallery):
 		_hero_counter_focus = false
 		shell._counter_buttons["héros"].grab_focus()

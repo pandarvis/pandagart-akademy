@@ -11,7 +11,7 @@ const Catalog = preload("res://scripts/army_catalog.gd")
 const Portraits = preload("res://scripts/hero_portraits.gd")
 
 const LAYER := 9
-const APPEAR := 0.7
+const APPEAR := 1.05
 const CLOSE := 0.18
 const START_ZOOM := 1.06
 const NIGHT := Color("#0b0d1c")
@@ -23,6 +23,9 @@ var words: VBoxContainer
 var _closing := false
 var _safe: MarginContainer
 var _previous_focus: WeakRef
+var _gilding: Control
+var _ink := 1.0
+var _faction_tint := Ui.GOLD
 
 
 func _init(id: String) -> void:
@@ -75,6 +78,13 @@ func _ready() -> void:
 	veil.anchor_bottom = 1.0
 	veil.anchor_right = 1.0
 
+	_faction_tint = Ui.BOT_FACTIONS[hero["faction"]]["tint"]
+	_gilding = Control.new()
+	_gilding.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_gilding)
+	_gilding.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_gilding.draw.connect(_draw_gilding)
+
 	_safe = MarginContainer.new()
 	_safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_safe)
@@ -84,9 +94,15 @@ func _ready() -> void:
 	words.size_flags_vertical = Control.SIZE_SHRINK_END
 	_safe.add_child(words)
 	var faction: String = Catalog.FACTIONS[hero["faction"]]["name"]
+	var heraldry := Ui.row(9)
+	words.add_child(heraldry)
+	heraldry.add_child(Ui.texture_icon(Ui.BOT_FACTIONS[hero["faction"]]["crest"], 35))
 	var welcome := Fiche.words("Rejoint l’Académie", "caption", Ui.GOLD)
 	welcome.name = "Accueil"
-	words.add_child(welcome)
+	welcome.autowrap_mode = TextServer.AUTOWRAP_OFF
+	welcome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	welcome.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	heraldry.add_child(welcome)
 	var title := Fiche.words(hero["name"], "title", Ui.TEXT)
 	title.name = "Nom"
 	words.add_child(title)
@@ -128,17 +144,39 @@ func is_open() -> bool:
 	return is_inside_tree() and not _closing
 
 
+func _draw_gilding() -> void:
+	var insets: Vector4i = get_meta(&"safe_insets", Vector4i.ZERO)
+	var points := Ui.point_scale(_gilding)
+	var margin := 11.0 / points
+	var top := Vector2(insets.x, insets.y) + Vector2.ONE * margin
+	var end := _gilding.size - Vector2(insets.z, insets.w) - Vector2.ONE * margin
+	var reach := 36.0 / points * _ink
+	var color := Ui.GOLD.lerp(_faction_tint, 0.28)
+	for direction: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		var corner := Vector2(top.x if direction.x > 0 else end.x, top.y if direction.y > 0 else end.y)
+		var x := Vector2(direction.x, 0)
+		var y := Vector2(0, direction.y)
+		_gilding.draw_line(corner + x * 7.0 / points, corner + x * (7.0 / points + reach), color, 1.2 / points, true)
+		_gilding.draw_line(corner + y * 7.0 / points, corner + y * (7.0 / points + reach), color, 1.2 / points, true)
+		var gem := corner + direction * 3.0 / points
+		var r := 2.8 / points
+		_gilding.draw_colored_polygon(PackedVector2Array([gem - Vector2(0,r), gem + Vector2(r,0),
+			gem + Vector2(0,r), gem - Vector2(r,0)]), color)
+
+
 func _appear() -> void:
-	var moving := Ui.Motion.has_movement()
+	var moving := Ui.Motion.has_movement() and not Ui.Motion.power_saving()
 	root.modulate.a = 0.0
 	picture.zoom = START_ZOOM if moving else 1.0
 	words.modulate.a = 0.0
 	Ui.Motion.Transition.run(root, &"_arrivee", APPEAR if moving else Ui.Motion.FADE_REDUCED * 2.0,
 		func(t: float) -> void:
-			root.modulate.a = minf(1.0, t * 1.6)
-			picture.zoom = lerpf(START_ZOOM, 1.0, t) if moving and Ui.Motion.has_movement() else 1.0
-			words.modulate.a = clampf((t - 0.35) / 0.65, 0.0, 1.0),
-		Callable(), Tween.TRANS_CUBIC if moving else Tween.TRANS_LINEAR)
+			root.modulate.a = minf(1.0, t * 3.0)
+			_ink = smoothstep(0.06, 0.74, t) if moving else 1.0
+			_gilding.queue_redraw()
+			picture.zoom = lerpf(START_ZOOM, 1.0, sin(t * PI * 0.5)) if moving and Ui.Motion.has_movement() else 1.0
+			words.modulate.a = smoothstep(0.21, 0.84, t) if moving else t,
+		Callable(), Tween.TRANS_LINEAR)
 
 
 func close() -> void:

@@ -3,20 +3,20 @@ extends RefCounted
 # Académie 1 à 5. Les teintes s'appliquent à la lumière, au sol (prés et chemins de la campagne compris)
 # et aux matériaux de la cité.
 const LEVELS := [
-	{"soil": Color("#3a4737"), "grass": Color("#556756"), "ambient": Color("#adb6cf"),
-		"sun": Color("#d0cce0"), "energy": 0.69, "roof": Color("#354157"), "roof_trim": Color("#526079"),
+	{"soil": Color("#45583f"), "grass": Color("#80905c"), "ambient": Color("#a5adc8"),
+		"sun": Color("#ffcf99"), "energy": 1.06, "roof": Color("#35465d"), "roof_trim": Color("#63778b"),
 		"leaf": Color("#426957"), "leaf_highlight": Color("#5c7a62")},
-	{"soil": Color("#414f37"), "grass": Color("#628267"), "ambient": Color("#bad6cd"),
-		"sun": Color("#d9edce"), "energy": 0.76, "roof": Color("#35585f"), "roof_trim": Color("#577a79"),
+	{"soil": Color("#475c42"), "grass": Color("#85a36c"), "ambient": Color("#afc3c4"),
+		"sun": Color("#ffdaaa"), "energy": 1.03, "roof": Color("#35585f"), "roof_trim": Color("#608582"),
 		"leaf": Color("#39765a"), "leaf_highlight": Color("#7ca277")},
-	{"soil": Color("#4d4a33"), "grass": Color("#7b8050"), "ambient": Color("#c5ba9e"),
-		"sun": Color("#ffdb9e"), "energy": 0.87, "roof": Color("#62526c"), "roof_trim": Color("#827089"),
-		"leaf": Color("#62774a"), "leaf_highlight": Color("#a0a663")},
-	{"soil": Color("#41483a"), "grass": Color("#65716b"), "ambient": Color("#b0abd6"),
-		"sun": Color("#ded0f4"), "energy": 0.75, "roof": Color("#584674"), "roof_trim": Color("#796896"),
+	{"soil": Color("#65513c"), "grass": Color("#ae995c"), "ambient": Color("#b5b4c3"),
+		"sun": Color("#ffc38a"), "energy": 1.11, "roof": Color("#62526c"), "roof_trim": Color("#947f95"),
+		"leaf": Color("#72784b"), "leaf_highlight": Color("#b1a661")},
+	{"soil": Color("#48564a"), "grass": Color("#84947a"), "ambient": Color("#ada7cb"),
+		"sun": Color("#ffd1b0"), "energy": 1.00, "roof": Color("#584674"), "roof_trim": Color("#8978a2"),
 		"leaf": Color("#47685e"), "leaf_highlight": Color("#729a95")},
-	{"soil": Color("#505940"), "grass": Color("#71815c"), "ambient": Color("#cce4da"),
-		"sun": Color("#fff0c3"), "energy": 0.97, "roof": Color("#3a5f78"), "roof_trim": Color("#62839a"),
+	{"soil": Color("#485d4b"), "grass": Color("#92a665"), "ambient": Color("#afc3cd"),
+		"sun": Color("#ffd29a"), "energy": 1.12, "roof": Color("#365d73"), "roof_trim": Color("#7593a1"),
 		"leaf": Color("#48815d"), "leaf_highlight": Color("#82a46a")},
 ]
 

@@ -4,6 +4,6 @@
 resource_name = "laiton"
 vertex_color_use_as_albedo = true
 vertex_color_is_srgb = true
-roughness = 0.42
-metallic = 0.35
-metallic_specular = 0.75
+roughness = 0.32
+metallic = 0.50
+metallic_specular = 0.65

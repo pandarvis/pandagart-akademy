@@ -2,6 +2,7 @@ extends "res://scripts/screens/screen.gd"
 
 const Strategy = preload("res://scripts/strategy.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
+const Battlefield = preload("res://scripts/screens/battlefield.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
 const Portraits = preload("res://scripts/hero_portraits.gd")
@@ -56,6 +57,22 @@ func refresh() -> void:
 
 	context.shell.heading(World.EXPEDITIONS[site]["name"], "", "Bataille en cours", Ui.NAV_EMBLEMS["expéditions"])
 	var state: Dictionary = battle["state"]
+	var field := Battlefield.new()
+	field.rival_name = Strategy.ENCOUNTERS[site]["enemy"]
+	context.shell.stage_space.add_child(field)
+	field.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Les boutons de destination appartiennent à la carte d’expédition, que
+	# la coque reconstruit au prochain changement de fiche.
+	for marker: Button in context.shell._stage.find_children("*", "Button", true, false):
+		marker.hide()
+	# La durée de vie de la scène suit celle des commandes de cette bataille.
+	parent.tree_exiting.connect(func() -> void:
+		if is_instance_valid(field):
+			field.name = "AncienChamp_%d" % field.get_instance_id()
+			field.hide()
+			field.queue_free(), CONNECT_ONE_SHOT)
+	field.present(battle)
+	context.live_updates.append(func() -> void: field.present(Strategy.battle(game_world)))
 	var line := Ui.row(8)
 	parent.add_child(line)
 	_battle_force(line, "attacker", "Votre armée", state["forces"]["attacker"], Fiche.GREEN)

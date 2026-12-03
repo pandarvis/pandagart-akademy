@@ -365,6 +365,15 @@ func _test_joint_and_restart() -> void:
 	var halfway := host.clock + HOUR
 	await _refresh_at(host, clients, halfway, func() -> bool:
 		return _war(first, id).get("status") == "marching" and _war(second, id).get("status") == "marching")
+	for client: Session in [first, second]:
+		var viewer := "1" if client == first else "2"
+		for trip: Dictionary in _war(client, id)["marches"]:
+			if trip["seat"] == viewer:
+				_expect(int(trip.get("strength", -1)) == (22 if viewer == "1" else 16) and trip.has("fraction"),
+					"Le propriétaire reçoit son effectif et la fraction confirmée du trajet")
+			else:
+				_expect(not trip.has("strength") and not trip.has("fraction") and trip.has("position"),
+					"L’autre siège connaît la case sans les informations privées du contingent")
 	var before := _war(first, id).duplicate(true)
 	_close(host, clients)
 

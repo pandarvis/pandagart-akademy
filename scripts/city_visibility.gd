@@ -156,7 +156,10 @@ func apply(camera: Camera3D, width: float, height: float, sun_dir: Vector3) -> v
 		return
 	if dirty:
 		_index()
-	_sun_dir = sun_dir
+	if not sun_dir.is_equal_approx(_sun_dir):
+		# Même sur une caméra fixe, le soleil déplace la marge des ombres au fil des heures.
+		_culled_size = -1.0
+		_sun_dir = sun_dir
 	var wanted := tier
 	if tier == MAP:
 		wanted = MAP if width > MAP_OUT else (MEDIUM if width > MEDIUM_OUT else STREET)
