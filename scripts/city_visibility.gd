@@ -103,6 +103,14 @@ func resume() -> void:
 	invalidate()
 
 
+## Fin d’un affichage complet d’une image (répétition de la fête, rendu passe 2) : la cité n’a pas
+## changé, le rejet reprend à l’application suivante sans refaire l’index ni les lots du plan.
+func end_reveal() -> void:
+	suspended = false
+	_last_tier = -1
+	_culled_size = -1.0
+
+
 ## La cité a changé (parcelle, réseau, quartiers, passage d’âge) : index et lots du plan à refaire.
 func invalidate() -> void:
 	dirty = true

@@ -178,21 +178,34 @@ function biquad([b0, b1, b2, a1, a2]) {
   };
 }
 
-function masterEffect(piece, frequent) {
+// long : son de plus d'une seconde (carillon). Sa sonie est réglée sur sa fenêtre de 400 ms la plus forte,
+// pour ne pas dépasser l'instant le plus fort des effets courts ; la crête suit le même plafond.
+function masterEffect(piece, frequent, long = false) {
   // Passe-bas à un pôle, environ 3,8 kHz à -3 dB à cette fréquence d'échantillonnage.
   const alpha = 1 - exp(-tau * 3500 / rate);
   // Pondération K BS.1770 adaptée à 22 050 Hz.
   const shelf = biquad([1.48120671, -2.18362681, .86826221, -1.34719967, .51304179]);
   const lowCut = biquad([.99460674, -1.98921348, .99460674, -1.97839774, .97851458]);
   let low = 0, peak = 0, energy = 0;
+  const window = Math.min(Math.round(.4 * rate), piece.pcm.length);
+  const weighted = new Float64Array(piece.pcm.length);
   for (let i = 0; i < piece.pcm.length; i++) {
     low += alpha * (piece.pcm[i] - low);
     piece.pcm[i] = low;
     peak = Math.max(peak, Math.abs(low));
-    energy += lowCut(shelf(low)) ** 2;
+    weighted[i] = lowCut(shelf(low)) ** 2;
+    energy += weighted[i];
   }
   // Les signaux isolés durent moins de 3 s. Mesurer leur durée utile sans silence ajouté.
-  const lufs = -.691 + 10 * Math.log10(energy / piece.pcm.length);
+  let lufs = -.691 + 10 * Math.log10(energy / piece.pcm.length);
+  if (long) {
+    let sum = 0, loudest = 0;
+    for (let i = 0; i < weighted.length; i++) {
+      sum += weighted[i] - (i >= window ? weighted[i - window] : 0);
+      if (i >= window - 1) loudest = Math.max(loudest, sum);
+    }
+    lufs = -.691 + 10 * Math.log10(loudest / window);
+  }
   const target = frequent ? -30.05 : -24.05;
   const ceiling = 10 ** ((frequent ? -18.1 : -12.1) / 20);
   const gain = Math.min(10 ** ((target - lufs) / 20), ceiling / peak);
@@ -230,24 +243,26 @@ function write(folder, id, piece, peak = null) {
   total += buffer.length;
 }
 const effectsOnly = process.argv.includes('--effets');
-// Trois cloches de bronze. Le bourdon, la tierce mineure et la nominale
-// décroissent à des vitesses distinctes après le choc du battant.
-const chime = track(2.82);
-for (const [start, hz, gain] of [[0,392,1],[.40,493.88,.84],[.86,587.33,.75]]) {
-  const duration = 2.82 - start;
+// Trois cloches douces (sol, si, ré) pour le passage d'âge. Le bourdon, la tierce mineure et la
+// nominale décroissent à des vitesses distinctes après le choc d'un battant feutré. Kévin trouvait
+// les anciens bruitages stridents : partiels aigus allégés (le 4,19 disparaît), attaque de 24 ms,
+// saturation légère, et l'instant le plus fort du carillon ne dépasse pas celui des autres effets.
+const chime = track(2.1);
+for (const [start, hz, gain] of [[0,392,1],[.40,493.88,.8],[.86,587.33,.7]]) {
+  const duration = 2.1 - start;
   paint(chime, start, duration, t => {
-    const attack = Math.min(1, t / .016) ** 2;
-    const tail = Math.min(1, (duration - t) / .16);
+    const attack = Math.min(1, t / .024) ** 2;
+    const tail = Math.min(1, (duration - t) / .3);
     let bell = 0;
-    for (const [ratio, weight, damping] of [[.5,.39,1.4],[1,.65,1.7],[1.196,.29,2.1],[1.51,.19,4],[2.013,.27,3],[2.73,.11,6],[4.19,.08,9]]) {
+    for (const [ratio, weight, damping] of [[.5,.42,1.5],[1,.65,1.9],[1.196,.24,2.4],[1.51,.12,4.5],[2.013,.13,4.2],[2.73,.04,8]]) {
       bell += weight * exp(-t*damping) * sin(tau*hz*ratio*t);
     }
     return gain * attack * tail * bell;
   });
 }
 // Les chocs simultanés gardent leur attaque sans imposer leur crête à toute la résonance.
-for (let i = 0; i < chime.pcm.length; i++) chime.pcm[i] = Math.tanh(2.7 * chime.pcm[i]);
-masterEffect(chime, false);
+for (let i = 0; i < chime.pcm.length; i++) chime.pcm[i] = Math.tanh(1.2 * chime.pcm[i]);
+masterEffect(chime, false, true);
 write('effets','carillon',chime);
 if (process.argv.includes('--carillon')) process.exit(0);
 if (!effectsOnly) {

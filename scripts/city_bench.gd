@@ -6,7 +6,8 @@ extends CanvasLayer
 ##   1. vue fixe au niveau V, à hauteur de rue (ombres actives) ;
 ##   2. glissement continu d’un doigt à travers le centre ;
 ##   3. pincement (zoom avant et arrière autour du parvis) ;
-##   4. ouverture d’un anneau (Académie IV → V : passage d’âge et modules préparés hors de l’image) ;
+##   4. ouverture d’un anneau (Académie IV → V un soir d’été : passage d’âge, fête du Bourg et aurore,
+##      modules préparés hors de l’image) ;
 ##   5. livraison d’un chantier (amélioration du Clos, échafaudage retiré, modèle au rang suivant).
 ## Les gestes passent par la même entrée que les doigts du joueur (_gui_input de la scène). Pour chaque
 ## scénario : moyenne, P50, P95 et pire image, temps CPU (process) et GPU (s’il est mesurable), appels de
@@ -52,6 +53,10 @@ var time_scale := 1.0
 var capture_dir := ""
 ## Fermer le banc à la fin plutôt qu’afficher le relevé (outil PC).
 var auto_close := false
+## Rendu passe 2 : préparer la fête au chargement de chaque cité du banc (false : témoin sans chauffe).
+var festival_warmup := true
+## Rendu passe 2 : l’ouverture d’anneau se joue un soir d’été, fête, gerbes, aurore et lucioles comprises.
+const FESTIVAL_EVENING := {"year": 2026, "month": 7, "day": 12, "hour": 22, "minute": 40, "second": 0}
 var report: Dictionary = {}
 var stage: City
 var _host: Control
@@ -134,6 +139,10 @@ func _build_stage(rank: int) -> void:
 	var demo := Demo.create_world(START)
 	stage = City.new()
 	stage.name = "CiteBanc"
+	stage.festival_warmup = festival_warmup
+	if rank < 5:
+		stage.climate.local_clock = func() -> Dictionary: return FESTIVAL_EVENING
+		stage.climate.weather_override = "clair"
 	stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_apply_rank(demo, rank)
 	_host.add_child(stage)

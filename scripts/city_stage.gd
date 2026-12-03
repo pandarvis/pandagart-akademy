@@ -145,6 +145,8 @@ var _country_rank := -1
 var _ground_material: ShaderMaterial
 var _atmosphere: Environment
 var climate := preload("res://scripts/city_climate.gd").new()
+## Prépare les shaders et matériaux de la fête et des veillées au chargement (rendu passe 2).
+var festival_warmup := true
 const Festival = preload("res://scripts/city_festival.gd")
 var festival: Festival
 var age_ribbon: Rewards.Ribbon
@@ -217,6 +219,13 @@ var _ambience_active := false
 var _ambience_view := Transform3D()
 var _ambience_size := -1.0
 var _in_foreground := true
+## Image du moteur à l’installation de la cité (la répétition de la fête attend son premier affichage).
+var _ready_frame := 0
+## Le décor entier reste affiché le temps de l’image de répétition du cadrage de fête.
+var _rehearsal_reveal := false
+var _headless_display := DisplayServer.get_name() == "headless"
+## Images d’attente entre l’installation de la cité et la première étape de répétition de la fête.
+const REHEARSAL_DELAY_FRAMES := 3
 ## Lot 6 · profil du premier affichage et des reconstructions : {étape: ms cumulées} (banc de mesure).
 var build_profile: Dictionary = {}
 ## Lot 6 · niveaux de détail (rue, moyenne, plan) et rejet hors champ (city_visibility.gd).
@@ -226,6 +235,7 @@ var _visibility_pending := false
 
 func _ready() -> void:
 	clip_contents = true
+	_ready_frame = Engine.get_process_frames()
 	var portal := SubViewportContainer.new()
 	portal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	portal.stretch = true
@@ -1207,6 +1217,8 @@ func _light_scene() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = DEFAULT_ZOOM
 	camera.far = 160.0
+	# Les accessoires de répétition de la fête ne se montrent qu’à son viewport hors écran.
+	camera.cull_mask &= ~Festival.REHEARSAL_LAYER
 	_field.add_child(camera)
 	camera.make_current()
 	_place_camera()
@@ -2007,6 +2019,7 @@ func _process(delta: float) -> void:
 			_visibility_pending = true
 	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
 		return
+	_rehearse_festival(spent)
 	if _in_foreground and (Time.get_ticks_msec() >= climate.next_read or climate.weather_enabled != Ui.Motion.preferences.weather):
 		_sync_palette()
 	# Lot 4 : inertie et retour aux limites, puis cadrage rejoué quand la zone visible a changé.
@@ -2028,6 +2041,31 @@ func _process(delta: float) -> void:
 		if gem.is_visible_in_tree():
 			gem.rotation.y += delta
 			gem.position.y = gem.get_meta("height") + float_height
+
+
+## Rendu passe 2 · performance : prépare les programmes de la fête et de son cadrage en perspective
+## hors de l’image du passage d’âge (city_festival.gd, « Répétition de la fête »). Une étape par image,
+## après le premier affichage de la cité, jamais dans une image qui construit déjà des pièces ni pendant
+## un passage d’âge. Sans pilote graphique (tests headless), il n’y a rien à compiler.
+func _rehearse_festival(spent_on_builds: int) -> void:
+	if _rehearsal_reveal and not festival.rehearsal_rendering():
+		# L’image du cadrage de fête est rendue : le rejet hors champ reprend (un passage d’âge
+		# commencé entre-temps garde sa propre suspension et la lèvera lui-même).
+		_rehearsal_reveal = false
+		if _shift.is_empty() and _visibility != null and _visibility.suspended:
+			_visibility.end_reveal()
+			_visibility_pending = true
+	if not festival_warmup or not festival.rehearsal_pending():
+		return
+	if _headless_display or not _shift.is_empty() or spent_on_builds > 0 or not _jobs.is_empty():
+		return
+	if Engine.get_process_frames() < _ready_frame + REHEARSAL_DELAY_FRAMES:
+		return
+	var launched := festival.rehearse_step(camera, Ui.Motion.has_movement())
+	if launched == Festival.REHEARSAL_VIEW and _visibility != null and not _visibility.suspended:
+		# Comme pendant la fête (_begin_age_shift), tout le décor est affiché le temps de cette image.
+		_visibility.suspend()
+		_rehearsal_reveal = true
 
 
 # --- Lot 5 · rue vivante ----------------------------------------------------------------------------

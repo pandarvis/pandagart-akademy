@@ -21,8 +21,11 @@ L’autoload `scripts/audio/audio_director.gd` démarre un seul lecteur sur le b
 | Arrivée d’une caravane, marche d’une armée bot | `caravane`, `alerte` |
 | Frappe, activation d’une capacité | `frappe`, `sort` |
 | Résultat d’une expédition ou d’un siège | `victoire`, `defaite` (signaux courts du bus Effets) |
+| Passage d’âge de la cité (fête du Bourg) | `carillon` |
 
-Les 15 bruitages utilisent des timbres de bois, de cloche douce et de corde pincée feutrée, avec des attaques de 8 à 14 ms et un passe-bas à un pôle autour de 3,8 kHz. Les WAV visent −24 LUFS et une crête maximale de −12 dBFS avant mixage. `bouton`, `ouverture` et `fermeture` durent respectivement 64, 107 et 102 ms, et visent −30 LUFS avec une crête maximale de −18 dBFS. La mesure utilise la pondération K sur le fichier entier pour ces sons de moins de 3 s, sans ajouter de silence.
+Les 16 bruitages utilisent des timbres de bois, de cloche douce et de corde pincée feutrée, avec des attaques de 8 à 14 ms et un passe-bas à un pôle autour de 3,8 kHz. Les WAV visent −24 LUFS et une crête maximale de −12 dBFS avant mixage. `bouton`, `ouverture` et `fermeture` durent respectivement 64, 107 et 102 ms, et visent −30 LUFS avec une crête maximale de −18 dBFS. La mesure utilise la pondération K sur le fichier entier pour ces sons de moins de 3 s, sans ajouter de silence.
+
+Le `carillon` du passage d’âge (rendu passe 2) dure 2,1 s : trois cloches douces (sol, si, ré) frappées par un battant feutré, attaque de 24 ms, partiels aigus allégés et saturation légère. Il suit le même bus, le même passe-bas, le même plafond de crête et les mêmes réglages d’import que les autres effets. Comme il résonne plus longtemps qu’eux, sa sonie est réglée sur sa fenêtre de 400 ms la plus forte (−24 LUFS, comme l’instant le plus fort des autres effets) : −26,6 LUFS sur le fichier entier, crête à −16,2 dBFS. `node tools/generate_audio.mjs --carillon` le régénère seul.
 
 ## Mixage et lecture
 

@@ -11,7 +11,8 @@ extends "res://tests/support/muted_scene_tree.gd"
 ##                         (réels en mode graphique, estimés en headless). Plafonds du lot 6, mesurés
 ##                         puis majorés de 15 % : 632 réels, 763 estimés (docs/ville-v2/lot-6) ;
 ##   --vsync               garde la synchronisation verticale (sinon coupée : temps bruts du PC) ;
-##   --rapide              scénarios dix fois plus courts (contrôle du banc lui-même).
+##   --rapide              scénarios dix fois plus courts (contrôle du banc lui-même) ;
+##   --sans-chauffe        témoin : la cité ne prépare pas la fête au chargement (rendu passe 2).
 ## Le relevé est écrit dans user://perf/ et affiché dans la console.
 
 const Bench = preload("res://scripts/city_bench.gd")
@@ -37,6 +38,8 @@ func _run() -> void:
 			bench.capture_dir = arg.trim_prefix("--captures=")
 		elif arg.begins_with("--plafond="):
 			ceiling = float(arg.trim_prefix("--plafond="))
+	if "--sans-chauffe" in args:
+		bench.festival_warmup = false
 	if "--rapide" in args:
 		bench.time_scale = 0.1
 	root.add_child(bench)
