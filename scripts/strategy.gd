@@ -19,32 +19,37 @@ const ENCOUNTERS := {
 		"hero": "bastien", "units": {"fusilier": 4, "artilleur": 2}},
 }
 
+## Formation d’un héros selon son niveau d’académie requis (indice 1 à 4), avant
+## l’accélération de la bibliothèque. Un héros vaut 20 à 40 % d’effectifs en plus
+## (army_catalog.gd) : il se forme en heures et coûte environ cinq gardes au niveau I.
+## Une formation en cours garde l’échéance enregistrée à son lancement.
+const HERO_TRAINING_SECONDS := [0, 2 * 3600, 4 * 3600, 8 * 3600, 12 * 3600]
 const HEROES := {
 	"flamme": {"name": "Maëlys Braisevive", "role": "Assaut", "description": "Concentre ses flammes pour infliger des dégâts immédiats.",
-		"level": 1, "seconds": 30, "cost": {"bois": 14, "herbes": 9}},
+		"level": 1, "seconds": HERO_TRAINING_SECONDS[1], "cost": {"bois": 42, "herbes": 27}},
 	"runes": {"name": "Orren Scriptorune", "role": "Barrière", "description": "Trace une barrière runique pour protéger sa troupe.",
-		"level": 1, "seconds": 45, "cost": {"bois": 18, "cristaux": 2}},
+		"level": 1, "seconds": HERO_TRAINING_SECONDS[1], "cost": {"bois": 54, "cristaux": 6}},
 	"vie": {"name": "Liora Sèveclaire", "role": "Soin", "description": "Restaure la vigueur de ses compagnons pendant le combat.",
-		"level": 2, "seconds": 55, "cost": {"herbes": 20, "cristaux": 3}},
+		"level": 2, "seconds": HERO_TRAINING_SECONDS[2], "cost": {"herbes": 60, "cristaux": 9}},
 	"givre": {"name": "Nérée Gelargent", "role": "Contrôle", "description": "Gèle l’ennemi et interrompt sa riposte.",
-		"level": 2, "seconds": 65, "cost": {"pierre": 10, "cristaux": 4}},
+		"level": 2, "seconds": HERO_TRAINING_SECONDS[2], "cost": {"pierre": 30, "cristaux": 12}},
 	"ombre": {"name": "Sélène Pasdombre", "role": "Précision", "description": "Exploite les brèches dans les défenses adverses.",
-		"level": 3, "seconds": 80, "cost": {"bois": 24, "cristaux": 6}},
+		"level": 3, "seconds": HERO_TRAINING_SECONDS[3], "cost": {"bois": 72, "cristaux": 18}},
 	"agathe": {"name": Catalog.HEROES["agathe"]["name"], "role": Catalog.HEROES["agathe"]["role"],
 		"description": Catalog.HEROES["agathe"]["active"]["description"],
-		"level": 3, "seconds": 100, "cost": {"herbes": 90, "cristaux": 18}},
+		"level": 3, "seconds": HERO_TRAINING_SECONDS[3], "cost": {"herbes": 270, "cristaux": 54}},
 	"silve": {"name": Catalog.HEROES["silve"]["name"], "role": Catalog.HEROES["silve"]["role"],
 		"description": Catalog.HEROES["silve"]["active"]["description"],
-		"level": 4, "seconds": 110, "cost": {"herbes": 140, "cristaux": 24}},
+		"level": 4, "seconds": HERO_TRAINING_SECONDS[4], "cost": {"herbes": 420, "cristaux": 72}},
 	"izel": {"name": Catalog.HEROES["izel"]["name"], "role": Catalog.HEROES["izel"]["role"],
 		"description": Catalog.HEROES["izel"]["active"]["description"],
-		"level": 3, "seconds": 120, "cost": {"herbes": 180, "cristaux": 30}},
+		"level": 3, "seconds": HERO_TRAINING_SECONDS[3], "cost": {"herbes": 540, "cristaux": 90}},
 	"aubin": {"name": Catalog.HEROES["aubin"]["name"], "role": Catalog.HEROES["aubin"]["role"],
 		"description": Catalog.HEROES["aubin"]["active"]["description"],
-		"level": 4, "seconds": 105, "cost": {"herbes": 120, "cristaux": 20}},
+		"level": 4, "seconds": HERO_TRAINING_SECONDS[4], "cost": {"herbes": 360, "cristaux": 60}},
 	"ysee": {"name": Catalog.HEROES["ysee"]["name"], "role": Catalog.HEROES["ysee"]["role"],
 		"description": Catalog.HEROES["ysee"]["active"]["description"],
-		"level": 3, "seconds": 95, "cost": {"herbes": 105, "cristaux": 16}},
+		"level": 3, "seconds": HERO_TRAINING_SECONDS[3], "cost": {"herbes": 315, "cristaux": 48}},
 }
 
 const UNITS := {

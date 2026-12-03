@@ -41,8 +41,13 @@ func _test_roster(strategy: Script, world_script: Script) -> void:
 	_expect(reopened.strategy_data["training"][0]["started_at"] == START, "Une formation sans date de départ retrouve un compte à rebours utilisable")
 	reopened.advance_to(START + 5)
 	_expect(strategy.advance(reopened, START).is_empty(), "Une formation ne se termine pas avant son échéance")
+	_expect(int(training["due_at"]) - START >= 3600 and int(training["due_at"]) - START <= 2 * 3600,
+		"Maëlys, héroïne de niveau I, se forme en heures (deux heures au plus)")
 	reopened.advance_to(START + 150)
-	_expect(strategy.advance(reopened, START + 5).size() == 2, "Les deux formations sont signalées au retour")
+	_expect(strategy.advance(reopened, START + 5).size() == 1 and strategy.hero_status(reopened, "flamme")["training"],
+		"Les gardes reviennent en quelques minutes, Maëlys se forme encore")
+	reopened.advance_to(int(training["due_at"]))
+	_expect(strategy.advance(reopened, START + 150).size() == 1, "La formation du héros est signalée à son échéance")
 	_expect(strategy.select_hero(reopened, "flamme")["ok"] and strategy.selected_hero(reopened) == "flamme", "Le héros formé peut être déployé")
 	_expect(strategy.army(reopened)["garde"] == 2 and strategy.advance(reopened, START + 150).is_empty(), "Les gardes ne rejoignent l’armée qu’une fois")
 
