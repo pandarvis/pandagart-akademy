@@ -1,17 +1,24 @@
 #!/bin/bash
 # Utilisable avec Git Bash avant un export Windows, ou chargé par deployer.sh.
 
-load_app_version() {
-    local project=$1 commit=$2
-    version_marketing=$(awk '
+# Afficher config/version de project.godot (numéro de release, sans le build).
+read_marketing_version() {
+    local version
+    version=$(awk '
         { sub(/\r$/, "") }
         /^\[/ { in_app = ($0 == "[application]") }
         in_app && /^config\/version="[0-9]+\.[0-9]+\.[0-9]+"$/ { split($0, parts, "\""); print parts[2] }
-    ' "$project/project.godot") || return 1
-    if [[ ! "$version_marketing" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    ' "$1/project.godot") || return 1
+    if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         printf 'Version manquante ou invalide dans project.godot.\n' >&2
         return 1
     fi
+    printf '%s\n' "$version"
+}
+
+load_app_version() {
+    local project=$1 commit=$2
+    version_marketing=$(read_marketing_version "$project") || return 1
     version_build=$(git -C "$project" rev-list --count "$commit") || return 1
     version_commit=$(git -C "$project" rev-parse --short "$commit") || return 1
     version_date=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || return 1

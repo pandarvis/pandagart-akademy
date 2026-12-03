@@ -15,6 +15,8 @@ deploy_lock="$deploy_dir/verrou"
 deploy_log_dir="$HOME/Library/Logs/Pandagart"
 deploy_log="$deploy_log_dir/deploiement.log"
 deploy_state="$deploy_log_dir/deploiement-dernier.txt"
+# Version du jeu (config/version) de la dernière app iOS signée avec succès.
+deploy_signed_version="$deploy_log_dir/version-ios-signee.txt"
 deploy_config="$HOME/.config/pandagart/deploiement.conf"
 
 prepare_deploy_dirs() {
