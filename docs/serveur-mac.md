@@ -80,7 +80,7 @@ cd "$HOME/Jeux/Pandagart" && bash tools/macos/lancer-deploiement.sh
 
 La commande demande à macOS de lancer le déploiement dans la session graphique, où Xcode peut accéder au trousseau. Elle suit le journal et affiche le résumé à la fin. Le déploiement récupère la nouvelle version avec `git pull --ff-only`, importe le jeu et redémarre la vallée avec les codes relus dans son LaunchAgent. Après confirmation que la vallée est prête, il signe et installe l’app sur les iPhone joignables. Laisse la session graphique ouverte et le Mac éveillé.
 
-Tous les 6 jours, le LaunchAgent reconstruit et réinstalle l’app iOS depuis le projet déjà présent. Ce passage laisse tourner la vallée et reporte l’installation sur les iPhone où Pandagart est ouvert. Pour déclencher ce même passage iOS à la demande, lance la commande suivante.
+Tous les 6 jours, le LaunchAgent reconstruit et réinstalle l’app iOS depuis le projet déjà présent. À chaque nouvelle version du jeu et avant l’expiration du profil de signature, le script fait créer un profil neuf par Xcode et archive l’ancien dans `~/Jeux/profils-ios-anciens/`. [Profil de signature neuf à chaque version](ios.md#profil-de-signature-neuf-à-chaque-version) Ce passage laisse tourner la vallée et reporte l’installation sur les iPhone où Pandagart est ouvert. Pour déclencher ce même passage iOS à la demande, lance la commande suivante.
 
 ```bash
 launchctl kickstart "gui/$(id -u)/com.pandagart.deploiement"

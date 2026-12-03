@@ -5,6 +5,7 @@ set +x
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/deploiement-commun.sh"
 source "$script_dir/appareils-ios.sh"
+source "$script_dir/profil-ios.sh"
 project_dir=$(cd -- "$script_dir/../.." && pwd -P)
 source "$project_dir/tools/version.sh"
 
@@ -53,7 +54,22 @@ if (( simulation )); then
     fi
     if (( ios )); then
         printf 'Lire la configuration Apple locale et préparer une copie pour l’export iOS.\n'
-        printf 'Exporter build/ios/Pandagart.xcodeproj et signer l’app avec xcodebuild en Debug.\n'
+        printf 'Exporter build/ios/Pandagart.xcodeproj.\n'
+        simulation_version=$(read_marketing_version "$project_dir") || simulation_version=inconnue
+        simulation_signed=
+        if [[ -r "$deploy_signed_version" ]]; then
+            IFS= read -r simulation_signed < "$deploy_signed_version" || true
+        fi
+        printf 'Version du jeu : %s. Dernière version signée : %s.\n' \
+            "$simulation_version" "${simulation_signed:-aucune}"
+        if [[ "$simulation_version" != "$simulation_signed" ]]; then
+            printf 'Profil de signature : neuf, car la version a changé.\n'
+        else
+            printf 'Profil de signature : neuf seulement si le profil actuel manque ou expire avant le prochain passage de 6 jours + 12 h.\n'
+        fi
+        printf 'Pour un profil neuf, déplacer les profils du bundle dans %s (5 gardés) ; les remettre en place si la signature échoue.\n' \
+            "$ios_profile_archive"
+        printf 'Signer l’app avec xcodebuild en Debug, puis lire l’expiration du profil utilisé.\n'
         printf 'Installer l’app sur chaque iPhone physique joignable.\n'
         if (( agent )); then
             printf 'Préserver les parties ouvertes et réessayer les iPhone en attente après 2 h, avant l’expiration du profil.\n'
@@ -166,6 +182,91 @@ run_ios() {
     "$@" 2>&1 | IOS_TEAM="$team_id" awk '{ gsub(ENVIRON["IOS_TEAM"], "[équipe Apple]"); print; fflush() }'
 }
 
+# Identifiant de bundle du préréglage iOS préparé pour l’export.
+read_ios_bundle() {
+    awk '
+        { sub(/\r$/, "") }
+        /^\[preset\.[0-9]+\]$/ { preset = $0; sub(/\]$/, "", preset) }
+        /^platform="iOS"$/ { ios = preset ".options]" }
+        /^\[/ { in_ios = (ios != "" && $0 == ios) }
+        in_ios && /^application\/bundle_identifier="[^"]+"$/ { split($0, parts, "\""); print parts[2]; exit }
+    ' "$1"
+}
+
+# Avant la signature : demander un profil neuf à chaque nouvelle version du jeu, si le profil
+# existant expire avant le prochain passage de 6 jours + 12 h, ou s’il n’y en a pas.
+# Les profils du bundle sont alors déplacés dans l’archive pour que Xcode en crée un neuf.
+prepare_ios_profile() {
+    local presets_file=$1 profiles="$work/profils-existants" signed= expiry=0 expiry_date= reason count
+    signing_bundle=${bundle_id:-$(read_ios_bundle "$presets_file")}
+    [[ -n "$signing_bundle" ]] || fail "Impossible de lire l’identifiant de bundle du préréglage iOS."
+    if [[ -r "$deploy_signed_version" ]]; then
+        IFS= read -r signed < "$deploy_signed_version" || true
+    fi
+    ios_profiles_for_bundle "$team_id" "$signing_bundle" "$work/profil-existant.plist" > "$profiles" ||
+        fail "Impossible de lire les profils de provisionnement iOS."
+    if [[ -s "$profiles" ]]; then
+        # Xcode réutilise le profil valide qui expire le plus tard.
+        IFS=$'\t' read -r expiry expiry_date < <(awk -F '\t' '
+            $1 > best { best = $1; date = $2 }
+            END { print best + 0 "\t" date }
+        ' "$profiles")
+    fi
+    if ! reason=$(ios_profile_needed "$version_marketing" "$signed" "$expiry" "$(date +%s)"); then
+        printf 'Profil iOS conservé : version %s déjà signée, profil valable jusqu’au %s (UTC).\n' \
+            "$version_marketing" "$expiry_date" >> "$summary"
+        return 0
+    fi
+    case "$reason" in
+        version)
+            printf 'Profil iOS neuf demandé : nouvelle version %s (dernière signée : %s).\n' \
+                "$version_marketing" "${signed:-aucune}" >> "$summary" ;;
+        expiration)
+            printf 'Profil iOS neuf demandé : le profil actuel expire le %s (UTC), avant le prochain passage de 6 jours + 12 h.\n' \
+                "$expiry_date" >> "$summary" ;;
+        *)
+            if [[ -s "$profiles" ]]; then
+                printf 'Profil iOS neuf demandé : expiration du profil actuel illisible.\n' >> "$summary"
+            else
+                printf 'Profil iOS neuf demandé : aucun profil existant pour %s.\n' "$signing_bundle" >> "$summary"
+            fi ;;
+    esac
+    [[ -s "$profiles" ]] || return 0
+    if ! ios_profiles_archive "$profiles" "$profile_moves"; then
+        restore_ios_profiles
+        fail "Impossible de déplacer l’ancien profil iOS dans $ios_profile_archive."
+    fi
+    count=$(wc -l < "$profile_moves")
+    printf 'Ancien profil iOS déplacé dans %s (%d fichier(s)).\n' "$ios_profile_archive" "$count" >> "$summary"
+}
+
+# Remettre en place les profils déplacés si la signature n’a pas abouti.
+restore_ios_profiles() {
+    [[ -s "$profile_moves" ]] || return 0
+    if ios_profiles_restore "$profile_moves"; then
+        printf 'Ancien profil iOS remis en place.\n' >> "$summary"
+    else
+        printf 'Impossible de remettre en place tous les anciens profils iOS. Ils restent dans %s.\n' \
+            "$ios_profile_archive" >> "$summary"
+    fi
+    : > "$profile_moves"
+}
+
+# Après une signature réussie : garder les profils archivés et mémoriser la version signée.
+commit_ios_profile() {
+    local temporary
+    : > "$profile_moves"
+    ios_profiles_prune_archive ||
+        printf 'Impossible de limiter l’archive des profils iOS à %d fichiers.\n' "$ios_profile_archive_keep" >> "$summary"
+    if temporary=$(mktemp "$deploy_log_dir/.version-ios-signee.XXXXXX") &&
+        printf '%s\n' "$version_marketing" > "$temporary" &&
+        mv -f -- "$temporary" "$deploy_signed_version"; then
+        return 0
+    fi
+    rm -f -- "${temporary:-}"
+    printf 'Impossible de mémoriser la version signée : le prochain passage redemandera un profil neuf.\n' >> "$summary"
+}
+
 build_ios() {
     local ios_project="$work/projet" xcode_project products
     mkdir -p "$ios_project/build/ios"
@@ -182,12 +283,21 @@ build_ios() {
     [[ -f "$xcode_project/project.pbxproj" ]] || fail "Godot n’a pas produit le projet Xcode iOS."
 
     step="signature iOS"
+    prepare_ios_profile "$ios_project/export_presets.cfg"
     printf 'Compilation et signature iOS avec Xcode…\n'
     products="$work/xcode"
-    run_ios xcodebuild -quiet -project "$xcode_project" -scheme Pandagart -configuration Debug \
+    if ! run_ios xcodebuild -quiet -project "$xcode_project" -scheme Pandagart -configuration Debug \
         -destination 'generic/platform=iOS' -derivedDataPath "$products" \
         -allowProvisioningUpdates "DEVELOPMENT_TEAM=$team_id" CODE_SIGN_STYLE=Automatic \
-        PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE= build
+        PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE= build; then
+        if [[ -s "$profile_moves" ]]; then
+            printf 'Échec de la signature iOS avec un profil neuf. Aucun iPhone n’a été mis à jour.\n' >> "$summary"
+            restore_ios_profiles
+        else
+            printf 'Échec de la compilation ou de la signature iOS. Aucun iPhone n’a été mis à jour.\n' >> "$summary"
+        fi
+        fail "Xcode n’a pas pu compiler ou signer l’app iOS. Consulte le journal $deploy_log."
+    fi
     app="$products/Build/Products/Debug-iphoneos/Pandagart.app"
     [[ -d "$app" && -f "$app/Info.plist" ]] || fail "Xcode n’a pas produit l’app iOS."
     app_bundle=$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")
@@ -196,6 +306,7 @@ build_ios() {
     [[ $(plutil -extract CFBundleShortVersionString raw -o - "$app/Info.plist") == "$version_marketing" &&
        $(plutil -extract CFBundleVersion raw -o - "$app/Info.plist") == "$version_build" ]] ||
         fail "L’app iOS signée ne porte pas la version $version_marketing (build $version_build)."
+    commit_ios_profile
 }
 
 record_device() {
@@ -323,8 +434,8 @@ check_profile() {
     fi
     printf 'Expiration du profil iOS : %s (UTC).\n' "$expires" >> "$summary"
     profile_expiry=$expires_epoch
-    if (( expires_epoch <= $(date +%s) + 518400 )); then
-        printf 'Xcode a fourni un profil qui expire avant le prochain passage de 6 jours. Il faut relancer la signature dès que le profil peut être renouvelé.\n' >> "$summary"
+    if (( expires_epoch <= $(ios_profile_deadline "$(date +%s)") )); then
+        printf 'Xcode a fourni un profil qui expire avant le prochain passage de 6 jours + 12 h de marge. Il faut relancer la signature dès que le profil peut être renouvelé.\n' >> "$summary"
         return 1
     fi
 }
@@ -373,6 +484,8 @@ finish_deployment() {
     local status=$? report="$work/rapport"
     trap - EXIT
     set +e
+    # Une interruption entre le déplacement du profil et la fin de la signature le remet en place.
+    restore_ios_profiles
     if (( ios )); then
         if (( agent && ! explicit )); then
             if ! schedule_ios_retry; then
@@ -452,6 +565,8 @@ exec >> "$deploy_log" 2>&1
 
 work=$(mktemp -d "$deploy_dir/travail.XXXXXX")
 summary="$work/appareils.txt"
+profile_moves="$work/profils-deplaces"
+signing_bundle=
 presets="$project_dir/export_presets.cfg"
 presets_backup=
 restore_presets=0

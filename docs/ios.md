@@ -39,7 +39,7 @@ Le préréglage cible l’iPhone en portrait et ajoute le message d’autorisati
 
 4. Depuis la session graphique du Mac, installe le LaunchAgent avec `bash tools/macos/installer-deploiement.sh`. Utilise ensuite `bash tools/macos/lancer-deploiement.sh` en SSH pour mettre à jour le jeu, la vallée et les iPhone. Tu peux examiner les étapes avec `bash tools/macos/deployer.sh --simulation`. [Commande à distance et journaux](serveur-mac.md#mettre-à-jour-à-distance-et-garder-lapp-valide)
 
-Apple limite une **Personal Team** gratuite à trois appareils par plateforme. Les profils de signature expirent sept jours après leur émission. Tous les six jours, le Mac reconstruit, signe et réinstalle l’app avec Xcode depuis la version déjà présente. Ce passage laisse tourner la vallée et reporte l’installation si Pandagart est ouvert. Si Xcode ne peut pas lire la liste des processus d’un iPhone verrouillé, le passage automatique considère le jeu comme fermé. [Limites du compte gratuit](https://developer.apple.com/help/account/basics/about-your-developer-account)
+Apple limite une **Personal Team** gratuite à trois appareils par plateforme. Les profils de signature expirent sept jours après leur émission. Tous les six jours, le Mac reconstruit, signe et réinstalle l’app avec Xcode depuis la version déjà présente. Il demande un profil neuf à chaque nouvelle version du jeu et avant l’expiration du profil (voir [Profil de signature neuf à chaque version](#profil-de-signature-neuf-à-chaque-version)). Ce passage laisse tourner la vallée et reporte l’installation si Pandagart est ouvert. Si Xcode ne peut pas lire la liste des processus d’un iPhone verrouillé, le passage automatique considère le jeu comme fermé. [Limites du compte gratuit](https://developer.apple.com/help/account/basics/about-your-developer-account)
 
 Un iPhone joignable peut recevoir l’app écran verrouillé s’il a déjà été déverrouillé depuis le démarrage. Selon le résultat, le résumé affiche l’une des consignes suivantes.
 
@@ -49,7 +49,19 @@ Un iPhone joignable peut recevoir l’app écran verrouillé s’il a déjà ét
 
 Le Mac réessaie les iPhone encore en attente à partir de deux heures après le passage automatique, avec six tentatives au maximum en comptant le premier passage. La date d’expiration lue dans le profil borne ces réessais. Si le déploiement automatique était déjà installé, relance `bash tools/macos/installer-deploiement.sh` dans la session graphique pour activer le LaunchAgent de réessai.
 
-Consulte `~/Library/Logs/Pandagart/deploiement.log` et le résumé `~/Library/Logs/Pandagart/deploiement-dernier.txt` pour connaître le résultat par iPhone, le prochain réessai prévu et l’expiration du profil fourni par Xcode. Si le profil expire avant le prochain passage de six jours, relance le passage iOS dès que Xcode peut renouveler le profil. Pour réessayer la réinstallation sur les iPhone sans relancer la vallée, ferme le jeu sur les iPhone, puis exécute sur le Mac la commande suivante.
+### Profil de signature neuf à chaque version
+
+Xcode réutilise le profil de sept jours tant qu’il n’a pas expiré. Le 3 décembre 2026, Xcode a réutilisé pour la 0.10.0 le profil du 2 décembre, qui expirait avant le passage automatique suivant. Le script décide donc lui-même, avant chaque signature, s’il faut un profil neuf. Il en demande un dans les cas suivants :
+
+- **Nouvelle version**. La version du jeu (`config/version` dans `project.godot`) diffère de la dernière version signée. Un nouveau build de la même version ne compte pas. Après chaque signature réussie, la version est enregistrée dans `~/Library/Logs/Pandagart/version-ios-signee.txt`, à côté du journal. Sans ce fichier, par exemple au premier passage, le script demande un profil neuf.
+- **Expiration proche**. Le profil existant pour l’équipe et le bundle expire avant le prochain passage de six jours, plus 12 h de marge.
+- **Aucun profil**. Aucun profil n’existe pour l’équipe et le bundle.
+
+Le script reconnaît les profils de l’app avec `security cms -D -i` et PlistBuddy : la valeur `Entitlements:application-identifier` est `<TEAM_ID>.<bundle>`. Il les cherche dans `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, puis dans `~/Library/MobileDevice/Provisioning Profiles`. Pour obtenir un profil neuf, il déplace ces profils dans `~/Jeux/profils-ios-anciens/`, sans les supprimer. Ensuite, `xcodebuild -allowProvisioningUpdates` crée un profil neuf. Le nom de chaque profil archivé commence par la date du déplacement. L’archive garde les cinq profils les plus récents et ne touche pas aux fichiers que tu y as déposés à la main. Si la signature échoue ou si le déploiement est interrompu avant la fin de la signature, l’ancien profil revient à sa place. Le résumé indique alors l’échec, et aucun iPhone n’est mis à jour.
+
+Le passage automatique de six jours et les réessais appliquent la même règle. Un profil neuf de sept jours couvre toujours le passage suivant. `bash tools/macos/deployer.sh --simulation` affiche la version du jeu, la dernière version signée et la règle appliquée.
+
+Consulte `~/Library/Logs/Pandagart/deploiement.log` et le résumé `~/Library/Logs/Pandagart/deploiement-dernier.txt` pour connaître le résultat par iPhone et le prochain réessai prévu. Le résumé indique aussi pourquoi le profil a été gardé ou renouvelé, et l’expiration du profil réellement utilisé. Si le résumé signale qu’Xcode a fourni un profil qui expire avant le prochain passage de six jours plus 12 h de marge, relance le passage iOS dès que Xcode peut renouveler le profil. Pour réessayer la réinstallation sur les iPhone sans relancer la vallée, ferme le jeu sur les iPhone, puis exécute sur le Mac la commande suivante.
 
 ```bash
 launchctl kickstart "gui/$(id -u)/com.pandagart.deploiement"

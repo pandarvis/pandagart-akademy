@@ -21,6 +21,9 @@ verifier "$sortie" 'git pull --ff-only'
 verifier "$sortie" 'vallée prête'
 verifier "$sortie" 'Pandagart.xcodeproj'
 verifier "$sortie" 'Installer l’app'
+verifier "$sortie" 'Dernière version signée : aucune.'
+verifier "$sortie" 'Profil de signature : neuf, car la version a changé.'
+verifier "$sortie" 'profils-ios-anciens (5 gardés)'
 [[ ! -e "$HOME" ]]
 
 sortie=$(bash "$tools/deployer.sh" --simulation --sans-ios)
@@ -168,7 +171,13 @@ plutil() {
         CFBundleExecutable) printf 'Pandagart' ;;
         CFBundleShortVersionString) printf '0.10.0' ;;
         CFBundleVersion) printf '%s' "${IOS_PLIST_BUILD:-412}" ;;
-        ExpirationDate) printf '2099-12-31T12:00:00Z' ;;
+        ExpirationDate)
+            # Un profil simulé dans les dossiers de Xcode porte sa propre date d’expiration.
+            if [[ -f "${!#}" ]] && grep -q '^ExpirationDate=' "${!#}"; then
+                sed -n 's/^ExpirationDate=//p' "${!#}"
+            else
+                printf '2099-12-31T12:00:00Z'
+            fi ;;
         *) return 1 ;;
     esac
 }
@@ -177,6 +186,19 @@ xcodebuild() {
     [[ " $* " == *' -destination generic/platform=iOS '* &&
        " $* " == *' -allowProvisioningUpdates DEVELOPMENT_TEAM=AB12CDE345 CODE_SIGN_STYLE=Automatic '* ]] ||
         return 1
+    if [[ "${XCODE_ECHEC:-0}" == 1 ]]; then
+        printf 'error: No profiles for com.exemple.pandagart were found\n'
+        return 65
+    fi
+    # Comme Xcode : réutiliser un profil du bundle s’il en reste un, sinon en créer un de 7 jours.
+    local profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" now
+    if ! grep -qsx 'application-identifier=AB12CDE345.com.exemple.pandagart' "$profiles"/*.mobileprovision; then
+        mkdir -p "$profiles"
+        now=${MAINTENANT:-$(command date +%s)}
+        printf 'application-identifier=AB12CDE345.com.exemple.pandagart\nExpirationDate=epoch:%s\n' \
+            "$((now + 604800))" > "$profiles/neuf-$now-$RANDOM.mobileprovision"
+        printf 'xcode profil neuf\n' >> "$trace"
+    fi
     while [[ "$1" != -derivedDataPath ]]; do shift; done
     local product="$2/Build/Products/Debug-iphoneos/Pandagart.app"
     mkdir -p "$product"
@@ -184,14 +206,25 @@ xcodebuild() {
     printf 'Sortie Xcode pour AB12CDE345\n'
 }
 
-security() { :; }
+security() {
+    # Décoder un profil simulé : le fichier texte tient lieu de plist.
+    if [[ "$1 $2 $3 $5" == 'cms -D -i -o' && -f "$4" ]]; then cp -- "$4" "$6"; fi
+}
+
+PlistBuddy() {
+    [[ "$1 $2" == '-c Print :Entitlements:application-identifier' ]] || return 1
+    grep -q '^application-identifier=' "$3" || return 1
+    sed -n 's/^application-identifier=//p' "$3"
+}
 
 date() {
     local now=${MAINTENANT:-}
     if [[ "${EXPIRER_PENDANT_VERIF:-0}" == 1 ]] && grep -q '^info processes verrouille$' "$trace"; then
         now=1700007300
     fi
-    if [[ "$1" == -j ]]; then
+    if [[ "$1" == -j && "$5" == epoch:* ]]; then
+        printf '%s\n' "${5#epoch:}"
+    elif [[ "$1" == -j ]]; then
         if [[ "${PROFIL_COURT:-0}" == 1 ]]; then
             printf '%s\n' "${now:-$(command date +%s)}"
         else
@@ -257,7 +290,7 @@ JSON
         *) return 1 ;;
     esac
 }
-export -f git launchctl sleep plutil xcodebuild security date xcrun
+export -f git launchctl sleep plutil xcodebuild security PlistBuddy date xcrun
 
 deployer="$fixture_project/tools/macos/deployer.sh"
 launcher="$fixture_project/tools/macos/lancer-deploiement.sh"
@@ -280,6 +313,8 @@ verifier "$rapport" "Déverrouillez l'iPhone une fois depuis son redémarrage"
 verifier "$rapport" 'Mis à jour — iPhone verrouillé (verrouille)'
 verifier "$rapport" 'Mis à jour — iPhone salon (wifi)'
 verifier "$rapport" 'expire avant le prochain passage'
+verifier "$rapport" 'Profil iOS neuf demandé : aucun profil existant pour com.exemple.pandagart.'
+[[ $(cat "$logs/version-ios-signee.txt") == 0.10.0 ]]
 [[ ! -e "$retry" ]]
 commandes=$(cat "$trace")
 [[ "$commandes" != *pull* && "$commandes" != *bootout* && "$commandes" != *'install app jeu-ouvert'* ]]
@@ -387,6 +422,80 @@ if IOS_PLIST_BUILD=1 bash "$deployer" --sans-serveur --sans-git; then
 fi
 verifier "$(cat "$log")" 'L’app iOS signée ne porte pas la version 0.10.0 (build 412).'
 [[ $(cat "$trace") != *'install app'* ]]
+
+# Profil neuf à chaque release et avant expiration. Rejouer l’incident du 2026-12-03 :
+# déploiement à 16 h 31 UTC, profil du 2 décembre réutilisable qui expire le 9 à 08 h 47 UTC.
+xcode_profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+profile_archive="$HOME/Jeux/profils-ios-anciens"
+signed_version="$logs/version-ios-signee.txt"
+rm -rf -- "$xcode_profiles" "$profile_archive"
+mkdir -p "$xcode_profiles" "$profile_archive"
+printf 'application-identifier=AB12CDE345.com.exemple.pandagart\nExpirationDate=epoch:1796806020\n' \
+    > "$xcode_profiles/6F0C-du-2-decembre.mobileprovision"
+printf 'application-identifier=AB12CDE345.com.exemple.autre\nExpirationDate=epoch:1796806020\n' \
+    > "$xcode_profiles/autre-app.mobileprovision"
+for jour_archive in 1 2 3 4 5 6; do
+    printf 'x\n' > "$profile_archive/2026110$jour_archive-090000-vieux.mobileprovision"
+done
+printf 'x\n' > "$profile_archive/deplace-a-la-main.mobileprovision"
+printf '0.10.0\n' > "$signed_version"
+: > "$trace"
+MAINTENANT=1796315460 TOUS_DISPONIBLES=1 bash "$deployer" --sans-serveur --sans-git
+rapport=$(cat "$state")
+verifier "$rapport" 'Profil iOS neuf demandé : le profil actuel expire le epoch:1796806020 (UTC), avant le prochain passage de 6 jours + 12 h.'
+verifier "$rapport" "Ancien profil iOS déplacé dans $profile_archive (1 fichier(s))."
+verifier "$rapport" 'Expiration du profil iOS :'
+[[ "$rapport" != *'expire avant le prochain passage'* && "$rapport" != *AB12CDE345* ]]
+verifier "$(cat "$trace")" 'xcode profil neuf'
+[[ ! -e "$xcode_profiles/6F0C-du-2-decembre.mobileprovision" && -f "$xcode_profiles/autre-app.mobileprovision" ]]
+archives=("$profile_archive"/*-6F0C-du-2-decembre.mobileprovision)
+[[ -f "${archives[0]}" && -f "$profile_archive/deplace-a-la-main.mobileprovision" ]]
+[[ $(ls "$profile_archive" | grep -Ec '^[0-9]{8}-[0-9]{6}-') == 5 &&
+   ! -e "$profile_archive/20261101-090000-vieux.mobileprovision" &&
+   ! -e "$profile_archive/20261102-090000-vieux.mobileprovision" ]]
+[[ $(cat "$signed_version") == 0.10.0 ]]
+
+# Un nouveau build de la même version, une heure plus tard, garde le profil neuf.
+: > "$trace"
+MAINTENANT=1796319060 TOUS_DISPONIBLES=1 bash "$deployer" --sans-serveur --sans-git
+verifier "$(cat "$state")" 'Profil iOS conservé : version 0.10.0 déjà signée, profil valable jusqu’au epoch:1796920260 (UTC).'
+[[ $(cat "$trace") != *'xcode profil neuf'* ]]
+
+# Le passage automatique de 6 jours applique la même règle et couvre le passage suivant.
+: > "$trace"
+MAINTENANT=1796833860 TOUS_DISPONIBLES=1 JEU_FERME=1 bash "$deployer" --agent
+verifier "$(cat "$state")" 'Profil iOS neuf demandé : le profil actuel expire le epoch:1796920260 (UTC)'
+verifier "$(cat "$trace")" 'xcode profil neuf'
+profil_courant=("$xcode_profiles"/neuf-*.mobileprovision)
+[[ ${#profil_courant[@]} == 1 ]]
+verifier "$(cat "${profil_courant[0]}")" "ExpirationDate=epoch:$((1796833860 + 604800))"
+
+# Nouvelle release : si Xcode ne peut pas signer, l’ancien profil revient à sa place.
+printf '0.9.0\n' > "$signed_version"
+: > "$trace"
+if MAINTENANT=1796833900 XCODE_ECHEC=1 bash "$deployer" --sans-serveur --sans-git; then
+    printf 'Un échec de signature avec un profil neuf doit être signalé.\n' >&2
+    exit 1
+fi
+rapport=$(cat "$state")
+verifier "$rapport" 'Profil iOS neuf demandé : nouvelle version 0.10.0 (dernière signée : 0.9.0).'
+verifier "$rapport" 'Échec de la signature iOS avec un profil neuf. Aucun iPhone n’a été mis à jour.'
+verifier "$rapport" 'Ancien profil iOS remis en place.'
+verifier "$rapport" 'Déploiement incomplet. Étape : signature iOS.'
+verifier "$(cat "$log")" 'Xcode n’a pas pu compiler ou signer l’app iOS.'
+[[ -f "${profil_courant[0]}" && $(cat "$signed_version") == 0.9.0 ]]
+[[ $(cat "$trace") != *'install app'* ]]
+
+# La même release signée avec succès : profil neuf et version mémorisée.
+: > "$trace"
+MAINTENANT=1796833900 TOUS_DISPONIBLES=1 bash "$deployer" --sans-serveur --sans-git
+verifier "$(cat "$state")" 'Profil iOS neuf demandé : nouvelle version 0.10.0 (dernière signée : 0.9.0).'
+verifier "$(cat "$trace")" 'xcode profil neuf'
+[[ ! -e "${profil_courant[0]}" && $(cat "$signed_version") == 0.10.0 ]]
+sortie=$(bash "$tools/deployer.sh" --simulation --agent)
+verifier "$sortie" 'Dernière version signée : 0.10.0.'
+verifier "$sortie" 'Profil de signature : neuf seulement si le profil actuel manque ou expire'
+printf 'Tests du profil iOS neuf à chaque release réussis.\n'
 
 if sortie=$(perl -MFcntl=:flock -e '
     open my $lock, ">>", shift @ARGV or die $!;
