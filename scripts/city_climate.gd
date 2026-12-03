@@ -18,6 +18,7 @@ const LIGHT := [
 
 var local_clock := Callable()
 var weather_override := ""
+var weather_enabled := true
 var next_read := 0
 var minute_key := ""
 var now: Dictionary
@@ -37,8 +38,7 @@ func install(stage: Control) -> void:
 	layer.name = "Precipitations"
 	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.material = canvas
-	stage.add_child(layer)
-	stage.move_child(layer, stage._fog_rect.get_index())
+	stage._viewport.add_child(layer)
 	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.hide()
 
@@ -65,18 +65,18 @@ func palette(stage: Control, base: Dictionary) -> Dictionary:
 	var b: Array = LIGHT[i]
 	var t := smoothstep(float(a[0]), float(b[0]), hour)
 	var month := int(now.month)
-	var winter := month in [12, 1, 2]
-	autumn = 1.0 if month in [9, 10, 11] else 0.0
+	var winter := weather_enabled and month in [12, 1, 2]
+	autumn = 1.0 if weather_enabled and month in [9, 10, 11] else 0.0
 	snow = 1.0 if winter else 0.0
 	var slot := int(now.hour) / 4
 	var seed_value := hash([now.year, now.month, now.day, slot])
-	var weather := weather_override
+	var weather := weather_override if weather_enabled else "clair"
 	if weather.is_empty():
 		weather = ("neige" if winter else "pluie") if posmod(seed_value, 9) < 3 else "clair"
 	rain = 1.0 if weather == "pluie" else 0.0
 	particles = 1 if rain > 0 else (2 if weather == "neige" else (3 if autumn > 0 else 0))
 	night = lerpf(a[7], b[7], t)
-	mist = smoothstep(4.5, 6.1, hour) * (1.0 - smoothstep(7.5, 9.0, hour)) * (1.0 - rain)
+	mist = smoothstep(4.5, 6.1, hour) * (1.0 - smoothstep(7.5, 9.0, hour)) * (1.0 - rain) if weather_enabled else 0.0
 	var sun := Color(a[1]).lerp(Color(b[1]), t)
 	var ambient := Color(a[2]).lerp(Color(b[2]), t)
 	var zenith := Color(a[3]).lerp(Color(b[3]), t)
@@ -97,9 +97,6 @@ func palette(stage: Control, base: Dictionary) -> Dictionary:
 	colors.leaf_highlight = (base.leaf_highlight as Color).lerp(Color("#eea843"), autumn * 0.90).lerp(Color("#cfdfdf"), snow * 0.88)
 	colors.roof = (base.roof as Color).lerp(Color("#bdd0db"), snow * 0.70)
 	colors.roof_trim = (base.roof_trim as Color).lerp(Color("#e1ebeb"), snow * 0.85)
-	colors.mist = (base.mist as Color).lerp(zenith, 0.24 + night * 0.64)
-	colors.mist_highlight = (base.mist_highlight as Color).lerp(sunset, 0.33 + night * 0.48)
-	stage._fog_material.set_shader_parameter("night", night)
 	stage._ground_material.set_shader_parameter("snow", snow)
 	stage._ground_material.set_shader_parameter("autumn", autumn)
 	for paving: ShaderMaterial in [stage._streets.street, stage._streets.square, stage._streets.forecourt]:
@@ -126,11 +123,10 @@ func palette(stage: Control, base: Dictionary) -> Dictionary:
 
 
 func sample(stage: Control, active: bool) -> void:
-	var layer: ColorRect = stage.get_node("Precipitations")
+	var layer: ColorRect = stage._viewport.get_node("Precipitations")
 	layer.visible = particles != 0 and active
 	if layer.visible:
 		canvas.set_shader_parameter("kind", particles)
 		canvas.set_shader_parameter("clock", stage.ambience_clock)
-	stage._fog_material.set_shader_parameter("clock", stage.ambience_clock)
 	if mist > 0.01:
 		stage._streets.morning_mist.material_override.set_shader_parameter("clock", stage.ambience_clock)

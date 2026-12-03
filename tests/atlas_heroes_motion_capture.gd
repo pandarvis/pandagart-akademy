@@ -19,6 +19,8 @@ func _run() -> void:
 	var town = CityFixture.established(int(Time.get_unix_time_from_system()))
 	town.levels["academie"] = 2
 	Strategy.ensure(town)
+	for resource: String in Strategy.HEROES["flamme"]["cost"]:
+		town.resources[resource] = maxf(town.resources[resource], Strategy.HEROES["flamme"]["cost"][resource])
 	town.strategy_data["heroes"]["runes"] = true
 	town.strategy_data["units"]["garde"] = 9
 	Strategy.select_hero(town, "runes")
@@ -71,8 +73,12 @@ func _run() -> void:
 			"Le mouvement réduit remet le portrait à sa pose fixe")
 		Ui.Motion.set_system_preference_reader(func() -> int: return 0)
 	game.heroes.close_hero_gallery()
+	var expected := Strategy.hero_status(game.world, "flamme")
+	var started: int = game.world.now
 	var training := Strategy.train_hero(game.world, "flamme")
-	_expect(training.get("ok",false), "Formation de Maëlys engagée")
+	_expect(training.get("ok",false) and int(training.get("due_at", 0)) == started + int(expected["seconds"]),
+		"La formation de Maëlys respecte le prix et le délai du catalogue")
+	print("Formation Maëlys : ", expected["seconds"], " s, prix ", Strategy.HEROES["flamme"]["cost"])
 	if training.has("due_at"):
 		game.render(true)
 		var report: Dictionary = game._advance_world(training["due_at"])

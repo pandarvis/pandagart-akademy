@@ -93,8 +93,15 @@ const UNITS := {
 }
 
 # Une jauge pleine rend l’active disponible. Son usage vide sa jauge, puis la
-# recharge se mesure en points par tour. Les effets actifs sont des données.
+# recharge se mesure en points par tour. Les effets actifs sont des données,
+# proportionnelles à la force menée (battle_engine.gd) : percent est la part de
+# l’attaque totale (dégâts bonus, percée), des PV totaux debout (barrière, soin)
+# ou de la frappe adverse retenue (interruption) ; amount reste en points de moral.
 # Les passives partagent le format des modificateurs décrit dans army_stats.gd.
+# Elles s’appliquent aux troupes de toutes les factions, en pourcentage : la
+# première sans condition (part générale), la suivante pour les troupes de
+# prédilection. Repère tenu par tests/balance_test.gd : à troupes égales, un
+# héros vaut 20 à 40 % d’effectifs en plus, à 5, 20 ou 80 combattants.
 const HEROES := {
 	"flamme": {
 		"faction": "aube", "name": "Maëlys Braisevive", "role": "Assaut",
@@ -102,10 +109,11 @@ const HEROES := {
 		"active": {
 			"name": "Brasier", "description": "Concentre ses flammes en une frappe qui ouvre une brèche.",
 			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
-			"effect": {"kind": "bonus_damage", "target": "enemy", "amount": 14},
+			"effect": {"kind": "bonus_damage", "target": "enemy", "percent": 50},
 		},
 		"passives": [
-			{"name": "Brasier de veille", "conditions": {"role": "mage"}, "flat": {"attack": 3}},
+			{"name": "Ardeur du foyer", "conditions": {}, "percent": {"attack": 10, "hp": 8}},
+			{"name": "Brasier de veille", "conditions": {"role": "mage"}, "percent": {"attack": 4, "hp": 4}},
 		],
 		"chara_design": {
 			"silhouette": "Petite taille, épaules larges, bassin ramassé. Deux pans de manteau courts forment un V qui s’ouvre quand elle bondit.",
@@ -123,10 +131,11 @@ const HEROES := {
 		"active": {
 			"name": "Rempart runique", "description": "Trace devant ses alliés une barrière qui tient jusqu’à épuisement.",
 			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
-			"effect": {"kind": "barrier", "target": "allies", "amount": 12},
+			"effect": {"kind": "barrier", "target": "allies", "percent": 15},
 		},
 		"passives": [
-			{"name": "Ligne gravée", "conditions": {"role": "ligne"}, "flat": {"shield": 2}},
+			{"name": "Runes de garde", "conditions": {}, "percent": {"hp": 10, "attack": 8}},
+			{"name": "Ligne gravée", "conditions": {"role": "ligne"}, "percent": {"shield": 25, "hp": 8}},
 		],
 		"chara_design": {
 			"silhouette": "Grand personnage rectangulaire, nuque droite et épaules étroites. Un étui à tablettes porté en travers casse l’axe vertical.",
@@ -144,10 +153,11 @@ const HEROES := {
 		"active": {
 			"name": "Sève vive", "description": "Rend des forces aux alliés par un réseau de racines lumineuses.",
 			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
-			"effect": {"kind": "heal", "target": "allies", "amount": 16},
+			"effect": {"kind": "heal", "target": "allies", "percent": 20},
 		},
 		"passives": [
-			{"name": "Pacte de ramure", "conditions": {"role": "creature"}, "percent": {"hp": 15}},
+			{"name": "Sève partagée", "conditions": {}, "percent": {"hp": 10, "attack": 8}},
+			{"name": "Pacte de ramure", "conditions": {"role": "creature"}, "percent": {"hp": 12}},
 		],
 		"chara_design": {
 			"silhouette": "Grande et souple, avec une pèlerine ronde et une longue tresse ramenée sur une épaule. La sacoche aux graines élargit une hanche.",
@@ -165,10 +175,11 @@ const HEROES := {
 		"active": {
 			"name": "Tour de clef", "description": "Abat la grille du préau entre les deux lignes et coupe la riposte.",
 			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
-			"effect": {"kind": "interrupt_retaliation", "target": "enemy"},
+			"effect": {"kind": "interrupt_retaliation", "target": "enemy", "percent": 60},
 		},
 		"passives": [
-			{"name": "Consigne du seuil", "conditions": {"role": "ligne"}, "flat": {"defense": 3}},
+			{"name": "Règlement du préau", "conditions": {}, "percent": {"attack": 8, "hp": 8}},
+			{"name": "Consigne du seuil", "conditions": {"role": "ligne"}, "percent": {"defense": 20, "hp": 10}},
 		],
 		"chara_design": {
 			"silhouette": "À soixante-huit ans, la préfète a le dos court et la nuque très droite. Sa cape en cloche lui donne la largeur d’une porte de dortoir.",
@@ -186,10 +197,11 @@ const HEROES := {
 		"active": {
 			"name": "Gel soudain", "description": "Fige l’ennemi pour interrompre sa riposte.",
 			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
-			"effect": {"kind": "interrupt_retaliation", "target": "enemy"},
+			"effect": {"kind": "interrupt_retaliation", "target": "enemy", "percent": 40},
 		},
 		"passives": [
-			{"name": "Sang-froid des forges", "conditions": {"tag": "magique"}, "flat": {"initiative": 3}},
+			{"name": "Souffle de givre", "conditions": {}, "percent": {"attack": 10, "hp": 12, "defense": 25}},
+			{"name": "Sang-froid des forges", "conditions": {"tag": "magique"}, "percent": {"defense": 25, "shield": 50}},
 		],
 		"chara_design": {
 			"silhouette": "Long manteau droit qui se resserre aux chevilles. Le col remonte d’un seul côté et laisse voir la mâchoire de l’autre.",
@@ -207,10 +219,11 @@ const HEROES := {
 		"active": {
 			"name": "Frappe précise", "description": "Exploite une jointure et traverse la protection de la cible.",
 			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
-			"effect": {"kind": "piercing_strike", "target": "enemy", "shield_bypass_percent": 100},
+			"effect": {"kind": "piercing_strike", "target": "enemy", "shield_bypass_percent": 100, "percent": 50},
 		},
 		"passives": [
-			{"name": "Œil des jointures", "conditions": {"role": "tireur"}, "flat": {"efficiency": 4}},
+			{"name": "Coup d’œil", "conditions": {}, "percent": {"attack": 10, "hp": 8}},
+			{"name": "Œil des jointures", "conditions": {"role": "tireur"}, "percent": {"attack": 8, "efficiency": 30}},
 		],
 		"chara_design": {
 			"silhouette": "Profil bas en diagonale, capuchon étroit et mantelet coupé au coude d’un côté. La grande botte arrière dessine un appui net.",
@@ -228,10 +241,11 @@ const HEROES := {
 		"active": {
 			"name": "Mise en appui", "description": "Cale son grand pavois pour abriter les premiers rangs.",
 			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
-			"effect": {"kind": "barrier", "target": "allies", "amount": 15},
+			"effect": {"kind": "barrier", "target": "allies", "percent": 18},
 		},
 		"passives": [
-			{"name": "Dos au pavois", "conditions": {"role": "ligne"}, "flat": {"shield": 2}},
+			{"name": "Abri du pavois", "conditions": {}, "percent": {"hp": 10, "attack": 8}},
+			{"name": "Dos au pavois", "conditions": {"role": "ligne"}, "percent": {"shield": 25, "hp": 8}},
 		],
 		"chara_design": {
 			"silhouette": "Ancien porteur de four de cinquante ans, torse large et cou rentré. Son pavois voûté lui arrive à l’oreille, comme un second dos.",
@@ -249,10 +263,11 @@ const HEROES := {
 		"active": {
 			"name": "Goutte double", "description": "Sa liqueur de greffe referme les plaies de la troupe.",
 			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
-			"effect": {"kind": "heal", "target": "allies", "amount": 14},
+			"effect": {"kind": "heal", "target": "allies", "percent": 20},
 		},
 		"passives": [
-			{"name": "Peau de lie", "conditions": {}, "flat": {"defense": 3}},
+			{"name": "Peau de lie", "conditions": {}, "percent": {"hp": 10, "attack": 8}},
+			{"name": "Liqueur de greffe", "conditions": {"role": "mage"}, "percent": {"hp": 12, "attack": 5}},
 		],
 		"chara_design": {
 			"silhouette": "À peine sortie du rang des élèves, elle est longue et osseuse. Ses cheveux noirs dessinent un croissant au-dessus d’un col aussi raide qu’un cornet de laboratoire.",
@@ -270,10 +285,11 @@ const HEROES := {
 		"active": {
 			"name": "Ralliement au fanion", "description": "Rassemble le régiment autour du fanion et lui rend du moral.",
 			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
-			"effect": {"kind": "restore_morale", "target": "allies", "amount": 18},
+			"effect": {"kind": "restore_morale", "target": "allies", "amount": 16},
 		},
 		"passives": [
-			{"name": "Rangs serrés", "conditions": {"role": "ligne"}, "percent": {"defense": 15}},
+			{"name": "Ordre du fanion", "conditions": {}, "percent": {"attack": 8, "hp": 8}},
+			{"name": "Rangs serrés", "conditions": {"role": "ligne"}, "percent": {"defense": 15, "hp": 8}},
 		],
 		"chara_design": {
 			"silhouette": "Buste carré, taille haute et pans de capote qui dessinent deux verticales. Le képi bas laisse dépasser une boucle de cheveux.",
@@ -291,10 +307,11 @@ const HEROES := {
 		"active": {
 			"name": "Salve réglée", "description": "Fait tirer la batterie sur une cible repérée depuis son poste d’observation.",
 			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
-			"effect": {"kind": "bonus_damage", "target": "enemy", "amount": 12},
+			"effect": {"kind": "bonus_damage", "target": "enemy", "percent": 50},
 		},
 		"passives": [
-			{"name": "Service de batterie", "conditions": {"role": "artillerie"}, "flat": {"attack": 4}},
+			{"name": "Œil du contremaître", "conditions": {}, "percent": {"attack": 10, "hp": 8}},
+			{"name": "Service de batterie", "conditions": {"role": "artillerie"}, "percent": {"attack": 12}},
 		],
 		"chara_design": {
 			"silhouette": "Trapue, avec les coudes qui dépassent d’une veste courte. Une longue-vue dans son étui dépasse de l’épaule en diagonale.",
@@ -312,10 +329,11 @@ const HEROES := {
 		"active": {
 			"name": "Part du prévôt", "description": "Fait avancer la ligne par une distribution de rations sous son sceau.",
 			"recharge": {"max": 4, "initial": 4, "per_turn": 1},
-			"effect": {"kind": "restore_morale", "target": "allies", "amount": 16},
+			"effect": {"kind": "restore_morale", "target": "allies", "amount": 22},
 		},
 		"passives": [
-			{"name": "Poids de la taxe", "conditions": {}, "flat": {"attack": 2}},
+			{"name": "Poids de la taxe", "conditions": {}, "percent": {"attack": 8, "hp": 8}},
+			{"name": "Rations sous sceau", "conditions": {"role": "cavalerie"}, "percent": {"hp": 10, "attack": 5}},
 		],
 		"chara_design": {
 			"silhouette": "Très grand, sec comme un compas, il semble encore gagner une tête sous son chapeau tuyau. Le livre pressé contre sa poitrine lui donne un flanc carré.",
@@ -333,10 +351,11 @@ const HEROES := {
 		"active": {
 			"name": "Passe de nuit", "description": "Au rappel de sa chouette, les tireurs contournent les boucliers adverses.",
 			"recharge": {"max": 3, "initial": 3, "per_turn": 1},
-			"effect": {"kind": "piercing_strike", "target": "enemy", "shield_bypass_percent": 75},
+			"effect": {"kind": "piercing_strike", "target": "enemy", "shield_bypass_percent": 75, "percent": 50},
 		},
 		"passives": [
-			{"name": "Relais d’affût", "conditions": {"role": "tireur"}, "flat": {"initiative": 3}},
+			{"name": "Courrier de nuit", "conditions": {}, "percent": {"attack": 10, "hp": 8}},
+			{"name": "Relais d’affût", "conditions": {"role": "tireur"}, "percent": {"attack": 5, "hp": 5}},
 		],
 		"chara_design": {
 			"silhouette": "Petite postière aux bras ronds, le menton haut pour voir par-dessus sa chouette. Une casquette molle descend en oblique sur ses boucles rousses.",

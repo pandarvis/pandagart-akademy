@@ -51,11 +51,6 @@ func _place_markers() -> void:
 	pass
 
 
-func _refresh_fog() -> void:
-	if is_instance_valid(_fog_rect):
-		_fog_rect.hide()
-
-
 func _process(delta: float) -> void:
 	super._process(delta)
 	if elapsed >= TRAVEL or not is_visible_in_tree() or not RenderingServer.render_loop_enabled:

@@ -1,6 +1,6 @@
 # Son de Pandagart Akademy
 
-Dans **Chronique → Son**, les curseurs **Musique** et **Bruitages** règlent deux bus indépendants. **Couper les bruitages** met le bus Effets en sourdine et conserve le volume choisi. Les deux volumes et la coupure sont mémorisés dans `user://son.cfg` sur l’appareil, pour le solo et la vallée. Si l’ancienne option **Tout couper** était cochée, **Couper les bruitages** est cochée au premier chargement.
+Dans l’écran **Réglages** (bouton ⚙ en haut à droite, sur tous les écrans principaux), section **Son**, l’interrupteur **Son du jeu** coupe d’un geste la musique et les bruitages : il met le bus **Master** en sourdine sans toucher aux volumes. Les curseurs **Musique** et **Bruitages** règlent ensuite deux bus indépendants. **Couper les bruitages** met le bus Effets en sourdine et conserve le volume choisi. L’interrupteur, les deux volumes et la coupure sont mémorisés dans `user://son.cfg` sur l’appareil, pour le solo et la vallée. Si l’ancienne option **Tout couper** était cochée, **Couper les bruitages** est cochée au premier chargement.
 
 ## Musique
 

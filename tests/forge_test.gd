@@ -86,8 +86,8 @@ func _test_equip_and_battle() -> void:
 		and Strategy.combat_context(city, "runes")["artifacts"].is_empty(),
 		"Un exemplaire ne peut pas équiper deux héros")
 
-	var foe := {"units": {"eclaireur": 3}}
-	var units := {"arcaniste": 2}
+	var foe := {"units": {"eclaireur": 7}}
+	var units := {"arcaniste": 5}
 	var normal := Battle.report(Battle.advance(Battle.begin({"units": units, "context": base}, foe), 3600))
 	var armed := Battle.report(Battle.advance(Battle.begin({"units": units, "context": equipped}, foe), 3600))
 	_expect(normal["winner"] == "defender" and armed["winner"] == "attacker",

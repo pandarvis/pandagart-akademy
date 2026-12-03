@@ -104,8 +104,12 @@ func _run() -> void:
 	await _steady("galerie")
 	game.heroes._open_hero_detail("flamme")
 	await _steady("fiche-heros")
+	var formation := Strategy.hero_status(game.world, "flamme")
+	var started: int = game.world.now
 	var training := Strategy.train_hero(game.world, "flamme")
-	_expect(training.get("ok", false), "Formation acceptée")
+	_expect(training.get("ok", false) and int(training.get("due_at", 0)) == started + int(formation["seconds"]),
+		"La formation utilise le délai du catalogue et la bibliothèque de cette cité")
+	print("Formation Maëlys : ", formation["seconds"], " s, prix ", Strategy.HEROES["flamme"]["cost"])
 	game.render(true)
 	game.heroes.close_hero_gallery()
 	if training.has("due_at"):
@@ -134,14 +138,20 @@ func _run() -> void:
 	var battle := Strategy.battle(game.world)
 	if not battle.is_empty():
 		var start := int(battle["state"]["started_at"])
-		for seconds in range(1, 181):
+		var exchange_seconds := 0
+		for seconds in range(1, Strategy.Battle.BASE_TURN_SECONDS + 1):
 			Actions.advance(game.world, start + seconds)
 			game.shell.refresh_live()
 			if battle.get("log", []).any(func(e): return e.get("activated", false) and e.get("role") == "attacker"):
+				exchange_seconds = seconds
 				break
 		_expect(not battle.has("report") and int(battle["state"]["forces"]["attacker"]["hero_activations"]) > 0,
 			"Pouvoir de Maëlys pendant un combat en cours")
-		print("Échange capturé : ", battle.get("log", []))
+		var forces: Dictionary = Strategy.Battle.report(battle["state"])["forces"]
+		_expect(int(forces["attacker"]["survivors"]) == 6 and int(forces["defender"]["survivors"]) == 4,
+			"Le premier Brasier laisse les six éclaireurs et quatre adversaires debout")
+		print("Échange à +", exchange_seconds, " s : ", battle.get("log", []), " · debout ",
+			forces["attacker"]["survivors"], " / ", forces["defender"]["survivors"])
 		await _sequence("combat", 35, 12)
 	game.free()
 	await _finish("parcours de capture du rendu", ["age-1", "age-3", "age-5", "parcours"])

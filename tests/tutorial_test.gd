@@ -153,23 +153,14 @@ func _run() -> void:
 	_press(game.heroes._hero_gallery, "Former Maëlys")
 	_expect(guide.step_id() == "battle", "Former le chef ne valide pas le départ")
 	var hero := Strategy.hero_status(game.world, "flamme")
-	_expect(Route.lesson(game, Text.STEPS[7], guide.state)[0] == Text.WAIT_HERO %
-		Format.duration(int(hero["due_at"]) - game.world.now), "La leçon connaît le délai réel de Maëlys")
-	_expect(guide.resume_action_label() == "Suivre la préparation du combat", "Le départ attend la fin de la formation")
-	await _capture(captures, "tutoriel-etape-7-formation")
+	_expect(int(hero["due_at"]) - game.world.now >= 3600, "Maëlys se forme en heures : le tutoriel ne compte pas sur une formation éclair")
 	var guard := Strategy.unit_status(game.world, "garde")
-	game._advance_world(maxi(hero["due_at"], guard["due_at"]))
-	game.render(true)
-	var arrival = game.heroes.arrival
-	_expect(arrival != null and arrival.hero_id == "flamme" and guide.step_id() == "battle",
-		"Maëlys rejoint l’Académie avec sa scène d’arrivée, sans changer la leçon")
-	await _capture(captures, "tutoriel-etape-7-arrivee-maelys")
-	var center: Vector2 = root.get_visible_rect().get_center()
-	_send_mouse_button(center, true)
-	_send_mouse_button(center, false)
-	await create_timer(0.3).timeout
-	_expect(game.heroes.arrival == null and guide.step_id() == "battle" and guide.resume_action_label() == "Former les gardes",
-		"Un toucher ferme l’arrivée et Iris reprend la leçon")
+	if guard["training"]:
+		game._advance_world(guard["due_at"])
+		game.render(true)
+	_expect(Strategy.hero_status(game.world, "flamme")["training"]
+		and Route.lesson(game, Text.STEPS[7], guide.state)[0] == Text.FORM_GUARDS % Strategy.GUIDED_GUARD_COUNT,
+		"Pendant la formation de Maëlys, la leçon fait former les gardes")
 	for count in [1, 2]:
 		_expect(Strategy.army(game.world)["garde"] == count and guide.resume_action_label() == "Former les gardes",
 			"La leçon propose trois gardes formés")
@@ -179,6 +170,23 @@ func _run() -> void:
 		guard = Strategy.unit_status(game.world, "garde")
 		game._advance_world(guard["due_at"])
 		game.render(true)
+	_expect(Strategy.hero_status(game.world, "flamme")["training"]
+		and Route.lesson(game, Text.STEPS[7], guide.state)[0] == Text.WAIT_HERO % Format.duration(int(hero["due_at"]) - game.world.now),
+		"La leçon connaît le délai réel de Maëlys")
+	_expect(guide.resume_action_label() == "Suivre la préparation du combat", "Le départ attend la fin de la formation")
+	await _capture(captures, "tutoriel-etape-7-formation")
+	game._advance_world(int(hero["due_at"]))
+	game.render(true)
+	var arrival = game.heroes.arrival
+	_expect(arrival != null and arrival.hero_id == "flamme" and guide.step_id() == "battle",
+		"Maëlys rejoint l’Académie avec sa scène d’arrivée, sans changer la leçon")
+	await _capture(captures, "tutoriel-etape-7-arrivee-maelys")
+	var center: Vector2 = root.get_visible_rect().get_center()
+	_send_mouse_button(center, true)
+	_send_mouse_button(center, false)
+	await create_timer(0.3).timeout
+	_expect(game.heroes.arrival == null and guide.step_id() == "battle" and Strategy.selected_hero(game.world) == "flamme",
+		"Un toucher ferme l’arrivée et Iris reprend la leçon")
 	_wait_for_price(game, game.world.expedition_cost("foret"))
 	_expect(guide.resume_action_label() == "Engager le combat des Lanternes", "La troupe prête mène aux Lanternes")
 	guide.guide_to_action()
@@ -212,8 +220,10 @@ func _run() -> void:
 	game.chronicle._follow_report_action({"route": "battle", "target": "foret"})
 	_expect(not guide.state.get("battle_review", false) and guide.state["phase"] == "valley_later",
 		"L’ouverture depuis le bilan d’absence valide la leçon et laisse la caravane pour une future connexion")
-	_expect(_find_label(game.shell.options, "Le garde blessé a rejoint la population.") != null,
-		"Le résultat explique l’admission du garde")
+	var lanterns: Dictionary = battle.get("report", {}).get("forces", {}).get("attacker", {})
+	_expect(lanterns.get("survivors") == 3 and lanterns.get("wounded") == 0
+		and _find_label(game.shell.options, "Le garde blessé a rejoint la population.") == null,
+		"Menés par Maëlys, les trois gardes reviennent indemnes des Lanternes")
 	await _capture(captures, "tutoriel-lanternes-resultat")
 	await _verify_valley(game, captures)
 	game.free()

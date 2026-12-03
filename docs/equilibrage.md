@@ -64,6 +64,8 @@ Le Prisme d’ambre demande 8 ambres. Le Sceau des Lanternes en demande 15 ainsi
 
 Un héros formé porte un artefact à la fois et garde son équipement en campagne. Un artefact retiré revient aussitôt dans la réserve. L’armurerie affecte chaque arme à un seul type compatible parmi les unités recrutables de la cité. Les affectations et les technologies acquises sont prises en compte au départ d’une armée. Dans une expédition commune, les deux contingents combattent avec le contexte de l’armée de tête.
 
+Un héros vaut 20 à 40 % d’effectifs en plus, quelle que soit la taille de l’armée : 5 gardes menés battent 6 gardes, 20 en battent 24 sans en battre 28, 80 en battent 96 sans en battre 112. Ses passives sont des pourcentages qui s’appliquent aux troupes de toutes les factions : une part générale (8 à 12 % d’attaque et de vie) et une part pour ses troupes de prédilection, affichée sur sa fiche sous « Brille avec ». Son pouvoir actif se mesure sur la troupe menée : dégâts bonus et percée en part de l’attaque totale, barrière et soin en part des PV debout (le soin relève aussi des blessés), ralliement en points de moral au-delà de 100, interruption en part de la frappe adverse retenue. `tests/balance_test.gd` vérifie ces repères pour chaque héros, avec des gardes et avec sa troupe de prédilection, en attaque comme en défense. Un héros se forme en 2 h au niveau I, 4 h au niveau II, 8 h au niveau III et 12 h au niveau IV, avant l’accélération de la bibliothèque. Une formation lancée avant ces durées garde son échéance.
+
 ## Joueur simulé
 
 - Quatre visites à 8 h, 12 h 30, 19 h et 22 h. Le parcours à six visites joue à 8 h, 10 h 30, 13 h, 16 h, 19 h et 22 h. Les files tournent aussi pendant les dix heures sans visite la nuit.

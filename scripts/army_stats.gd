@@ -7,7 +7,7 @@ const MAX_UNIT_COUNT := 1_000_000_000
 
 ## Contexte facultatif : hero et terrain (identifiants), morale (0 à 100),
 ## technologies, artifacts et weapons (listes ordonnées de modificateurs).
-## Ordre : base, moral, passives du héros de la faction, terrain, technologies,
+## Ordre : base, moral, passives du héros (toutes factions), terrain, technologies,
 ## artefacts, armes, puis bornes finales. Les résultats restent décimaux.
 ## Le moral courant (celui de la base par défaut) multiplie uniquement l’attaque
 ## et la défense par morale / 100. Un bonus de moral change la valeur renvoyée,
@@ -33,7 +33,7 @@ static func effective_unit(unit_id: String, context: Dictionary = {}) -> Diction
 	var selectors := {"unit": unit_id, "faction": unit["faction"], "role": unit["role"], "terrain": terrain}
 	var tags: Array = unit["tags"]
 	var hero: Dictionary = Catalog.HEROES.get(context.get("hero", ""), {})
-	if hero.get("faction") == unit["faction"]:
+	if not hero.is_empty():
 		_apply_modifiers(stats, hero["passives"], selectors, tags)
 	_apply_modifiers(stats, Catalog.TERRAIN_MODIFIERS.get(terrain, []), selectors, tags)
 	for source in ["technologies", "artifacts", "weapons"]:

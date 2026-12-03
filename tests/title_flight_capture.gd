@@ -1,5 +1,5 @@
 extends "res://tests/support/ui_test.gd"
-## Même prise sur le prototype initial et sur la version cinématique.
+## Même prise sur main et sur la version cinématique, puis ouverture des réglages par le bandeau.
 const Title = preload("res://titre.tscn")
 const Demo = preload("res://scripts/city_demo.gd")
 const Store = preload("res://scripts/world_store.gd")
@@ -63,10 +63,15 @@ func _run() -> void:
 	game.save_folder = folder
 	root.add_child(game)
 	game.set_process(false)
-	game.navigate("chronique")
+	game.tutorial.skip()
+	game.navigate("cité")
+	game.shell.settings_button.pressed.emit()
 	for i in 15:
 		await process_frame
-	game.shell.scroll.scroll_vertical = 100000
+	var display: Control = game.settings.find_child("SectionAffichage", true, false)
+	_expect(display != null and game.settings.is_open(), "La roue du bandeau ouvre les réglages")
+	if display != null:
+		game.settings.scroll.scroll_vertical = roundi(display.global_position.y - game.settings.body.global_position.y)
 	await _capture(args[0], "reglages-tactiles")
 	game.free()
 	DirAccess.remove_absolute(folder.path_join("version.cfg"))

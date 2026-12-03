@@ -1,5 +1,5 @@
 extends CanvasLayer
-## La photo reprend le rendu de la vraie caméra, voile de vallée compris.
+## La photo reprend le rendu de la vraie caméra et les précipitations du SubViewport.
 ## Le masque du viewport écarte aussi les contrôles créés pendant la prise de vue.
 
 const Ui = preload("res://scripts/ui.gd")
@@ -63,10 +63,6 @@ func open(city: Stage, caller: Control, insets: Vector4i) -> void:
 	while ancestor != null:
 		_retain(ancestor)
 		ancestor = ancestor.get_parent() as CanvasItem
-	_retain(stage.get_node("Voile"))
-	var weather := stage.get_node_or_null("Precipitations") as CanvasItem
-	if weather != null:
-		_retain(weather)
 	_ring_layers = stage._selection_ring.layers
 	stage._selection_ring.layers = 0
 	_window.canvas_cull_mask = PHOTO_LAYER

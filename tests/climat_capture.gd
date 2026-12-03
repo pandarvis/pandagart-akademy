@@ -1,5 +1,5 @@
 extends "res://tests/rendu_capture.gd"
-## Même scène et mêmes cadrages sur les deux révisions. Le prototype V1 ignore la date de démonstration.
+## Même scène et mêmes cadrages sur les deux révisions. Le témoin main ignore la date de démonstration.
 
 var local_date := {"year": 2026, "month": 6, "day": 21, "hour": 12, "minute": 0}
 var prototype := false
@@ -65,10 +65,19 @@ func _run() -> void:
 		stage.sample_ambience()
 		var frozen: float = stage.ambience_clock
 		await _ticks(12)
-		_expect(not stage.get_node("Precipitations").visible and stage.ambience_clock == frozen
+		_expect(not stage._viewport.get_node("Precipitations").visible and stage.ambience_clock == frozen
 			and stage.climate.snow > 0.99 and not stage.wants_frames(),
 			"Les toits restent enneigés au repos et les flocons s’arrêtent")
 		Ui.Motion.set_reduce_motion_reader()
+		var preferences = stage.Ui.Motion.preferences
+		preferences.weather = false
+		_date(stage, 1, 23.0, "neige")
+		_expect(stage.climate.snow == 0.0 and stage.climate.night > 0.99 and stage.climate.particles == 0,
+			"Météo désactivée : toits dégagés et lumière de nuit")
+		_date(stage, 10, 6.25, "pluie")
+		_expect(stage.climate.autumn == 0.0 and stage.climate.rain == 0.0 and stage.climate.mist == 0.0
+			and not stage._streets.morning_mist.visible, "Météo désactivée : ciel clair, prés et rivière dégagée")
+		preferences.weather = true
 	game.free()
 	await _finish("climat comparé", ["hameau", "ville"])
 

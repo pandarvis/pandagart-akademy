@@ -9,6 +9,10 @@ const Daily = preload("res://scripts/daily_goals.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 const Ui = preload("res://scripts/ui.gd")
 const Motion = Ui.Motion
+const TouchScroll = preload("res://scripts/touch_scroll.gd")
+const DisplaySettings = preload("res://scripts/display_settings.gd")
+const GuideText = preload("res://scripts/tutorial/texts.gd")
+const SETTINGS_SECTIONS := ["SectionSon", "SectionAffichage", "SectionAide", "SectionRetours", "SectionAPropos"]
 
 
 func _run() -> void:
@@ -29,7 +33,9 @@ func _run() -> void:
 		CityFixture.develop(game.world)
 		await _verify_pages(game, dimensions.x, destination)
 		await _verify_world_pages(game, dimensions.x, destination)
+		await _verify_settings(game, dimensions.x)
 		game.free()
+		await _verify_settings_relaunch(_test_folder.path_join(str(dimensions.x)), dimensions.x)
 	await _verify_motion()
 	await _finish("ui_fiche", ["390", "430"])
 
@@ -463,3 +469,174 @@ func _verify_surface(surface: Control, scroll: ScrollContainer, screen: String, 
 			var rect := button.get_global_rect()
 			_expect(bounds.encloses(rect) and not scroll.get_global_rect().intersects(rect), "Action fixe et visible · " + screen)
 	_expect(primary == expected, "%s · %s action principale attendue · %s" % [width, expected, screen])
+
+
+## Écran Réglages : bouton ⚙ du bandeau sur les écrans principaux, sections, gestes de retour,
+## Grimoire et guide, réglage des animations.
+func _verify_settings(game: Control, width: int) -> void:
+	game.safe_insets = Vector4i(0, 59, 0, 34)
+	game.shell.fit_safe_area()
+	game.tutorial.close_book()
+	var points := root.get_final_transform().get_scale().y
+	var view := game.get_viewport_rect()
+	var gear: Button = game.shell.settings_button
+	for tab: String in ["cité", "territoires", "marché", "expéditions", "chronique"]:
+		game.navigate(tab)
+		for frame in 3:
+			await process_frame
+		var rect := gear.get_global_rect()
+		_expect(gear.is_visible_in_tree() and gear.accessibility_name == "Réglages",
+			"%d · le bouton ⚙ est visible · %s" % [width, tab])
+		_expect(rect.size.x * points >= 43.9 and rect.size.y * points >= 43.9,
+			"%d · ⚙ offre une cible d’au moins 44 pt · %s (%.1f × %.1f pt)" % [width, tab, rect.size.x * points, rect.size.y * points])
+		_expect(view.encloses(rect) and rect.position.y >= 59 and rect.end.x <= view.end.x - 8,
+			"%d · ⚙ reste dans les marges sûres · %s %s" % [width, tab, rect])
+		var neighbours: Array[Control] = []
+		for counter: Button in game.shell._counter_buttons.values():
+			neighbours.append(counter)
+		for id: String in ["RetourAcademie", "PlanCite"]:
+			var bar_button := game.find_child(id, true, false) as Control
+			if bar_button != null and bar_button.is_visible_in_tree():
+				neighbours.append(bar_button)
+		if game.tutorial.help_button.is_visible_in_tree():
+			neighbours.append(game.tutorial.help_button)
+		for other: Control in neighbours:
+			_expect(not rect.intersects(other.get_global_rect()),
+				"%d · ⚙ ne recouvre pas « %s » · %s" % [width, other.accessibility_name if other is Button else other.name, tab])
+		for counter: Button in game.shell._counter_buttons.values():
+			_expect(counter.get_global_rect().size.x * points >= 44.0,
+				"%d · le compteur %s garde sa cible à côté de ⚙ · %s" % [width, counter.name, tab])
+		gear.pressed.emit()
+		await process_frame
+		var screen: Control = game.settings
+		_expect(screen.visible and screen.get_global_rect().encloses(view) and screen.get_index() == game.get_child_count() - 1,
+			"%d · ⚙ ouvre l’écran Réglages par-dessus %s" % [width, tab])
+		_expect(game.view == tab, "%d · l’écran d’origine reste en place sous les Réglages · %s" % [width, tab])
+		screen.close()
+		_expect(not screen.visible and game.view == tab, "%d · fermer les Réglages ramène à %s" % [width, tab])
+
+	game.navigate("cité")
+	await process_frame
+	gear.pressed.emit()
+	var screen: Control = game.settings
+	for frame in 3:
+		await process_frame
+	for id: String in SETTINGS_SECTIONS:
+		var section := screen.find_child(id, true, false) as Control
+		_expect(section != null and section.is_visible_in_tree(), "%d · section %s présente" % [width, id])
+	var sections := []
+	for child in screen.body.get_children():
+		if String(child.name).begins_with("Section"):
+			sections.append(String(child.name))
+	_expect(sections == SETTINGS_SECTIONS, "%d · ordre des sections : %s" % [width, sections])
+	var back := _find_button(screen, "Retour")
+	_expect(back != null and back.text == "‹" and back.accessibility_name == "Retour depuis Réglages"
+		and back.get_global_rect().size.y * points >= 43.9, "%d · retour ‹ en tête des Réglages" % width)
+	_expect(screen.scroll is TouchScroll, "%d · les Réglages défilent d’un doigt (touch_scroll.gd)" % width)
+	_expect(screen.body.get_combined_minimum_size().x <= screen.scroll.size.x + 0.5,
+		"%d · les Réglages tiennent en largeur" % width)
+	for link: String in [GuideText.RESTART, "Ouvrir le Grimoire", "Envoyer un retour"]:
+		var button := _find_button(screen, link)
+		_expect(button != null and button.get_global_rect().size.y * points >= 43.9, "%d · « %s » atteignable" % [width, link])
+	_expect(_find_button(screen, GuideText.SKIP) == null, "%d · guide déjà passé : pas de « %s »" % [width, GuideText.SKIP])
+	var range: float = screen.scroll.get_v_scroll_bar().max_value - screen.scroll.size.y
+	if range > 4.0:
+		var start: Vector2 = screen.scroll.get_global_rect().get_center()
+		await _swipe(start, start - Vector2(0, 220))
+		_expect(screen.scroll.scroll_vertical > 0 and screen.visible, "%d · un glisser d’un doigt fait défiler les Réglages" % width)
+		screen.scroll.velocity = 0.0
+		screen.scroll.scroll_vertical = 0
+
+	# Affichage : « Réduire les animations » est mémorisé à côté de la sauvegarde et lu par ui_motion.gd.
+	var path := DisplaySettings.path_in(game.save_folder)
+	var reduce := screen.find_child("ReduireAnimations", true, false) as CheckButton
+	var status := screen.find_child("EtatAnimations", true, false) as Label
+	_expect(reduce != null and not reduce.button_pressed and status != null and status.text == Motion.motion_status(),
+		"%d · Affichage : réglage éteint et état des animations en lecture seule" % width)
+	if reduce != null:
+		reduce.button_pressed = true
+		_expect(DisplaySettings.saved_reduce_motion(path) and Motion.Transition.reduced_by_game()
+			and Motion.motion_state() == "jeu" and status.text == Motion.motion_status()
+			and status.text.begins_with("Animations : réduites (jeu)"),
+			"%d · « Réduire les animations » est mémorisé et réduit les animations · %s" % [width, status.text])
+		reduce.button_pressed = false
+		_expect(not DisplaySettings.saved_reduce_motion(path) and not Motion.Transition.reduced_by_game()
+			and status.text == Motion.motion_status(), "%d · le réglage se rallume sans reste" % width)
+
+	# Aide : le Grimoire s’ouvre au-dessus des Réglages ; le guide se relance ou se passe.
+	_press(screen, "Ouvrir le Grimoire")
+	var book: Control = game.tutorial.book
+	_expect(is_instance_valid(book) and book.is_visible_in_tree() and book.get_index() > screen.get_index()
+		and book.title.text == GuideText.BOOK, "%d · « Ouvrir le Grimoire » ouvre son sommaire au-dessus des Réglages" % width)
+	game.tutorial.close_book()
+	_expect(screen.visible, "%d · fermer le Grimoire ramène aux Réglages" % width)
+	_press(screen, GuideText.RESTART)
+	_expect(not screen.visible and game.tutorial.guiding(), "%d · « %s » ferme les Réglages et relance le guide" % [width, GuideText.RESTART])
+	gear.pressed.emit()
+	_press(screen, GuideText.SKIP)
+	_expect(screen.visible and not game.tutorial.guiding() and _find_button(screen, GuideText.SKIP) == null,
+		"%d · « %s » passe le guide et reste sur les Réglages" % [width, GuideText.SKIP])
+
+	# Retour arrière : touche Échap, puis glisser depuis le bord gauche.
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.physical_keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape, true)
+	_expect(not screen.visible, "%d · Échap ferme les Réglages" % width)
+	gear.pressed.emit()
+	var middle := Vector2(view.size.x * 0.5, view.size.y * 0.55)
+	await _swipe(middle, middle + Vector2(140, 6))
+	_expect(screen.visible, "%d · un glisser au milieu de l’écran ne ferme pas les Réglages" % width)
+	var edge := Vector2(4, view.size.y * 0.55)
+	await _swipe(edge, edge + Vector2(110, 10))
+	_expect(not screen.visible, "%d · glisser depuis le bord gauche ferme les Réglages" % width)
+	game.safe_insets = Vector4i.ZERO
+	game.shell.fit_safe_area()
+
+
+## Glisser d’un doigt en coordonnées de la fenêtre, comme un vrai toucher (Input.parse_input_event).
+func _swipe(from: Vector2, to: Vector2) -> void:
+	_window_finger(InputEventScreenTouch.new(), from, Vector2.ZERO, true)
+	var previous := from
+	for step in 6:
+		var point := from.lerp(to, (step + 1) / 6.0)
+		_window_finger(InputEventScreenDrag.new(), point, point - previous, true)
+		previous = point
+		await process_frame
+	_window_finger(InputEventScreenTouch.new(), to, Vector2.ZERO, false)
+	await process_frame
+
+
+func _window_finger(event: InputEvent, at: Vector2, relative: Vector2, down: bool) -> void:
+	event.index = 0
+	event.position = root.get_final_transform() * at
+	event.window_id = root.get_window_id()
+	if event is InputEventScreenTouch:
+		event.pressed = down
+	else:
+		event.relative = relative
+		event.screen_relative = relative
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+## « Réduire les animations » est respecté au lancement suivant, puis rendu à la fermeture de la partie.
+func _verify_settings_relaunch(folder: String, width: int) -> void:
+	var path := DisplaySettings.path_in(folder)
+	_expect(DisplaySettings.set_reduce_motion(path, true), "%d · réglage des animations écrit" % width)
+	DisplaySettings.release()
+	_expect(not Motion.Transition.reduced_by_game(), "%d · sans partie ouverte, le réglage n’agit plus" % width)
+	var game := Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	_expect(Motion.Transition.reduced_by_game() and Motion.motion_state() == "jeu",
+		"%d · « Réduire les animations » est appliqué dès le lancement" % width)
+	game.settings.open()
+	var reduce := game.settings.find_child("ReduireAnimations", true, false) as CheckButton
+	_expect(reduce != null and reduce.button_pressed, "%d · l’interrupteur reflète le réglage mémorisé" % width)
+	game.free()
+	_expect(not Motion.Transition.reduced_by_game(), "%d · la fermeture de la partie rend la main à ui_motion.gd" % width)
+	DirAccess.remove_absolute(path)
+	await process_frame

@@ -164,6 +164,8 @@ var _update_reserve: Callable
 var _chronicle_badge: TextureRect
 var _chronicle_seen: Array
 var _chronicle_world_id := 0
+## Bouton ⚙ du bandeau : ouvre l’écran Réglages (settings_screen.gd).
+var settings_button: Button
 ## Espace libre entre le bandeau et le bas de la coque (cartes d’activité, feuillet à son cran, onglets) :
 ## la cité y centre son cadrage (lot 4).
 var stage_space: Control
@@ -365,6 +367,7 @@ func _build_resource_bar(parent: Container) -> void:
 	var units := _counter_row(rows, "BarreUnites")
 	for id in UNIT_COUNTERS:
 		_add_resource_counter(units, id, UNIT_COUNTERS[id], true)
+	_build_settings_button(units.get_parent())
 	var reserves := _counter_row(rows, "BarreProduction")
 	for id in PRODUCTION_COUNTERS:
 		_add_resource_counter(reserves, id, game_world.resource_name(id), false)
@@ -400,6 +403,29 @@ func _counter_row(parent: VBoxContainer, title: String) -> HBoxContainer:
 	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_counter_rows.append(row)
 	return row
+
+
+## Bouton ⚙ des Réglages, au bout de la rangée des unités : en haut à droite du bandeau sur tous les
+## écrans principaux, dans les marges sûres de la coque, au-dessus des boutons Académie / Plan.
+## La rangée des unités lui laisse sa place (voir fit_safe_area).
+func _build_settings_button(slot: Control) -> void:
+	settings_button = Ui.button("", false, "réglages")
+	settings_button.name = "BoutonReglages"
+	settings_button.accessibility_name = "Réglages"
+	settings_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	settings_button.expand_icon = false
+	Ui.button_surfaces(settings_button, Ui.box(Color.TRANSPARENT), Ui.box(Color.TRANSPARENT))
+	settings_button.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, Ui.TEXT, 8, 0, 0, 2))
+	slot.add_child(settings_button)
+	settings_button.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	var slate := Panel.new()
+	slate.name = "FondReglages"
+	slate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slate.show_behind_parent = true
+	slate.add_theme_stylebox_override("panel", Ui.box(Ui.DOCK, Color.TRANSPARENT, 8))
+	settings_button.add_child(slate)
+	slate.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	settings_button.pressed.connect(func() -> void: context.settings.open(settings_button))
 
 
 func _add_resource_counter(parent: HBoxContainer, id: String, title: String, unit_row: bool) -> void:
@@ -651,6 +677,20 @@ func fit_safe_area() -> void:
 		var slate := slot.get_child(0) as Control
 		slate.offset_top = _points(4)
 		slate.offset_bottom = -_points(4)
+	# ⚙ : cible de 44 × 44 pt au bout de la rangée des unités, qui s’arrête 4 pt avant elle.
+	var gear := _points(44)
+	settings_button.custom_minimum_size = Vector2(gear, gear)
+	settings_button.offset_left = -gear
+	settings_button.offset_right = 0
+	settings_button.offset_top = 0
+	settings_button.offset_bottom = 0
+	settings_button.add_theme_constant_override("icon_max_width", roundi(_points(20)))
+	var gear_slate := settings_button.get_node("FondReglages") as Control
+	gear_slate.offset_top = _points(4)
+	gear_slate.offset_bottom = -_points(4)
+	var units_slot := settings_button.get_parent() as Control
+	for child: Control in [units_slot.get_child(0), _counter_rows[0]]:
+		child.offset_right = -(gear + _points(4))
 	for counter: Button in _counter_buttons.values():
 		counter.custom_minimum_size = Vector2(0, _points(44))
 		counter.add_theme_font_size_override("font_size", roundi(_points(12)))

@@ -216,6 +216,9 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 	city.strategy_data["heroes"] = {"flamme": true, "runes": true}
 	city.strategy_data["selected_hero"] = "flamme"
 	city.strategy_data["units"] = {"garde": 3}
+	var liora_price: Dictionary = Strategy.HEROES["vie"]["cost"]
+	for good: String in liora_price:
+		city.resources[good] = float(city.resources[good]) + float(liora_price[good])
 	_expect(Store.new(folder).save(city), "Sauvegarde avec deux héros formés")
 	var previous_size := root.size
 	var previous_canvas := root.content_scale_size
@@ -325,8 +328,12 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 			var orren: Dictionary = Catalog.HEROES["runes"]
 			for caption in ["Allégeance · héroïque · mage", "« %s »" % orren["chara_design"]["quote"], "Rempart runique", "Ligne gravée",
 				"Recharge complète · 20 min", "Équipement", "Aucun artefact compatible dans la réserve.",
-				"Bouclier 6 → 8 (+2)"]:
+				"Brille avec : " + Gallery.favored_summary("runes"),
+				"20 gardes menés par Orren battent jusqu’à %d gardes, soit +%d %% d’effectifs." % [
+					Gallery.worth("runes", "garde"), roundi(5.0 * (Gallery.worth("runes", "garde") - 20))]]:
 				_expect(_find_label(gallery, caption) != null, "La fiche présente « %s »" % caption)
+			_expect(_find_label_containing(gallery, "Bouclier 6 → 7,5 (+1,5)") != null,
+				"L’armée type montre le bouclier gravé des gardes (+25 %)")
 			var banner := detail.find_child("Illustration_runes", true, false) as Control
 			_expect(banner != null and detail.get_child(0) == banner and banner.size.x >= detail.size.x - 1
 				and banner.size.y >= 300 and banner.get("texture").resource_path.ends_with("/illustrations/runes.webp"),
@@ -682,3 +689,13 @@ func _drag(finger: int, at: Vector2, relative: Vector2) -> void:
 	drag.window_id = root.get_window_id()
 	Input.parse_input_event(drag)
 	Input.flush_buffered_events()
+
+
+func _find_label_containing(node: Node, part: String) -> Label:
+	for child in node.get_children():
+		if child is Label and part in child.text and child.is_visible_in_tree():
+			return child
+		var result := _find_label_containing(child, part)
+		if result != null:
+			return result
+	return null

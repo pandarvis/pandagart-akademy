@@ -9,9 +9,7 @@ signal framing_changed
 const Ui = preload("res://scripts/ui.gd")
 const CityCamera = preload("res://scripts/city_camera.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
-const FRONTIER_LOCK := "res://assets/cadenas.svg"
 const CONSTRUCTION_SIGN := "res://assets/chantier.svg"
-const VALLEY_FOG = preload("res://scripts/valley_fog.gdshader")
 const VALLEY_GROUND = preload("res://scripts/valley_ground.gdshader")
 const Palette = preload("res://scripts/city_palette.gd")
 const Architecture = preload("res://scripts/city_architecture.gd")
@@ -27,6 +25,7 @@ const CityLife = preload("res://scripts/city_life.gd")
 const TradesMotion = preload("res://scripts/city_trades_motion.gd")
 const CityCrops = preload("res://scripts/city_crops.gd")
 const Visibility = preload("res://scripts/city_visibility.gd")
+const Countryside = preload("res://scripts/city_countryside.gd")
 ## Rue vivante (lot 5) : cadence des passants et des métiers, cadence du paysage sur le plan.
 const LIFE_INTERVAL := 1.0 / 24.0
 const MAP_INTERVAL := 1.0 / 6.0
@@ -41,8 +40,6 @@ const RECOIL_OUT := 1.6
 const RECOIL := 1.32
 ## Construction du nouveau décor en tâche de fond : budget par image (microsecondes).
 const BUILD_BUDGET := 6000
-## Clairière des chaumières du hameau (niveaux I et II).
-const HAMLET_CLEARING := Rect2(-6.0, 2.0, 12.0, 10.0)
 ## Source chaude du perron et lanterne d’angle du parvis (seules lampes de la cité ; les vitrages luisent).
 const PERRON_LIGHT := Vector3(0.12, 1.15, -1.70)
 const LANTERN_LIGHT := Vector3(2.99, 0.80, 1.79)
@@ -80,7 +77,6 @@ const AMBIGUITY := 16.0
 const MIN_VIEW_HEIGHT := 96.0
 const CAMERA_BEARING := Vector3(0.38, 1.04, 1.0)
 const MAP_BEARING := Vector3(0.10, 2.75, 1.0)
-const FOG_CAPACITY := 32 # Matches MAX_CLEARINGS in valley_fog.gdshader.
 const SITES := Layout.SITES
 const LEAF_DARK := "#426957"
 const LEAF_LIGHT := "#5c7a62"
@@ -89,14 +85,14 @@ const VALLEY_FLOOR := -0.065
 ## Lot 3 : les services et dépendances sans famille dessinée prennent la silhouette de la maison ou
 ## de la forge (aucune règle ne change : seul l’habit du lot).
 const SERVICE_DRESS := {"mur": "forge", "caserne": "forge", "infirmerie": "maison", "ecurie": "maison"}
-## Halo du voile autour des bornes du prochain anneau (rayon au sol, en unités) : la borne reste
-## lisible dans la brume, qui ne s’ouvre pas pour autant.
-const HALO_CAPACITY := 6 # Matches MAX_HALOS in valley_fog.gdshader.
-const HALO_RADIUS := 1.05
+## Recul permis au-delà du territoire ouvert (unités) : le joueur glisse un peu sur la campagne.
+const COUNTRYSIDE_MARGIN := 4.0
 ## Matériaux du kit de chantier (ville/parcelles.gd).
 const STAKE := "#71554e"
 const CORD := "#ddcba2"
-const BRASS := "#c9a477"
+## Petit panneau de la borne du prochain niveau : planche claire, bord sombre.
+const BOARD := "#cdb68e"
+const BOARD_EDGE := "#8a6a4e"
 
 
 var selected := ""
@@ -141,16 +137,16 @@ var _shift := {}
 var open_streets: Array[String] = []
 var _street_stalls: Node3D
 var _selection_ring: MeshInstance3D
-var _fog_material: ShaderMaterial
-var _visible_clearings: Dictionary = {}
-var _fog_anim: Tween
-var _fog_ready := false
+## Campagne (city_countryside.gd) : haies, bosquets et chemins par rang ; matériau des chemins de terre.
+var _countryside: Node3D
+var _lane_material: StandardMaterial3D
+## Rang de cité dont la campagne s’efface (niveau de l’Académie, ou plus pour une ancienne partie).
+var _country_rank := -1
 var _ground_material: ShaderMaterial
 var _atmosphere: Environment
 var climate := preload("res://scripts/city_climate.gd").new()
 var _sun: DirectionalLight3D
 var _palette_level := -1
-var _all_lots_open := false
 var _palette_transition: Tween
 var _markers: Dictionary = {}
 var _settlement: Dictionary = {}
@@ -188,9 +184,6 @@ var _limits_key := ""
 var _limits := Rect2()
 var _quarter_buttons: Dictionary = {}
 var _chooser: PanelContainer
-var _fog_rect: ColorRect
-## Voile retiré au dernier niveau de l’Académie.
-var _veil_retired := false
 ## Préparations hors de l’image de transition : {clé: {"steps": [Callable], "next": int, "finish": Callable}}.
 ## Au déblocage d’un anneau, les nouveaux modules (Académie, réseau) se construisent ici, hors de
 ## l’arbre, sous le budget de BUILD_BUDGET par image, puis remplacent les anciens d’un bloc.
@@ -238,15 +231,6 @@ func _ready() -> void:
 	_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	_viewport.msaa_3d = Viewport.MSAA_2X
 	portal.add_child(_viewport)
-	var fog := ColorRect.new()
-	fog.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_fog_material = ShaderMaterial.new()
-	_fog_material.shader = VALLEY_FOG
-	fog.material = _fog_material
-	fog.name = "Voile"
-	add_child(fog)
-	_fog_rect = fog
 	climate.install(self)
 	_field = Node3D.new()
 	_viewport.add_child(_field)
@@ -292,9 +276,7 @@ func _ready() -> void:
 	_visibility.ignore(_selection_ring)
 	_visibility.ignore(_streets.morning_mist)
 	_viewport.size_changed.connect(_place_markers)
-	_viewport.size_changed.connect(_refresh_fog)
 	resized.connect(_place_markers)
-	resized.connect(_refresh_fog)
 	lap = _lap("ambiance (couches)", lap)
 	synchronize()
 
@@ -326,9 +308,6 @@ func synchronize() -> void:
 		var in_relief := false
 		if id == active_site:
 			icon = Ui.image("clock")
-		elif locked and _next_frontier(id):
-			icon = load(FRONTIER_LOCK)
-			in_relief = true
 		elif is_empty_lot and not locked:
 			icon = load(CONSTRUCTION_SIGN)
 			in_relief = true
@@ -354,7 +333,7 @@ func synchronize() -> void:
 	_sync_network()
 	lap = _lap("synchro · réseau et quartiers", lap)
 	_sync_palette()
-	_sync_fog()
+	_sync_countryside()
 	_street_stalls.visible = int(levels.get("atelier", 1)) > 0
 	_place_markers()
 	if _unlocking:
@@ -363,7 +342,7 @@ func synchronize() -> void:
 		_ambience_dirty = true
 	else:
 		_sync_ambience()
-	_lap("synchro · palette, voile, ambiance", lap)
+	_lap("synchro · palette, campagne, ambiance", lap)
 
 
 ## Accorde un site au modèle : affectation réelle du lot (ou bâtiment de fondation), rang et travaux.
@@ -459,7 +438,7 @@ func _install_parcel(point: Node3D, holder: Node3D, delivered := false) -> void:
 	_ambience_dirty = true
 
 
-## Les quatre états d’une adresse : verrouillée (borne de l’anneau suivant dans la brume, sinon rien),
+## Les quatre états d’une adresse : verrouillée (borne de l’anneau suivant sur le pré, sinon rien),
 ## libre (sol préparé, cordeau et panneau), chantier (échafaudage) et bâtie (modèle à son rang).
 func _show_site_state(point: Node3D, id: String, locked: bool) -> void:
 	var building: String = point.get_meta("building", "")
@@ -599,24 +578,15 @@ func _signpost(point: Node3D) -> Node3D:
 	return signpost
 
 
-## Borne de frontière du prochain anneau : fût de pierre et cadenas de laiton, dans la brume.
+## Borne du prochain niveau : un piquet et un petit panneau de bois plantés dans le pré, tournés vers la
+## caméra. Discrète : ni pierre, ni laiton, ni lueur ; la fiche du site donne le niveau requis.
 func _borne(point: Node3D) -> Node3D:
 	var borne := Node3D.new()
 	borne.name = "Borne"
-	borne.rotation.y = -point.rotation.y
-	_cylinder(borne, Vector3.UP * 0.27, 0.15, 0.20, 0.53, "#837d87", 6)
-	var badge := Node3D.new()
-	badge.position = Vector3(0, 0.61, 0)
-	badge.rotation.y = 0.36
-	borne.add_child(badge)
-	var loop := TorusMesh.new()
-	loop.inner_radius = 0.097
-	loop.outer_radius = 0.15
-	loop.rings = 12
-	loop.ring_segments = 5
-	_mesh(badge, Vector3.UP * 0.12, loop, BRASS, false).rotation.x = PI / 2
-	_box(badge, Vector3.ZERO, Vector3(0.34, 0.24, 0.14), BRASS)
-	_box(badge, Vector3(0, 0.01, 0.076), Vector3(0.043, 0.10, 0.018), STAKE)
+	borne.rotation.y = -point.rotation.y + 0.36
+	_box(borne, Vector3.UP * 0.22, Vector3(0.055, 0.44, 0.055), STAKE)
+	_box(borne, Vector3(0, 0.37, 0.034), Vector3(0.30, 0.17, 0.03), BOARD_EDGE)
+	_box(borne, Vector3(0, 0.37, 0.05), Vector3(0.25, 0.125, 0.008), BOARD)
 	_kit.bake(borne)
 	point.add_child(borne)
 	_invalidate_visibility()
@@ -681,50 +651,90 @@ func _next_frontier(id: String) -> bool:
 	return int(lot_requirements.get(id, 99)) == int(levels.get("academie", 1)) + 1
 
 
-func _sync_fog() -> void:
-	var revealed: Array[String] = []
-	for id in lots:
-		if not lot_access.get(id, false) or _visible_clearings.has(id):
+## Rang de cité dont la campagne s’efface : le niveau de l’Académie, ou le rang d’un lot ouvert en
+## avance (ancienne partie).
+func countryside_rank() -> int:
+	var rank := academy_level()
+	for id: String in lot_access:
+		if bool(lot_access[id]) and Layout.SITES.has(id):
+			rank = maxi(rank, int(lot_requirements.get(id, Layout.SITES[id]["rank"])))
+	return clampi(rank, 1, 5)
+
+
+## Campagne autour de la cité (city_countryside.gd) : haies, bosquets et chemins que la ville atteint
+## s’effacent, et les prés du sol s’arrêtent à son emprise. Pendant un passage d’âge, l’onde partie de
+## l’Académie les emporte à mesure (_advance_countryside) ; sinon, l’effet est immédiat.
+func _sync_countryside() -> void:
+	var rank := countryside_rank()
+	if rank == _country_rank:
+		return
+	var previous := _country_rank
+	_country_rank = rank
+	if not _shift.is_empty() and previous > 0 and rank > previous:
+		var fields: Array = []
+		for group: Node3D in _countryside.get_children():
+			if int(group.get_meta(&"rank")) <= rank and group.visible:
+				fields.append(group)
+		_shift["fields"] = fields
+		_shift["edge_from"] = Countryside.edge(previous)
+		_shift["edge_to"] = Countryside.edge(rank)
+		return
+	_apply_countryside()
+
+
+func _apply_countryside() -> void:
+	for group: Node3D in _countryside.get_children():
+		group.scale = Vector3.ONE
+		group.visible = int(group.get_meta(&"rank")) > _country_rank
+	_ground_material.set_shader_parameter("city_edge", Countryside.edge(_country_rank))
+
+
+## Passage d’âge : l’onde couche les haies et bosquets qu’elle atteint, et les prés reculent devant la ville.
+func _advance_countryside(wave: float) -> void:
+	if not _shift.has("edge_to"):
+		return
+	var from: PackedFloat32Array = _shift["edge_from"]
+	var to: PackedFloat32Array = _shift["edge_to"]
+	var shown := PackedFloat32Array()
+	shown.resize(from.size())
+	for i in from.size():
+		shown[i] = clampf(wave, from[i], to[i])
+	_ground_material.set_shader_parameter("city_edge", shown)
+	var fields: Array = _shift["fields"]
+	for group: Node3D in fields.duplicate():
+		if float(group.get_meta(&"reach")) > wave:
 			continue
-		_visible_clearings[id] = 0.0 if _fog_ready else 1.0
-		if _fog_ready:
-			revealed.append(id)
-	_fog_ready = true
-	if not revealed.is_empty():
-		_fog_anim = create_tween()
-		_fog_anim.tween_method(func(amount: float) -> void:
-			for id in revealed:
-				_visible_clearings[id] = amount
-			_refresh_fog(), 0.0, 1.0, 0.95).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	_refresh_fog()
+		fields.erase(group)
+		var sink := group.create_tween()
+		sink.tween_property(group, "scale:y", 0.03, 0.3).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		sink.tween_callback(group.hide)
+		_shift["tweens"].append(sink)
+
+
+## Groupes de campagne (« Champs_<rang>_<x>_<z> ») : haies, bosquets et chemins de terre.
+func countryside() -> Node3D:
+	return _countryside
 
 
 func _sync_palette(force := false) -> void:
 	var weather_changed := climate.read_clock()
 	var level := clampi(int(levels.get("academie", 1)), 1, Palette.LEVELS.size()) - 1
-	var all_open := lot_access.size() == World.LOTS.size() and not lot_access.values().has(false)
-	if not force and not weather_changed and level == _palette_level and all_open == _all_lots_open:
+	var with_weather: bool = Ui.Motion.preferences.weather
+	if not force and not weather_changed and level == _palette_level and climate.weather_enabled == with_weather:
 		return
 	var animate := not force and _palette_level >= 0 and Ui.Motion.has_movement()
 	_palette_level = level
-	_all_lots_open = all_open
-	# Au dernier niveau de l’Académie, le voile se retire tout à fait (et sa surface cesse d’être dessinée).
-	_veil_retired = level == Palette.LEVELS.size() - 1
-	if not _veil_retired:
-		_fog_rect.visible = true
+	climate.weather_enabled = with_weather
 	var colors := climate.palette(self, Palette.LEVELS[level])
 	if weather_changed:
 		_visibility_pending = true
 	climate.sample(self, ambience_allowed() and (not _overview() or _crops.enabled))
 	var leaf: Color = colors["leaf"]
 	var leaf_highlight: Color = colors["leaf_highlight"]
-	var mist: float = 0.0 if _veil_retired else (Palette.CLEAR_DENSITY if all_open else float(colors["density"]))
 	var properties := [
-		[_fog_material, "shader_parameter/density", mist],
-		[_fog_material, "shader_parameter/mist_color", colors["mist"]],
-		[_fog_material, "shader_parameter/mist_highlight", colors["mist_highlight"]],
 		[_ground_material, "shader_parameter/soil_color", colors["soil"]],
 		[_ground_material, "shader_parameter/grass_color", colors["grass"]],
+		[_lane_material, "albedo_color", (colors["soil"] as Color).lerp(Palette.LANE_DIRT, 0.72)],
 		[_atmosphere, "ambient_light_color", colors["ambient"]],
 		[_sun, "light_color", colors["sun"]],
 		[_sun, "light_energy", colors["energy"]],
@@ -743,87 +753,6 @@ func _sync_palette(force := false) -> void:
 			_palette_transition.tween_property(property[0], property[1], property[2], 0.95)
 		else:
 			property[0].set_indexed(property[1], property[2])
-	if _veil_retired:
-		if animate:
-			_palette_transition.chain().tween_callback(func() -> void: _fog_rect.visible = not _veil_retired)
-		else:
-			_fog_rect.visible = false
-
-
-## Le voile est retiré (dernier niveau de l’Académie) : plus de brume ni de surface de voile.
-func veil_retired() -> bool:
-	return _veil_retired and not _fog_rect.visible
-
-
-func _refresh_fog() -> void:
-	if camera == null or not camera.is_inside_tree() or _fog_material == null or _viewport.size.x < 2 or _viewport.size.y < 2:
-		return
-	var origin := _ground_point(Vector2.ZERO)
-	var side := _ground_point(Vector2(size.x, 0)) - origin
-	var down := _ground_point(Vector2(0, size.y)) - origin
-	var clearings := fog_clearings()
-	var count := mini(clearings.size(), FOG_CAPACITY)
-	clearings.resize(FOG_CAPACITY)
-	_fog_material.set_shader_parameter("ground_origin", Vector2(origin.x, origin.z))
-	_fog_material.set_shader_parameter("ground_right", Vector2(side.x, side.z))
-	_fog_material.set_shader_parameter("ground_down", Vector2(down.x, down.z))
-	_fog_material.set_shader_parameter("clearings", clearings)
-	_fog_material.set_shader_parameter("clearing_count", count)
-	var halos := fog_halos()
-	var halo_count := mini(halos.size(), HALO_CAPACITY)
-	halos.resize(HALO_CAPACITY)
-	_fog_material.set_shader_parameter("halos", halos)
-	_fog_material.set_shader_parameter("halo_count", halo_count)
-
-
-## Halos du voile : une borne par site de l’anneau suivant reste lisible dans la brume (centre, rayons).
-func fog_halos() -> PackedVector4Array:
-	var halos := PackedVector4Array()
-	for id in SITES:
-		if not _site_accessible(id) and _next_frontier(id):
-			var at: Vector3 = SITES[id]["position"]
-			halos.append(Vector4(at.x, at.z, HALO_RADIUS, HALO_RADIUS))
-	return halos
-
-
-## Clairières du voile : îlots et corridors du rang de l’Académie, puis chaque lot ouvert au-delà
-## de ce rang avec sa desserte ponctuelle. Chaque ellipse couvre son rectangle (centre, demi-axes).
-func fog_clearings() -> PackedVector4Array:
-	var clearings := PackedVector4Array()
-	var level := academy_level()
-	for zone: Array in Layout.UNLOCK_ZONES:
-		var rank := int(zone[0])
-		if rank <= level:
-			clearings.append(_clearing(zone[1], 1.0 if rank == 1 else _rank_reveal(rank)))
-	if level <= 2:
-		# Les chaumières du hameau, autour des parcelles de fondation (décor seulement).
-		clearings.append(_clearing(HAMLET_CLEARING, 1.0))
-	var beyond := {}
-	for id in _visible_clearings:
-		if int(lot_requirements.get(id, Layout.SITES[id]["rank"])) > level:
-			beyond[id] = float(_visible_clearings[id])
-			clearings.append(_clearing(Layout.footprint(id).grow(1.2), beyond[id]))
-	for name in Layout.spur_streets(level, accessible_sites()):
-		var reveal := -1.0
-		for id in beyond:
-			if Layout.SITES[id]["route"].has(name):
-				reveal = maxf(reveal, beyond[id])
-		clearings.append(_clearing(Layout.street_bounds(name).grow(0.9), 1.0 if reveal < 0.0 else reveal))
-	return clearings
-
-
-func _clearing(area: Rect2, reveal: float) -> Vector4:
-	var center := area.get_center()
-	var extent := area.size * 0.5 * 1.25 * sqrt(clampf(reveal, 0.0, 1.0))
-	return Vector4(center.x, center.y, extent.x, extent.y)
-
-
-func _rank_reveal(rank: int) -> float:
-	var amount := -1.0
-	for id in lot_requirements:
-		if int(lot_requirements[id]) == rank:
-			amount = maxf(amount, float(_visible_clearings.get(id, 0.0)))
-	return 1.0 if amount < 0.0 else amount
 
 
 func academy_level() -> int:
@@ -878,7 +807,7 @@ func _sync_network() -> void:
 	_kit.bake_sectors_into(steps, masonry)
 	if _unlocking and _network != null:
 		# Le réseau du nouvel anneau se prépare hors de l’arbre, sur plusieurs images ; l’ancien reste
-		# à l’image le temps que le voile se lève.
+		# à l’image le temps de la préparation.
 		_queue_job("reseau", steps, _install_network.bind(network), network)
 	else:
 		_drop_job("reseau")
@@ -1124,6 +1053,7 @@ func _advance_age_shift(delta: float, budget := BUILD_BUDGET) -> void:
 		return
 	var wave := clampf((time - WAVE_START) / WAVE_SPAN, 0.0, 1.0) * float(_shift["reach"])
 	_streets.set_ground(_shift["to"], _shift["from"], wave)
+	_advance_countryside(wave)
 	for cell: Vector2i in order:
 		if not _shift["swapped"].has(cell) and _cell_reach(cell) <= wave:
 			_swap_cell(cell, true)
@@ -1174,7 +1104,8 @@ func _fade_age_shift() -> void:
 	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	veil.modulate.a = 0.0
 	add_child(veil)
-	move_child(veil, 2)
+	# Juste au-dessus de la vue 3D, sous les repères des sites.
+	move_child(veil, 1)
 	_shift["veil"] = veil
 	var fade := veil.create_tween()
 	fade.tween_property(veil, "modulate:a", 0.6, 0.16)
@@ -1183,7 +1114,8 @@ func _fade_age_shift() -> void:
 			return
 		for cell: Vector2i in _shift["order"]:
 			_swap_cell(cell, false)
-		_streets.set_ground(_shift["to"]))
+		_streets.set_ground(_shift["to"])
+		_apply_countryside())
 	fade.tween_property(veil, "modulate:a", 0.0, 0.32)
 	fade.tween_callback(func() -> void:
 		if _shift.get("veil") == veil:
@@ -1230,6 +1162,7 @@ func _finish_age_shift() -> void:
 		if is_instance_valid(veil):
 			veil.queue_free()
 	_shift = {}
+	_apply_countryside()
 	_visibility.resume()
 	_visibility_pending = true
 
@@ -1271,7 +1204,6 @@ func _place_camera() -> void:
 	# Les vitrages lointains gagnent en éclat quand la vue recule vers le plan.
 	Kit.MATERIALS[Kit.VITRAGE].set_shader_parameter("far_glow", smoothstep(14.0, 60.0, width))
 	_place_markers()
-	_refresh_fog()
 	framing_changed.emit()
 
 
@@ -1666,8 +1598,8 @@ func _apply_view_area(animate := true) -> void:
 		_frame(_intent, animate, RECENTER)
 
 
-## Limites du territoire ouvert : îlots du rang, dessertes ponctuelles, lots accessibles et bornes à
-## cadenas du prochain palier (mises en cache par état d’ouverture).
+## Limites du territoire ouvert : îlots du rang, dessertes ponctuelles, lots accessibles et bornes du
+## prochain palier, élargis d’un peu de campagne (mises en cache par état d’ouverture).
 func _open_limits() -> Rect2:
 	var doors := accessible_sites()
 	var key := "%d|%s" % [academy_level(), ",".join(doors)]
@@ -1676,7 +1608,7 @@ func _open_limits() -> Rect2:
 		for id in SITES:
 			if not _site_accessible(id) and _next_frontier(id):
 				bounds = bounds.merge(Layout.footprint(id))
-		_limits = bounds.grow(1.5)
+		_limits = bounds.grow(COUNTRYSIDE_MARGIN)
 		_limits_key = key
 	return _limits
 
@@ -1812,11 +1744,24 @@ func _make_terrain() -> void:
 	_ground_material = ShaderMaterial.new()
 	_ground_material.shader = VALLEY_GROUND
 	_streets.ground(terrain, _ground_material)
+	# Emprise de la cité à chaque niveau, tirée du plan des quartiers : la campagne commence au-delà.
+	Countryside.prepare(_quarters.plan())
 	var woods := Node3D.new()
 	woods.name = "Bois"
 	_field.add_child(woods)
 	var leaves: Array[Material] = [_material(LEAF_DARK, false), _material(LEAF_LIGHT, false), _material(LEAF_MID, false)]
-	_streets.woods(woods, leaves, _material("#665651", false), _material("#8c9084", false))
+	var trunk := _material("#665651", false)
+	_streets.woods(woods, leaves, trunk, _material("#8c9084", false))
+	_lane_material = StandardMaterial3D.new()
+	_lane_material.albedo_color = Palette.LANE_DIRT
+	_lane_material.vertex_color_use_as_albedo = true
+	_lane_material.roughness = 1.0
+	_lane_material.metallic_specular = 0.1
+	_lane_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_countryside = Node3D.new()
+	_countryside.name = "Campagne"
+	_field.add_child(_countryside)
+	Countryside.build(_countryside, leaves, trunk, _lane_material)
 	_architecture.square(_field, Layout.PLAZA)
 	_street_stalls = Node3D.new()
 	_street_stalls.name = "Comptoir"
@@ -2019,7 +1964,7 @@ func _process(delta: float) -> void:
 			_visibility_pending = true
 	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
 		return
-	if _in_foreground and Time.get_ticks_msec() >= climate.next_read:
+	if _in_foreground and (Time.get_ticks_msec() >= climate.next_read or climate.weather_enabled != Ui.Motion.preferences.weather):
 		_sync_palette()
 	# Lot 4 : inertie et retour aux limites, puis cadrage rejoué quand la zone visible a changé.
 	advance_camera(delta)

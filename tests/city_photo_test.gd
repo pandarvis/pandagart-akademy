@@ -85,8 +85,40 @@ func _run() -> void:
 	game.city.photo.back.pressed.emit()
 	_expect(game.city.photo == null and root.gui_get_focus_owner() == entry, "Annulation avant la prise de vue")
 	await _record_gestures(sequence, entry)
+	if is_instance_valid(game.city.photo):
+		game.city.photo.close()
+	await _verify_weather_photo(game, entry, args[1])
 	game.free()
 	await _finish("photo · cadrage, export et retour", ["photo"])
+
+
+func _verify_weather_photo(game: Control, entry: Button, directory: String) -> void:
+	var stage = game.city.stage
+	Ui.Motion.set_system_preference_reader(func() -> int: return 0)
+	stage.climate.weather_override = "pluie"
+	stage.climate.next_read = 0
+	stage._sync_palette(true)
+	entry.pressed.emit()
+	var photo = game.city.photo
+	photo.controls.hide()
+	await _settled()
+	# Figer l'heure et la rue pour mesurer uniquement les gouttes réellement dessinées.
+	stage.set_process(false)
+	var drops := stage.render_viewport().get_node("Precipitations") as ColorRect
+	_expect(drops.is_visible_in_tree(), "Les précipitations sont présentes dans la vue photo")
+	photo.photo_directory = directory
+	await photo.take_photo()
+	_expect(FileAccess.file_exists(photo.last_path), "Export du PNG sous la pluie")
+	if not FileAccess.file_exists(photo.last_path):
+		photo.close()
+		return
+	var rainy := Image.load_from_file(photo.last_path)
+	photo.controls.hide()
+	drops.hide()
+	var without := await _frame()
+	_expect(_delta(rainy, without, Rect2i(0, 0, 430, 932)) > 0.00008, "La photo contient les gouttes de pluie")
+	photo.close()
+	Ui.Motion.set_system_preference_reader()
 
 
 func _settled() -> void:

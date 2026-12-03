@@ -12,7 +12,7 @@ extends CanvasLayer
 ## scénario : moyenne, P50, P95 et pire image, temps CPU (process) et GPU (s’il est mesurable), appels de
 ## rendu réels et estimés, mémoire statique et vidéo. Le relevé est écrit dans user://perf/ (JSON et
 ## texte) et affiché à la fin. Le même banc tourne sur iPhone (5 touchers sur la version, dans les
-## Réglages de la Chronique) et sur PC (tools/city_bench.gd).
+## écran Réglages, bouton ⚙) et sur PC (tools/city_bench.gd).
 
 signal finished(report: Dictionary)
 

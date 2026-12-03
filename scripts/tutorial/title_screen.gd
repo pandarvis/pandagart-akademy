@@ -11,6 +11,7 @@ const CITY := "res://main.tscn"
 const ILLUSTRATION = preload("res://assets/titre/academie-crepuscule.svg")
 const COMMAND_AREA := Rect2(44, 550, 302, 210)
 const Flight = preload("res://scripts/tutorial/title_flight.gd")
+const DisplaySettings = preload("res://scripts/display_settings.gd")
 const Store = preload("res://scripts/world_store.gd")
 const WORDMARK = preload("res://assets/titre/lettrage.svg")
 const CREST = preload("res://assets/interface/blason-academie.svg")
@@ -25,6 +26,7 @@ var _opening := false
 
 
 func _ready() -> void:
+	DisplaySettings.restore(DisplaySettings.path_in(save_folder))
 	var returning_to_valley := not OS.has_feature("web") and FileAccess.file_exists(valley_connection_path)
 	if "--serve" in OS.get_cmdline_user_args() or CityDemo.requested():
 		_open_city.call_deferred()

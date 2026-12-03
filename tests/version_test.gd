@@ -125,9 +125,14 @@ func _check_chronicle() -> void:
 	root.add_child(game)
 	game.navigate("chronique")
 	await process_frame
-	_expect(_find_button(game.shell.options, "Son") != null
-		and _find_label(game.shell.options, "Version " + AppVersion.label()) != null,
-		"La Chronique affiche la version près des réglages sonores")
+	_expect(_find_label(game.shell.options, "Version " + AppVersion.label()) == null,
+		"La Chronique garde le journal et les objectifs, sans la version")
+	game.shell.settings_button.pressed.emit()
+	var about := game.settings.find_child("SectionAPropos", true, false) as Control
+	_expect(game.settings.visible and about != null and _find_label(about, "Version " + AppVersion.label()) != null
+		and game.settings.find_child("SectionSon", true, false) != null,
+		"Les Réglages affichent la version et le build, avec les réglages du son")
+	game.settings.close()
 	game.tutorial.open_help("chronicle")
 	var book: Control = game.tutorial.book
 	_press(book, GuideText.BOOK)

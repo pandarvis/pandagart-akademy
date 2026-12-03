@@ -80,10 +80,11 @@ func mount_bar(shell: VBoxContainer) -> void:
 	_bar_photo.accessibility_name = "Ouvrir le mode photo de la cité"
 	_bar_photo.pressed.connect(open_photo)
 	_bar.add_child(_bar_photo)
+	_bar_photo.visible = Ui.Motion.preferences.photo
 
 
 func open_photo() -> void:
-	if not is_instance_valid(stage) or is_instance_valid(photo):
+	if not Ui.Motion.preferences.photo or not is_instance_valid(stage) or is_instance_valid(photo):
 		return
 	var focus := context.get_viewport().gui_get_focus_owner()
 	photo = PhotoMode.new()
@@ -105,6 +106,7 @@ func fit_bar(height: float, font_size: int) -> void:
 func sync_bar() -> void:
 	if _bar == null:
 		return
+	_bar_photo.visible = Ui.Motion.preferences.photo
 	_bar.visible = context.view == "cité"
 	_refresh_bar()
 
@@ -238,9 +240,9 @@ func refresh() -> void:
 
 	var is_lot := World.LOTS.has(id)
 	if is_lot and not game_world.lot_unlocked(id):
-		context.shell.heading(World.LOTS[id], game_world.lot_district(id) + " · Sous la brume")
+		context.shell.heading(World.LOTS[id], game_world.lot_district(id) + " · Terrain à venir")
 		context.shell.entry("Académie niveau %s" % World.LOT_REQUIREMENTS[id],
-			"La brume se lèvera quand l’académie atteindra ce niveau.", "lock")
+			"La ville s’étendra jusqu’ici quand l’académie atteindra ce niveau.", "lock")
 		action_button(context.shell.options, "Voir l’académie", visit_site.bind("academie"), false, true)
 		return
 
