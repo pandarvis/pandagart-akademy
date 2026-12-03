@@ -73,6 +73,23 @@ static func round_corners(image: TextureRect, radius_points: float, outline := C
 	Ui.point_layout(image, func(_points: float) -> void: fit.call())
 
 
+## Niveaux de gris assombris (1) ou couleurs (0) d’une vignette ou d’une illustration de héros.
+static func set_grey(picture: CanvasItem, amount: float) -> void:
+	if picture is Illustration:
+		(picture as Illustration).grey = amount
+	elif picture.material is ShaderMaterial:
+		(picture.material as ShaderMaterial).set_shader_parameter("grey", amount)
+
+
+static func grey_of(picture: CanvasItem) -> float:
+	if picture is Illustration:
+		return (picture as Illustration).grey
+	if picture.material is ShaderMaterial:
+		var value: Variant = (picture.material as ShaderMaterial).get_shader_parameter("grey")
+		return float(value) if value != null else 0.0
+	return 0.0
+
+
 static func _load(path: String) -> Texture2D:
 	if ResourceLoader.exists(path, "Texture2D"):
 		return ResourceLoader.load(path, "Texture2D") as Texture2D
@@ -92,6 +109,12 @@ class Illustration extends Control:
 	var radius_points := 0.0
 	## Début du fondu, en fraction de la hauteur ; 1 = pas de fondu.
 	var fade_from := 1.0
+	## Niveaux de gris assombris : 1 pour un héros pas encore débloqué.
+	var grey := 0.0:
+		set(value):
+			grey = value
+			if _material != null:
+				_material.set_shader_parameter("grey", grey)
 	var _material: ShaderMaterial
 
 
@@ -111,6 +134,7 @@ class Illustration extends Control:
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		_material = ShaderMaterial.new()
 		_material.shader = PICTURE_SHADER
+		_material.set_shader_parameter("grey", grey)
 		material = _material
 		resized.connect(queue_redraw)
 
