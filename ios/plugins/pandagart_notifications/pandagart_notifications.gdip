@@ -1,0 +1,17 @@
+[config]
+
+name="PandagartNotifications"
+binary="pandagart_notifications.xcframework"
+initialization="pandagart_notifications_init"
+deinitialization="pandagart_notifications_deinit"
+
+[dependencies]
+
+linked=[]
+embedded=[]
+system=["Foundation.framework", "UIKit.framework", "UserNotifications.framework"]
+capabilities=[]
+files=[]
+linker_flags=[]
+
+[plist]

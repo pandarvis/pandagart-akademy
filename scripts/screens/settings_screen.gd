@@ -108,6 +108,7 @@ func rebuild() -> void:
 		child.queue_free()
 	_add_sound()
 	_add_display()
+	_add_notifications()
 	_add_help()
 	_add_feedback()
 	_add_about()
@@ -143,6 +144,21 @@ func _add_display() -> void:
 		DisplaySettings.set_reduce_motion(path, on)
 		game.shell.refresh_motion_preference()
 		_update_motion_status())
+
+
+## Notifications locales iOS (scripts/notifications.gd).
+func _add_notifications() -> void:
+	var section := _section("Notifications", "SectionNotifications")
+	var toggle := Fiche.switch("Me prévenir", game.notification_settings == null or game.notification_settings.enabled)
+	toggle.name = "InterrupteurNotifications"
+	toggle.accessibility_name = "Notifications"
+	toggle.custom_minimum_size.y = Fiche.TOUCH
+	toggle.toggled.connect(Callable(game, "set_notifications_enabled"))
+	section.add_child(toggle)
+	var hint := Fiche.words("Chantiers, formations et expéditions terminés, même jeu fermé. Silence de 22 h à 8 h.",
+		"caption", Fiche.SECONDARY)
+	hint.name = "AideNotifications"
+	section.add_child(hint)
 
 
 func _add_help() -> void:

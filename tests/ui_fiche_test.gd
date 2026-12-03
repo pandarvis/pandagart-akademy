@@ -12,7 +12,7 @@ const Motion = Ui.Motion
 const TouchScroll = preload("res://scripts/touch_scroll.gd")
 const DisplaySettings = preload("res://scripts/display_settings.gd")
 const GuideText = preload("res://scripts/tutorial/texts.gd")
-const SETTINGS_SECTIONS := ["SectionSon", "SectionAffichage", "SectionAide", "SectionRetours", "SectionAPropos"]
+const SETTINGS_SECTIONS := ["SectionSon", "SectionAffichage", "SectionNotifications", "SectionAide", "SectionRetours", "SectionAPropos"]
 
 
 func _run() -> void:
