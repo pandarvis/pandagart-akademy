@@ -1475,8 +1475,16 @@ func _fly_gain(id: String, amount: float) -> bool:
 	if target == null or not target.is_visible_in_tree():
 		return false
 	var local := _gain_layer.get_global_transform().affine_inverse()
-	return Fiche.gain(_gain_layer, "+" + Format.resource_amount(id, amount),
-		local * _gain_origin, local * target.get_global_rect().get_center())
+	var chip := Ui.panel(Ui.box(Ui.DOCK, Ui.GOLD, 9, 6, 3, 1))
+	var content := Ui.row(3)
+	chip.add_child(content)
+	content.add_child(Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 19))
+	var value := Fiche.words("+" + Format.decimal(amount), "number", Ui.GOLD)
+	value.autowrap_mode = TextServer.AUTOWRAP_OFF
+	content.add_child(value)
+	value.custom_minimum_size = value.get_minimum_size()
+	chip.accessibility_name = "+" + Format.resource_amount(id, amount)
+	return Ui.Motion.fly_gain(_gain_layer, chip, local * _gain_origin, local * target.get_global_rect().get_center())
 
 
 func _sync_counters(passive: bool) -> void:

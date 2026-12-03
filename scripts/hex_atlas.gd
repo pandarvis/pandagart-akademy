@@ -22,6 +22,7 @@ const STRIP_LENGTH := 4
 const TERRITORY_TINTS := [Color("#eacc86"), Color("#82d1bd"), Color("#c7b2e7"), Color("#dfa690")]
 const SEAT_TINTS := {"1": Color("#eacc86"), "2": Color("#82d1bd")}
 const KINGDOM_TINT := Color("#d3accd")
+const UNSTABLE_TINT := Color("#efb09f")
 const REGIONS := [
 	[Vector2i(0, 0), "Val des Brumes"],
 	[Vector2i(-13, 9), "Marches du Couchant"], [Vector2i(15, -12), "Couronne des Silex"],
@@ -38,6 +39,16 @@ var _strip_cells: Array[Vector2i] = []
 var _flat: Node2D
 var _relief: Node2D
 var _details: Node2D
+var _currents: Node2D
+var _clouds: Node2D
+var _cloud_material := ShaderMaterial.new()
+var _river_cells: Array[Vector2i] = []
+var _ambient_phase := 0.0
+var _ambient_left := 0.0
+var _ambient_tick := 0.0
+var _ambient_allowed := false
+var _application_paused := false
+var _route_stamp := -1
 var _zones: Node2D
 var _roads: Node2D
 var _borders: Node2D
@@ -110,6 +121,12 @@ func _ready() -> void:
 	_flat = _layer(_draw_flat)
 	_relief = _layer()
 	_details = _layer()
+	_currents = _layer(_draw_currents)
+	_clouds = _layer(func() -> void: _clouds.draw_rect(Rect2(Vector2.ZERO, size), Color.WHITE))
+	_cloud_material.shader = preload("res://scripts/atlas_clouds.gdshader")
+	_clouds.material = _cloud_material
+	_clouds.hide()
+	_currents.hide()
 	_zones = _layer(_draw_zones)
 	_roads = _layer()
 	_borders = _layer()
@@ -136,10 +153,14 @@ void vertex() {
 	_sync_labels()
 	_center = _home_center()
 	resized.connect(_refresh)
+	visibility_changed.connect(_watch_ambience)
+	_watch_ambience()
 	_refresh()
 
 
 func sync(atlas: Dictionary, seat: String, selected: String) -> void:
+	if is_node_ready():
+		_watch_ambience()
 	_data = atlas
 	var capitals := []
 	var pending := {}
@@ -207,6 +228,7 @@ func sync_caravans(routes: Array) -> void:
 
 func sync_wars(wars: Dictionary) -> void:
 	var armies: Array[Dictionary] = []
+	var routes := []
 	var besieged := {}
 	var zone := {}
 	for war: Dictionary in wars.values():
@@ -223,12 +245,21 @@ func sync_wars(wars: Dictionary) -> void:
 				var step := path.find(cell)
 				if trip.get("status") != "marching" or step < 0 or not Map.valid(cell):
 					continue
-				armies.append({"cell": cell, "path": path.slice(step), "seat": trip["seat"]})
+				var route := path.slice(step)
+				routes.append([cell, route, trip["seat"]])
+				armies.append({"cell": cell, "path": route, "seat": trip["seat"],
+					"fraction": clampf(float(trip.get("fraction", 0.0)), 0.0, 1.0),
+					"strength": int(trip.get("strength", -1))})
+	var route_stamp := hash(routes)
+	if route_stamp != _route_stamp:
+		_route_stamp = route_stamp
+		if is_node_ready():
+			_marches.queue_redraw()
+			_wake_ambience()
 	if _army_markers != armies or _besieged != besieged:
 		_army_markers = armies
 		_besieged = besieged
 		if is_node_ready():
-			_marches.queue_redraw()
 			_markers.queue_redraw()
 	if _war_zone != zone:
 		_war_zone = zone
@@ -511,7 +542,7 @@ func _refresh_land_strip(strip: Dictionary, row: Array[Vector2i], order: int, ro
 			for step: Vector2i in Map.NEIGHBORS:
 				var neighbor: Dictionary = ownership.get(Map.key(cell + step), {})
 				adjacent.append([neighbor.get("city"), neighbor.get("building")])
-			lands.append([id, city, _owner_color(city), adjacent])
+			lands.append([id, city, _owner_color(city), adjacent, plot.has(Map.UNSTABLE_KEY)])
 			if roads and not String(plot["building"]).is_empty():
 				paths.append(id)
 		elif kingdoms.has(id) or bot_tiles.has(id):
@@ -532,7 +563,7 @@ func _refresh_land_strip(strip: Dictionary, row: Array[Vector2i], order: int, ro
 		if item.is_valid():
 			_ink = Art.Ink.new(item, true)
 			for entry: Array in lands:
-				_owned_border(entry[0], _surface(Map.coordinates(entry[0])), entry[1], entry[2], 1.0 / DEFAULT_ZOOM)
+				_owned_border(entry[0], _surface(Map.coordinates(entry[0])), entry[1], entry[2], 1.0 / DEFAULT_ZOOM, entry[4])
 			for entry: Array in bot_lands:
 				_draw_bot_land(entry[0], _surface(Map.coordinates(entry[0])), kingdoms, bot_tiles, 1.0 / DEFAULT_ZOOM)
 			_ink.flush()
@@ -583,6 +614,7 @@ func _paint_structures(item: RID, features: Array, occupied: Dictionary) -> void
 func _refresh() -> void:
 	if not is_inside_tree():
 		return
+	_wake_ambience()
 	var safe := SafeArea.bounds(size, safe_insets)
 	for id in _labels:
 		var marker: Button = _labels[id]
@@ -621,12 +653,22 @@ func _layout_camera() -> void:
 	if window_changed:
 		_world_window = needed.grow(CELL * 1.25)
 		var cells := _visible_cells(_world_window)
-		if cells != _flat_cells:
+		if cells != _flat_cells or view_band_changed:
 			_flat_cells = cells
+			_river_cells.clear()
+			if _zoom >= .23:
+				for coord in cells:
+					if _terrain_table[coord] == "eau" and Map.is_river(coord):
+						_river_cells.append(coord)
+			_currents.queue_redraw()
 			_terrain_mesh = _make_flat_mesh(cells)
 			_flat.queue_redraw()
 	for layer in [_flat, _relief, _details, _zones, _roads, _borders, _lands, _structures, _orders]:
 		layer.transform = scene
+	_currents.transform = scene
+	_cloud_material.set_shader_parameter("world_origin", camera_window.position)
+	_cloud_material.set_shader_parameter("world_per_pixel", Vector2.ONE / scale_vector)
+	_clouds.queue_redraw()
 	_strokes.set_shader_parameter("stroke_scale", DEFAULT_ZOOM / _zoom)
 	var cells_for_strips: Array[Vector2i] = []
 	if _zoom >= 0.23:
@@ -658,6 +700,79 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), WATER)
 
 
+## Après dix secondes d’observation immobile, la dernière pose est conservée.
+## Une nouvelle caméra, un ordre, une étape ou le retour au premier plan la réveille.
+func ambient_active() -> bool:
+	return is_processing() and _ambient_allowed and _ambient_left > 0.0
+
+
+func _watch_ambience() -> void:
+	if not is_instance_valid(_clouds):
+		return
+	var allowed := is_visible_in_tree() and not _application_paused and Ui.Motion.has_movement() and not Ui.Motion.power_saving()
+	if allowed == _ambient_allowed:
+		return
+	_ambient_allowed = allowed
+	_clouds.visible = allowed
+	_currents.visible = allowed
+	if allowed:
+		_wake_ambience()
+	else:
+		_ambient_left = 0.0
+		set_process(false)
+		_markers.queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_RESUMED:
+		_application_paused = what == NOTIFICATION_APPLICATION_PAUSED
+		_watch_ambience()
+
+
+func _wake_ambience() -> void:
+	if _ambient_allowed:
+		_ambient_left = 10.0
+		set_process(true)
+
+
+func _process(delta: float) -> void:
+	if not _ambient_allowed:
+		set_process(false)
+		return
+	_ambient_left -= delta
+	_ambient_tick += delta
+	if _ambient_tick >= 1.0 / 15.0:
+		_watch_ambience()
+		if not _ambient_allowed:
+			return
+		_ambient_phase += _ambient_tick
+		_ambient_tick = 0.0
+		_cloud_material.set_shader_parameter("phase", _ambient_phase)
+		if not _river_cells.is_empty():
+			_currents.queue_redraw()
+		if not _army_markers.is_empty():
+			_markers.queue_redraw()
+	if _ambient_left <= 0.0:
+		set_process(false)
+
+
+func _draw_currents() -> void:
+	if not _ambient_allowed:
+		return
+	for coord in _river_cells:
+		var middle := _surface(coord)
+		var lower := Vector2i(Map.river_column(coord.y + 1), coord.y + 1)
+		var direction := (_position(lower) - _position(coord)).normalized()
+		var perpendicular := direction.orthogonal()
+		for j in 3:
+			var progress := fposmod(_ambient_phase * .29 + coord.y * .37 + j * .34, 1.0)
+			var center := middle + direction * lerpf(-23, 23, progress) + perpendicular * (j - 1) * 12.0
+			var fade := sin(progress * PI)
+			var tone := Color(.66, .90, .93, fade * .67)
+			_currents.draw_polyline(PackedVector2Array([center - direction * 7.0, center + perpendicular * 1.7,
+				center + direction * 6.0]), tone, 2.0, true)
+
+
 func _draw_flat() -> void:
 	if _terrain_mesh != null and _terrain_mesh.get_surface_count() > 0:
 		_flat.draw_mesh(_terrain_mesh, null)
@@ -682,7 +797,10 @@ func _draw_lands() -> void:
 		for id in ownership:
 			var point := _war_surface(id)
 			if not cities.has(id) and visible.has_point(point):
-				_ink.draw_circle(point, 2.25 * line, _owner_color(ownership[id]["city"]), true, -1.0, false, 12, true)
+				var dot := _owner_color(ownership[id]["city"])
+				if ownership[id].has(Map.UNSTABLE_KEY):
+					dot = UNSTABLE_TINT
+				_ink.draw_circle(point, 2.25 * line, dot, true, -1.0, false, 12, true)
 		var kingdoms: Dictionary = _data.get("kingdoms", {})
 		var bot_tiles: Dictionary = _data.get("bot_tiles", {})
 		for id: String in kingdoms.keys() + bot_tiles.keys():
@@ -786,9 +904,20 @@ func _draw_war_markers() -> void:
 		overlaps[cell] = stack + 1
 		var offset := Vector2(0, 9) + Vector2((stack % 3) * 13, floori(stack / 3.0) * 11)
 		var tint: Color = SEAT_TINTS.get(army["seat"], KINGDOM_TINT)
-		var point := _screen(_war_surface(cell)) + offset
+		var path: Array = army["path"]
+		var confirmed := _screen(_war_surface(cell))
+		var direction := Vector2.RIGHT
+		if path.size() > 1:
+			var next := _screen(_war_surface(path[1]))
+			direction = (next - confirmed).normalized()
+			confirmed = confirmed.lerp(next, army["fraction"])
+		var point := confirmed + offset
 		if viewport.has_point(point):
-			_art.army_marker(point, tint)
+			var strength := int(army["strength"])
+			if _zoom >= .36:
+				_art.marching_company(point, direction, tint, strength, _ambient_phase if _ambient_allowed else 0.0)
+			else:
+				_art.army_marker(point, tint)
 
 
 func _draw_deposits(cells: Array[Vector2i], ownership: Dictionary, cities: Dictionary) -> void:
@@ -972,7 +1101,10 @@ func _draw_paths(ids: Array[String]) -> void:
 
 
 
-func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line: float) -> void:
+func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line: float, unstable := false) -> void:
+	if unstable:
+		_unstable_land(origin, tint, line)
+		return
 	_ink.draw_colored_polygon(_hex(origin, 0.985), Color(tint, 0.24 if _data["seats"].has("2") else 0.10))
 	var coords := Map.coordinates(id)
 	for side in 6:
@@ -983,6 +1115,30 @@ func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line:
 			var b := origin + _corners[(side + 1) % 6] * 0.985
 			_ink.draw_line(a, b, Color("#332e426e"), 3.5 * line, true, true)
 			_ink.draw_line(a, b, tint, (2.1 if _data["seats"].has("2") else 1.5) * line, true, true)
+
+
+## Case instable : couleur pâlie, hachures obliques et contour en tirets sur les six côtés.
+func _unstable_land(origin: Vector2, tint: Color, line: float) -> void:
+	var faded := Color(tint.lerp(Color("#d8d2c4"), 0.55), 0.20)
+	var outline := _hex(origin, 0.94)
+	_ink.draw_colored_polygon(outline, faded)
+	var hatch := Color(UNSTABLE_TINT, 0.80)
+	var reach := CELL * 1.1
+	for step in range(-5, 6):
+		var offset := Vector2(step * CELL * 0.24, 0.0)
+		var stroke := PackedVector2Array([origin + offset + Vector2(-reach, reach) * 0.5 * Vector2(1.0, PITCH),
+			origin + offset + Vector2(reach, -reach) * 0.5 * Vector2(1.0, PITCH)])
+		for piece: PackedVector2Array in Geometry2D.intersect_polyline_with_polygon(stroke, outline):
+			if piece.size() >= 2:
+				_ink.draw_line(piece[0], piece[piece.size() - 1], hatch, 1.6 * line, true, true)
+	for side in 6:
+		var a := origin + _corners[side] * 0.94
+		var b := origin + _corners[(side + 1) % 6] * 0.94
+		for dash in 4:
+			var start := a.lerp(b, dash / 4.0 + 0.04)
+			var finish := a.lerp(b, dash / 4.0 + 0.17)
+			_ink.draw_line(start, finish, Color("#332e426e"), 3.4 * line, true, true)
+			_ink.draw_line(start, finish, UNSTABLE_TINT, 2.0 * line, true, true)
 
 
 func _bot_tint(id: String) -> Color:

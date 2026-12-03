@@ -28,7 +28,45 @@ func _run() -> void:
 	await _verify_territory_game(_test_folder.path_join("territoires"), screenshot_dir)
 	await _verify_bourg_sheet(_test_folder.path_join("bourg"), screenshot_dir)
 	await _verify_bot_cities(_test_folder.path_join("bots"), screenshot_dir)
-	_finish("ui_map", ["territoires", "bourg", "bots"])
+	await _verify_unstable_tile(_test_folder.path_join("influence"))
+	_finish("ui_map", ["territoires", "bourg", "bots", "influence"])
+
+
+## Cité établie (12 habitants, Académie 1 : capacité 8) qui tient neuf cases : la plus
+## lointaine, l’Affleurement des Silex (3:-1), devient instable dès l’ouverture.
+static func unstable_city(now: int) -> World:
+	var seeded := CityFixture.established(now - 60)
+	seeded.strategy_data["premiere_lanterne"] = {"phase": "done", "skipped": true, "visits": {}}
+	var atlas: Dictionary = Territory.map_state(seeded)
+	for id: String in ["1:0", "1:-1", "0:-1", "-1:0", "-1:1", "2:0", "2:-1", "3:-1"]:
+		atlas["tiles"][id] = {"city": "0:0", "building": "", "level": 0}
+	return seeded
+
+
+func _verify_unstable_tile(folder: String) -> void:
+	_expect(Store.new(folder).save(unstable_city(int(Time.get_unix_time_from_system()))), "La cité trop étendue est sauvegardée")
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	_press(game, "Territoires")
+	game.render(true)
+	var plot: Dictionary = Territory.tile(game.world, "3:-1")
+	_expect(plot.has(HexMap.UNSTABLE_KEY), "La case la plus lointaine est instable à l’ouverture")
+	var header := game.find_child("CapaciteInfluence", true, false) as Label
+	_expect(header != null and header.is_visible_in_tree() and header.text == "Influence 9 / 8 · 1 case instable",
+		"L’écran des territoires affiche la capacité d’influence")
+	game.map.select_cell("3:-1")
+	var status := game.shell.options.find_child("CaseInstable", true, false) as Label
+	_expect(status != null and status.visible and status.text.begins_with("Instable : il manque 2 habitants"),
+		"La fiche de la case indique les habitants manquants")
+	_press(game, "Fermer")
+	game.map.select_cell("3:0")
+	var warning := game.shell.options.find_child("AlerteInfluence", true, false) as Label
+	_expect(warning != null and warning.text.begins_with("Influence 9 / 8"),
+		"Avant un rattachement, la fiche prévient que la capacité est dépassée")
+	game.free()
+	await process_frame
 
 
 func _verify_render_cache() -> void:

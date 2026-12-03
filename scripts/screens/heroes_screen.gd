@@ -94,6 +94,7 @@ func _present_next_arrival() -> void:
 	if is_instance_valid(arrival) or _arrivals.is_empty():
 		return
 	arrival = Arrival.new(_arrivals.pop_front())
+	Ui.Motion.reward_pulse()
 	arrival.fit_safe_area(context.safe_insets)
 	arrival.closed.connect(_arrival_closed)
 	context.add_child(arrival)

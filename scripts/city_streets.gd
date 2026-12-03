@@ -25,6 +25,8 @@ const DECK_STEP := 0.0012
 var m: Control
 var street := ShaderMaterial.new()
 var square := ShaderMaterial.new()
+var water := ShaderMaterial.new()
+var morning_mist: MeshInstance3D
 ## Le parvis de l’Académie reste dallé à tout âge.
 var forecourt := ShaderMaterial.new()
 ## Poses de bordure du dernier réseau construit (polylignes au sol), pour les contrôles.
@@ -35,6 +37,7 @@ var age := 3
 
 func _init(stage: Control) -> void:
 	m = stage
+	water.shader = preload("res://scripts/city_river.gdshader")
 	street.shader = PAVING
 	street.set_shader_parameter("along_street", true)
 	square.shader = PAVING
@@ -75,16 +78,45 @@ func ground(root: Node3D, land: Material) -> void:
 	for border: Rect2i in [Rect2i(-144, -160, 288, 96), Rect2i(-144, 64, 288, 96),
 			Rect2i(-144, -64, 96, 128), Rect2i(48, -64, 96, 128)]:
 		_ground_sector(root, land, border, 4)
-	var water := Node3D.new()
-	water.name = "Riviere"
-	root.add_child(water)
-	for i in range(1, RIVER.size()):
-		var a: Vector2 = RIVER[i - 1]
-		var b: Vector2 = RIVER[i]
-		var mid := (a + b) * 0.5
-		var bed: MeshInstance3D = m._box(water, Vector3(mid.x, -0.42, mid.y), Vector3(4.5, 0.04, a.distance_to(b) + 0.72), WATER)
-		bed.rotation.y = atan2(b.x - a.x, b.y - a.y)
-		bed.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_river_surface(root)
+
+
+## Un ruban continu : les UV suivent les méandres et repèrent la distance à la rive.
+func _river_surface(root: Node3D) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var length_along := 0.0
+	for i in RIVER.size():
+		var center: Vector2 = RIVER[i]
+		var before: Vector2 = RIVER[maxi(0, i - 1)]
+		var after: Vector2 = RIVER[mini(RIVER.size() - 1, i + 1)]
+		var incoming := before.direction_to(center)
+		var outgoing := center.direction_to(after)
+		var tangent := (incoming + outgoing).normalized()
+		var across := tangent.orthogonal()
+		var width := 2.25 / maxf(tangent.dot(outgoing if i + 1 < RIVER.size() else incoming), 0.5)
+		length_along += center.distance_to(before)
+		for side: float in [-1.0, 1.0]:
+			var bank := center + across * (width * side)
+			surface.set_normal(Vector3.UP)
+			surface.set_uv(Vector2(side * 2.25, length_along))
+			surface.add_vertex(Vector3(bank.x, -0.40, bank.y))
+	var river := MeshInstance3D.new()
+	river.name = "Riviere"
+	river.mesh = surface.commit()
+	river.material_override = water
+	river.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(river)
+	morning_mist = MeshInstance3D.new()
+	morning_mist.name = "BrumeDeRive"
+	morning_mist.mesh = river.mesh
+	morning_mist.position.y = 0.32
+	var vapour := ShaderMaterial.new()
+	vapour.shader = preload("res://scripts/city_river_mist.gdshader")
+	morning_mist.material_override = vapour
+	morning_mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	morning_mist.hide()
+	root.add_child(morning_mist)
 
 
 func _ground_sector(root: Node3D, material: Material, patch: Rect2i, step: int) -> void:

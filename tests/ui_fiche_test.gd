@@ -12,7 +12,7 @@ const Motion = Ui.Motion
 const TouchScroll = preload("res://scripts/touch_scroll.gd")
 const DisplaySettings = preload("res://scripts/display_settings.gd")
 const GuideText = preload("res://scripts/tutorial/texts.gd")
-const SETTINGS_SECTIONS := ["SectionSon", "SectionAffichage", "SectionAide", "SectionRetours", "SectionAPropos"]
+const SETTINGS_SECTIONS := ["SectionSon", "SectionAffichage", "SectionNotifications", "SectionAide", "SectionRetours", "SectionAPropos"]
 
 
 func _run() -> void:
@@ -176,9 +176,9 @@ func _verify_motion() -> void:
 		sheet.present(true)
 		_expect(is_equal_approx(sheet.surface.global_position.y, resting.y + sheet.size.y),
 			"Ouverture depuis le bas du feuillet")
-		_step_tween(sheet, &"_ui_sheet", 0.18)
-		_expect(is_equal_approx(sheet.surface.global_position.y, resting.y - 3.0), "Un dépassement de 3 pt à 180 ms")
-		_step_tween(sheet, &"_ui_sheet", 0.041)
+		_step_tween(sheet, &"_ui_sheet", 0.17)
+		_expect(is_equal_approx(sheet.surface.global_position.y, resting.y - 6.0), "Un dépassement de 6 pt à 170 ms")
+		_step_tween(sheet, &"_ui_sheet", 0.091)
 		sheet.begin_drag()
 		sheet.drag_by(32.0)
 		_expect(is_equal_approx(sheet.surface.global_position.y, resting.y + 32.0)
@@ -191,7 +191,7 @@ func _verify_motion() -> void:
 		var closing := sheet.surface.global_position
 		sheet.present(true)
 		_expect(sheet.surface.global_position.is_equal_approx(closing), "La réouverture repart de la position de sortie")
-		_step_tween(sheet, &"_ui_sheet", 0.23)
+		_step_tween(sheet, &"_ui_sheet", 0.261)
 		_expect(sheet.surface.visible and sheet.surface.global_position.is_equal_approx(resting), "La sortie précédente ne masque pas la fiche rouverte")
 		var target := opener.get_global_rect()
 		opener.button_down.emit()
@@ -200,6 +200,10 @@ func _verify_motion() -> void:
 			"La pression réduit le dessin et garde la cible")
 		opener.button_up.emit()
 		_step_tween(opener, &"_ui_press", 0.101)
+		_expect(opener.paint_scale > 1.0 and opener.get_global_rect().is_equal_approx(target),
+			"Le dessin rebondit au relâchement sans déplacer la cible")
+		_step_tween(opener, &"_ui_press", 0.070)
+		_expect(is_equal_approx(opener.paint_scale, 1.0), "Le bouton retrouve sa taille de repos")
 		counter.set_total(105)
 		_expect(Fiche.gain(host, "+12 bois", Vector2(80, 320), Vector2(60, 80)), "Une livraison peut déclencher un vol")
 		var flight := host.get_child(-1) as Control

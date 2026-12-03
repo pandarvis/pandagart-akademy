@@ -6,15 +6,59 @@ const FADE_REDUCED := 0.08
 const GAIN := 0.26
 const GAIN_COUNTER_DELAY := GAIN - GAUGE
 const PRESSED_SCALE := 0.96
+const Preferences = preload("res://scripts/presentation_preferences.gd")
+static var preferences: Preferences:
+	get: return Transition.preferences
+static var _last_reward_pulse := -1000
 
 
 class Transition:
+	static var preferences := Preferences.new()
 	## Réglage du jeu « Réduire les animations » (vrai : réduire) ; point d’injection des tests.
 	static var _reduce_motion_reader: Callable
 	## Préférence du système injectée (tests) : 1 réduire, 0 animer, -1 inconnue.
 	static var _system_preference_reader: Callable
 	## Nom de plateforme injecté (tests) à la place d’OS.get_name().
 	static var _platform_reader: Callable
+	## Fichier d’état de l’appareil injecté (tests) ; vide : user://appareil-ios.json, sur iOS seulement.
+	static var _device_state_path := ""
+	static var _device_state := {}
+	static var _device_state_read_msec := -DEVICE_STATE_PERIOD_MSEC
+
+
+	## Pont du fichier d’état de l’appareil, pour simuler le plugin natif (chemin vide : comportement normal).
+	static func set_device_state_path(path := "") -> void:
+		_device_state_path = path
+		_device_state = {}
+		_device_state_read_msec = Time.get_ticks_msec() - DEVICE_STATE_PERIOD_MSEC
+
+
+	## État écrit par le plugin natif PandagartEnergie (ios/plugins/pandagart_energie, sans en-tête Godot) :
+	## {"economie_energie": bool, "reduire_animations": bool}. Relu au plus une fois par seconde, car la
+	## cité le consulte à chaque image. Sans plugin ni fichier : dictionnaire vide.
+	static func device_state() -> Dictionary:
+		var path := _device_state_path
+		if path.is_empty():
+			if not OS.has_feature("ios"):
+				return {}
+			path = DEVICE_STATE_FILE
+		var now := Time.get_ticks_msec()
+		if now - _device_state_read_msec >= DEVICE_STATE_PERIOD_MSEC:
+			_device_state_read_msec = now
+			_device_state = parse_device_state(FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else "")
+		return _device_state
+
+
+	## Garde seulement les deux booléens connus d’un texte JSON écrit par le plugin.
+	static func parse_device_state(text: String) -> Dictionary:
+		var json := JSON.new()
+		var parsed: Variant = json.data if not text.is_empty() and json.parse(text) == OK else null
+		var state := {}
+		if parsed is Dictionary:
+			for key in ["economie_energie", "reduire_animations"]:
+				if parsed.get(key) is bool:
+					state[key] = parsed[key]
+		return state
 
 
 	## Pont du réglage du jeu « Réduire les animations » (vrai : réduire).
@@ -48,16 +92,16 @@ class Transition:
 
 
 	## Préférence « Réduire les animations » du système : 1 réduire, 0 animer, -1 inconnue. Le pilote iOS de
-	## Godot 4.7 renvoie -1 ; le singleton natif PandagartEnergie, s’il est présent, lit alors
-	## UIAccessibility.isReduceMotionEnabled.
+	## Godot 4.7 renvoie -1 ; le plugin natif PandagartEnergie, s’il est présent, écrit alors
+	## UIAccessibility.isReduceMotionEnabled dans le fichier d’état de l’appareil.
 	static func system_preference() -> int:
 		if _system_preference_reader.is_valid():
 			return int(_system_preference_reader.call())
 		var preference := DisplayServer.accessibility_should_reduce_animation()
-		if preference < 0 and Engine.has_singleton(POWER_SINGLETON):
-			var bridge := Engine.get_singleton(POWER_SINGLETON)
-			if bridge.has_method("is_reduce_motion_enabled"):
-				return int(bool(bridge.call("is_reduce_motion_enabled")))
+		if preference < 0:
+			var state := device_state()
+			if state.has("reduire_animations"):
+				return int(state["reduire_animations"])
 		return preference
 
 
@@ -68,7 +112,7 @@ class Transition:
 
 	## Le jeu demande moins d’animations : réglage « Réduire les animations » ou « -- --reduce-motion ».
 	static func reduced_by_game() -> bool:
-		if "--reduce-motion" in OS.get_cmdline_user_args():
+		if preferences.reduce_motion or "--reduce-motion" in OS.get_cmdline_user_args():
 			return true
 		return _reduce_motion_reader.is_valid() and bool(_reduce_motion_reader.call())
 
@@ -132,8 +176,10 @@ static func set_platform_reader(reader := Callable()) -> void:
 	Transition.set_platform_reader(reader)
 
 
-## Singleton natif de l’export iOS (ios/plugins/pandagart_energie) : NSProcessInfo.lowPowerModeEnabled.
-const POWER_SINGLETON := "PandagartEnergie"
+## Fichier écrit par le plugin natif iOS (ios/plugins/pandagart_energie) : NSProcessInfo.lowPowerModeEnabled et
+## UIAccessibility.isReduceMotionEnabled (user:// = dossier Documents de l’app sur iOS).
+const DEVICE_STATE_FILE := "user://appareil-ios.json"
+const DEVICE_STATE_PERIOD_MSEC := 1000
 static var _power_saving_reader: Callable
 
 
@@ -149,15 +195,23 @@ static func power_saving() -> bool:
 		return bool(_power_saving_reader.call())
 	if "--eco-ville" in OS.get_cmdline_user_args():
 		return true
-	if Engine.has_singleton(POWER_SINGLETON):
-		var bridge := Engine.get_singleton(POWER_SINGLETON)
-		if bridge.has_method("is_low_power_mode_enabled"):
-			return bool(bridge.call("is_low_power_mode_enabled"))
-	return false
+	return bool(Transition.device_state().get("economie_energie", false))
 
 
 static func has_movement() -> bool:
 	return Transition.has_movement()
+
+
+## Plusieurs retours confirmés au même instant (chantier + objectif) donnent un seul toucher.
+static func reward_pulse(driver := Callable(Input, "vibrate_handheld")) -> bool:
+	if not preferences.vibrations or not has_movement() or Transition.platform() not in ["iOS", "Android"]:
+		return false
+	var now := Time.get_ticks_msec()
+	if now - _last_reward_pulse < 260:
+		return false
+	_last_reward_pulse = now
+	driver.call(32, 0.28)
+	return true
 
 
 const MOTION_CAPTIONS := {
@@ -196,6 +250,27 @@ static func reveal_detail(content: Control) -> void:
 	if not content.has_meta(&"_ui_fade"):
 		content.modulate.a = 0.0
 	fade(content, 1.0)
+
+
+## Les premiers portraits prennent la lumière dans l'ordre de lecture.
+## Le conteneur conserve la géométrie des cartes, y compris pendant un toucher.
+static func reveal_rows(rows: Container) -> void:
+	if not has_movement():
+		return
+	for index in mini(rows.get_child_count(), 4):
+		var row := rows.get_child(index) as Control
+		if row == null:
+			continue
+		_reveal_row(row, index * 0.035)
+
+
+static func _reveal_row(row: Control, delay: float) -> void:
+	var rest := row.modulate
+	var shade := rest * Color(0.78, 0.83, 0.88, 0.55)
+	row.modulate = shade
+	Transition.run(row, &"_ui_row_light", 0.18,
+		func(t: float) -> void: row.modulate = shade.lerp(rest, t),
+		Callable(), Tween.TRANS_CUBIC, Tween.EASE_OUT, delay)
 
 
 static func fade(content: Control, opacity: float, duration := TAB, done := Callable()) -> void:
@@ -297,15 +372,15 @@ class SoftButton extends Button:
 	func _release() -> void:
 		if _wash != null:
 			var moving := Transition.has_movement()
-			_press_paint(1.0, 0.0, 0.10 if moving else FADE_REDUCED,
-				Tween.TRANS_CUBIC if moving else Tween.TRANS_LINEAR)
+			_press_paint(1.0, 0.0, 0.17 if moving else FADE_REDUCED,
+				Tween.TRANS_BACK if moving else Tween.TRANS_LINEAR)
 
 	func _press_paint(target_scale: float, tint: float, duration: float, curve: Tween.TransitionType) -> void:
 		var from_scale := paint_scale
 		var from_tint := _wash.modulate.a
 		Transition.run(self, &"_ui_press", duration, func(t: float) -> void:
 			paint_scale = lerpf(from_scale, target_scale if Transition.has_movement() else 1.0, t)
-			_wash.modulate.a = lerpf(from_tint, tint, t)
+			_wash.modulate.a = lerpf(from_tint, tint, clampf(t, 0.0, 1.0))
 			_fit_paint(), Callable(), curve)
 
 	func _fit_paint() -> void:
@@ -422,9 +497,10 @@ class DetailSheet extends Control:
 		var opacity := 1.0 if opening_from_closed else surface.modulate.a
 		_draw_at(start, opacity)
 		if wanted:
-			Transition.run(self, &"_ui_sheet", 0.22, func(t: float) -> void:
-				var overshoot := -3.0 / maxf(1.0, _sheet_rect().size.y * Transition._screen_points(self))
-				var first := 0.18 / 0.22
+			Transition.run(self, &"_ui_sheet", 0.26, func(t: float) -> void:
+				var rebound := minf(6.0, absf(start) * 8.0)
+				var overshoot := -rebound / maxf(1.0, _sheet_rect().size.y * Transition._screen_points(self))
+				var first := 0.17 / 0.26
 				var y: float = (Tween.interpolate_value(start, overshoot - start, t / first, 1.0,
 					Tween.TRANS_CUBIC, Tween.EASE_OUT) if t < first else
 					Tween.interpolate_value(overshoot, -overshoot, (t - first) / (1.0 - first), 1.0,

@@ -2,8 +2,15 @@ extends RefCounted
 ## Les six cités partagent une échéance quotidienne, conservée dans la carte.
 
 const Map = preload("res://scripts/territory_map.gd")
+const Influence = preload("res://scripts/territory_influence.gd")
 const DAY := 86_400
 const MAX_LAND := 18
+## Les bots suivent la règle d'influence des joueurs : ⌊habitants / 2⌋ + 2 × rang.
+## Leur rang tient lieu de niveau d'Académie ; la population croît d'un habitant par jour.
+const ACADEMY_RANK := 2
+const START_POPULATION := 12
+const MAX_POPULATION := 36
+const DAILY_GROWTH := 1
 const ESSENCE_RADIUS := 8
 const DEFAULT_AGGRESSIVENESS := 0.12
 const RAID_AGGRESSIVENESS := {"cendres": 0.65}
@@ -39,8 +46,18 @@ static func ensure(atlas: Dictionary) -> void:
 			bot["aggressiveness"] = RAID_AGGRESSIVENESS.get(bot["id"], DEFAULT_AGGRESSIVENESS)
 		if not bot.has("grievances"):
 			bot["grievances"] = {}
+		if not bot.has("population"):
+			# Une ancienne carte garde ses terres : la population couvre au moins celles déjà tenues.
+			var held := Influence.bot_lands(atlas, id).size()
+			bot["population"] = maxi(START_POPULATION,
+				Influence.residents_needed(held, 0, ACADEMY_RANK))
 		if not bot.has("balance"):
 			bot.merge(_economy(atlas, id, ""), true)
+
+
+## Capacité d'influence d'une cité bot, avec la formule des joueurs.
+static func land_capacity(bot: Dictionary) -> int:
+	return Influence.capacity(int(bot.get("population", START_POPULATION)), ACADEMY_RANK)
 
 
 static func next_tick(atlas: Dictionary) -> int:
@@ -69,11 +86,16 @@ static func advance(atlas: Dictionary, timestamp: int) -> void:
 		var at := next_tick(atlas)
 		var intentions := {}
 		for capital: String in capitals:
+			var people: Dictionary = atlas["kingdoms"][capital]
+			people["population"] = mini(MAX_POPULATION, int(people["population"]) + DAILY_GROWTH)
+		for capital: String in capitals:
 			intentions[capital] = _plan_expansion(atlas, capital, reserved, essences)
 		for capital: String in capitals:
 			var id: String = intentions[capital].get("tile", "")
 			if not id.is_empty() and not atlas["bot_tiles"].has(id):
 				atlas["bot_tiles"][id] = capital
+		for capital: String in capitals:
+			Influence.update_bot(atlas, capital, ACADEMY_RANK, at)
 		for capital: String in capitals:
 			var bot: Dictionary = atlas["kingdoms"][capital]
 			for essence: String in intentions[capital].get("essences", []):
@@ -127,10 +149,12 @@ static func _economy(atlas: Dictionary, capital: String, specialty: String) -> D
 	var kingdoms: Dictionary = atlas.get("kingdoms", Map.KINGDOMS)
 	# Deux équipes par case rattachée. Une équipe peut aussi récolter dans chaque
 	# gisement ordinaire libre du premier anneau de la capitale.
-	var sites := {capital: 2}
+	var sites := {capital: 2.0}
+	var unstable: Dictionary = atlas.get("kingdoms", {}).get(capital, {}).get("unstable", {})
 	for id: String in owned:
 		if owned[id] == capital:
-			sites[id] = 2
+			# Une terre instable produit moitié moins, comme chez les joueurs.
+			sites[id] = 2.0 * (Map.UNSTABLE_YIELD if unstable.has(id) else 1.0)
 	var center := Map.coordinates(capital)
 	for step: Vector2i in Map.NEIGHBORS:
 		var id := Map.key(center + step)
@@ -143,7 +167,7 @@ static func _economy(atlas: Dictionary, capital: String, specialty: String) -> D
 		var deposit := Map.deposit(id)
 		if not deposit.is_empty():
 			var resource: String = deposit["resource"]
-			production[resource] = float(production.get(resource, 0.0)) + int(sites[id]) * float(deposit["richness"])
+			production[resource] = float(production.get(resource, 0.0)) + float(sites[id]) * float(deposit["richness"])
 	if not NEEDS.has(specialty) or _specialty_profit(production, specialty) <= 0.0:
 		var best := -INF
 		for good: String in NEEDS:
@@ -168,10 +192,11 @@ static func _plan_expansion(atlas: Dictionary, capital: String, reserved: Dictio
 	for id: String in owned:
 		if owned[id] == capital:
 			lands.append(id)
-	if lands.size() - 1 >= MAX_LAND:
+	var bot: Dictionary = atlas["kingdoms"][capital]
+	# Une cité n'étend pas son influence au-delà de ce que sa population peut tenir.
+	if lands.size() - 1 >= mini(MAX_LAND, land_capacity(bot)):
 		return {}
 	lands.sort_custom(_axial_before)
-	var bot: Dictionary = atlas["kingdoms"][capital]
 	var center := Map.coordinates(capital)
 	var first_steps := {}
 	var frontier: Array[String] = []

@@ -9,6 +9,7 @@ const Bots = preload("res://scripts/bot_cities.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Army = preload("res://scripts/army_catalog.gd")
+const Map = preload("res://scripts/territory_map.gd")
 const START := 1_800_000_000
 const DAY := 86_400
 
@@ -26,8 +27,10 @@ func _initialize() -> void:
 	_check_threat()
 	_check_valley()
 	_check_legacy_save()
+	_check_influence_expansion()
+	_check_influence_loss()
 	if failures == 0:
-		print("OK — factions, spécialités, expansion, griefs, marchés et menace des cités bots")
+		print("OK — factions, spécialités, expansion, griefs, marchés, menace et influence des cités bots")
 	quit(failures)
 
 
@@ -210,6 +213,54 @@ func _check_legacy_save() -> void:
 		"Le stock historique est conservé pendant son cycle")
 	_expect(Strategy.dispatch_trade(world, "regain", "herbes", "sell", 1)["ok"],
 		"Une ancienne partie peut envoyer une caravane vers une nouvelle cité")
+
+
+## Un bot sans habitants croît d'un habitant par jour : sa capacité ⌊n / 2⌋ + 4 le
+## bloque à 8 terres au neuvième jour, quand une cité peuplée continue de s'étendre.
+func _check_influence_expansion() -> void:
+	var atlas := Territory.new_map(START)
+	_expect(atlas["kingdoms"]["2:-2"].get("population") == Bots.START_POPULATION,
+		"Une cité bot commence avec sa population")
+	atlas["kingdoms"]["2:-2"]["population"] = 0
+	Bots.advance(atlas, START + 9 * DAY)
+	var lands: Array = atlas["bot_tiles"].values()
+	var bot: Dictionary = atlas["kingdoms"]["2:-2"]
+	_expect(bot["population"] == 9 and Bots.land_capacity(bot) == 8, "Neuf jours de croissance donnent une capacité de 8")
+	_expect(lands.count("2:-2") == 8 and not bot.has("unstable"),
+		"Cendrecime s’arrête à sa capacité d’influence au lieu de rattacher une neuvième case")
+	_expect(atlas["kingdoms"].keys().any(func(capital: String) -> bool: return lands.count(capital) == 9),
+		"Une cité plus peuplée rattache une case par jour")
+	_expect(Territory.valid_map(atlas, ["1"]), "La carte reste valide avec la population des bots")
+
+
+## Même règle que les joueurs : les terres en excès, les plus lointaines d'abord,
+## deviennent instables, produisent moitié moins puis redeviennent neutres après 24 h.
+func _check_influence_loss() -> void:
+	var atlas := Territory.new_map(START)
+	var lands := ["3:-2", "1:-1", "4:-3", "4:-4", "5:-4", "2:-5"]
+	for id: String in lands:
+		_expect(Map.terrain(Map.coordinates(id)) != "eau" and not atlas["tiles"].has(id), "La terre bot %s est libre" % id)
+		atlas["bot_tiles"][id] = "2:-2"
+	var bot: Dictionary = atlas["kingdoms"]["2:-2"]
+	bot["population"] = 0
+	Bots.advance(atlas, START + DAY)
+	_expect(bot.get("unstable", {}) == {"5:-4": START + DAY, "2:-5": START + DAY},
+		"Capacité 4 pour 6 terres : les deux plus lointaines deviennent instables")
+	_expect(atlas["bot_tiles"].values().count("2:-2") == 6, "Une cité au-delà de sa capacité ne s’étend pas")
+	var unsteady: Dictionary = Bots._economy(atlas, "2:-2", bot["specialty"])["production"]
+	var shaky: Dictionary = bot["unstable"]
+	bot.erase("unstable")
+	var steady: Dictionary = Bots._economy(atlas, "2:-2", bot["specialty"])["production"]
+	bot["unstable"] = shaky
+	var lost_output := 0.0
+	for resource: String in steady:
+		lost_output += float(steady[resource]) - float(unsteady.get(resource, 0.0))
+	_expect(lost_output > 0.0, "Les terres instables d’un bot produisent moins")
+	Bots.advance(atlas, START + 2 * DAY)
+	_expect(not atlas["bot_tiles"].has("5:-4") and atlas["bot_tiles"].get("2:-5") == "2:-2",
+		"Après 24 h, la plus lointaine redevient neutre ; la croissance stabilise l’autre")
+	_expect(not bot.has("unstable"), "Plus aucune terre instable chez Cendrecime")
+	_expect(Territory.valid_map(atlas, ["1"]), "La carte reste valide après la perte")
 
 
 func _reported_threat(world: World) -> float:

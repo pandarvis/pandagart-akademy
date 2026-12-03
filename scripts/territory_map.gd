@@ -51,6 +51,9 @@ const ESSENCE_SITES := {
 # Une unité par jour et par poste sur un filon de qualité 1.
 const ESSENCE_RATE := 0.04
 const SPECIALTY_BONUS := 1.5
+## Une case instable, au-delà de la capacité d’influence (territory_influence.gd), produit moitié moins.
+const UNSTABLE_KEY := "unstable_since"
+const UNSTABLE_YIELD := 0.5
 const DEPOSIT_RICHNESS := {
 	"bois": [9.0, 11.0, 13.0], "pierre": [6.0, 8.0, 10.0],
 	"vivres": [8.0, 10.0, 12.0], "herbes": [5.0, 7.0, 9.0],
@@ -78,6 +81,21 @@ static func valid(id: String) -> bool:
 	return id == key(cell) and distance(cell) <= RADIUS
 
 
+## Abscisse du cours à une rangée axiale. Les lieux fixes priment sur ce tracé.
+static func river_column(row: int) -> int:
+	return roundi(5.0 + sin(row * 0.21) * 4.6 + cos(row * 0.37) * 1.9)
+
+
+static func _offshore(cell: Vector2i) -> bool:
+	var bearing := atan2(cell.y * 1.5, cell.x + cell.y * .5)
+	var shoreline := 35.0 + sin(bearing * 3.0) * 4.2 + cos(bearing * 5.0 + 1.15) * 2.65
+	return distance(cell) > shoreline
+
+
+static func is_river(cell: Vector2i) -> bool:
+	return cell.x == river_column(cell.y) and not LANDMARKS.has(key(cell)) and not KINGDOMS.has(key(cell)) and not _offshore(cell)
+
+
 static func terrain(cell: Vector2i) -> String:
 	var id := key(cell)
 	if LANDMARKS.has(id):
@@ -86,11 +104,9 @@ static func terrain(cell: Vector2i) -> String:
 		return "plaine"
 	var q := float(cell.x)
 	var r := float(cell.y)
-	var offshore := atan2(r * 1.5, q + r * 0.5)
-	var shoreline := 35.0 + sin(offshore * 3.0) * 4.2 + cos(offshore * 5.0 + 1.15) * 2.65
-	if distance(cell) > shoreline:
+	if _offshore(cell):
 		return "eau"
-	var river := roundi(5.0 + sin(r * 0.21) * 4.6 + cos(r * 0.37) * 1.9)
+	var river := river_column(cell.y)
 	var moisture := cos((q + r) * 0.20) + sin(r * 0.42) * 0.63 + sin(q * 0.56 - r * 0.12) * 0.39
 	var relief := cos(q * 0.3 - r * 0.12) * 0.66 + sin((q - r) * 0.24) * 0.76 + cos(r * 0.49) * 0.32
 	if cell.x == river or (distance(cell) > 33 and moisture < -0.82):
@@ -165,7 +181,8 @@ static func deposit_assignment_blocker(plot: Dictionary) -> String:
 
 
 static func production_multiplier(atlas: Dictionary, id: String) -> float:
-	return float(atlas.get("war_effects", {}).get(id, 1.0))
+	var steady := UNSTABLE_YIELD if atlas.get("tiles", {}).get(id, {}).has(UNSTABLE_KEY) else 1.0
+	return float(atlas.get("war_effects", {}).get(id, 1.0)) * steady
 
 
 static func title(id: String) -> String:

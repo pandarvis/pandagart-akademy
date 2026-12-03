@@ -5,7 +5,9 @@
 // à caniveau central (IV), grande avenue dallée et pavés clairs (V). UV2.x porte la demi-largeur de la rue.
 // Au passage d’âge, le nouvel âge gagne depuis l’Académie (wave_radius), bordé d’un liseré clair.
 shader_type spatial;
-render_mode specular_disabled;
+uniform float wet = 0.0;
+uniform float snow = 0.0;
+uniform vec4 sky_tint : source_color = vec4(0.7, 0.8, 0.87, 1.0);
 uniform bool parvis = false;
 uniform bool along_street = false;
 // Parvis de l’Académie : dallé à tout âge.
@@ -125,6 +127,16 @@ void fragment() {
 	if (wave_radius < 1000.0 && !academy) {
 		color += vec3(.10, .08, .04) * (1.0 - smoothstep(0.0, 1.4, abs(reach - wave_radius)));
 	}
+	float pool = 0.0;
+	if (wet > 0.0 || snow > 0.0) {
+		float hollows = noise(ground_xz * vec2(1.8, 0.77));
+		pool = smoothstep(0.46, 0.67, hollows) * wet;
+		color *= 1.0 - wet * 0.25;
+		color = mix(color, sky_tint.rgb, pool * 0.29);
+		float margin = along_street ? smoothstep(0.46, 0.89, abs(lateral)) : 0.34;
+		color = mix(color, vec3(0.84, 0.89, 0.94), snow * margin * smoothstep(0.25, 0.76, hollows));
+	}
 	ALBEDO = color;
-	ROUGHNESS = 1.0;
+	ROUGHNESS = mix(1.0, 0.14, pool);
+	SPECULAR = 0.50 * pool;
 }

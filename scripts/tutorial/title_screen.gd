@@ -10,14 +10,23 @@ const WhatsNewCard = preload("res://scripts/screens/whats_new_card.gd")
 const CITY := "res://main.tscn"
 const ILLUSTRATION = preload("res://assets/titre/academie-crepuscule.svg")
 const COMMAND_AREA := Rect2(44, 550, 302, 210)
+const Flight = preload("res://scripts/tutorial/title_flight.gd")
+const DisplaySettings = preload("res://scripts/display_settings.gd")
+const Store = preload("res://scripts/world_store.gd")
+const WORDMARK = preload("res://assets/titre/lettrage.svg")
+const CREST = preload("res://assets/interface/blason-academie.svg")
 
 var news_settings_path := WhatsNew.SETTINGS_PATH
 var valley_connection_path := "user://" + Valley.CONNECTION_FILE
+var save_folder := "user://"
 var _enter: Button
 var _version: Label
+var _header: Control
+var _opening := false
 
 
 func _ready() -> void:
+	DisplaySettings.restore(DisplaySettings.path_in(save_folder))
 	var returning_to_valley := not OS.has_feature("web") and FileAccess.file_exists(valley_connection_path)
 	if "--serve" in OS.get_cmdline_user_args() or CityDemo.requested():
 		_open_city.call_deferred()
@@ -53,11 +62,70 @@ func _ready() -> void:
 	_enter.grab_focus()
 	if not notes.is_empty():
 		_show_news.call_deferred(news, notes, returning_to_valley)
+	if not returning_to_valley:
+		_reveal_saved_city(illustration)
+
+
+func _reveal_saved_city(cover: TextureRect) -> void:
+	# Rendre la commande disponible dès la première image, y compris au rang V.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _opening or not is_inside_tree():
+		return
+	var store := Store.new(save_folder)
+	var city: Flight.World = store.load_world(int(Time.get_unix_time_from_system()))
+	if store.read_only:
+		return
+	var flight := Flight.new()
+	flight.name = "SurvolCite"
+	flight.populate(city)
+	add_child(flight)
+	move_child(flight, cover.get_index())
+	flight.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shade := ColorRect.new()
+	var film := ShaderMaterial.new()
+	film.shader = preload("res://assets/titre/patine.gdshader")
+	shade.material = film
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
+	move_child(shade, cover.get_index())
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_header = Control.new()
+	_header.name = "LettrageTitre"
+	_header.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	add_child(_header)
+	move_child(_header, cover.get_index())
+	_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var seal := Ui.texture_icon(CREST, 0)
+	seal.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_header.add_child(seal)
+	seal.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	seal.offset_left = -22
+	seal.offset_right = 22
+	seal.offset_bottom = 44
+	var logo := Ui.texture_icon(WORDMARK, 0)
+	logo.accessibility_name = "Pandagart Akademy"
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_header.add_child(logo)
+	logo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	logo.offset_top = 48.0
+	var gilt := ShaderMaterial.new()
+	gilt.shader = preload("res://assets/titre/reflet.gdshader")
+	logo.material = gilt
+	_place_button()
+	Ui.Motion.Transition.run(logo, &"_title_light",
+		2.35 if Ui.Motion.has_movement() and not Ui.Motion.power_saving() else 0.0,
+		func(t: float) -> void: gilt.set_shader_parameter("reveal", t), Callable(), Tween.TRANS_SINE)
+	Ui.Motion.fade(cover, 0.0, 0.65, cover.hide)
 
 
 func _place_button() -> void:
 	var insets := SafeArea.viewport_margins(get_viewport())
 	var safe := SafeArea.bounds(size, insets)
+	if is_instance_valid(_header):
+		var width := minf(355.0, safe.size.x * 0.86)
+		_header.size = Vector2(width, 48.0 + width * 0.32)
+		_header.position = Vector2(safe.get_center().x - width * 0.5, safe.position.y + safe.size.y * 0.06)
 	var original := ILLUSTRATION.get_size()
 	var factor := maxf(size.x / original.x, size.y / original.y)
 	var origin := (size - original * factor) / 2.0
@@ -94,4 +162,7 @@ func _show_news(news: WhatsNew, notes: Array, returning_to_valley: bool) -> void
 
 
 func _open_city() -> void:
+	if _opening:
+		return
+	_opening = true
 	get_tree().change_scene_to_file(CITY)

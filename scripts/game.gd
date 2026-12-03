@@ -23,6 +23,9 @@ const FeedbackSheet = preload("res://scripts/screens/feedback_sheet.gd")
 const SettingsScreen = preload("res://scripts/screens/settings_screen.gd")
 const DisplaySettings = preload("res://scripts/display_settings.gd")
 const CityBench = preload("res://scripts/city_bench.gd")
+const Notifications = preload("res://scripts/notifications.gd")
+## En vallée, le serveur avance sans la partie : les échéances restent valables au-delà du rattrapage solo.
+const VALLEY_NOTIFICATION_HORIZON := 7 * 86_400
 
 
 var save_folder := "user://"
@@ -93,6 +96,7 @@ var armory := preload("res://scripts/screens/armory_screen.gd").new()
 var workshop_controls := preload("res://scripts/screens/workshop_controls.gd").new()
 var tutorial := preload("res://scripts/tutorial/guide.gd").new()
 var feedback: FeedbackSheet
+var notification_settings: Notifications.Settings
 ## Écran Réglages, ouvert par le bouton ⚙ du bandeau.
 var settings: SettingsScreen
 
@@ -119,6 +123,7 @@ func _ready() -> void:
 	else:
 		store = Store.new(save_folder)
 		_load_solo_clock()
+	notification_settings = Notifications.Settings.new(save_folder)
 	Strategy.ensure(world)
 	Territory.prepare(world, world.now)
 	for component in [shell, city, map, resource, population, heroes, units, market, expedition, battle,
@@ -189,6 +194,8 @@ func _input(event: InputEvent) -> void:
 	if _built and not _background and (event is InputEventScreenTouch or event is InputEventScreenDrag
 			or event is InputEventMouse or event.is_pressed()):
 		_wake_rendering()
+		if is_instance_valid(city.photo):
+			return
 		shell.handle_drawer_gesture(event)
 		shell.dismiss_reserve_outside(event)
 
@@ -255,8 +262,11 @@ func _notification(what: int) -> void:
 			_save()
 			if _remote_play:
 				resume_report.flush_valley(save_folder)
+			# Le plugin natif lit ce fichier juste après, à l’entrée en arrière-plan.
+			sync_notifications()
 		NOTIFICATION_APPLICATION_FOCUS_OUT:
 			shell.cancel_drawer_gesture()
+			sync_notifications()
 		NOTIFICATION_APPLICATION_RESUMED:
 			RenderingServer.render_loop_enabled = _render_loop_was_enabled
 			_wake_rendering()
@@ -283,6 +293,7 @@ func _catch_up(elapsed := 0) -> void:
 	if elapsed > AbsenceTracker.Report.MIN_ABSENCE_SECONDS:
 		before = AbsenceTracker.snapshot(world, territory_map(), "1")
 	var report := _advance_world(_timestamp(), false)
+	goals.watch_rewards(true)
 	var finished: Array = report["finished"].filter(func(event: Dictionary) -> bool: return event["category"] != BotChronicle.BOT_EVENT)
 	var after := {} if before.is_empty() else AbsenceTracker.snapshot(world, territory_map(), "1",
 		[], {}, false, AbsenceTracker.objectives(self))
@@ -346,6 +357,42 @@ func _save() -> void:
 	_save_ok = store.save(world, _wall_anchor + mini(real_elapsed, simulated_elapsed))
 	if _save_ok:
 		_last_save_msec = _monotonic_msec()
+	sync_notifications()
+
+
+## Écrit user://notifications.json (prochaines échéances de la partie du joueur) pour le plugin iOS.
+## Appelé à chaque enregistrement solo, à chaque état reçu de la vallée et au passage en arrière-plan.
+func sync_notifications() -> bool:
+	if demo_city or world == null or notification_settings == null or store == null:
+		return false
+	var wall := _wall_timestamp()
+	var events: Array[Dictionary] = []
+	if _remote_play:
+		# Seule la cité de ce joueur (son siège) est annoncée, jamais celle de l’autre joueur de la vallée.
+		if _valley_seat in [1, 2]:
+			var received := floori(maxi(0, Time.get_ticks_msec() - _remote_snapshot_tick) / 1000.0)
+			var cities: Dictionary = _remote_territory.get("cities", {})
+			events = Notifications.deadlines(world, world.now + received, wall, 1,
+				{"seat": _valley_seat, "routes": caravan.routes, "cities": cities}, VALLEY_NOTIFICATION_HORIZON)
+	else:
+		events = Notifications.deadlines(world, _timestamp(), wall, _clock_speed)
+	if notification_settings.enabled and not notification_settings.ask_permission \
+			and Notifications.long_construction(world, 1 if _remote_play else _clock_speed):
+		notification_settings.ask_permission = true
+		notification_settings.save()
+	var zone := int(Time.get_time_zone_from_system()["bias"])
+	var doc := Notifications.document(Notifications.arrange(events, zone), notification_settings.enabled,
+		notification_settings.ask_permission, wall)
+	return Notifications.write(save_folder.path_join(Notifications.FILE), doc)
+
+
+## Interrupteur « Notifications » des Réglages.
+func set_notifications_enabled(enabled: bool) -> void:
+	if notification_settings == null:
+		return
+	notification_settings.enabled = enabled
+	notification_settings.save()
+	sync_notifications()
 
 
 func _load_solo_clock() -> void:
@@ -534,6 +581,8 @@ func _receive_valley(response: Dictionary) -> void:
 	# Keep the last received map visible if the transport clears its snapshot on disconnect.
 	_remote_territory = _valley.territory_map.duplicate()
 	var wars_changed := campaigns.receive_wars(wars)
+	if reconnecting and not first:
+		goals.watch_rewards(true)
 	redraw = redraw or (wars_changed and campaigns.is_viewing())
 	target.bind_deposit_map(_remote_territory, str(_valley_seat))
 	Strategy.ensure(target)
@@ -594,6 +643,7 @@ func _receive_valley(response: Dictionary) -> void:
 		else:
 			shell.refresh_live(true)
 	chronicle.present_pending_report()
+	sync_notifications()
 
 
 func _update_valley_absence(routes: Array, wars: Dictionary, report: Dictionary) -> void:
@@ -623,11 +673,15 @@ func _update_safe_area() -> void:
 		settings.fit_safe_area()
 	if is_instance_valid(city.stage):
 		city.stage.safe_insets = insets
+	if is_instance_valid(city.photo):
+		city.photo.fit_safe_area(insets)
 	if is_instance_valid(map.atlas):
 		map.atlas.safe_insets = insets
 
 
 func navigate(next: String) -> void:
+	if is_instance_valid(city.photo):
+		city.photo.close()
 	if next == view:
 		if shell.close_reserve():
 			return
@@ -775,6 +829,7 @@ func render(keep_scroll: bool) -> void:
 	shell.sync_navigation()
 	heroes.refresh_hero_gallery()
 	heroes.watch_arrivals()
+	goals.watch_rewards()
 	if _hero_counter_focus and not is_instance_valid(heroes._hero_gallery):
 		_hero_counter_focus = false
 		shell._counter_buttons["héros"].grab_focus()

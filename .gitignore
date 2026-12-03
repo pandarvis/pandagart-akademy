@@ -4,3 +4,5 @@ build/*
 *.tmp
 /version_build.json
 /version_build.json.tmp.*
+# Plugins iOS compilés sur le Mac (tools/macos/plugins-ios.sh) : jamais suivis.
+/ios/plugins/*/*.xcframework/

@@ -126,4 +126,62 @@ La ligne **Animations : …** de la section **Affichage** des **Réglages** (bou
 - **réduites (jeu)** : le jeu lui-même demande moins d’animations (interrupteur « Réduire les animations » des Réglages, mémorisé dans `affichage.cfg` à côté de la sauvegarde, ou lancement avec `-- --reduce-motion`) ;
 - **économie d’énergie** : le mode économie d’énergie d’iOS met seulement la rue de la cité au repos.
 
-La même ligne donne la préférence lue chez le système : `-1` signifie « inconnue » (le pilote iOS de Godot 4.7 ne la fournit pas) ; le jeu anime alors normalement. Le relevé du banc ajoute « rue vivante active » ou la raison du repos de la rue.
+La même ligne donne la préférence lue chez le système : `-1` signifie « inconnue » (le pilote iOS de Godot 4.7 ne la fournit pas) ; le jeu anime alors normalement. Avec le plugin `PandagartEnergie` (compilé et activé par le déploiement, voir la section 8), iOS fournit la préférence et l’état du mode économie d’énergie dans `Documents/appareil-ios.json`. Le relevé du banc ajoute « rue vivante active » ou la raison du repos de la rue.
+
+## 8. Notifications sur l’iPhone
+
+Le jeu prévient le joueur quand un travail se termine, même quand l’app est fermée : « La Futaie est terminée », « Maëlys a fini sa formation », « Vos mages sont de retour »… Le compte Apple gratuit ne permet pas les notifications push (APNs). Ce sont donc des **notifications locales**, programmées sur l’iPhone lui-même au moment où le joueur quitte l’app.
+
+### Ce qui est annoncé
+
+- les chantiers et les améliorations de bâtiments ;
+- les formations de mages, de héros et de troupes ;
+- la recherche en cours ;
+- le retour d’une expédition ;
+- l’arrivée d’une caravane envoyée par le joueur (comptoir en solo, caravane de la vallée envoyée par **sa** cité) ;
+- l’entrepôt plein d’une ressource clé (bois, herbes, pierre, cristaux, écus), s’il est prévisible dans les 12 h avec la production actuelle.
+
+Règles de confort :
+
+- au plus **6** notifications programmées, les plus proches d’abord ;
+- les échéances à moins de **5 minutes** d’écart sont regroupées (« 3 chantiers sont terminés »). Le groupe sonne quand le dernier travail est fini ;
+- **heures calmes de 22 h à 8 h** (heure de l’iPhone) : la notification est décalée à 8 h ;
+- une échéance à moins d’une minute n’est pas annoncée : le joueur la voit en jeu. En solo, une échéance à plus de 24 h ne l’est pas non plus, car le jeu ne rattrape que 24 h d’absence ;
+- en vallée, seule la cité du joueur compte. Rien n’est annoncé pour l’autre cité ni pour les caravanes qu’elle envoie.
+
+L’interrupteur des notifications se trouve dans l’écran **Réglages** (bouton ⚙), section **Notifications**. Coupé, il vide la liste et l’iPhone retire les notifications déjà programmées.
+
+### Fonctionnement
+
+1. Le jeu (`scripts/notifications.gd`) calcule les échéances et les écrit dans `user://notifications.json` à chaque enregistrement, à chaque état reçu de la vallée et quand l’app passe en arrière-plan (`NOTIFICATION_APPLICATION_PAUSED` et `FOCUS_OUT`). Chaque entrée contient un identifiant stable (`pandagart.…`), une date absolue (secondes Unix), un titre court et un texte. Sur iOS, `user://` est le dossier **Documents** de l’app (le banc de mesure le montre déjà : ses relevés `user://perf/` se trouvent dans `AppData/Documents/perf/` du conteneur).
+2. Le plugin natif `ios/plugins/pandagart_notifications/` lit `Documents/notifications.json` à l’entrée en arrière-plan. Il remplace alors les notifications de Pandagart par celles du fichier (`UNNotificationRequest`).
+3. Au retour au premier plan, le plugin retire les notifications déjà passées. Si le fichier contient `"demander_autorisation": true`, il demande l’autorisation à iOS. Le jeu pose ce drapeau au premier chantier de plus de 10 minutes, pas au lancement. iOS ne pose la question qu’une fois. Pour changer d’avis ensuite : **Réglages → Notifications → Pandagart Akademy**.
+
+Les plugins n’incluent **aucun en-tête Godot** : chacun est un seul fichier Objective-C++ qui n’utilise que le SDK iOS. L’export iOS de Godot appelle leurs fonctions `pandagart_notifications_init()` et `pandagart_notifications_deinit()`.
+
+### Compilation pendant le déploiement
+
+`tools/macos/deployer.sh` compile les plugins dans la copie temporaire d’export, avant l’export Godot (`tools/macos/plugins-ios.sh`) :
+
+1. `xcrun --sdk iphoneos clang++` compile le `.mm` pour `arm64` (iPhone), sans en-tête Godot ;
+2. `libtool -static` produit la bibliothèque, puis le script vérifie les symboles `…_init` et `…_deinit` ;
+3. `xcodebuild -create-xcframework` crée `<plugin>.xcframework` à côté du `.gdip` de la copie ;
+4. le plugin est activé dans le préréglage iOS de la copie (`plugins/PandagartNotifications=true`). Ton `export_presets.cfg` local n’est pas modifié.
+
+Si la compilation échoue, l’export continue sans ce plugin. Le résumé l’indique, par exemple : « Plugin iOS PandagartNotifications non compilé : l’app part SANS notifications ». `bash tools/macos/deployer.sh --simulation` montre ces étapes sans rien compiler.
+
+### Vérifier sur le Mac mini (après la fusion)
+
+1. Mets le dépôt à jour, puis lance la vérification. Elle compile les deux plugins dans un dossier temporaire et ne modifie pas le dépôt :
+
+   ```bash
+   bash tools/macos/plugins-ios.sh --verifier
+   bash tests/macos/plugins_ios_test.sh
+   ```
+
+   Chaque plugin doit afficher « OK — … compilé (arm64 iphoneos), symboles init/deinit présents ». En cas d’échec, le message de `clang` s’affiche au-dessus.
+2. Déploie normalement (`bash tools/macos/lancer-deploiement.sh`). Dans `~/Library/Logs/Pandagart/deploiement-dernier.txt`, vérifie les lignes « Plugin iOS PandagartNotifications compilé et activé » et « Plugin iOS PandagartEnergie compilé et activé ».
+3. Sur l’iPhone, lance un chantier de plus de 10 minutes, quitte l’app, puis rouvre-la : iOS demande l’autorisation. Touche **Autoriser**.
+4. Lance un chantier de 15 à 20 minutes, puis quitte l’app. Vérifie que la notification arrive à la fin du chantier, écran verrouillé, avec le titre du bâtiment.
+5. Coupe l’interrupteur de la section **Notifications** des Réglages (⚙), quitte l’app : plus rien n’arrive.
+6. Pour lire le fichier écrit par le jeu : **Xcode → Window → Devices and Simulators → Pandagart Akademy → ⋯ → Download Container…**, puis `AppData/Documents/notifications.json`.

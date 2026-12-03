@@ -3,6 +3,7 @@ extends "res://scripts/screens/screen.gd"
 
 const Goals = preload("res://scripts/academy_goals.gd")
 const GoalClock = preload("res://scripts/academy_goal_clock.gd")
+const Rewards = preload("res://scripts/reward_presentation.gd")
 const VIEWS := ["daily", "progress", "ceremony"]
 const TITLE := "Grand Maître de l’Académie"
 
@@ -13,6 +14,9 @@ var _meters: Array[Dictionary] = []
 var _target_prime := ""
 var _selected_goal := ""
 var _target_earned_id := ""
+var _observed_world := 0
+var _goal_states := {}
+var _reward: Rewards.Ribbon
 
 
 func mount() -> void:
@@ -35,7 +39,52 @@ func advance_daily(at: int, wall_time: int) -> Dictionary:
 	return GoalClock.advance(context.territory_map(), {"1": game_world}, at, wall_time, at - wall_time)["1"]
 
 
+func watch_rewards(baseline := false) -> void:
+	var saved := Goals.state(game_world)
+	var world_id := game_world.get_instance_id()
+	var current := {}
+	var titles := {}
+	for card: Dictionary in saved.get("cards", []):
+		var id: String = card["id"]
+		var key := "%s/%s" % [saved["day"], id]
+		current[key] = Goals.Daily.completed(card)
+		titles[key] = Goals.Daily.CATALOG[id]["label"]
+	current["conseil"] = saved.get("attained", false)
+	titles["conseil"] = TITLE
+	var completed := PackedStringArray()
+	if not baseline and world_id == _observed_world:
+		for key: String in current:
+			if current[key] and _goal_states.has(key) and not _goal_states[key]:
+				completed.append(titles[key])
+	elif is_instance_valid(_reward):
+		_reward.hide()
+		_reward.queue_free()
+	_observed_world = world_id
+	_goal_states = current
+	if completed.is_empty() or not context.shell.frame.is_visible_in_tree():
+		return
+	Ui.Motion.reward_pulse()
+	if is_instance_valid(_reward):
+		_reward.hide()
+		_reward.queue_free()
+	_reward = Rewards.Ribbon.new()
+	var title := completed[0] if completed.size() == 1 else "%d objectifs du conseil" % completed.size()
+	_reward.show_reward(context.shell._gain_layer, "Objectif atteint" if completed.size() == 1 else "Objectifs atteints",
+		title, Ui.SEALS["action"], _reward_bounds, Rewards.MINT)
+
+
+func _reward_bounds() -> Rect2:
+	var layer: Control = context.shell._gain_layer
+	if context.view == "cité":
+		var clear: Rect2 = context.shell.stage_view_rect(false)
+		if clear.size.x > 0.0:
+			return layer.get_global_transform().affine_inverse() * clear
+	var bar: Rect2 = context.shell._resource_bar.get_global_rect()
+	return layer.get_global_transform().affine_inverse() * Rect2(Vector2(bar.position.x, bar.end.y), bar.size)
+
+
 func update_display() -> void:
+	watch_rewards()
 	_sync_badge()
 	if context.view != "chronique":
 		_page = ""

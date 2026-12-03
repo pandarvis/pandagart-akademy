@@ -6,6 +6,7 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/deploiement-commun.sh"
 source "$script_dir/appareils-ios.sh"
 source "$script_dir/profil-ios.sh"
+source "$script_dir/plugins-ios.sh"
 project_dir=$(cd -- "$script_dir/../.." && pwd -P)
 source "$project_dir/tools/version.sh"
 
@@ -54,6 +55,7 @@ if (( simulation )); then
     fi
     if (( ios )); then
         printf 'Lire la configuration Apple locale et préparer une copie pour l’export iOS.\n'
+        ios_plugins_simulation
         printf 'Exporter build/ios/Pandagart.xcodeproj.\n'
         simulation_version=$(read_marketing_version "$project_dir") || simulation_version=inconnue
         simulation_signed=
@@ -277,6 +279,10 @@ build_ios() {
         > "$ios_project/export_presets.cfg" ||
         fail "Impossible de préparer le préréglage iOS."
     write_version_build "$ios_project/version_build.json" || fail "Impossible d’écrire la version de l’app iOS."
+    # Notifications et économie d’énergie : plugins natifs compilés ici, activés dans la copie seulement.
+    step="plugins iOS"
+    ios_plugins_prepare "$ios_project" "$work/plugins-ios" "$ios_project/export_presets.cfg" "$summary"
+    step="export iOS"
     run_ios "$godot" --headless --path "$ios_project" --import
     xcode_project="$ios_project/build/ios/Pandagart.xcodeproj"
     run_ios "$godot" --headless --path "$ios_project" --export-debug iOS "$xcode_project"
