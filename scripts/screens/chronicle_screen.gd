@@ -115,6 +115,10 @@ func refresh() -> void:
 	version.name = "VersionJeu"
 	_listen_bench_taps(version)
 	context.shell.options.add_child(version)
+	# Diagnostic en lecture seule : pourquoi la cité serait immobile sur cet appareil.
+	var motion := Fiche.words(Ui.Motion.motion_status(), "caption", Fiche.SECONDARY)
+	motion.name = "EtatAnimations"
+	context.shell.options.add_child(motion)
 
 
 ## Réglage caché du lot 6 : cinq touchers rapprochés sur la version lancent le banc de mesure de la cité

@@ -9,7 +9,7 @@ deinitialization="pandagart_energie_deinit"
 
 linked=[]
 embedded=[]
-system=["Foundation.framework"]
+system=["Foundation.framework", "UIKit.framework"]
 capabilities=[]
 files=[]
 linker_flags=[]

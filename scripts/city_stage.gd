@@ -2030,8 +2030,22 @@ func _process(delta: float) -> void:
 ## L’ambiance peut tourner : application au premier plan, mouvement permis (préférence du système et
 ## « Réduire les animations »), pas d’économie d’énergie, rendu actif et scène affichée.
 func ambience_allowed() -> bool:
-	return _in_foreground and Ui.Motion.has_movement() and not Ui.Motion.power_saving() \
-		and RenderingServer.render_loop_enabled and is_visible_in_tree()
+	return ambience_blocker().is_empty()
+
+
+## Ce qui met l’ambiance au repos (vide : elle tourne). Diagnostic du banc de mesure sur iPhone.
+func ambience_blocker() -> String:
+	if not _in_foreground:
+		return "application en arrière-plan"
+	if not Ui.Motion.has_movement():
+		return "animations " + Ui.Motion.MOTION_CAPTIONS[Ui.Motion.motion_state()]
+	if Ui.Motion.power_saving():
+		return "économie d’énergie"
+	if not RenderingServer.render_loop_enabled:
+		return "rendu suspendu"
+	if not is_visible_in_tree():
+		return "cité cachée"
+	return ""
 
 
 ## Passants et métiers s’animent : ambiance permise et vue de rue (pas le plan général).

@@ -25,6 +25,8 @@ func _sequences(folder: String) -> void:
 	root.size = Vector2i(430, 932)
 	root.content_scale_size = Vector2i(430, 932)
 	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+	# Captures animées même si le PC demande moins d’animations : préférence du système simulée « animer ».
+	Ui.Motion.set_system_preference_reader(func() -> int: return 0)
 	Ui.Motion.set_power_saving_reader(func() -> bool: return false)
 	var city := lot5_world(int(Time.get_unix_time_from_system()))
 	var game = await _load_city(_test_folder.path_join("lot5-sequences"), city)
@@ -84,6 +86,7 @@ func _sequences(folder: String) -> void:
 	game.free()
 	Ui.Motion.set_power_saving_reader(Callable())
 	Ui.Motion.set_reduce_motion_reader(Callable())
+	Ui.Motion.set_system_preference_reader(Callable())
 
 
 func _frame(folder: String, name: String) -> void:

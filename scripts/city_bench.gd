@@ -106,7 +106,8 @@ func _ready() -> void:
 	report = {"date": Time.get_datetime_string_from_system(false, true), "version": AppVersion.label(),
 		"godot": Engine.get_version_info()["string"], "os": OS.get_name(), "model": OS.get_model_name(),
 		"processor": OS.get_processor_name(), "adapter": RenderingServer.get_video_adapter_name(),
-		"display": DisplayServer.get_name(), "size": [0, 0], "scenarios": []}
+		"display": DisplayServer.get_name(), "size": [0, 0], "scenarios": [],
+		"motion_state": Ui.Motion.motion_state(), "animations": Ui.Motion.motion_status()}
 	# Deux images pour afficher « préparation » avant la construction de la cité V.
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -442,6 +443,10 @@ func _finish() -> void:
 	report["size"] = [int(stage.size.x), int(stage.size.y)]
 	report["scenarios"] = _results
 	report["static_mem_peak_mib"] = OS.get_static_memory_peak_usage() / 1048576.0
+	# Diagnostic iPhone : état des animations et de la rue vivante à la fin du banc (lecture seule).
+	report["motion_state"] = Ui.Motion.motion_state()
+	report["animations"] = Ui.Motion.motion_status()
+	report["ambience"] = stage.ambience_blocker()
 	report["path"] = save_report(report)
 	print(as_text(report))
 	if not auto_close:
@@ -473,6 +478,10 @@ static func as_text(data: Dictionary) -> String:
 	lines.append("Banc de la cité · %s · %s" % [data.get("version", ""), data.get("date", "")])
 	lines.append("%s · %s · %s · %s" % [data.get("model", ""), data.get("adapter", ""), data.get("godot", ""),
 		"%d × %d" % [int(data["size"][0]), int(data["size"][1])] if data.get("size", []).size() == 2 else ""])
+	if data.has("animations"):
+		var street := "rue vivante active" if String(data.get("ambience", "")).is_empty() \
+			else "rue au repos (%s)" % data["ambience"]
+		lines.append("%s · %s" % [data["animations"], street] if data.has("ambience") else String(data["animations"]))
 	lines.append("Premier affichage de la cité V : construction %.1f ms, première image %.1f ms" % [
 		float(data.get("first_display_ms", 0.0)), float(data.get("first_frame_ms", 0.0))])
 	var profile: Dictionary = data.get("build_profile", {})

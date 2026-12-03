@@ -116,3 +116,14 @@ Le banc de mesure est intégré au jeu. Il pose sa propre cité de démonstratio
 5. Le relevé est aussi enregistré dans le dossier `perf` des données de l’app (`banc-<date>.json` et `.txt`). Pour le récupérer depuis le Mac : dans Xcode, ouvre **Window → Devices and Simulators**, choisis l’iPhone, puis **Pandagart Akademy → ⋯ → Download Container…**. Les fichiers sont dans `AppData/Documents/perf/` du paquet téléchargé.
 
 Pour comparer deux versions, refais la mesure dans les mêmes conditions : batterie au-dessus de 50 %, mode économie d’énergie coupé, luminosité identique. Sur PC, le même banc se lance avec `tools/city_bench.gd` (voir `docs/ville-v2/lot-6/README.md`).
+
+## 7. La cité ne s’anime pas
+
+La ligne **Animations : …** en bas des **Réglages** de la Chronique (et en tête du relevé du banc) dit pourquoi :
+
+- **actives** : passants, métiers, cultures, inertie et transitions tournent normalement ;
+- **réduites (système)** : iOS demande moins d’animations (**Réglages → Accessibilité → Mouvement → Réduire les animations**) ;
+- **réduites (jeu)** : le jeu lui-même demande moins d’animations (réglage « Réduire les animations » du jeu, ou lancement avec `-- --reduce-motion`) ;
+- **économie d’énergie** : le mode économie d’énergie d’iOS met seulement la rue de la cité au repos.
+
+La même ligne donne la préférence lue chez le système : `-1` signifie « inconnue » (le pilote iOS de Godot 4.7 ne la fournit pas) ; le jeu anime alors normalement. Le relevé du banc ajoute « rue vivante active » ou la raison du repos de la rue.
