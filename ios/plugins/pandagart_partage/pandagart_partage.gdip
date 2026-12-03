@@ -1,0 +1,17 @@
+[config]
+
+name="PandagartPartage"
+binary="pandagart_partage.xcframework"
+initialization="pandagart_partage_init"
+deinitialization="pandagart_partage_deinit"
+
+[dependencies]
+
+linked=[]
+embedded=[]
+system=["Foundation.framework", "UIKit.framework"]
+capabilities=[]
+files=[]
+linker_flags=[]
+
+[plist]
