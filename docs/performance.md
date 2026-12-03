@@ -92,3 +92,12 @@ L’import et les 30 suites de `mayhem.toml` se terminent avec le code 0.
 `ui_map` et `ui_population` passent également en mode graphique. Le
 diagnostic audio observé à la sortie de `game_test` est également présent
 sur la révision de référence.
+
+## Rendu passe 2 · premier passage d’âge
+
+La fête du passage d’âge (guirlandes, gerbes, aurore, caméra de fête en perspective) compilait ses shaders
+dans l’image du passage : 1 273 ms à froid au banc. La cité les prépare désormais au chargement, hors écran
+(`scripts/city_festival.gd`, « Répétition de la fête ») : 47,8 ms à froid, vue fixe toujours à 552 appels
+pour un plafond de 632. L’ouverture d’anneau du banc se joue maintenant un soir d’été (fête complète) ;
+`tools/city_bench.gd -- --sans-chauffe` donne le témoin et `tools/premier_passage.gd` isole le premier
+passage. Protocole « à froid » et tableau : `docs/captures/rendu-passe2/README.md`.
