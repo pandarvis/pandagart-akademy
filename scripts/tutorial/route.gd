@@ -13,6 +13,7 @@ const RESEARCH := "sylviculture"
 const HERO := "flamme"
 const GUARD := "garde"
 const ENCOUNTER := "foret"
+const FirstSteps = preload("res://scripts/first_steps.gd")
 
 
 static func matches(step: String, order: Array, target: String) -> bool:
@@ -28,6 +29,8 @@ static func matches(step: String, order: Array, target: String) -> bool:
 		"recruit": return order == ["train_unit", GUARD]
 		"battle": return order.slice(0, 2) == ["start_battle", ENCOUNTER]
 		"caravan": return order == ["caravane"]
+		"academy": return order == ["upgrade", "academie"]
+		"pillagers": return order.size() >= 2 and order.slice(0, 2) == ["start_battle", Strategy.PILLAGERS]
 	return false
 
 
@@ -106,7 +109,11 @@ static func assignment_work(world: World, site: String, state: Dictionary) -> St
 
 static func city_site(world: World, step: String, state: Dictionary) -> String:
 	match step:
-		"build_futaie": return first_plot(world)
+		"build_futaie":
+			if state.get("route", 1) == 2 and world.building_level("futaie") == 0:
+				return "futaie"
+			return first_plot(world)
+		"academy": return "academie"
 		"upgrade": return "futaie"
 		"build_serre": return "serre"
 		"assign": return assignment_site(world, state)
@@ -198,6 +205,9 @@ static func lesson(game: Control, spec: Array, state: Dictionary) -> Array:
 					return [Text.STAFF_GROVE, "Voir la population"]
 			else:
 				words %= Strategy.GUIDED_GUARD_COUNT
+		"pillagers":
+			if not FirstSteps.threatening(world):
+				return [Text.PILLAGERS_WAIT, ""]
 		"battle":
 			var hero := Strategy.hero_status(world, HERO)
 			var guard := Strategy.unit_status(world, GUARD)
@@ -227,7 +237,7 @@ static func assignment_order(world: World, site := "futaie") -> Array:
 static func visit(game: Control, step: String, target: String, action: String, state: Dictionary) -> void:
 	game.heroes.close_hero_gallery()
 	match step:
-		"upgrade", "build_futaie", "build_serre":
+		"upgrade", "build_futaie", "build_serre", "academy":
 			var site := city_site(game.world, step, state)
 			if not site.is_empty():
 				game.city.visit_site(site, "bâtiment")
@@ -253,6 +263,9 @@ static func visit(game: Control, step: String, target: String, action: String, s
 			else:
 				game.units.selected = GUARD
 				game.city.visit_site("academie", "unités")
+		"pillagers":
+			if FirstSteps.threatening(game.world):
+				game.expedition.visit_pillagers()
 		"battle":
 			match action:
 				"Voir Maëlys":
@@ -352,3 +365,28 @@ static func _deposit_goods(world: World, id: String) -> String:
 	var article: String = {"bois": "du ", "pierre": "de la ", "herbes": "des ", "vivres": "des ",
 		"cristaux": "des ", "ambre_de_lisiere": "de l’", "foudre_de_veine": "de la "}.get(id, "du ")
 	return article + world.resource_name(id).to_lower()
+
+
+## Première amélioration (hors Académie) lancée ou terminée : l’étape « upgrade »
+## des premières minutes accepte le bâtiment choisi par le joueur.
+static func upgrade_started(world: World) -> bool:
+	var job := active_construction(world)
+	var site := world.construction_site(job)
+	if not site.is_empty() and site != "academie" and world.building_level(site) > 0:
+		return true
+	for building: String in World.BUILDINGS.keys() + World.LOTS.keys():
+		if building != "academie" and world.building_level(building) >= 2:
+			return true
+	return false
+
+
+## Les pillards sont attaqués ou battus, ou n’ont trouvé aucune case où camper.
+static func pillagers_done(world: World) -> bool:
+	var camp := Strategy.pillagers(world)
+	if camp.get("status") == "defeated" or Strategy.battle(world).get("site") == Strategy.PILLAGERS:
+		return true
+	var steps := FirstSteps.state(world)
+	if not steps.has("academy_at"):
+		# Une cité passée au niveau II avant les premières minutes n’aura pas de pillards.
+		return world.building_level("academie") >= 2
+	return camp.is_empty() and world.now > int(steps["academy_at"]) + FirstSteps.PILLAGERS_DELAY

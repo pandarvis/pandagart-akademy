@@ -13,6 +13,14 @@ const BUILDINGS := {
 	"academie": {"name": "Académie", "description": "L’académie forme les mages et dissipe le voile qui recouvre la cité.", "cost": {"bois": 65, "herbes": 32, "cristaux": 4}, "duration": 120},
 }
 const FIRST_BUILDINGS := ["futaie", "serre"]
+## Premières minutes : la construction initiale de ces bâtiments est très courte.
+## Les améliorations gardent la durée de base du catalogue (Futaie II : 45 s,
+## Académie II : 2 min), puis la courbe s’allonge (facteurs UPGRADE_TIME_FACTORS).
+const OPENING_DURATIONS := {"futaie": 20, "serre": 30, "jardin": 35}
+## Marge de la fondation au-delà des chantiers de départ (bois et herbes).
+const OPENING_MARGIN := {"bois": 16, "herbes": 6}
+## Clé de strategy_data où l’Académie note l’heure de son passage au niveau II.
+const FIRST_STEPS_KEY := "first_steps"
 const LEGACY_FOOD_STOCK := 24.0
 const RESOURCE_STOCK := {"bois": 0.0, "herbes": 0.0, "cristaux": 0.0, "pierre": 0.0, "ecus": 0.0, "vivres": 0.0, "fer": 0.0}
 # La barre de ressources actuelle lit cette liste. Les vivres, le fer et les essences sont exposés par le modèle.
@@ -88,6 +96,8 @@ const FACTIONS := {
 const EXPEDITIONS := {
 	"foret": {"name": "Bois des Lanternes", "description": "Écarte les esprits errants et rapporte des plantes et quelques cristaux.", "mages": 1, "duration": 80, "cost": {"herbes": 8}, "reward": {"herbes": 24, "cristaux": 7}},
 	"tour": {"name": "Tour du Voile", "description": "Affronte un gardien de pierre pour ouvrir un ancien dépôt de cristaux.", "mages": 3, "duration": 220, "cost": {"herbes": 22, "bois": 12}, "reward": {"bois": 30, "cristaux": 21}},
+	# Premières minutes : la bande n’apparaît qu’au niveau II (first_steps.gd), sans frais ni crédit de butin.
+	"pillards": {"name": "Pillards du val", "description": "Chasse la bande qui campe sur une case voisine et récupère son maigre butin.", "mages": 1, "duration": 60, "cost": {"herbes": 0}, "reward": {"bois": 30, "herbes": 20, "cristaux": 3}},
 }
 const TRAINING_COST := {"bois": 20, "herbes": 25}
 const TRADE_COST := {"bois": 25, "herbes": 12}
@@ -124,14 +134,13 @@ var _forged_items: Array[String] = []
 func _init(timestamp: int) -> void:
 	now = timestamp
 	founded_at = timestamp
-	# Les deux chantiers et la première étude d’Iris sont couverts dès la fondation.
+	# La fondation couvre les premières minutes : Futaie, Serre lunaire, Futaie II et
+	# Académie II (la part de la première étude et une petite marge paient la Futaie II).
+	# La production seule n’y suffirait pas : elle se compte en unités par heure.
 	for price: Dictionary in [BUILDINGS["futaie"]["cost"], BUILDINGS["serre"]["cost"],
-			TechCatalog.TECHNOLOGIES["sylviculture"]["cost"]]:
+			BUILDINGS["academie"]["cost"], TechCatalog.TECHNOLOGIES["sylviculture"]["cost"], OPENING_MARGIN]:
 		for resource: String in price:
 			resources[resource] += price[resource]
-	# La production finance le reste de la première recrue pendant la visite initiale.
-	for resource: String in ArmyCatalog.GUARD_TRAINING_COST:
-		resources[resource] += ArmyCatalog.GUARD_TRAINING_COST[resource] * 0.5
 	resources["vivres"] = STARTING_FOOD_STOCK
 	for essence in TechCatalog.ESSENCES:
 		resources[essence] = 0.0
@@ -506,7 +515,7 @@ func upgrade_cost(id: String) -> Dictionary:
 func upgrade_duration(id: String) -> int:
 	var level := building_level(id)
 	if level == 0:
-		return int(BUILDINGS[id]["duration"]) if BUILDINGS.has(id) else 0
+		return build_duration(id) if BUILDINGS.has(id) else 0
 	if not BUILDINGS.has(id) and not LOTS.has(id):
 		return 0
 	var spec: Dictionary = BUILDINGS[id] if BUILDINGS.has(id) else LOT_BUILDINGS[lots[id]]
@@ -516,6 +525,12 @@ func upgrade_duration(id: String) -> int:
 	if id == "academie":
 		factor *= _time_multiplier("bibliotheque", 0.12)
 	return ceili(spec["duration"] * factor)
+
+
+## Durée de la construction initiale d’un bâtiment du cœur ou d’une parcelle.
+static func build_duration(id: String) -> int:
+	var spec: Dictionary = BUILDINGS.get(id, LOT_BUILDINGS.get(id, {}))
+	return int(OPENING_DURATIONS.get(id, spec.get("duration", 0)))
 
 
 func storage_capacity(id: String) -> int:
@@ -629,7 +644,7 @@ func build_on(lot: String, id: String) -> bool:
 	if not available_buildings(lot).has(id):
 		return false
 	var spec: Dictionary = LOT_BUILDINGS[id]
-	return _schedule("construction", lot + "/" + id, spec["cost"], spec["duration"])
+	return _schedule("construction", lot + "/" + id, spec["cost"], build_duration(id))
 
 
 func construction_name(id: String) -> String:
@@ -1189,10 +1204,14 @@ func _finish(category: String, id: String) -> Dictionary:
 						unveiled.append(LOTS[lot])
 			var first_build := int(levels[id]) == 0
 			levels[id] = int(levels[id]) + 1
-			if first_build and id == "serre":
-				# Un serriste suffit à nourrir la fondation et laisse des bras pour l’Atlas.
+			if id == "academie" and int(levels[id]) == 2 and not strategy_data.has(FIRST_STEPS_KEY):
+				# Une fois par partie : Maëlys et ses gardes rejoignent l’Académie (first_steps.gd).
+				strategy_data[FIRST_STEPS_KEY] = {"academy_at": now}
+			if first_build and id in FIRST_BUILDINGS:
+				# Un bûcheron et un serriste : le bois arrive dès la livraison, la fondation
+				# est nourrie, et des bras restent libres pour les autres chantiers.
 				assign_workers(site, mini(1, free_workers()))
-			elif not first_build or id != "futaie":
+			else:
 				_staff_new_posts(site, previous_slots)
 			if first_build:
 				return _log("cité", "Construction · " + construction_name(id), "Chantier achevé.", now)

@@ -10,7 +10,10 @@ const Route = preload("res://scripts/tutorial/route.gd")
 const Book = preload("res://scripts/tutorial/grimoire.gd")
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
+const FirstSteps = preload("res://scripts/first_steps.gd")
 const KEY := "premiere_lanterne"
+## Carnets des premières minutes rapides (Text.STEPS). Les anciens carnets gardent leur parcours.
+const ROUTE := 2
 ## Clés des anciennes cartes d’Iris, retirées des carnets enregistrés.
 const RETIRED_KEYS := ["minimized_step", "notice"]
 
@@ -33,7 +36,7 @@ func setup(host: Control) -> void:
 	local_world = game.world
 	_load_state()
 	if state.is_empty() and not game.demo_city and game.store.new_city:
-		state = {"phase": "guided", "step": 0, "visits": {}, "opening": true}
+		state = {"phase": "guided", "step": 0, "visits": {}, "opening": true, "route": ROUTE}
 		local_world.strategy_data[KEY] = state
 
 
@@ -147,7 +150,9 @@ func step_id() -> String:
 
 
 func _steps() -> Array:
-	return Text.STEPS if state.get("opening", false) else Text.LEGACY_STEPS
+	if state.get("route", 1) == ROUTE:
+		return Text.STEPS
+	return Text.OPENING_V1_STEPS if state.get("opening", false) else Text.LEGACY_STEPS
 
 
 func _review_in_this_city() -> bool:
@@ -205,6 +210,16 @@ func _follow_city() -> void:
 			state["opening_job"] = job
 			state["step"] = int(state["step"]) + 1
 			_persist()
+	if step_id() == "upgrade" and state.get("route", 1) == ROUTE and Route.upgrade_started(game.world):
+		state["step"] = int(state["step"]) + 1
+		_persist()
+	if step_id() == "academy" and (game.world.building_level("academie") >= 2
+			or Route.active_construction(game.world) == "academie"):
+		state["step"] = int(state["step"]) + 1
+		_persist()
+	if step_id() == "pillagers" and Route.pillagers_done(game.world):
+		state["step"] = int(state["step"]) + 1
+		_persist()
 	if (step == "build_serre" and game.world.building_level("serre") > 0) \
 			or (step == "research" and state.get("opening", false) and (Route.RESEARCH in game.world.acquired_technologies() \
 				or game.world.research_in_progress().get("id") == Route.RESEARCH)):
@@ -254,7 +269,11 @@ func resume_action_label() -> String:
 		"upgrade":
 			return "Améliorer la futaie"
 		"build_futaie":
-			return lesson[1]
+			return "Construire la Futaie" if state.get("route", 1) == ROUTE else lesson[1]
+		"academy":
+			return "Agrandir l’Académie"
+		"pillagers":
+			return "Chasser les pillards" if FirstSteps.threatening(game.world) else ""
 		"build_serre":
 			return "Construire la serre lunaire"
 		"assign":
@@ -404,8 +423,10 @@ func skip() -> void:
 func restart() -> void:
 	clear_pending()
 	close_book()
-	state = {"phase": "guided", "step": 0, "visits": state.get("visits", {}),
-		"opening": game.world.building_level("serre") == 0 or game.world.building_level("futaie") == 0}
+	var opening: bool = game.world.building_level("serre") == 0 or game.world.building_level("futaie") == 0
+	state = {"phase": "guided", "step": 0, "visits": state.get("visits", {}), "opening": opening}
+	if opening:
+		state["route"] = ROUTE
 	_persist()
 	guide_to_action()
 	refresh()

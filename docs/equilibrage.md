@@ -2,13 +2,47 @@
 
 La capitale est au maximum quand ses quinze bâtiments, académie comprise, sont au niveau 5. La cible est de 35 à 60 jours avec quatre ou six visites courtes par jour, avec une capitale encore inachevée à J30. Le chronomètre part de la fondation.
 
+## Premières minutes
+
+Le joueur ne commence pas au niveau II : il l’atteint en quatre à cinq minutes. Rien ne le dirige. Un contour discret marque l’action conseillée dans la fiche ouverte, et la Chronique affiche le prochain objectif pour qui veut le lire.
+
+| Repère | Partie rapide (joueur simple qui regarde toutes les 5 s) |
+|---|---|
+| Futaie livrée, un bûcheron au travail | 0:20 |
+| Serre lunaire livrée (herbes, vivres) | 0:50 |
+| Futaie II, première amélioration de 45 s | 1:35 |
+| Académie II, chantier de 2 min | 3:35 |
+| Maëlys et 5 gardes rejoignent l’Académie | 3:35 |
+| Une bande de pillards campe sur une case voisine | 4:35 |
+| Pillards battus en 1 min 04 s de combat | 5:40 |
+| Case libérée rattachée, premier territoire | 6:10 |
+
+- La première construction dure 20 s pour la Futaie, 30 s pour la Serre lunaire et 35 s pour le Jardin des simples. Les améliorations gardent leur durée de base (Futaie II : 45 s, Académie II : 2 min), puis la courbe s’allonge : Futaie III dure 54 min, Académie III plus de 2 h.
+- La Futaie et la Serre livrées emploient chacune un habitant : le bois et les vivres arrivent tout de suite.
+- La fondation finance la Futaie, la Serre, la Futaie II et l’Académie II, cristaux compris. La production ne suffirait pas : elle se compte en unités par heure. Le Jardin reste possible, mais il faut alors attendre un peu de bois pour l’Académie. La demi-recrue de l’ancienne dotation est devenue la marge de la Futaie II. Une dotation plus large (Jardin et Futaie II payés d’avance) avançait la première arme de J16 à J8 dans l’audit : celle-ci garde exactement les mesures de référence.
+- Au passage au niveau II, Maëlys (héroïne de niveau I) rejoint l’Académie gratuitement avec 5 gardes, avec sa scène d’arrivée. Une seule fois par partie, et par joueur en vallée. Une formation de Maëlys déjà lancée est remboursée. Une partie qui avait déjà passé le niveau II ne reçoit rien. Les autres héros se forment normalement.
+- Une minute plus tard, une bande de pillards (4 fusiliers et 1 tirailleur) campe sur la première case libre voisine de la capitale. Elle ne détruit rien et reste tant qu’on ne la chasse pas. Maëlys et 5 gardes la battent en une minute environ ; 5 gardes sans héros perdent. Le combat se lance depuis la case ou l’onglet **Pillards** des expéditions, sans frais ni crédit de butin. Victoire : 30 bois, 20 herbes et 3 cristaux, et la case peut être rattachée.
+
+## Rythme des combats
+
+Un combat garde ses règles, son vainqueur et ses pertes ; seule la durée réelle d’un tour dépend de l’effectif total engagé des deux camps à l’ouverture. Le tour de référence du moteur dure 300 s. Le rythme selon la taille joue ce même tour en 12 s × (effectif / 9)^1,5, entre 5 s et 2 h. Le plafond d’un combat d’expédition reste 72 tours ; une campagne lancée par un joueur sur la carte garde 36 tours de plafond et la guerre de zone après 12 tours.
+
+| Rencontre | Tour | Durée du combat |
+|---|---:|---:|
+| 5 gardes contre 4 | 12 s | 1 min 27 s |
+| Maëlys et 5 gardes contre les pillards | 14 s | 1 min 04 s |
+| 20 gardes contre 20 | 1 min 52 s | 23 min 45 s |
+| 100 gardes contre 100 | 20 min 57 s | 4 h 27 |
+
+Les batailles enregistrées avant ce rythme gardent leur tour de 300 s jusqu’à leur fin. Les sièges des terres d’un joueur par un royaume bot gardent leur rythme de siège en heures : renforts, évacuation et guerre de zone s’y jouent sur la durée.
+
 ## Courbe des chantiers
 
 Un seul chantier urbain avance à la fois. Les bâtiments emploient leurs durées de base et une durée plus longue à chaque palier. La bibliothèque peut accélérer les travaux de l’académie. Les 11 constructions et 60 améliorations obligatoires prennent au moins 36 j 5 h 58 min 07 s de temps de jeu, même avec des ressources illimitées. [Audit du joueur parfait](audit-joueur-parfait.md)
 
 | Niveau visé | Durée d’un chantier | Ordre de grandeur du prix de base |
 |---|---:|---:|
-| 1, première construction d’une parcelle | 1 min 10 s à 3 min 40 s | ×1 |
+| 1, première construction d’une parcelle | 35 s (Jardin) à 3 min 40 s | ×1 |
 | 2 | 45 s à 5 min 48 s | ×1 pour les fondations, ×1,46 sur les parcelles |
 | 3 | 54 min à 4 h 24 | ×7 |
 | 4 | 5 h 15 à 25 h 40 | ×28 |

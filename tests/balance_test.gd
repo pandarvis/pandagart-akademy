@@ -13,12 +13,15 @@ const CityFixture = preload("res://tests/support/city_fixture.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const Gallery = preload("res://scripts/hero_gallery.gd")
+const Quick = preload("res://tests/support/first_minutes.gd")
+const FirstSteps = preload("res://scripts/first_steps.gd")
 const DAY := 86_400
 const HOUR := 3600
 var failures := 0
 
 
 func _initialize() -> void:
+	_check_first_minutes()
 	_check_construction_curve()
 	_check_storage()
 	_check_fortifications()
@@ -35,7 +38,7 @@ func _initialize() -> void:
 	_check_hero_training()
 	_check_hero_saves()
 	if failures == 0:
-		print("OK — plancher de durée, marchés, expéditions, progression jusqu’à J120, forge et poids des héros")
+		print("OK — premières minutes, plancher de durée, marchés, expéditions, progression jusqu’à J120, forge et poids des héros")
 	quit(failures)
 
 
@@ -454,3 +457,102 @@ func _expect(condition: bool, message: String) -> void:
 	if not condition:
 		failures += 1
 		printerr("ÉCHEC — ", message)
+
+
+# Partie rapide : un joueur simple atteint l’Académie II en quelques minutes, reçoit
+# Maëlys et cinq gardes, chasse les pillards en une à deux minutes de combat et
+# rattache la case libérée. Ensuite, les chantiers s’allongent (heures, puis jours).
+func _check_first_minutes() -> void:
+	_expect(World.build_duration("futaie") <= 20 and World.build_duration("serre") <= 30,
+		"Les premiers chantiers durent quelques dizaines de secondes")
+	var city := World.new(Audit.START)
+	var marks := Quick.play(city)
+	print("Premières minutes · Futaie %s s · Serre %s s · Futaie II %s s · Académie II %s s · Maëlys %s s · pillards %s s · combat %.0f s · case rattachée %s s" % [
+		marks.get("futaie_fin"), marks.get("serre_fin"), marks.get("futaie_2_fin"), marks.get("academie_2_fin"),
+		marks.get("maelys"), marks.get("pillards"), marks.get("combat_duree", -1.0), marks.get("claimed")])
+	_expect(int(marks.get("futaie_fin", 999)) < 30, "La Futaie est livrée en moins de 30 s")
+	_expect(int(marks.get("futaie_2_fin", 999)) - int(marks.get("futaie_2_start", 0)) == 45,
+		"La première amélioration (Futaie II) dure 45 s")
+	_expect(int(marks.get("academie_2_fin", 9999)) < 6 * 60, "L’Académie atteint le niveau II en moins de six minutes")
+	_expect(marks.get("maelys") == marks.get("academie_2_fin") and marks.get("gardes") == FirstSteps.GUARDS
+		and marks.get("heros") == FirstSteps.HERO, "Maëlys et cinq gardes rejoignent l’Académie au passage au niveau II")
+	_expect(marks.get("pillards") == int(marks.get("maelys", 0)) + FirstSteps.PILLAGERS_DELAY,
+		"Les pillards apparaissent une minute après Maëlys")
+	var fight := float(marks.get("combat_duree", 999.0))
+	_expect(marks.get("combat_vainqueur") == "attacker" and fight >= 30.0 and fight < 180.0,
+		"Maëlys et ses gardes battent les pillards en moins de trois minutes de combat")
+	_expect(marks.get("combat_butin", {}).get("bois", 0) > 0, "Les pillards laissent un butin modeste")
+	_expect(marks.has("claimed") and int(marks["claimed"]) < 10 * 60, "La case libérée devient le premier territoire")
+	_expect(city.upgrade_duration("futaie") > 10 * 60 and city.upgrade_duration("academie") > HOUR,
+		"Après les premières minutes, les chantiers suivants s’allongent")
+	# Le cadeau ne se donne qu’une fois, même après rechargement.
+	var guards := int(Strategy.army(city)["garde"])
+	var saved := World.new(city.now)
+	_expect(saved.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "Les premières minutes se rechargent")
+	Actions.advance(saved, saved.now + DAY)
+	_expect(int(Strategy.army(saved)["garde"]) == guards and saved.chronicle.filter(func(entry: Dictionary) -> bool:
+		return entry.get("type") == "first_steps").size() <= 1, "Maëlys et ses gardes ne sont offerts qu’une fois par partie")
+	_check_ignored_pillagers()
+	_check_first_steps_saves()
+	_check_valley_first_steps()
+
+
+# Des pillards ignorés ne détruisent rien et ne bloquent rien.
+func _check_ignored_pillagers() -> void:
+	var city := World.new(Audit.START)
+	Quick.play(city, "pillards", Callable(), false)
+	var camp := Strategy.pillagers(city)
+	var land: Dictionary = Territory.state(city)["tiles"].duplicate(true)
+	var people := city.population
+	Actions.advance(city, city.now + 2 * DAY)
+	_expect(FirstSteps.threatening(city, camp.get("tile", "?")) and Territory.state(city)["tiles"] == land
+		and city.population >= people and Strategy.battle(city).is_empty(),
+		"Des pillards ignorés restent sur leur case sans rien détruire")
+	_expect(Actions.perform(city, "upgrade", ["serre"])["ok"] or city.jobs.has("construction"),
+		"Les pillards ne bloquent pas les chantiers")
+
+
+# Une sauvegarde qui a passé le niveau II avant cette règle ne reçoit rien ; une
+# formation de Maëlys déjà lancée est remboursée quand elle arrive offerte.
+func _check_first_steps_saves() -> void:
+	var old := CityFixture.established(Audit.START)
+	Strategy.ensure(old)
+	var guards := int(Strategy.army(old)["garde"])
+	Actions.advance(old, old.now + HOUR)
+	_expect(FirstSteps.state(old).is_empty() and int(Strategy.army(old)["garde"]) == guards,
+		"Une ancienne cité déjà au niveau II ne reçoit pas le cadeau")
+	var city := World.new(Audit.START)
+	Strategy.ensure(city)
+	city.resources["bois"] += 42
+	city.resources["herbes"] += 27
+	_expect(Strategy.train_hero(city, "flamme")["ok"], "Maëlys peut être formée avant le niveau II")
+	var wood: float = city.resources["bois"]
+	Actions.perform(city, "upgrade", ["academie"])
+	var spent: float = wood - city.resources["bois"]
+	Actions.advance(city, int(city.jobs["construction"]["end"]))
+	# Aucun bâtiment ne produit encore : seul le remboursement change le bois.
+	var status := Strategy.hero_status(city, "flamme")
+	_expect(status["trained"] and not status["training"]
+		and is_equal_approx(city.resources["bois"], wood - spent + Strategy.HEROES["flamme"]["cost"]["bois"]),
+		"La formation de Maëlys déjà lancée est remboursée à son arrivée offerte")
+
+
+# En vallée, chaque joueur reçoit son héroïne et ses pillards près de sa propre capitale.
+func _check_valley_first_steps() -> void:
+	var atlas := Territory.new_map(Audit.START, true)
+	var worlds := {"1": World.new(Audit.START), "2": World.new(Audit.START)}
+	for seat: String in worlds:
+		_expect(Actions.perform(worlds[seat], "upgrade", ["academie"])["ok"], "L’Académie II est lancée · siège " + seat)
+	Actions.advance_map(worlds, Audit.START + 10 * 60, atlas)
+	var tiles := []
+	for seat: String in worlds:
+		var world: World = worlds[seat]
+		var camp := Strategy.pillagers(world)
+		tiles.append(camp.get("tile", ""))
+		var capital: String = atlas["seats"][seat]["capital"]
+		_expect(Strategy.hero_status(world, "flamme")["trained"] and int(Strategy.army(world)["garde"]) == FirstSteps.GUARDS,
+			"Chaque joueur reçoit Maëlys et cinq gardes · siège " + seat)
+		_expect(not camp.is_empty() and capital in Bots.Map.NEIGHBORS.map(func(offset: Vector2i) -> String:
+			return Bots.Map.key(Bots.Map.coordinates(camp["tile"]) + offset)),
+			"Les pillards campent à côté de sa capitale · siège " + seat)
+	_expect(tiles[0] != tiles[1], "Les deux bandes campent sur des cases distinctes")

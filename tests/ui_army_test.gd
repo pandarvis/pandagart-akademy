@@ -55,6 +55,8 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	var city := CityFixture.established(int(Time.get_unix_time_from_system()) - 3600)
 	Strategy.ensure(city)
 	_expect(not city.lot_unlocked("belvedere"), "Un terrain futur reste fermé au niveau 1")
+	# Cité établie : ses premières minutes (Maëlys et ses gardes offerts) sont derrière elle.
+	city.strategy_data[World.FIRST_STEPS_KEY] = {"skipped": true}
 	_expect(city.start_upgrade("academie"), "L’académie peut démarrer son premier chantier")
 	var price: Dictionary = Strategy.HEROES["flamme"]["cost"]
 	for good: String in price:
@@ -154,13 +156,14 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 		"Un pouvoir déjà chargé indique quand il se déclenche")
 	var initial_attack := initiative.value if initiative != null else -1.0
 	var initial_defense := defense.value if defense != null else -1.0
-	Actions.advance(game.world, battle_start + 10)
+	# Petite troupe : un tour dure quelques secondes. Une seconde précède la première frappe.
+	Actions.advance(game.world, battle_start + 1)
 	game.shell.refresh_live()
 	_expect(initiative != null and initiative.value > initial_attack and defense != null and defense.value > initial_defense,
 		"Les jauges des deux camps avancent avant la première frappe")
 	await process_frame
 	await process_frame
-	Actions.advance(game.world, battle_start + 164)
+	Actions.advance(game.world, battle_start + 4)
 	game.shell.refresh_live()
 	await process_frame
 	await process_frame
@@ -222,7 +225,7 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	root.add_child(game)
 	await process_frame
 	var resumed := Strategy.battle(game.world)
-	var resumed_ms: int = 164_000 + (game.world.now - saved_at) * 1000
+	var resumed_ms: int = Battle.engine_ms_at(resumed.get("state", {}), (game.world.now - battle_start) * 1000)
 	_expect(game.world.now >= saved_at and resumed.get("state", {}).get("elapsed_ms", -1) == resumed_ms,
 		"La bataille reprend à partir de la progression sauvegardée")
 	_expect(game.world.resources["ecus"] == money_saved, "Rouvrir ne règle pas une seconde fois l’ancienne vente")

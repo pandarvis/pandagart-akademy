@@ -80,7 +80,7 @@ static func construction_floor() -> Dictionary:
 		if city.building_level(site) == 0:
 			initial += city.upgrade_duration(site)
 	for building: String in World.LOT_BUILDINGS:
-		initial += int(World.LOT_BUILDINGS[building]["duration"])
+		initial += World.build_duration(building)
 	var relaxed := initial
 	var precedence := initial
 	var paid_levels: Array[int] = [initial]
@@ -654,7 +654,7 @@ static func _next_event(worlds: Dictionary, atlas: Dictionary, at: int, options:
 			var state: Dictionary = Strategy.battle(city)["state"].duplicate(true)
 			var remaining := Strategy.BATTLE_LIMIT_SECONDS - int(state["elapsed_ms"]) / 1000.0
 			Battle.advance(state, remaining)
-			next = mini(next, int(state["started_at"]) + ceili(state["elapsed_ms"] / 1000.0))
+			next = mini(next, int(state["started_at"]) + ceili(Battle.real_ms_of(state, int(state["elapsed_ms"])) / 1000.0))
 		elif city.expedition_reward_wait() > 0:
 			next = mini(next, at + city.expedition_reward_wait())
 		var research := city.research_in_progress()
