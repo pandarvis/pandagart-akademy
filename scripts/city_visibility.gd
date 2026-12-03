@@ -32,8 +32,10 @@ const MAP_CELL := 32.0
 const CULL_SLACK := 1.5
 ## Au-delà de cette taille, une pièce est toujours tenue pour visible (relief, rivière).
 const HUGE := 180.0
-## Groupes indexés : nom du nœud de premier niveau sous la scène → genre.
-const ROOTS := {"Relief": "relief", "Bois": "bois", "Reseau": "reseau", "Quartiers": "decor", "Comptoir": "site"}
+## Groupes indexés : nom du nœud de premier niveau sous la scène → genre. La campagne (haies, bosquets,
+## chemins) se traite comme les bois : rejetée par secteur, sans ombre dès la distance moyenne.
+const ROOTS := {"Relief": "relief", "Bois": "bois", "Campagne": "bois", "Reseau": "reseau", "Quartiers": "decor",
+	"Comptoir": "site"}
 const MOBILE := ["Habitants", "Metiers", "Cultures", "CarteAssemblee"]
 
 var tier := STREET
@@ -135,6 +137,11 @@ func _index() -> void:
 			var shadow: int = node.get_meta(&"lod_ombre", node.cast_shadow)
 			node.set_meta(&"lod_ombre", shadow)
 			var local: AABB = node.get_aabb()
+			# Lots instanciés (bois, haies) : leur boîte posée à la construction, juste même sans pilote
+			# graphique (le serveur factice rend une boîte vide).
+			if node is MultiMeshInstance3D and (node as MultiMeshInstance3D).multimesh != null \
+					and (node as MultiMeshInstance3D).multimesh.custom_aabb.has_volume():
+				local = (node as MultiMeshInstance3D).multimesh.custom_aabb
 			var bounds: AABB = node.global_transform * local
 			_entries.append([node, bounds.get_center(), bounds.size * 0.5, full, node.get_meta(Kit.REDUCED_MESH) if node.has_meta(Kit.REDUCED_MESH) else null,
 				node.has_meta(Kit.REDUCED_HIDE), shadow, kind, bounds.size.length() > HUGE])
