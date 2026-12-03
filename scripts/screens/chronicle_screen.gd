@@ -111,6 +111,7 @@ func refresh() -> void:
 		Fiche.style_button(audio_settings)
 		audio_settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	context.feedback.add_launcher(settings)
+	_add_notifications_switch()
 	var version := Fiche.words("Version " + AppVersion.label(), "caption", Fiche.SECONDARY)
 	version.name = "VersionJeu"
 	_listen_bench_taps(version)
@@ -119,6 +120,23 @@ func refresh() -> void:
 	var motion := Fiche.words(Ui.Motion.motion_status(), "caption", Fiche.SECONDARY)
 	motion.name = "EtatAnimations"
 	context.shell.options.add_child(motion)
+
+
+## Interrupteur « Notifications » (notifications locales iOS, scripts/notifications.gd). Il sera déplacé dans
+## l’écran Réglages (scripts/screens/settings_screen.gd) quand celui-ci existera.
+func _add_notifications_switch() -> void:
+	var toggle := CheckButton.new()
+	toggle.name = "InterrupteurNotifications"
+	toggle.text = "Notifications"
+	toggle.accessibility_name = "Notifications"
+	toggle.custom_minimum_size.y = Fiche.TOUCH
+	toggle.button_pressed = context.notification_settings == null or context.notification_settings.enabled
+	toggle.toggled.connect(Callable(context, "set_notifications_enabled"))
+	context.shell.options.add_child(toggle)
+	var hint := Fiche.words("Chantiers, formations et expéditions terminés, même jeu fermé. Silence de 22 h à 8 h.",
+		"caption", Fiche.SECONDARY)
+	hint.name = "AideNotifications"
+	context.shell.options.add_child(hint)
 
 
 ## Réglage caché du lot 6 : cinq touchers rapprochés sur la version lancent le banc de mesure de la cité

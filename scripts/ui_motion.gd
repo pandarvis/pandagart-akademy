@@ -15,6 +15,45 @@ class Transition:
 	static var _system_preference_reader: Callable
 	## Nom de plateforme injecté (tests) à la place d’OS.get_name().
 	static var _platform_reader: Callable
+	## Fichier d’état de l’appareil injecté (tests) ; vide : user://appareil-ios.json, sur iOS seulement.
+	static var _device_state_path := ""
+	static var _device_state := {}
+	static var _device_state_read_msec := -DEVICE_STATE_PERIOD_MSEC
+
+
+	## Pont du fichier d’état de l’appareil, pour simuler le plugin natif (chemin vide : comportement normal).
+	static func set_device_state_path(path := "") -> void:
+		_device_state_path = path
+		_device_state = {}
+		_device_state_read_msec = Time.get_ticks_msec() - DEVICE_STATE_PERIOD_MSEC
+
+
+	## État écrit par le plugin natif PandagartEnergie (ios/plugins/pandagart_energie, sans en-tête Godot) :
+	## {"economie_energie": bool, "reduire_animations": bool}. Relu au plus une fois par seconde, car la
+	## cité le consulte à chaque image. Sans plugin ni fichier : dictionnaire vide.
+	static func device_state() -> Dictionary:
+		var path := _device_state_path
+		if path.is_empty():
+			if not OS.has_feature("ios"):
+				return {}
+			path = DEVICE_STATE_FILE
+		var now := Time.get_ticks_msec()
+		if now - _device_state_read_msec >= DEVICE_STATE_PERIOD_MSEC:
+			_device_state_read_msec = now
+			_device_state = parse_device_state(FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else "")
+		return _device_state
+
+
+	## Garde seulement les deux booléens connus d’un texte JSON écrit par le plugin.
+	static func parse_device_state(text: String) -> Dictionary:
+		var json := JSON.new()
+		var parsed: Variant = json.data if not text.is_empty() and json.parse(text) == OK else null
+		var state := {}
+		if parsed is Dictionary:
+			for key in ["economie_energie", "reduire_animations"]:
+				if parsed.get(key) is bool:
+					state[key] = parsed[key]
+		return state
 
 
 	## Pont du réglage du jeu « Réduire les animations » (vrai : réduire).
@@ -48,16 +87,16 @@ class Transition:
 
 
 	## Préférence « Réduire les animations » du système : 1 réduire, 0 animer, -1 inconnue. Le pilote iOS de
-	## Godot 4.7 renvoie -1 ; le singleton natif PandagartEnergie, s’il est présent, lit alors
-	## UIAccessibility.isReduceMotionEnabled.
+	## Godot 4.7 renvoie -1 ; le plugin natif PandagartEnergie, s’il est présent, écrit alors
+	## UIAccessibility.isReduceMotionEnabled dans le fichier d’état de l’appareil.
 	static func system_preference() -> int:
 		if _system_preference_reader.is_valid():
 			return int(_system_preference_reader.call())
 		var preference := DisplayServer.accessibility_should_reduce_animation()
-		if preference < 0 and Engine.has_singleton(POWER_SINGLETON):
-			var bridge := Engine.get_singleton(POWER_SINGLETON)
-			if bridge.has_method("is_reduce_motion_enabled"):
-				return int(bool(bridge.call("is_reduce_motion_enabled")))
+		if preference < 0:
+			var state := device_state()
+			if state.has("reduire_animations"):
+				return int(state["reduire_animations"])
 		return preference
 
 
@@ -132,8 +171,10 @@ static func set_platform_reader(reader := Callable()) -> void:
 	Transition.set_platform_reader(reader)
 
 
-## Singleton natif de l’export iOS (ios/plugins/pandagart_energie) : NSProcessInfo.lowPowerModeEnabled.
-const POWER_SINGLETON := "PandagartEnergie"
+## Fichier écrit par le plugin natif iOS (ios/plugins/pandagart_energie) : NSProcessInfo.lowPowerModeEnabled et
+## UIAccessibility.isReduceMotionEnabled (user:// = dossier Documents de l’app sur iOS).
+const DEVICE_STATE_FILE := "user://appareil-ios.json"
+const DEVICE_STATE_PERIOD_MSEC := 1000
 static var _power_saving_reader: Callable
 
 
@@ -149,11 +190,7 @@ static func power_saving() -> bool:
 		return bool(_power_saving_reader.call())
 	if "--eco-ville" in OS.get_cmdline_user_args():
 		return true
-	if Engine.has_singleton(POWER_SINGLETON):
-		var bridge := Engine.get_singleton(POWER_SINGLETON)
-		if bridge.has_method("is_low_power_mode_enabled"):
-			return bool(bridge.call("is_low_power_mode_enabled"))
-	return false
+	return bool(Transition.device_state().get("economie_energie", false))
 
 
 static func has_movement() -> bool:
