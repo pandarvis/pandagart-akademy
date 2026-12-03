@@ -54,7 +54,7 @@ func _verify_unit_selection(folder: String) -> void:
 func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	var city := CityFixture.established(int(Time.get_unix_time_from_system()) - 3600)
 	Strategy.ensure(city)
-	_expect(not city.lot_unlocked("belvedere"), "Un terrain futur reste dans la brume au niveau 1")
+	_expect(not city.lot_unlocked("belvedere"), "Un terrain futur reste fermé au niveau 1")
 	_expect(city.start_upgrade("academie"), "L’académie peut démarrer son premier chantier")
 	var training := Strategy.train_hero(city, "flamme")
 	_expect(training.get("ok", false), "La magie peut être étudiée en parallèle du premier chantier")
@@ -70,14 +70,14 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	await process_frame
 	_expect(game.world.building_level("academie") == 2 and game.world.lot_unlocked("belvedere"),
 		"L’académie améliorée hors ligne ouvre le Belvédère")
-	_expect(game.city.stage._visible_clearings.get("belvedere", 0.0) == 1.0,
-		"La brume du Belvédère est levée au chargement")
-	var new_mist: Variant = game.city.stage._fog_material.get_shader_parameter("density")
-	_expect(new_mist is float and new_mist > 0.5 and new_mist < 0.9,
-		"La nouvelle ambiance et le recul de la brume s’appliquent dès le chargement du niveau 2")
+	_expect(game.city.stage.accessible_sites().has("belvedere") and game.city.stage.countryside_rank() == 2,
+		"Le Belvédère est ouvert au chargement")
+	_expect(game.city.stage.countryside().get_children().all(func(group: Node3D) -> bool:
+		return group.visible == (int(group.get_meta(&"rank")) > 2)),
+		"La nouvelle ambiance et le recul de la campagne s’appliquent dès le chargement du niveau 2")
 	var open_lot: Button = game.city.stage._markers["belvedere"]
 	_expect(open_lot.icon != null and open_lot.icon.resource_path.ends_with("/chantier.svg"),
-		"Le chantier remplace le cadenas quand la parcelle devient constructible")
+		"Le chantier remplace la borne quand la parcelle devient constructible")
 	_expect(game.world.resources["ecus"] == sale.get("total", -1) and game.world.strategy_data["shipments"].is_empty(),
 		"La livraison hors ligne crédite le prix verrouillé")
 	_expect(Strategy.selected_hero(game.world) == "flamme", "Le premier héros terminé dirige la troupe")
@@ -85,7 +85,7 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 		"Un héros formé hors ligne n’ouvre pas de scène d’arrivée au chargement")
 	for marker in game.city.stage._markers.values():
 		_expect(marker.text.is_empty(), "La cité ne rend aucun nom au pied des bâtiments")
-	await _capture(screenshot_dir, "mobile-brume-niveau-2")
+	await _capture(screenshot_dir, "mobile-campagne-niveau-2")
 	_press_site(game, "academie")
 	_press(game, "Héros")
 	_expect(_find_label(game, "À la tête de la troupe") != null, "L’académie affiche le chef de troupe établi")

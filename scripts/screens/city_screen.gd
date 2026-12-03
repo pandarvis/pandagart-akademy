@@ -216,9 +216,9 @@ func refresh() -> void:
 
 	var is_lot := World.LOTS.has(id)
 	if is_lot and not game_world.lot_unlocked(id):
-		context.shell.heading(World.LOTS[id], game_world.lot_district(id) + " · Sous la brume")
+		context.shell.heading(World.LOTS[id], game_world.lot_district(id) + " · Terrain à venir")
 		context.shell.entry("Académie niveau %s" % World.LOT_REQUIREMENTS[id],
-			"La brume se lèvera quand l’académie atteindra ce niveau.", "lock")
+			"La ville s’étendra jusqu’ici quand l’académie atteindra ce niveau.", "lock")
 		action_button(context.shell.options, "Voir l’académie", visit_site.bind("academie"), false, true)
 		return
 

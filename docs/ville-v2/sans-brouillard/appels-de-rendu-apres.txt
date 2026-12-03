@@ -1,0 +1,5 @@
+niveau-1-perron : 272 appels (272 visibles + 0 ombres), 272 objets, 266 estimés (lot 6), largeur 11.5, rue
+niveau-1-plan : 286 appels (286 visibles + 0 ombres), 287 objets, 295 estimés (lot 6), largeur 14.8, rue
+niveau-3-plan : 209 appels (209 visibles + 0 ombres), 209 objets, 207 estimés (lot 6), largeur 36.9, plan
+niveau-3-bord-camera : 85 appels (85 visibles + 0 ombres), 85 objets, 85 estimés (lot 6), largeur 20.3, moyenne
+niveau-5-plan : 266 appels (266 visibles + 0 ombres), 266 objets, 239 estimés (lot 6), largeur 58.1, plan

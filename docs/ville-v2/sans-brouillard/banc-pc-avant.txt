@@ -1,0 +1,20 @@
+Banc de la cité · 0.10.0 (build dev) · 2026-12-03 21:34:09
+ROG STRIX Z390-H GAMING · NVIDIA GeForce RTX 2080 · 4.7.1-stable (official) · 430 × 932
+Animations : actives · préférence système animer (0) · Windows · rue vivante active
+Premier affichage de la cité V : construction 2219.7 ms, première image 1.4 ms
+  dont relief et bois 227 ms, relief et bois (max) 227 ms, sites (modèles) 149 ms, sites (modèles) (max) 149 ms, ambiance (couches) 2 ms, ambiance (couches) (max) 2 ms, synchro · sites 3 ms, synchro · sites (max) 3 ms, quartiers · dessin 570 ms, quartiers · dessin (max) 7 ms, quartiers · cuisson 640 ms, quartiers · cuisson (max) 8 ms, synchro · réseau et quartiers 1774 ms, synchro · réseau et quartiers (max) 1774 ms, synchro · palette, voile, ambiance 51 ms, synchro · palette, voile, ambiance (max) 51 ms
+Vue fixe au niveau V · 1488 images · moy. 2.65 ms (378 i/s) · P95 3.75 ms · pire 6.20 ms · CPU rendu 2.05 ms · GPU 0.53 ms · appels 549 (estimés 535) · mémoire 60.8 Mio · vidéo 71.6 Mio
+Glissement continu · 997 images · moy. 3.98 ms (251 i/s) · P95 5.75 ms · pire 13.91 ms · CPU rendu 2.40 ms · GPU 0.71 ms · appels 541 (estimés 524) · mémoire 60.8 Mio · vidéo 71.6 Mio
+Pincement · 801 images · moy. 4.95 ms (202 i/s) · P95 7.64 ms · pire 33.38 ms · CPU rendu 2.10 ms · GPU 0.76 ms · appels 348 (estimés 302) · mémoire 61.1 Mio · vidéo 87.4 Mio
+Ouverture d’un anneau (IV → V) · 696 images · moy. 5.69 ms (176 i/s) · P95 15.91 ms · pire 36.42 ms · CPU rendu 2.42 ms · GPU 0.82 ms · appels 611 (estimés 410) · mémoire 60.7 Mio · vidéo 71.6 Mio · pic 36.42 ms (synchronisation 10.5 ms)
+  dont synchro · sites 7 ms, quartiers · dessin 589 ms, quartiers · cuisson 673 ms, synchro · réseau et quartiers 3 ms, passage d’âge · choix des pièces 13 ms, préparation · site 41 ms, passage d’âge · cases 1272 ms, préparation · reseau 186 ms
+  image lente n° 2 : 36.4 ms {"passage d’âge · cases":9.0,"préparation · site":19.1,"quartiers · cuisson":4.4,"quartiers · dessin":4.6}
+  image lente n° 4 : 35.2 ms {"passage d’âge · cases":7.8,"préparation · site":14.4,"quartiers · cuisson":3.9,"quartiers · dessin":3.9}
+Livraison d’un chantier · 1051 images · moy. 2.35 ms (426 i/s) · P95 3.08 ms · pire 19.33 ms · CPU rendu 1.84 ms · GPU 0.51 ms · appels 550 (estimés 535) · mémoire 60.6 Mio · vidéo 71.8 Mio · pic 19.33 ms (synchronisation 12.9 ms)
+  dont synchro · sites 11 ms, synchro · palette, voile, ambiance 2 ms
+Relevé : C:/Users/gilge/AppData/Roaming/Godot/app_userdata/Pandagart Akademy/perf/banc-2026-12-03_21-34-09.json
+Plafond des appels de rendu (vue fixe, réels) : 549 / 632
+WARNING: 4 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)
+ERROR: 2 resources still in use at exit (run with --verbose for details).
+   at: clear (core/io/resource.cpp:822)

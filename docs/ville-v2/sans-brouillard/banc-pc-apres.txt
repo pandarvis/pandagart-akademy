@@ -1,0 +1,17 @@
+Banc de la cité · 0.10.0 (build dev) · 2026-12-03 21:35:34
+ROG STRIX Z390-H GAMING · NVIDIA GeForce RTX 2080 · 4.7.1-stable (official) · 430 × 932
+Animations : actives · préférence système animer (0) · Windows · rue vivante active
+Premier affichage de la cité V : construction 2416.9 ms, première image 1.1 ms
+  dont relief et bois 708 ms, relief et bois (max) 708 ms, sites (modèles) 147 ms, sites (modèles) (max) 147 ms, ambiance (couches) 3 ms, ambiance (couches) (max) 3 ms, synchro · sites 3 ms, synchro · sites (max) 3 ms, quartiers · dessin 588 ms, quartiers · dessin (max) 7 ms, quartiers · cuisson 649 ms, quartiers · cuisson (max) 9 ms, synchro · réseau et quartiers 1491 ms, synchro · réseau et quartiers (max) 1491 ms, synchro · palette, campagne, ambiance 52 ms, synchro · palette, campagne, ambiance (max) 52 ms
+Vue fixe au niveau V · 1479 images · moy. 2.66 ms (376 i/s) · P95 3.75 ms · pire 6.31 ms · CPU rendu 2.06 ms · GPU 0.62 ms · appels 552 (estimés 539) · mémoire 63.6 Mio · vidéo 72.1 Mio
+Glissement continu · 1225 images · moy. 3.22 ms (311 i/s) · P95 4.64 ms · pire 19.25 ms · CPU rendu 2.06 ms · GPU 0.75 ms · appels 543 (estimés 525) · mémoire 63.6 Mio · vidéo 72.1 Mio
+Pincement · 945 images · moy. 4.19 ms (239 i/s) · P95 6.59 ms · pire 28.68 ms · CPU rendu 1.88 ms · GPU 0.72 ms · appels 356 (estimés 323) · mémoire 63.9 Mio · vidéo 87.9 Mio
+Ouverture d’un anneau (IV → V) · 791 images · moy. 5.00 ms (200 i/s) · P95 15.48 ms · pire 35.82 ms · CPU rendu 2.28 ms · GPU 0.74 ms · appels 617 (estimés 454) · mémoire 63.5 Mio · vidéo 72.1 Mio · pic 35.82 ms (synchronisation 13.6 ms)
+  dont synchro · sites 8 ms, quartiers · dessin 581 ms, quartiers · cuisson 642 ms, synchro · réseau et quartiers 5 ms, passage d’âge · choix des pièces 13 ms, préparation · site 39 ms, passage d’âge · cases 1233 ms, préparation · reseau 165 ms
+  image lente n° 0 : 35.4 ms {"synchro · palette, campagne, ambiance":4.4,"synchro · sites":9.3}
+  image lente n° 2 : 35.5 ms {"passage d’âge · cases":10.7,"préparation · site":17.9,"quartiers · cuisson":5.1,"quartiers · dessin":5.6}
+  image lente n° 4 : 35.8 ms {"passage d’âge · cases":8.5,"préparation · site":14.0,"quartiers · cuisson":4.1,"quartiers · dessin":4.4}
+Livraison d’un chantier · 958 images · moy. 2.56 ms (390 i/s) · P95 3.58 ms · pire 21.96 ms · CPU rendu 1.99 ms · GPU 0.56 ms · appels 553 (estimés 539) · mémoire 63.4 Mio · vidéo 72.3 Mio · pic 21.96 ms (synchronisation 13.3 ms)
+  dont synchro · sites 11 ms, synchro · palette, campagne, ambiance 2 ms
+Relevé : C:/Users/gilge/AppData/Roaming/Godot/app_userdata/Pandagart Akademy/perf/banc-2026-12-03_21-35-34.json
+Plafond des appels de rendu (vue fixe, réels) : 552 / 632
