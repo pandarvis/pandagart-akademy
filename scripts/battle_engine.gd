@@ -19,6 +19,18 @@ const MORTALITY_LIMIT := 100 * STAT_SCALE
 const ROLES := ["attacker", "defender"]
 const COUNTS := ["initial", "reinforcements", "survivors", "dead", "wounded"]
 
+# Rythme selon la taille : le moteur raisonne toujours en « temps moteur », où un
+# tour de référence dure BASE_TURN_SECONDS. Une bataille qui porte turn_ms joue
+# chaque tour en turn_ms millisecondes réelles. Les mêmes frappes se suivent dans
+# le même ordre : seul le rythme change, jamais le vainqueur ni les pertes.
+# 9 combattants (5 contre 4) jouent un tour en 12 s, 40 en environ 2 min,
+# 200 en environ 21 min. Sans turn_ms (anciennes sauvegardes), le tour garde
+# sa durée de référence.
+const RHYTHM_REFERENCE_COMBATANTS := 9
+const RHYTHM_REFERENCE_SECONDS := 12.0
+const MIN_TURN_SECONDS := 5
+const MAX_TURN_SECONDS := 7200
+
 
 ## Chaque camp fournit {units: {id: effectif}, owner?, allies?, context?,
 ## fortifications?, mortality_bonus?, infirmary_reduction?}.
@@ -39,8 +51,53 @@ static func begin(attacker: Dictionary, defender: Dictionary, terrain := "", sta
 	return state
 
 
-## Fait avancer l'état sur place et le renvoie. Fournir des durées exprimables en
-## millisecondes pour conserver une égalité exacte entre différents découpages.
+## Durée réelle d'un tour, en secondes, pour l'effectif total engagé des deux
+## camps. Croît comme l'effectif à la puissance 1,5 (racine carrée exacte en
+## virgule flottante : même résultat sur toutes les machines).
+static func turn_seconds_for(combatants: int) -> int:
+	var ratio := float(maxi(combatants, 1)) / RHYTHM_REFERENCE_COMBATANTS
+	return clampi(roundi(RHYTHM_REFERENCE_SECONDS * ratio * sqrt(ratio)), MIN_TURN_SECONDS, MAX_TURN_SECONDS)
+
+
+## Fixe le rythme d'une bataille qui commence d'après les combattants des deux
+## camps à cet instant. Les renforts arrivés plus tard ne le changent pas.
+static func pace_by_size(state: Dictionary) -> void:
+	if int(state.get("elapsed_ms", 0)) != 0:
+		return
+	var combatants := 0
+	for role in ROLES:
+		combatants += _living_count(state["forces"][role])
+	state["turn_ms"] = turn_seconds_for(combatants) * 1000
+
+
+## Millisecondes réelles d'un tour de cette bataille.
+static func turn_ms(state: Dictionary) -> int:
+	return int(state.get("turn_ms", BASE_TURN_MS))
+
+
+## Temps moteur atteint après real_ms millisecondes réelles de bataille.
+static func engine_ms_at(state: Dictionary, real_ms: int) -> int:
+	@warning_ignore("integer_division")
+	return maxi(real_ms, 0) * BASE_TURN_MS / turn_ms(state)
+
+
+## Première milliseconde réelle où le temps moteur engine_ms est atteint.
+static func real_ms_of(state: Dictionary, engine_ms: int) -> int:
+	var pace := turn_ms(state)
+	@warning_ignore("integer_division")
+	return (engine_ms * pace + BASE_TURN_MS - 1) / BASE_TURN_MS
+
+
+## Durée réelle écoulée depuis le début de la bataille, en secondes.
+static func real_seconds(state: Dictionary) -> float:
+	return float(state["elapsed_ms"]) * turn_ms(state) / BASE_TURN_MS / 1000.0
+
+
+## Fait avancer l'état sur place et le renvoie. Les secondes sont du temps
+## moteur (un tour de référence = BASE_TURN_SECONDS) : sans rythme propre, c'est
+## aussi le temps réel. Pour suivre une horloge réelle, convertir avec
+## engine_ms_at(). Fournir des durées exprimables en millisecondes pour
+## conserver une égalité exacte entre différents découpages.
 ## Un combat s'arrête à l'instant de sa dernière frappe, dans l'intervalle donné.
 static func advance(state: Dictionary, seconds: float) -> Dictionary:
 	if state.get("status") != "active" or not is_finite(seconds) or seconds <= 0.0:
@@ -90,13 +147,16 @@ static func report(state: Dictionary) -> Dictionary:
 				summary[key] += _sum_counts(source[key])
 		forces[role] = summary
 	return {
-		"started_at": int(state["started_at"]), "duration_seconds": float(state["elapsed_ms"]) / 1000.0,
+		"started_at": int(state["started_at"]), "duration_seconds": real_seconds(state),
 		"status": state["status"], "winner": state["winner"], "forces": forces,
 	}
 
 
 static func valid_saved_state(state: Variant) -> bool:
 	if not _valid_saved_battle(state) or not _whole(state.get("elapsed_ms")) or not state.get("terrain") is String:
+		return false
+	if state.has("turn_ms") and (not _whole(state["turn_ms"]) or state["turn_ms"] < 1
+			or state["turn_ms"] > MAX_TURN_SECONDS * 1000):
 		return false
 	for role in ROLES:
 		var force: Dictionary = state["forces"][role]

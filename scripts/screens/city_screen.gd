@@ -316,7 +316,7 @@ func _show_quote(site: String, building: String, location: String) -> void:
 	if food > 0:
 		body.add_child(Fiche.fact("Vivres par habitant affecté", "%s/h" % Format.signed(food), Fiche.GREEN))
 	var order := ["build", site, building] if World.LOTS.has(site) else ["upgrade", site]
-	_building_order(body, title, spec["cost"], spec["duration"], order, site)
+	_building_order(body, title, spec["cost"], World.build_duration(building), order, site)
 	_destination(body, "Changer de bâtiment", _select_plot_building.bind(""))
 
 

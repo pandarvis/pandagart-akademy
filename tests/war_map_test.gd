@@ -402,7 +402,9 @@ func _test_joint_and_restart() -> void:
 				return entry["category"] == "guerre")
 			_expect(first.snapshot["strategy"]["units"] == stock, "Les troupes rentrées ne sont créditées qu’une fois")
 			_expect(_same_json(_war(first, id), ended), "Le bilan terminé est identique après redémarrage")
-			_expect(_same_json(after, chronicle), "La chronique de guerre ne se répète pas après redémarrage")
+			# La chronique garde ses 36 dernières entrées : la plus ancienne peut en sortir, rien ne se répète.
+			_expect(not after.is_empty() and _same_json(after, chronicle.slice(0, after.size())),
+				"La chronique de guerre ne se répète pas après redémarrage")
 			_expect(first.snapshot["academy_goals"].get("won") and clients[1].snapshot["academy_goals"].get("won"),
 				"Le serveur redémarré conserve la victoire de chacune des deux Académies")
 	_close(host, clients, folder)

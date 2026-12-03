@@ -73,6 +73,16 @@ func refresh() -> void:
 		_add_report_card(latest)
 		context.shell.options.add_child(Fiche.rule())
 	context.goals.add_chronicle_links(context.shell.options)
+	# Objectif des premières minutes, pour qui veut le lire : rien ne s’ouvre de lui-même.
+	var lesson: String = context.tutorial.resume_action_label()
+	if latest.is_empty() and not lesson.is_empty():
+		var objective := Ui.row(8)
+		objective.name = "ObjectifDuParcours"
+		context.shell.options.add_child(objective)
+		var words := Fiche.words("Prochain objectif · " + lesson, "caption", Fiche.SECONDARY)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		objective.add_child(words)
+		action_button(objective, "Voir", context.tutorial.resume_action, false, true)
 	context.shell.options.add_child(Fiche.words("Événements récents", "section"))
 	var events := game_world.chronicle
 	if not valley_renames.is_empty():

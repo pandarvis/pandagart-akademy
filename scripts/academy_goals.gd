@@ -78,7 +78,7 @@ static func _eligible(world: World, atlas: Dictionary, seconds_left: int) -> Arr
 				if not buildings.is_empty():
 					sites += 1
 					for building in buildings:
-						shortest = mini(shortest, World.LOT_BUILDINGS[building]["duration"])
+						shortest = mini(shortest, World.build_duration(building))
 		if sites > 0:
 			actions.append("build_twice" if sites >= 2 and shortest < mini(21_600, seconds_left - available_in) else "build")
 	if world.research_in_progress().is_empty() and Tech.TECHNOLOGIES.keys().any(world.can_research):

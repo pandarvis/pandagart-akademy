@@ -327,7 +327,7 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 			await process_frame
 			var orren: Dictionary = Catalog.HEROES["runes"]
 			for caption in ["Allégeance · héroïque · mage", "« %s »" % orren["chara_design"]["quote"], "Rempart runique", "Ligne gravée",
-				"Recharge complète · 20 min", "Équipement", "Aucun artefact compatible dans la réserve.",
+				"Recharge complète · 4 tours", "Équipement", "Aucun artefact compatible dans la réserve.",
 				"Brille avec : " + Gallery.favored_summary("runes"),
 				"20 gardes menés par Orren battent jusqu’à %d gardes, soit +%d %% d’effectifs." % [
 					Gallery.worth("runes", "garde"), roundi(5.0 * (Gallery.worth("runes", "garde") - 20))]]:

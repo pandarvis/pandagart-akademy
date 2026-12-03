@@ -132,7 +132,7 @@ static func _is_maximum(city: World) -> bool:
 
 
 static func opening_duration() -> int:
-	return int(World.BUILDINGS["futaie"]["duration"]) + int(World.BUILDINGS["serre"]["duration"])
+	return World.build_duration("futaie") + World.build_duration("serre")
 
 
 static func founding_choices(city: World) -> Array[Dictionary]:

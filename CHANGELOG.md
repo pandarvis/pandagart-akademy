@@ -1,5 +1,10 @@
 # Journal des nouveautés
 
+## Prochaine version
+
+- **Premières minutes.** L’Académie atteint le niveau II en quatre à cinq minutes : Futaie en 20 s, Serre lunaire en 30 s, Futaie II en 45 s. Au niveau II, Maëlys rejoint l’Académie gratuitement avec 5 gardes, puis une bande de pillards campe sur une case voisine. Chassez-la en une minute de combat pour rattacher votre premier territoire. Rien ne vous dirige : un contour discret marque l’action conseillée et la Chronique affiche le prochain objectif.
+- **Rythme des combats.** La durée d’un tour suit la taille des armées : une escarmouche se joue en une minute environ, 20 contre 20 en une vingtaine de minutes, de grandes armées en plusieurs heures. Le vainqueur et les pertes ne changent pas. Les batailles en cours gardent leur rythme.
+
 ## 0.10.0 — 2026-12-03
 
 - **La ville des Lanternes.** La cité est entièrement refaite en 3D, comme un bourg ancien qui a poussé avec le temps : rues courbes, îlots irréguliers, petites places meublées et maisons qui suivent la rue. Les quartiers s’ouvrent autour de la place du marché, des Forges, des Cultures et du faubourg des Hauts-du-Val, au-delà du pont.

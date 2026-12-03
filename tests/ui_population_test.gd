@@ -58,9 +58,9 @@ func _verify_opening(folder: String, screenshot_dir: String, phone: Vector2i) ->
 			await process_frame
 			var plus := game.shell.options.find_child("Ajouter_futaie", true, false) as Button
 			_expect(_find_label(game.shell.options, "Futaie") != null
-				and _find_label(game.shell.options, "0/2 ·") != null
-				and _find_label(game.shell.options, "0 bois/h") != null,
-				"La livraison ouvre un rang avec deux postes et un rendement nul")
+				and _find_label(game.shell.options, "1/2 ·") != null
+				and _find_label(game.shell.options, "44,8 bois/h") != null,
+				"La livraison emploie un bûcheron : le bois arrive et un second poste reste libre")
 			if plus != null:
 				var target := (root.get_final_transform() * plus.get_global_rect()).size
 				_expect(target.x >= 44.0 and target.y >= 44.0 and target.y < 45.0,
@@ -73,10 +73,10 @@ func _verify_opening(folder: String, screenshot_dir: String, phone: Vector2i) ->
 			await process_frame
 			await process_frame
 			var focused := root.gui_get_focus_owner()
-			_expect(game.world.worker_assignments().get("futaie", 0) == 1
-				and _find_label(game.shell.options, "1/2 ·") != null
-				and _find_label(game.shell.options, "44,8 bois/h") != null,
-				"Le premier habitant affecté actualise le rendement de la Futaie")
+			_expect(game.world.worker_assignments().get("futaie", 0) == 2
+				and _find_label(game.shell.options, "2/2 ·") != null
+				and _find_label(game.shell.options, "78 bois/h") != null,
+				"Le second habitant affecté actualise le rendement de la Futaie")
 			_expect(focused != null and focused.name == "Ajouter_futaie",
 				"Le + garde le focus après la première affectation")
 			await _capture(screenshot_dir, "population-apres-livraison-%sx%s" % [phone.x, phone.y])

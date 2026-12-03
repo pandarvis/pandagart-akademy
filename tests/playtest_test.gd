@@ -162,7 +162,8 @@ func _check_profiles() -> void:
 		_expect(city["milestones"].get("title_0", {}).get("seconds", -1) == 0
 			and city["milestones"].has("title_1"), "%s date les titres réellement atteints." % profile)
 		if profile == "occasionnel":
-			_expect(city["visits"].size() == 11 and city["visits"].slice(0, 3) == [0, 45, 105],
+			_expect(city["visits"].size() == 11 and city["visits"].slice(0, 3) == [0, World.build_duration("futaie"),
+				World.build_duration("futaie") + World.build_duration("serre")],
 				"L’occasionnel termine sa fondation à la première visite, puis se connecte trois fois par jour.")
 		else:
 			_expect(city["successes"].get("caravane", 0) > 0

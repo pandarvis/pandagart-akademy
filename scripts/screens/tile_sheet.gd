@@ -3,6 +3,7 @@ extends "res://scripts/screens/screen.gd"
 const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Route = preload("res://scripts/tutorial/route.gd")
+const FirstSteps = preload("res://scripts/first_steps.gd")
 
 
 var _selected_building := ""
@@ -43,6 +44,9 @@ func refresh(id: String) -> void:
 		status = "Terres de %s" % context.campaigns.war_place(data["bot_tiles"][id])
 	elif id in Map.RAID_SITES:
 		status = "Repaire"
+	var raided := owned.is_empty() and FirstSteps.threatening(world, id)
+	if raided:
+		status = "Pillards"
 	context.shell.heading(settlement["name"] if not settlement.is_empty() else Map.title(id),
 		"", "%s · %s" % [desc, status], Ui.NAV_EMBLEMS["territoires"])
 	if data["bot_tiles"].has(id):
@@ -53,6 +57,9 @@ func refresh(id: String) -> void:
 	context.deposit.refresh(id, Territory.deposit(world, id, data))
 	if id in Map.RAID_SITES:
 		_risk(id, owned, data)
+	if raided:
+		_pillagers()
+		return
 	if owned.is_empty():
 		_influence(id, data, atlas["seats"])
 		return
@@ -84,6 +91,16 @@ func refresh(id: String) -> void:
 	context.shell.priced_action(context.shell.options, "Construire · " + String(spec["name"]),
 		Territory.building_price(world, "build", id, kind, data), spec["seconds"],
 		["territoire", "build", id, kind], Territory.building_blocker.bind(world, "build", id, data), "")
+
+
+## Une bande des premières minutes campe ici : on la chasse avant de rattacher la case.
+func _pillagers() -> void:
+	var encounter: Dictionary = FirstSteps.Strategy.ENCOUNTERS[FirstSteps.SITE]
+	context.shell.entry(encounter["enemy"], context.battle.unit_list(encounter["units"]), "expéditions")
+	context.shell.options.add_child(Fiche.words(
+		"Ils ne détruisent rien, mais la case ne peut pas rejoindre vos terres tant qu’ils y campent.",
+		"caption", Fiche.SECONDARY))
+	action_button(context.shell.options, "Chasser les pillards", context.expedition.visit_pillagers, true, true)
 
 
 func _choose_building(kind: String) -> void:

@@ -595,8 +595,9 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 	if not effect.is_empty():
 		ability.add_child(Fiche.words(effect))
 	var charge: Dictionary = active["recharge"]
-	var minutes := float(charge["max"]) * Battle.BASE_TURN_SECONDS / (60.0 * float(charge["per_turn"]))
-	ability.add_child(Fiche.words("Recharge complète · %s min" % _number(minutes), "caption", tint))
+	# Un tour dure de quelques secondes à quelques heures selon la taille des armées.
+	var turns := float(charge["max"]) / float(charge["per_turn"])
+	ability.add_child(Fiche.words("Recharge complète · %s tours" % _number(turns), "caption", tint))
 	if charge["initial"] == charge["max"]:
 		ability.add_child(Fiche.words("Jauge pleine au début du combat.", "caption", Fiche.SECONDARY))
 

@@ -13,6 +13,7 @@ const Route = preload("res://scripts/tutorial/route.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Ui = preload("res://scripts/ui.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
+const FirstSteps = preload("res://scripts/first_steps.gd")
 
 const EXPECTED_RULES := {
 	"expedition": ["1 crédit de butin réservé au départ", "8 crédits par capitale", "1 crédit toutes les 3 h",
@@ -37,8 +38,9 @@ func _run() -> void:
 	await _verify_title(captures)
 	var game = _load_city("fondation")
 	var guide = game.tutorial
-	_expect(guide.state.get("phase") == "guided" and guide.step_id() == "build_futaie",
-		"La première ouverture commence le parcours sans carte d’accueil")
+	_expect(guide.state.get("phase") == "guided" and guide.state.get("route") == guide.ROUTE
+		and guide.step_id() == "build_futaie",
+		"La première ouverture commence le parcours des premières minutes sans carte d’accueil")
 	_expect_no_floating_iris(game, "ouverture")
 	await _capture(captures, "tutoriel-accueil")
 	# Le nom de la cité se change depuis la fiche de la capitale, sans toucher au parcours.
@@ -50,7 +52,7 @@ func _run() -> void:
 		"Renommer la cité ne change pas la leçon du premier chantier")
 	game.city.visit_site("futaie")
 	await process_frame
-	_expect(game.find_child("CibleDuGuide", true, false) != null, "L’action à toucher porte un contour")
+	_expect(game.find_child("CibleDuGuide", true, false) != null, "L’action conseillée porte un contour discret")
 	var paper := game.shell.sheet.surface.get_theme_stylebox("panel") as StyleBoxTexture
 	_expect(paper != null and paper.texture.resource_path.ends_with("/cadre-parchemin.svg")
 		and paper.get_texture_margin(SIDE_LEFT) == 24, "La fiche coulissante possède un cadre neuf tranches")
@@ -58,173 +60,106 @@ func _run() -> void:
 	await _capture(captures, "tutoriel-etape")
 	_press_worker(game.shell.options, "Batiment_futaie")
 	_press(game.shell.footer, "Construire la Futaie")
-	_expect(guide.step_id() == "assign", "Le chantier valide la première étape")
+	_expect(guide.step_id() == "upgrade", "Le premier chantier ouvre l’objectif de la première amélioration")
+	var work: Dictionary = game.world.jobs.get("construction", {})
+	_expect(int(work.get("end", 0)) - game.world.founded_at <= 30, "La Futaie est livrée en moins de 30 secondes")
 	game.free()
 	await process_frame
 	game = _load_city("fondation")
 	guide = game.tutorial
-	_expect(guide.step_id() == "assign" and game.capital_name() == "Brumeclaire", "Le carnet et le nom survivent à la fermeture")
-	var solo: World = game.world
-	game.world = World.new(solo.now)
-	_expect(Route.lesson(game, Text.STEPS[1], guide.state)[1] == Text.SEE_FREE_PLOT,
-		"À la leçon d’affectation, une autre cité sans Futaie propose de la construire")
-	game.world = solo
-	var work: Dictionary = game.world.jobs["construction"]
+	_expect(guide.step_id() == "upgrade" and game.capital_name() == "Brumeclaire", "Le carnet et le nom survivent à la fermeture")
+	work = game.world.jobs["construction"]
 	game._advance_world(int(work["end"]))
 	game.render(true)
+	_expect(game.world.worker_assignments().get("futaie", 0) == 1 and game.world.production_rates()["bois"] > 0.0,
+		"Le bois arrive dès la livraison de la Futaie")
+	_expect(guide.resume_action_label() == "Améliorer la futaie", "La Chronique propose la première amélioration")
+	game.city.visit_site("futaie")
+	await _settle_layout()
+	_expect(_find_label(game.shell.options, "Construction terminée") != null, "La fiche annonce d’abord la livraison de la Futaie")
+	await _capture(captures, "tutoriel-futaie-livree")
+	game.dismiss_details()
 	guide.guide_to_action()
 	await _settle_layout()
-	_expect(game.world.worker_assignments().get("futaie", 0) == 0, "La première affectation appartient au joueur")
-	var plus := game.shell.options.find_child("Ajouter_futaie", true, false) as Button
-	_expect(plus != null and not plus.disabled and plus.has_node("CibleDuGuide"), "Iris désigne l’affectation à la futaie")
+	var improve := _find_button(game.shell.footer, "Améliorer la Futaie")
+	_expect(improve != null and not improve.disabled and improve.has_node("CibleDuGuide"),
+		"La première amélioration est mise en valeur, sans rien imposer")
 	await _capture(captures, "tutoriel-etape-2")
-	_press_worker(game, "Ajouter_futaie")
-	_expect(guide.step_id() == "build_serre" and game.world.worker_assignments()["futaie"] == 1,
-		"L’affectation ouvre la construction de la serre")
-	guide.guide_to_action()
-	_press_worker(game.shell.options, "Batiment_serre")
-	_press(game.shell.footer, "Construire la Serre lunaire")
-	_expect(guide.step_id() == "claim", "La serre en chantier ouvre la leçon de rattachement")
-	guide.guide_to_action()
-	_press(game.shell.footer, "Rattacher à Brumeclaire")
-	_expect(guide.step_id() == "deposit", "La case est en cours de rattachement")
-	var cell: String = game.map.selected_cell
-	_expect(guide.resume_action_label() == Text.CLAIM_FOLLOW, "La reprise propose de suivre le rattachement")
-	guide.guide_to_action()
-	_expect(cell == "1:0" and game.map.selected_cell == cell, "Le suivi reste sur le Bois des Lanternes en cours de rattachement")
-	var data := Territory.seat_view(game.territory_map(), game.territory_seat())
-	var claim: Dictionary = data["claims"][data["capital"]]
-	var seconds := ceili(float(claim["remaining"]) / Territory.pressure(game.world, data["capital"], cell, 0, data))
-	_expect(_find_label(game.shell.footer, "Le Bois des Lanternes rejoint votre cité. Encore %s." %
-		Format.duration(seconds)) != null, "La fiche indique le délai réel de rattachement")
-	await _capture(captures, "tutoriel-etape-4-rattachement")
-	game.map.focus_cell_details("0:0")
-	_press_worker(game, "Ajouter_0_0")
-	_expect(guide.step_id() == "deposit", "Un autre gisement ne valide pas la leçon")
-	_press_worker(game, "Retirer_0_0")
-	game._advance_world(game.world.now + seconds)
-	var greenhouse: Dictionary = game.world.jobs.get("construction", {})
-	if not greenhouse.is_empty():
-		game._advance_world(int(greenhouse["end"]))
-	_expect(game.world.food_balance_per_hour() > 0.0, "La serre nourrit la cité avant l’étude")
+	_press(game.shell.footer, "Améliorer la Futaie")
+	_expect(guide.step_id() == "academy", "L’amélioration lancée ouvre l’objectif de l’Académie")
+	work = game.world.jobs["construction"]
+	_expect(int(work["end"]) - int(work["start"]) <= 60, "La Futaie II se construit en moins d’une minute")
+	game._advance_world(int(work["end"]))
 	game.render(true)
-	_expect(guide.resume_action_label() == "Affecter un habitant au gisement", "La reprise désigne le gisement rattaché")
-	guide.guide_to_action()
-	_expect(game.map.selected_cell == cell, "Iris montre le gisement de la case rattachée")
-	await _capture(captures, "tutoriel-etape-4-gisement")
-	_verify_displaced_deposit(game, cell)
-	_press_worker(game, "Ajouter_" + cell.replace(":", "_"))
-	_expect(guide.step_id() == "research", "Un travailleur rejoint le gisement")
-	guide.guide_to_action()
-	_expect(_find_label(game.shell.options, "Sylviculture des futaies") != null, "Iris ouvre l’étude dans la bonne branche")
-	_press(game.shell.footer, "Rechercher")
-	_expect(guide.step_id() == "recruit", "La recherche a commencé")
-	var first_study_seconds: int = game.world.now - game.world.founded_at
-	_expect(guide.resume_action_label() == "Affecter un habitant à la futaie", "Iris aide à financer la première recrue")
+	_expect(guide.resume_action_label() == "Agrandir l’Académie", "La Chronique propose l’Académie niveau II")
 	guide.guide_to_action()
 	await _settle_layout()
-	var grove := game.shell.options.find_child("Ajouter_futaie", true, false) as Button
-	_expect(grove != null and grove.has_node("CibleDuGuide"), "Le contour désigne le bûcheron à affecter")
-	_press_worker(game, "Ajouter_futaie")
-	await _verify_first_visit(game, captures)
-	_expect(guide.resume_action_label() == "Former les gardes", "Iris enseigne le recrutement")
-	guide.guide_to_action()
-	await _capture(captures, "tutoriel-etape-6-gardes")
-	_wait_for_price(game, Strategy.UNITS["garde"]["cost"])
-	_press(game.shell.footer, "Recruter un garde")
-	_expect(guide.step_id() == "battle", "L’unité est en formation")
-	var first_guard_seconds: int = game.world.now - game.world.founded_at
-	_expect(first_study_seconds <= 180 and first_guard_seconds - first_study_seconds <= 4 * 60,
-		"Le premier chantier, l’Atlas, la recherche et le recrutement occupent l’ouverture")
-	var quarter := World.new(game.world.now)
-	_expect(quarter.restore(game.world.snapshot()), "Le premier quart d’heure peut reprendre depuis le recrutement")
-	Actions.advance(quarter, quarter.founded_at + 15 * 60)
-	_expect(Strategy.train_units(quarter, "garde")["ok"], "Un deuxième garde est finançable dans le premier quart d’heure")
-	print("Ouverture guidée · étude à ", Format.duration(first_study_seconds), " · première recrue à ",
-		Format.duration(first_guard_seconds), " · deuxième recrue finançable à 15 min")
-	_expect(guide.resume_action_label() == "Former Maëlys", "La reprise mène à la formation de Maëlys")
-	guide.guide_to_action()
-	await _settle_layout()
-	_expect(game.heroes._hero_gallery != null and guide.help_button.get_parent() == game.heroes._hero_gallery.help_row,
-		"L’aide « ? » reste dans l’en-tête de la fiche du héros")
-	_expect_no_floating_iris(game, "fiche de Maëlys")
-	await _capture(captures, "tutoriel-etape-7-maelys")
-	_wait_for_price(game, Strategy.HEROES["flamme"]["cost"])
-	_press(game.heroes._hero_gallery, "Former Maëlys")
-	_expect(guide.step_id() == "battle", "Former le chef ne valide pas le départ")
-	var hero := Strategy.hero_status(game.world, "flamme")
-	_expect(int(hero["due_at"]) - game.world.now >= 3600, "Maëlys se forme en heures : le tutoriel ne compte pas sur une formation éclair")
-	var guard := Strategy.unit_status(game.world, "garde")
-	if guard["training"]:
-		game._advance_world(guard["due_at"])
-		game.render(true)
-	_expect(Strategy.hero_status(game.world, "flamme")["training"]
-		and Route.lesson(game, Text.STEPS[7], guide.state)[0] == Text.FORM_GUARDS % Strategy.GUIDED_GUARD_COUNT,
-		"Pendant la formation de Maëlys, la leçon fait former les gardes")
-	for count in [1, 2]:
-		_expect(Strategy.army(game.world)["garde"] == count and guide.resume_action_label() == "Former les gardes",
-			"La leçon propose trois gardes formés")
-		guide.guide_to_action()
-		_wait_for_price(game, Strategy.UNITS["garde"]["cost"])
-		_press(game.shell.footer, "Recruter un garde")
-		guard = Strategy.unit_status(game.world, "garde")
-		game._advance_world(guard["due_at"])
-		game.render(true)
-	_expect(Strategy.hero_status(game.world, "flamme")["training"]
-		and Route.lesson(game, Text.STEPS[7], guide.state)[0] == Text.WAIT_HERO % Format.duration(int(hero["due_at"]) - game.world.now),
-		"La leçon connaît le délai réel de Maëlys")
-	_expect(guide.resume_action_label() == "Suivre la préparation du combat", "Le départ attend la fin de la formation")
-	await _capture(captures, "tutoriel-etape-7-formation")
-	game._advance_world(int(hero["due_at"]))
+	var academy := _find_button(game.shell.footer, "Améliorer l’Académie")
+	_expect(academy != null and academy.has_node("CibleDuGuide"), "L’Académie conseillée porte le contour")
+	_press(game.shell.footer, "Améliorer l’Académie")
+	_expect(guide.step_id() == "pillagers", "Le chantier de l’Académie ouvre l’objectif des pillards")
+	work = game.world.jobs["construction"]
+	game._advance_world(int(work["end"]))
 	game.render(true)
+	_expect(game.world.building_level("academie") == 2 and game.world.now - game.world.founded_at < 6 * 60,
+		"L’Académie atteint le niveau II en moins de six minutes")
 	var arrival = game.heroes.arrival
-	_expect(arrival != null and arrival.hero_id == "flamme" and guide.step_id() == "battle",
-		"Maëlys rejoint l’Académie avec sa scène d’arrivée, sans changer la leçon")
-	await _capture(captures, "tutoriel-etape-7-arrivee-maelys")
+	_expect(arrival != null and arrival.hero_id == "flamme" and Strategy.selected_hero(game.world) == "flamme"
+		and Strategy.army(game.world)["garde"] == FirstSteps.GUARDS,
+		"Maëlys rejoint gratuitement l’Académie avec cinq gardes, avec sa scène d’arrivée")
+	await _capture(captures, "tutoriel-arrivee-maelys")
 	var center: Vector2 = root.get_visible_rect().get_center()
 	_send_mouse_button(center, true)
 	_send_mouse_button(center, false)
 	await create_timer(0.3).timeout
-	_expect(game.heroes.arrival == null and guide.step_id() == "battle" and Strategy.selected_hero(game.world) == "flamme",
-		"Un toucher ferme l’arrivée et Iris reprend la leçon")
-	_wait_for_price(game, game.world.expedition_cost("foret"))
-	_expect(guide.resume_action_label() == "Engager le combat des Lanternes", "La troupe prête mène aux Lanternes")
+	_expect(game.heroes.arrival == null and guide.resume_action_label().is_empty()
+		and Route.lesson(game, Text.STEPS[3], guide.state)[0] == Text.PILLAGERS_WAIT,
+		"Un toucher ferme l’arrivée ; rien n’est proposé avant l’arrivée des pillards")
+	game._advance_world(game.world.now + FirstSteps.PILLAGERS_DELAY)
+	game.render(true)
+	var camp := Strategy.pillagers(game.world)
+	_expect(camp.get("status") == "threat" and camp.get("tile") == Route.FIRST_CELL,
+		"Une bande de pillards campe sur le Bois des Lanternes, à côté de la capitale")
+	_expect(guide.resume_action_label() == "Chasser les pillards", "La Chronique propose de chasser les pillards")
+	game.navigate("territoires")
+	game.map.focus_cell_details(Route.FIRST_CELL)
+	await _settle_layout()
+	_expect(_find_button(game.shell.options, "Chasser les pillards") != null
+		and _find_button(game.shell.footer, "Rattacher à Brumeclaire") == null,
+		"La case des pillards propose le combat et attend leur départ pour le rattachement")
+	await _capture(captures, "tutoriel-pillards-carte")
+	_press(game.shell.options, "Chasser les pillards")
+	await _settle_layout()
+	_expect(_find_label(game.shell.options, FirstSteps.HERO_TIP) != null, "Une ligne explique l’attaque spéciale de Maëlys")
+	var engage := _find_button(game.shell.footer, "Engager le combat")
+	_expect(engage != null and not engage.disabled and engage.has_node("CibleDuGuide"),
+		"Le départ contre les pillards est mis en valeur")
+	await _capture(captures, "tutoriel-pillards-depart")
+	_press(game.shell.footer, "Engager le combat")
+	_expect(guide.step_id() == "claim", "Le départ contre les pillards ouvre l’objectif du rattachement")
+	game._advance_world(game.world.now + 30)
+	game.render(true)
+	_check_page(game, "battle")
+	await _capture(captures, "tutoriel-pillards-bataille")
+	game._advance_world(game.world.now + 150)
+	var battle := Strategy.battle(game.world)
+	var report: Dictionary = battle.get("report", {})
+	_expect(report.get("winner") == "attacker" and float(report.get("duration_seconds", 0)) >= 30.0
+		and float(report.get("duration_seconds", 999)) <= 180.0,
+		"Maëlys et ses gardes chassent les pillards en moins de trois minutes")
+	_expect(Strategy.pillagers(game.world).get("status") == "defeated", "La case des pillards est libérée")
+	game.render(true)
+	await _capture(captures, "tutoriel-pillards-resultat")
+	game.navigate("cité")
 	guide.guide_to_action()
 	await _settle_layout()
-	var engage := _find_button(game.shell.footer, "Engager le combat")
-	_expect(engage != null and game.shell.footer.get_global_rect().encloses(engage.get_global_rect()),
-		"Le pied fixe montre le bouton Engager le combat en entier")
-	_expect(engage != null and engage.has_node("CibleDuGuide"), "Le contour désigne le départ aux Lanternes")
-	var fewer := game.find_child("Retirer_garde", true, false) as Button
-	if fewer != null and engage != null:
-		fewer.pressed.emit()
-		_expect(not engage.disabled, "Le tutoriel ne bloque plus un départ avec moins de trois gardes")
-		_press(fewer.get_parent(), "+")
-		_expect(not engage.disabled, "Les trois gardes restent choisis pour le départ guidé")
-	_expect_no_floating_iris(game, "Lanternes")
-	await _capture(captures, "tutoriel-etape-7-lanternes")
-	_press(game.shell.footer, "Engager le combat")
-	_expect(guide.step_id() == "battle", "Le départ laisse la leçon ouverte jusqu’à la lecture du résultat")
-	game.navigate("cité")
-	_expect(guide.resume_action_label() == Text.REVIEW, "La reprise propose le bilan pendant le combat")
-	guide.resume_action()
-	_check_page(game, "battle")
-	game.navigate("cité")
-	game._advance_world(game.world.now + Strategy.BATTLE_LIMIT_SECONDS)
-	var battle := Strategy.battle(game.world)
-	_expect(battle.get("report", {}).get("winner") == "attacker", "Maëlys et les trois gardes gagnent aux Lanternes dans le moteur")
+	_expect(game.map.selected_cell == Route.FIRST_CELL, "Le rattachement conseillé est la case libérée")
+	_press(game.shell.footer, "Rattacher à Brumeclaire")
 	game.render(true)
-	_expect(guide.resume_action_label() == Text.SEE_RESULT and guide.step_id() == "battle",
-		"La reprise propose le résultat avant son ouverture")
-	_expect_no_floating_iris(game, "fin du combat")
-	game.chronicle._follow_report_action({"route": "battle", "target": "foret"})
-	_expect(not guide.state.get("battle_review", false) and guide.state["phase"] == "valley_later",
-		"L’ouverture depuis le bilan d’absence valide la leçon et laisse la caravane pour une future connexion")
-	var lanterns: Dictionary = battle.get("report", {}).get("forces", {}).get("attacker", {})
-	_expect(lanterns.get("survivors") == 3 and lanterns.get("wounded") == 0
-		and _find_label(game.shell.options, "Le garde blessé a rejoint la population.") == null,
-		"Menés par Maëlys, les trois gardes reviennent indemnes des Lanternes")
-	await _capture(captures, "tutoriel-lanternes-resultat")
+	_expect(guide.state["phase"] == "valley_later" and guide.resume_action_label().is_empty(),
+		"Le rattachement termine le parcours solo et laisse la caravane pour une future vallée")
+	_expect(game.world.now - game.world.founded_at < 10 * 60, "Les premières minutes tiennent en moins de dix minutes")
+	await _verify_first_visit(game, captures)
 	await _verify_valley(game, captures)
 	game.free()
 	await process_frame
@@ -298,21 +233,6 @@ func _wait_for_price(game: Control, price: Dictionary) -> void:
 	_expect(game.world.can_afford(price), "La production finance la prochaine action d’Iris")
 
 
-func _verify_displaced_deposit(game: Control, cell: String) -> void:
-	var tiles: Dictionary = game.territory_map()["tiles"]
-	var plot: Dictionary = tiles[cell]
-	tiles.erase(cell)
-	game.render(true)
-	var guide = game.tutorial
-	guide.guide_to_action()
-	_expect(game.map.selected_cell == "0:0" and Route.lesson(game, Text.STEPS[4], guide.state)[0]
-		== "À « Brumeclaire », touchez + pour récolter de la pierre.",
-		"Iris se reporte sur le gisement de remplacement quand le terrain est perdu")
-	tiles[cell] = plot
-	game.render(true)
-	guide.guide_to_action()
-
-
 func _check_page(game: Control, topic: String, button: Button = null) -> void:
 	if button == null:
 		button = game.tutorial.help_button
@@ -336,6 +256,7 @@ func _verify_iris_city(captures: String) -> void:
 		var folder := "iris-ville-%d" % phone.x
 		var world := World.new(int(Time.get_unix_time_from_system()))
 		world.strategy_data["premiere_lanterne"] = {"phase": "guided", "step": 0, "opening": true}
+		_legacy_funds(world)
 		_expect(Store.new(_test_folder.path_join(folder)).save(world), "Sauvegarde du guide en ville")
 		var game = _load_city(folder)
 		var guide = game.tutorial
@@ -403,6 +324,7 @@ func _verify_no_floating_iris() -> void:
 	var world := World.new(int(Time.get_unix_time_from_system()))
 	world.strategy_data["premiere_lanterne"] = {"phase": "welcome", "step": 0, "opening": true,
 		"visits": {"market": true}, "minimized_step": "welcome/0/false", "notice": "Compris"}
+	_legacy_funds(world)
 	_expect(Store.new(_test_folder.path_join("sans-iris")).save(world), "Sauvegarde de l’ancien accueil")
 	var game = _load_city("sans-iris")
 	var guide = game.tutorial
@@ -607,3 +529,11 @@ func _check_book_footer(game: Control, book: Control) -> void:
 	var inner_width := close.size.x - close.get_theme_stylebox("normal").get_minimum_size().x
 	_expect(game.get_global_rect().encloses(close.get_global_rect()) and inner_width >= width,
 		"« Revenir au jeu » tient sur une ligne dans la zone sûre · " + book.title.text)
+
+
+## Les carnets d’avant les premières minutes rapides (sans « route ») partaient de la
+## dotation d’alors : Futaie, Serre, première étude et une demi-recrue.
+func _legacy_funds(world: World) -> void:
+	world.resources["bois"] = 96.0
+	world.resources["herbes"] = 34.0
+	world.resources["cristaux"] = 0.0

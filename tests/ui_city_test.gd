@@ -104,7 +104,7 @@ func _verify_opening(screenshot_dir: String) -> void:
 		_expect(game.shell.sheet_title.text == "Parcelle à construire", "Un site de fondation ouvre le choix · " + site)
 		_press_worker(game.shell.options, "Batiment_" + site)
 		_expect(_find_label(game.shell.options, "Coût") != null and _find_label(game.shell.options, "À effectif complet") != null
-			and _find_label(game.shell.footer, Format.duration(World.BUILDINGS[site]["duration"])) != null,
+			and _find_label(game.shell.footer, Format.duration(World.build_duration(site))) != null,
 			"Le feuillet indique le coût, le rendement et la durée · " + site)
 		_press(game.shell.footer, "Construire la Futaie" if site == "futaie" else "Construire la Serre lunaire")
 		_expect(plot.get_meta("building_work") and game.world.building_level(site) == 0,
@@ -304,6 +304,8 @@ func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
 	game.set_process(false)
 	await process_frame
 	_expect(game.tutorial.step_id() == "build_futaie", "Une cité neuve commence le parcours d’Iris sans carte d’accueil")
+	# La fondation finance l’Académie II ; sans cristaux, le troisième coût montre son manque.
+	game.world.resources["cristaux"] = 0.0
 	game.city.visit_site("academie")
 	_expect(game.find_child("ConsigneIris", true, false) == null and _find_label(game.shell.options, "Construisez la futaie.") == null,
 		"La fiche de l’Académie n’affiche aucun cartouche d’Iris")
@@ -333,7 +335,7 @@ func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
 	var futaie_cost := _cost_component(game.shell.options)
 	_expect(futaie_cost != null and futaie_cost.get_class() == academy_cost_type,
 		"Le devis de la Futaie utilise le même composant de coût que l’Académie")
-	await _expect_priced_footer(game, "Construire la Futaie", 45)
+	await _expect_priced_footer(game, "Construire la Futaie", World.build_duration("futaie"))
 	await _capture(screenshot_dir, "lot-d-futaie-" + suffix)
 	_press(game, "Fermer")
 	_expect_no_floating_iris(game, "fermeture de la fiche")

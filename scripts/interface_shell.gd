@@ -1554,7 +1554,12 @@ func refresh_live(passive := false) -> void:
 	if is_instance_valid(context.map.atlas):
 		context.map.atlas.sync(context.territory_map(), context.territory_seat(), context.map.selected_cell)
 		context.map.atlas.sync_caravans(context.caravan.routes)
-		context.map.atlas.sync_wars(context.campaigns.wars)
+		var wars: Dictionary = context.campaigns.wars
+		var camp := Strategy.pillagers(context.world)
+		if camp.get("status") == "threat":
+			# La bande des premières minutes porte la marque de combat des sièges sur sa case.
+			wars = wars.merged({"pillards": {"attacked_tiles": [camp["tile"]]}})
+		context.map.atlas.sync_wars(wars)
 	context.resource.update_rates()
 	_sync_counters(passive)
 	if _update_reserve.is_valid():

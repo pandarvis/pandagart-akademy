@@ -55,7 +55,20 @@ const LEGACY_STEPS := [
 	["battle", "Aller aux Lanternes", "Maëlys et %s gardes sont prêts. Choisissez les %s gardes et engagez le combat. Les frappes sont automatiques. Vous pouvez revenir voir le résultat plus tard."],
 	["caravan", "Voir la caravane", "Votre alliée recevra ce bois. Touchez + à côté de Bois, puis Envoyer. Le bois quitte votre réserve au départ."],
 ]
+## Parcours des premières minutes (carnets « route » 2) : des objectifs à lire dans la
+## Chronique et un contour discret sur l’action conseillée, rien qui dirige. Chaque
+## étape se valide aussi sur l’état réel de la cité.
 const STEPS := [
+	["build_futaie", "Voir la Futaie", "La Futaie fournit le bois de la cité. Son chantier est très court."],
+	LEGACY_STEPS[0],
+	["academy", "Voir l’Académie", "Agrandissez l’Académie : au niveau II, de nouveaux venus rejoignent la cité."],
+	["pillagers", "Chasser les pillards", "Des pillards campent près de la capitale. Envoyez Maëlys et vos gardes : le combat dure environ une minute."],
+	["claim", "Voir la frontière", "Touchez Rattacher à %s pour ajouter la case libérée à vos terres."],
+	LEGACY_STEPS[7],
+]
+const PILLAGERS_WAIT := "Votre Académie attend de nouveaux venus."
+# Parcours d’ouverture des carnets commencés avant les premières minutes rapides.
+const OPENING_V1_STEPS := [
 	# « build_futaie » reste l’identifiant de la première étape dans les anciens carnets.
 	["build_futaie", SEE_FREE_PLOT, CHOOSE_BUILDING],
 	["assign", "Voir la population", "Touchez + à la futaie pour affecter un habitant."],

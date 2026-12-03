@@ -7,6 +7,7 @@ const Actions = preload("res://scripts/city_actions.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
+const Battle = preload("res://scripts/battle_engine.gd")
 const START := 1_800_000_000
 const SIX_HOURS := 6 * 3600
 
@@ -60,8 +61,9 @@ func _check_expedition() -> void:
 	city.strategy_data["heroes"]["runes"] = true
 	_expect(not Actions.perform(city, "select_hero", ["runes"])["ok"], "Le héros engagé dirige la troupe jusqu’au bilan")
 	_expect(not Actions.perform(city, "end_battle", [])["ok"], "Une bataille active ne peut pas être effacée")
-	Actions.advance(city, START + 60)
-	_expect(battle["state"]["status"] == "active" and battle["state"]["elapsed_ms"] == 60_000
+	Actions.advance(city, START + 3)
+	_expect(battle["state"]["status"] == "active" and battle["state"]["elapsed_ms"] == Battle.engine_ms_at(battle["state"], 3000)
+		and Battle.turn_ms(battle["state"]) == Battle.turn_seconds_for(8) * 1000
 		and battle["state"]["forces"]["attacker"]["initiative"] > 0, "Les jauges progressent avec l’horloge")
 	Actions.advance(city, START + SIX_HOURS)
 	_expect(battle.get("report", {}).get("winner") == "attacker" and not battle["log"].is_empty(),
@@ -143,7 +145,8 @@ func _check_reinforcements() -> void:
 	var city := _city({"eclaireur": 6, "garde": 2})
 	_expect(Actions.perform(city, "start_battle", ["foret", {"eclaireur": 6}])["ok"],
 		"Une partie de l’armée peut rester en réserve")
-	Actions.advance(city, START + 60)
+	# Petite troupe : un tour dure une dizaine de secondes, la bataille est encore en cours.
+	Actions.advance(city, START + 3)
 	_expect(not Actions.perform(city, "battle_reinforce", ["garde", 3])["ok"], "Des renforts indisponibles sont refusés")
 	_expect(Actions.perform(city, "battle_reinforce", ["garde", 2])["ok"] and Strategy.army(city)["garde"] == 0,
 		"Les renforts quittent la réserve pendant la bataille")
