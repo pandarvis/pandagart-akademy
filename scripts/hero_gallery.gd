@@ -10,6 +10,13 @@ const Catalog = preload("res://scripts/army_catalog.gd")
 const Portraits = preload("res://scripts/hero_portraits.gd")
 const Stats = preload("res://scripts/army_stats.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
+const TouchScroll = preload("res://scripts/touch_scroll.gd")
+const STAT_ICONS := {"attack": preload("res://assets/interface/stat-attaque.svg"),
+	"defense": preload("res://assets/interface/stat-defense.svg")}
+## Statistiques mises en avant en tête de fiche et sur les cartes, puis les autres en plus petit.
+const HEADLINE_STATS := ["attack", "defense"]
+const MINOR_STATS := ["shield", "initiative", "morale", "efficiency", "hp"]
+const PERCENT_STATS := ["morale", "efficiency"]
 
 const FACTION_COLORS := {"aube": Fiche.GREEN, "cendres": Fiche.RED, "humains": Fiche.INK}
 const APPEARANCE := {"silhouette": "Silhouette", "outfit": "Tenue", "palette": "Palette",
@@ -28,7 +35,7 @@ var _emblem: TextureRect
 var _note: Label
 var _back: Button
 var help_row: HBoxContainer
-var _scroll: ScrollContainer
+var _scroll: TouchScroll
 var _footer: VBoxContainer
 var _page := ""
 var _gallery_scroll := 0
@@ -47,11 +54,10 @@ func _ready() -> void:
 	_back = header.get_node("Fermer")
 	layout.add_child(header)
 	layout.add_child(Fiche.rule())
-	_scroll = ScrollContainer.new()
+	# Défilement d’un doigt partout sur la carte, avec inertie ; le focus clavier reste suivi.
+	_scroll = TouchScroll.new()
 	_scroll.name = "DefilementHeros"
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.follow_focus = true
 	layout.add_child(_scroll)
 	help_row = Ui.row(0)
 	help_row.alignment = BoxContainer.ALIGNMENT_END
@@ -76,6 +82,8 @@ func display(id: String, selected: String, choosing: bool, equipment: Callable, 
 	elif id.is_empty():
 		scroll_position = _gallery_scroll
 	_page = id
+	if entering:
+		_scroll.stop_glide()
 	for parent in [_scroll, _footer]:
 		for child in parent.get_children():
 			parent.remove_child(child)
@@ -116,7 +124,9 @@ func _card(id: String, selected: bool) -> Button:
 	var tint: Color = FACTION_COLORS[faction]
 	var card := Fiche.button("")
 	card.name = "Heros_" + id
-	card.accessibility_name = "%s · %s · %s" % [hero["name"], Catalog.FACTIONS[faction]["name"], hero["active"]["name"]]
+	var stats := troop_stats(id)
+	card.accessibility_name = "%s · %s · %s · Attaque %s · Défense %s" % [hero["name"], Catalog.FACTIONS[faction]["name"],
+		hero["active"]["name"], short_number(stats["attack"]), short_number(stats["defense"])]
 	if selected:
 		card.accessibility_name += " · À la tête de la troupe"
 	var outline := Fiche.GREEN if selected else Fiche.RULE
@@ -144,7 +154,112 @@ func _card(id: String, selected: bool) -> Button:
 	text.add_child(Fiche.words(hero["name"], "section"))
 	text.add_child(Fiche.words(Catalog.FACTIONS[faction]["name"], "caption", tint))
 	text.add_child(Fiche.words(hero["active"]["name"], "caption", Fiche.SECONDARY))
+	var figures := Ui.stack(2)
+	figures.name = "Stats_" + id
+	figures.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(figures)
+	for key: String in HEADLINE_STATS:
+		var figure := Ui.row(5)
+		figure.name = "Stat_" + key
+		figures.add_child(figure)
+		figure.add_child(_stat_icon(key, 18.0))
+		var value := _figure(short_number(stats[key]), 19.0)
+		figure.add_child(value)
 	return card
+
+
+## Moyennes par combattant de la troupe type de la faction du héros : un combattant de chaque type,
+## hors terrain et équipement. Valeurs effectives du calcul de combat (army_stats), avec ou sans
+## les passives du héros : affichage seulement, aucune règle n’en dépend.
+static func troop_stats(id: String, led := true) -> Dictionary:
+	var faction: String = Catalog.HEROES[id]["faction"]
+	var army := {}
+	for unit_id: String in Catalog.UNITS:
+		if Catalog.UNITS[unit_id]["faction"] == faction:
+			army[unit_id] = 1
+	var groups := Stats.effective_army(army, {"hero": id} if led else {})
+	var totals := {}
+	for key: String in Catalog.STAT_KEYS:
+		totals[key] = 0.0
+	var count := 0
+	for unit_id: String in groups:
+		var group: Dictionary = groups[unit_id]
+		count += int(group["count"])
+		for key: String in Catalog.STAT_KEYS:
+			totals[key] += float(group["stats"][key]) * int(group["count"])
+	for key: String in totals:
+		totals[key] /= maxi(count, 1)
+	return totals
+
+
+## Nombre court pour l’affichage : au dixième près, virgule décimale.
+static func short_number(value: float) -> String:
+	var rounded := snappedf(value, 0.1)
+	if is_equal_approx(rounded, roundf(rounded)):
+		return str(roundi(rounded))
+	return ("%.1f" % rounded).replace(".", ",")
+
+
+func _stat_icon(key: String, size_points: float) -> TextureRect:
+	var icon := Ui.texture_icon(STAT_ICONS[key], 0)
+	icon.name = "Icone_" + key
+	Ui.point_layout(icon, func(points: float) -> void:
+		icon.custom_minimum_size = Vector2(size_points, size_points) / points)
+	return icon
+
+
+func _figure(text: String, size_points: float, color := Fiche.INK) -> Label:
+	var label := Label.new()
+	label.name = "Valeur"
+	label.text = text
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_font_override("font", Fiche.face("title"))
+	Ui.point_layout(label, func(points: float) -> void:
+		label.add_theme_font_size_override("font_size", maxi(1, roundi(size_points / points))))
+	return label
+
+
+## Ligne de tête de la fiche : Attaque et Défense en gros chiffres, les autres statistiques en petit.
+func _headline(content: VBoxContainer, id: String) -> void:
+	var led := troop_stats(id)
+	var plain := troop_stats(id, false)
+	var first_name := String(Catalog.HEROES[id]["name"]).get_slice(" ", 0)
+	var block := Ui.stack(6)
+	block.name = "StatsPrincipales"
+	content.add_child(block)
+	var tiles := Ui.row(10)
+	block.add_child(tiles)
+	for key: String in HEADLINE_STATS:
+		var tile := Ui.panel(Ui.box(Fiche.PAPER, Fiche.RULE, 7, 12, 8))
+		tile.name = "Stat_" + key
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tile.accessibility_name = "%s %s" % [STATS[key], short_number(led[key])]
+		tiles.add_child(tile)
+		var line := Ui.row(10)
+		tile.add_child(line)
+		line.add_child(_stat_icon(key, 36.0))
+		var words := Ui.stack(0)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(words)
+		words.add_child(Fiche.words(STATS[key], "caption", Fiche.SECONDARY))
+		words.add_child(_figure(short_number(led[key]), 32.0))
+		var gain: float = led[key] - plain[key]
+		if absf(gain) >= 0.05:
+			words.add_child(Fiche.words("%s avec %s" % [_signed_short(gain), first_name], "caption", Fiche.GREEN))
+	var others := PackedStringArray()
+	for key: String in MINOR_STATS:
+		others.append("%s %s%s" % [STATS[key], short_number(led[key]), " %" if key in PERCENT_STATS else ""])
+	var minor := Fiche.words(" · ".join(others))
+	minor.name = "StatsSecondaires"
+	block.add_child(minor)
+	block.add_child(Fiche.words("Moyenne par combattant d’une troupe type de la faction, menée par %s." % first_name,
+		"caption", Fiche.SECONDARY))
+
+
+static func _signed_short(value: float) -> String:
+	return ("+" if value >= 0.0 else "−") + short_number(absf(value))
 
 
 func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: Callable) -> void:
@@ -168,6 +283,7 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 	companion.anchor_bottom = 1.0
 	companion.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	companion.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_headline(content, id)
 
 	var identity := Ui.stack(2)
 	content.add_child(identity)

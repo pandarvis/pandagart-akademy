@@ -8,12 +8,20 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const Territory = preload("res://scripts/territory.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
+const Gallery = preload("res://scripts/hero_gallery.gd")
+const Battle = preload("res://scripts/battle_engine.gd")
+const TouchScroll = preload("res://scripts/touch_scroll.gd")
+## iPhone 430 × 932 : encoche (59) et barre d’accueil (34).
+const PHONE := Vector2i(430, 932)
+const NOTCH := 59
+const HOME_INDICATOR := 34
 
 
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
 	await _verify_hero_gallery(_test_folder.path_join("heroes"), screenshot_dir)
-	_finish("ui_heroes", ["heroes"])
+	await _verify_touch_scrolling(_test_folder.path_join("heroes-touch"), screenshot_dir)
+	_finish("ui_heroes", ["heroes", "heroes-touch"])
 
 
 func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
@@ -238,3 +246,254 @@ func _verify_remote_hero_selection(game: Control, city: World) -> void:
 	valley._deliver(city.snapshot(), {}, atlas, report, selection)
 	_expect(Strategy.selected_hero(game.world) == "runes" and game.find_child("GalerieHeros", true, false) == null,
 		"La confirmation du serveur retient le héros et ramène à l’expédition")
+
+
+## Retour iPhone : la galerie et la fiche défilent d’un doigt partout, avec inertie ; Attaque et Défense
+## sont en tête de fiche et sur chaque carte. Vrais événements tactiles (InputEventScreenTouch/ScreenDrag
+## passés par Input, avec leur double souris émulé comme sur l’appareil), en 430 × 932 et marges sûres.
+func _verify_touch_scrolling(folder: String, screenshot_dir: String) -> void:
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()))
+	city.levels["academie"] = 2
+	Strategy.ensure(city)
+	city.strategy_data["heroes"] = {"flamme": true, "runes": true}
+	city.strategy_data["selected_hero"] = "flamme"
+	_expect(Store.new(folder).save(city), "Défilement · sauvegarde avec deux héros formés")
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = PHONE
+	root.content_scale_size = PHONE
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	game.simulated_safe_area = Rect2(Vector2(root.position) + Vector2(0, NOTCH),
+		Vector2(PHONE.x, PHONE.y - NOTCH - HOME_INDICATOR))
+	game._update_safe_area()
+	var safe := Rect2(0, NOTCH, PHONE.x, PHONE.y - NOTCH - HOME_INDICATOR)
+	_press_site(game, "academie")
+	_press(game, "Héros")
+	_press(game, "Ouvrir la galerie des héros")
+	var gallery := game.find_child("GalerieHeros", true, false) as Control
+	var scroll := game.find_child("DefilementHeros", true, false) as TouchScroll
+	_expect(gallery != null and scroll != null, "Défilement · la galerie s’ouvre sur un défilement tactile")
+	if gallery == null or scroll == null:
+		game.free()
+		root.content_scale_size = previous_canvas
+		root.size = previous_size
+		return
+	await _settle()
+	_expect(safe.encloses(gallery.get_global_rect().grow_individual(0, -NOTCH, 0, -HOME_INDICATOR))
+		and safe.encloses(scroll.get_global_rect()), "Défilement · la galerie respecte les marges sûres 430 × 932")
+	_expect(_stoppers(scroll).is_empty(), "Défilement · aucun Control de la galerie n’arrête le glisser : %s"
+		% ", ".join(_stoppers(scroll)))
+
+	# Chaque carte montre l’attaque et la défense que le combat calcule pour la troupe type menée.
+	for id: String in Catalog.HEROES:
+		var expected := _engine_averages(id)
+		var shown := Gallery.troop_stats(id)
+		_expect(is_equal_approx(shown["attack"], expected["attack"]) and is_equal_approx(shown["defense"], expected["defense"]),
+			"Défilement · les stats affichées sont celles du moteur de combat · " + id)
+		var figures := gallery.find_child("Stats_" + id, true, false) as Control
+		var attack := figures.get_node_or_null("Stat_attack/Valeur") as Label if figures != null else null
+		var defense := figures.get_node_or_null("Stat_defense/Valeur") as Label if figures != null else null
+		_expect(attack != null and defense != null and attack.is_visible_in_tree()
+			and attack.text == Gallery.short_number(expected["attack"]) and defense.text == Gallery.short_number(expected["defense"])
+			and figures.get_node("Stat_attack/Icone_attack").texture != null,
+			"Défilement · la carte montre Attaque et Défense avec leur icône · " + id)
+		var card := gallery.find_child("Heros_" + id, true, false) as Button
+		if card != null and figures != null:
+			_expect(card.get_global_rect().encloses(figures.get_global_rect()) and card.accessibility_name.contains("Attaque ")
+				and card.accessibility_name.contains("Défense "), "Défilement · les chiffres tiennent dans la carte · " + id)
+	await _capture(screenshot_dir, "1-galerie-heros")
+
+	# Un glisser commencé sur une vignette fait défiler la galerie, sans ouvrir la fiche.
+	var card := gallery.find_child("Heros_givre", true, false) as Button
+	var opened: Array[String] = []
+	gallery.hero_opened.connect(func(id: String) -> void: opened.append(id))
+	var start := scroll.scroll_vertical
+	var from := card.get_global_rect().get_center()
+	await _swipe(from, from + Vector2(0, -260))
+	var after_drag := scroll.scroll_vertical
+	_expect(after_drag >= start + 200, "Défilement · un glisser parti d’une vignette fait défiler la galerie (%d → %d)"
+		% [start, after_drag])
+	_expect(opened.is_empty() and _find_label(gallery, "Galerie des héros") != null
+		and gallery.find_child("StatsPrincipales", true, false) == null,
+		"Défilement · le glisser n’ouvre pas la fiche du héros touché")
+	_expect(scroll.is_gliding() or after_drag >= _scroll_limit(scroll), "Défilement · le lâcher lance l’inertie")
+	await _glide_end(scroll)
+	_expect(scroll.scroll_vertical >= after_drag, "Défilement · l’inertie prolonge le geste")
+	# Le défilement revient vers le haut, en partant d’un bouton de la carte.
+	var top_card := _visible_card(gallery, scroll)
+	if top_card != null:
+		var back_from := top_card.get_global_rect().get_center()
+		var before_back := scroll.scroll_vertical
+		await _swipe(back_from, back_from + Vector2(0, 200))
+		await _glide_end(scroll)
+		_expect(scroll.scroll_vertical < before_back and opened.is_empty(),
+			"Défilement · le glisser vers le bas remonte la galerie sans clic")
+	# Le focus du clavier ou de l’accessibilité amène toujours la carte visée à l’écran.
+	scroll.scroll_vertical = 0
+	await _settle()
+	var last_card := gallery.find_child("Heros_ysee", true, false) as Button
+	last_card.grab_focus()
+	await _settle()
+	_expect(scroll.scroll_vertical > 0 and scroll.get_global_rect().grow(1).encloses(last_card.get_global_rect()),
+		"Défilement · le focus clavier fait défiler jusqu’à la carte")
+	last_card.release_focus()
+	# Un glisser court lâché sur la même vignette (le contenu suit le doigt) n’est pas un clic.
+	scroll.scroll_vertical = 0
+	await _settle()
+	var short_card := gallery.find_child("Heros_runes", true, false) as Button
+	var short_from := short_card.get_global_rect().get_center()
+	await _swipe(short_from, short_from + Vector2(0, -30))
+	_expect(short_card.get_global_rect().has_point(short_from + Vector2(0, -30)) and scroll.scroll_vertical > 10
+		and opened.is_empty(), "Défilement · un glisser de 30 points lâché sur la vignette fait défiler sans ouvrir la fiche")
+	await _glide_end(scroll)
+	# Un toucher qui bouge à peine reste un clic : il ouvre la fiche.
+	scroll.scroll_vertical = 0
+	await _settle()
+	var flamme := gallery.find_child("Heros_flamme", true, false) as Button
+	var tap := flamme.get_global_rect().get_center()
+	_touch(0, tap, true)
+	_drag(0, tap + Vector2(3, 4), Vector2(3, 4))
+	_touch(0, tap + Vector2(3, 4), false)
+	_expect(opened == ["flamme"], "Défilement · un toucher immobile (moins de 7 points) ouvre la fiche")
+	await _settle()
+
+	# La fiche : Attaque et Défense en tête, juste sous le bandeau, en gros chiffres.
+	var detail := scroll.get_child(0) as Control
+	var headline := detail.find_child("StatsPrincipales", false, false) as Control
+	var led := Gallery.troop_stats("flamme")
+	_expect(headline != null and detail.get_child(0).name == "Illustration_flamme" and detail.get_child(1) == headline,
+		"Fiche · les stats principales suivent immédiatement le bandeau")
+	if headline != null:
+		var attack_tile := headline.find_child("Stat_attack", true, false) as Control
+		var defense_tile := headline.find_child("Stat_defense", true, false) as Control
+		var attack := attack_tile.find_child("Valeur", true, false) as Label if attack_tile != null else null
+		var defense := defense_tile.find_child("Valeur", true, false) as Label if defense_tile != null else null
+		var minor := headline.find_child("StatsSecondaires", true, false) as Label
+		_expect(attack != null and defense != null and _find_label(attack_tile, "Attaque") != null
+			and _find_label(defense_tile, "Défense") != null and attack.text == Gallery.short_number(led["attack"])
+			and defense.text == Gallery.short_number(led["defense"]), "Fiche · Attaque et Défense portent leurs valeurs")
+		_expect(attack != null and scroll.get_global_rect().encloses(attack_tile.get_global_rect())
+			and scroll.get_global_rect().encloses(defense_tile.get_global_rect()),
+			"Fiche · Attaque et Défense sont visibles en haut de la fiche, sans défiler")
+		_expect(attack != null and minor != null and attack.get_theme_font_size("font_size")
+			>= 2 * minor.get_theme_font_size("font_size") and attack_tile.find_child("Icone_attack", true, false) != null
+			and defense_tile.find_child("Icone_defense", true, false) != null,
+			"Fiche · gros chiffres et icônes pour Attaque et Défense")
+		_expect(minor != null and minor.text.contains("Bouclier ") and minor.text.contains("Initiative ")
+			and minor.text.contains("Vie " + Gallery.short_number(led["hp"])) and not minor.text.contains("Attaque"),
+			"Fiche · les autres stats, dont la vie calculée, suivent en plus petit")
+		_expect(_find_label(headline, "+%s avec Maëlys" % Gallery.short_number(led["attack"] - Gallery.troop_stats("flamme", false)["attack"])) != null,
+			"Fiche · l’apport du héros à l’attaque est indiqué")
+	await _capture(screenshot_dir, "2-fiche-heros-flamme")
+
+	# La fiche défile jusqu’en bas, chaque glisser partant du contenu (bandeau, citation, textes).
+	_expect(_stoppers(scroll).is_empty(), "Fiche · aucun Control de la fiche n’arrête le glisser : %s"
+		% ", ".join(_stoppers(scroll)))
+	var banner := detail.get_child(0) as Control
+	var limit := _scroll_limit(scroll)
+	var first := banner.get_global_rect().get_center()
+	await _swipe(first, first + Vector2(0, -240))
+	_expect(scroll.scroll_vertical > 150, "Fiche · un glisser parti de l’illustration fait défiler la fiche")
+	await _glide_end(scroll)
+	var swipes := 0
+	while scroll.scroll_vertical < limit and swipes < 12:
+		var middle := scroll.get_global_rect().get_center()
+		await _swipe(middle + Vector2(0, 150), middle + Vector2(0, -150))
+		await _glide_end(scroll)
+		swipes += 1
+	var equipment := _find_label(gallery, "Équipement")
+	_expect(limit > 300 and scroll.scroll_vertical >= limit and equipment != null
+		and scroll.get_global_rect().encloses(equipment.get_global_rect()),
+		"Fiche · la fiche défile d’un doigt jusqu’à sa dernière section (%d / %d)" % [scroll.scroll_vertical, limit])
+	var footer := _find_label(gallery, Strategy.hero_status(game.world, "flamme")["message"])
+	_expect(footer != null and safe.encloses(footer.get_global_rect()) and safe.encloses(scroll.get_global_rect()),
+		"Fiche · le pied reste au-dessus de la barre d’accueil")
+	_expect(_find_label(gallery, "Maëlys Braisevive") != null and opened == ["flamme"],
+		"Fiche · les glissers n’ont déclenché aucune action")
+	await _capture(screenshot_dir, "3-fiche-heros-bas")
+	game.free()
+	root.content_scale_size = previous_canvas
+	root.size = previous_size
+
+
+func _engine_averages(id: String) -> Dictionary:
+	var army := {}
+	for unit_id: String in Catalog.UNITS:
+		if Catalog.UNITS[unit_id]["faction"] == Catalog.HEROES[id]["faction"]:
+			army[unit_id] = 1
+	var state := Battle.begin({"units": army, "context": {"hero": id}}, {"units": {}})
+	var profile: Dictionary = Battle._profile(state["forces"]["attacker"])
+	# Le combat additionne les attaques et fait la moyenne des défenses.
+	return {"attack": profile["attack"] / profile["count"], "defense": profile["defense"]}
+
+
+func _stoppers(scroll: Control) -> PackedStringArray:
+	var found := PackedStringArray()
+	var pending: Array[Node] = [scroll.get_child(0)]
+	while not pending.is_empty():
+		var node: Node = pending.pop_back()
+		if node is Control and node.mouse_filter == Control.MOUSE_FILTER_STOP:
+			found.append(String(node.name))
+		pending.append_array(node.get_children())
+	return found
+
+
+func _visible_card(gallery: Control, scroll: Control) -> Button:
+	for id: String in Catalog.HEROES:
+		var card := gallery.find_child("Heros_" + id, true, false) as Button
+		if card != null and scroll.get_global_rect().encloses(card.get_global_rect()):
+			return card
+	return null
+
+
+func _scroll_limit(scroll: ScrollContainer) -> int:
+	var bar := scroll.get_v_scroll_bar()
+	return int(bar.max_value - bar.page)
+
+
+## Glisser d’un doigt, en douze pas d’une image chacun, puis lâcher en mouvement.
+func _swipe(from: Vector2, to: Vector2) -> void:
+	_touch(0, from, true)
+	await process_frame
+	var previous := from
+	for step in range(1, 13):
+		var point := from.lerp(to, step / 12.0)
+		_drag(0, point, point - previous)
+		previous = point
+		await process_frame
+	_touch(0, to, false)
+
+
+func _glide_end(scroll: TouchScroll) -> void:
+	var frames := 0
+	while scroll.is_gliding() and frames < 240:
+		await process_frame
+		frames += 1
+
+
+func _settle() -> void:
+	for _frame in 3:
+		await process_frame
+
+
+func _touch(finger: int, at: Vector2, down: bool) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.index = finger
+	touch.pressed = down
+	touch.position = root.get_final_transform() * at
+	touch.window_id = root.get_window_id()
+	Input.parse_input_event(touch)
+	Input.flush_buffered_events()
+
+
+func _drag(finger: int, at: Vector2, relative: Vector2) -> void:
+	var drag := InputEventScreenDrag.new()
+	drag.index = finger
+	drag.position = root.get_final_transform() * at
+	drag.relative = relative
+	drag.window_id = root.get_window_id()
+	Input.parse_input_event(drag)
+	Input.flush_buffered_events()
