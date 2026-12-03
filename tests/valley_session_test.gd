@@ -12,6 +12,9 @@ const WarMap = preload("res://scripts/war_map.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const Daily = preload("res://scripts/daily_goals.gd")
 const Activity = preload("res://scripts/valley_activity.gd")
+const Influence = preload("res://scripts/territory_influence.gd")
+const Map = preload("res://scripts/territory_map.gd")
+const Actions = preload("res://scripts/city_actions.gd")
 
 class TestHost extends Session:
 	var clock := 1_800_000_000
@@ -42,6 +45,7 @@ func _run() -> void:
 	await _check_hex_map()
 	_check_weekly_project()
 	_check_delivery_threshold()
+	_check_influence_rule()
 	var folder := "user://valley-test-%s" % Time.get_ticks_usec()
 	var port := 32000 + randi_range(0, 9000)
 	var host := TestHost.new()
@@ -546,6 +550,73 @@ func _check_hex_map() -> void:
 	first.free()
 	host.free()
 	_remove_save(folder)
+
+
+## Cité établie (12 habitants, Académie 1 : capacité 8) sans production ni départ :
+## la population reste fixe pendant tout le test.
+func _steady_city(at: int) -> World:
+	var city := CityFixture.established(at)
+	for site: String in city.worker_assignments():
+		city.release_workers(site, int(city.worker_assignments()[site]))
+	city.resources["vivres"] = 10000.0
+	Strategy.ensure(city)
+	return city
+
+
+## Mêmes décalages autour de la capitale : la ferme de départ (0, 1) plus huit cases, dont
+## la plus lointaine à trois cases. Neuf cases tenues pour une capacité de 8.
+const INFLUENCE_OFFSETS := [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(-1, 1),
+	Vector2i(2, 0), Vector2i(2, -1), Vector2i(3, -1)]
+
+
+func _hold_ring(atlas: Dictionary, capital: String) -> String:
+	var center := Map.coordinates(capital)
+	for offset: Vector2i in INFLUENCE_OFFSETS:
+		atlas["tiles"][Map.key(center + offset)] = {"city": capital, "building": "", "level": 0}
+	return Map.key(center + Vector2i(3, -1))
+
+
+func _check_influence_rule() -> void:
+	var start := 1_800_000_000
+	var session := Session.new()
+	session.territory_map = Territory.new_map(start, true)
+	var first := _steady_city(start)
+	var second := _steady_city(start)
+	session._worlds = {1: first, 2: second}
+	var far := _hold_ring(session.territory_map, "2:2")
+	var solo := _steady_city(start)
+	var solo_map: Dictionary = Territory.map_state(solo)
+	var solo_far := _hold_ring(solo_map, "0:0")
+	var reports := session._advance_cities(start + 1)
+	Actions.advance(solo, start + 1)
+	var plots: Dictionary = session.territory_map["tiles"]
+	_expect(int(plots[far].get(Influence.SINCE, 0)) == start + 1, "Le serveur rend instable la case la plus lointaine du second siège")
+	_expect(int(solo_map["tiles"][solo_far].get(Influence.SINCE, 0)) == start + 1,
+		"La même situation rend la même case instable en solo")
+	_expect(reports[2]["finished"].any(func(event: Dictionary) -> bool: return String(event["title"]).begins_with("Case instable")),
+		"Le second siège reçoit l’entrée en instabilité dans sa Chronique")
+	_expect(not reports[1]["finished"].any(func(event: Dictionary) -> bool: return String(event["title"]).begins_with("Case ")),
+		"Le premier siège, dans sa capacité, n’est pas concerné")
+	# Le client lit la carte et sa cité dans l’instantané : il retrouve le bilan du serveur.
+	var view: Dictionary = JSON.parse_string(JSON.stringify(session.territory_map))
+	var client := World.new(start)
+	_expect(client.restore(JSON.parse_string(JSON.stringify(second.snapshot()))), "Le client relit sa cité")
+	var server_report := Influence.report(session.territory_map, "2", second.population, second.building_level("academie"))
+	var client_report := Influence.report(view, "2", client.population, client.building_level("academie"))
+	_expect(server_report == client_report and Influence.label(client_report) == "Influence 9 / 8",
+		"L’instantané donne au client le même bilan d’influence que le serveur")
+	_expect(Influence.is_unstable(view["tiles"][far]), "L’instantané marque la case instable")
+	session._advance_cities(start + 1 + 24 * 3600 - 1)
+	Actions.advance(solo, start + 1 + 24 * 3600 - 1)
+	_expect(plots.has(far) and solo_map["tiles"].has(solo_far), "Ni la vallée ni le solo ne perdent la case avant 24 h")
+	reports = session._advance_cities(start + 1 + 24 * 3600)
+	Actions.advance(solo, start + 1 + 24 * 3600)
+	_expect(not plots.has(far) and not solo_map["tiles"].has(solo_far),
+		"La case est perdue au même instant en vallée et en solo")
+	_expect(reports[2]["finished"].any(func(event: Dictionary) -> bool: return String(event["title"]).begins_with("Case perdue")),
+		"Le serveur inscrit la perte dans la Chronique du second siège")
+	_expect(Territory.valid_map(session.territory_map, ["1", "2"]), "La carte partagée reste valide")
+	session.free()
 
 
 func _hex_order(client: Session, args: Array, accepted: bool) -> void:

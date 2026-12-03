@@ -144,7 +144,12 @@ func _check_playthroughs() -> void:
 			_expect(sample["essences"][resource] < storage.storage_capacity(resource) * 0.6,
 				"%s reste sous 60 %% de la réserve à J%d" % [resource, sample["day"]])
 	for result: Dictionary in [model, active]:
-		_expect(result["idle_bound"] < 8 * Audit.HOUR, "Une action utile est accessible en moins de huit heures sur J0–J120")
+		# La capacité d’influence borne le territoire : une fois pleine, la cité attend des
+		# habitants au lieu de rattacher sans fin. Ces attentes sont rapportées, pas bornées.
+		print("Attente sans action utile · hors influence pleine %.1f h · influence pleine comprise %.1f h" % [
+			float(result["idle_bound"]) / Audit.HOUR, float(result["idle_overall"]) / Audit.HOUR])
+		_expect(result["idle_bound"] < 8 * Audit.HOUR,
+			"Hors influence pleine, une action utile est accessible en moins de huit heures sur J0–J120")
 		_expect(result["min_food"] > 0.0 and result["departures"] == 0 and result["bourg_shortages"] == 0,
 			"Les habitants de la capitale et des bourgs disposent toujours de vivres")
 		for resource: String in result["spent"]:

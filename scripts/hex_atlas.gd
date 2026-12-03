@@ -22,6 +22,7 @@ const STRIP_LENGTH := 4
 const TERRITORY_TINTS := [Color("#eacc86"), Color("#82d1bd"), Color("#c7b2e7"), Color("#dfa690")]
 const SEAT_TINTS := {"1": Color("#eacc86"), "2": Color("#82d1bd")}
 const KINGDOM_TINT := Color("#d3accd")
+const UNSTABLE_TINT := Color("#efb09f")
 const REGIONS := [
 	[Vector2i(0, 0), "Val des Brumes"],
 	[Vector2i(-13, 9), "Marches du Couchant"], [Vector2i(15, -12), "Couronne des Silex"],
@@ -541,7 +542,7 @@ func _refresh_land_strip(strip: Dictionary, row: Array[Vector2i], order: int, ro
 			for step: Vector2i in Map.NEIGHBORS:
 				var neighbor: Dictionary = ownership.get(Map.key(cell + step), {})
 				adjacent.append([neighbor.get("city"), neighbor.get("building")])
-			lands.append([id, city, _owner_color(city), adjacent])
+			lands.append([id, city, _owner_color(city), adjacent, plot.has(Map.UNSTABLE_KEY)])
 			if roads and not String(plot["building"]).is_empty():
 				paths.append(id)
 		elif kingdoms.has(id) or bot_tiles.has(id):
@@ -562,7 +563,7 @@ func _refresh_land_strip(strip: Dictionary, row: Array[Vector2i], order: int, ro
 		if item.is_valid():
 			_ink = Art.Ink.new(item, true)
 			for entry: Array in lands:
-				_owned_border(entry[0], _surface(Map.coordinates(entry[0])), entry[1], entry[2], 1.0 / DEFAULT_ZOOM)
+				_owned_border(entry[0], _surface(Map.coordinates(entry[0])), entry[1], entry[2], 1.0 / DEFAULT_ZOOM, entry[4])
 			for entry: Array in bot_lands:
 				_draw_bot_land(entry[0], _surface(Map.coordinates(entry[0])), kingdoms, bot_tiles, 1.0 / DEFAULT_ZOOM)
 			_ink.flush()
@@ -796,7 +797,10 @@ func _draw_lands() -> void:
 		for id in ownership:
 			var point := _war_surface(id)
 			if not cities.has(id) and visible.has_point(point):
-				_ink.draw_circle(point, 2.25 * line, _owner_color(ownership[id]["city"]), true, -1.0, false, 12, true)
+				var dot := _owner_color(ownership[id]["city"])
+				if ownership[id].has(Map.UNSTABLE_KEY):
+					dot = UNSTABLE_TINT
+				_ink.draw_circle(point, 2.25 * line, dot, true, -1.0, false, 12, true)
 		var kingdoms: Dictionary = _data.get("kingdoms", {})
 		var bot_tiles: Dictionary = _data.get("bot_tiles", {})
 		for id: String in kingdoms.keys() + bot_tiles.keys():
@@ -1097,7 +1101,10 @@ func _draw_paths(ids: Array[String]) -> void:
 
 
 
-func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line: float) -> void:
+func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line: float, unstable := false) -> void:
+	if unstable:
+		_unstable_land(origin, tint, line)
+		return
 	_ink.draw_colored_polygon(_hex(origin, 0.985), Color(tint, 0.24 if _data["seats"].has("2") else 0.10))
 	var coords := Map.coordinates(id)
 	for side in 6:
@@ -1108,6 +1115,30 @@ func _owned_border(id: String, origin: Vector2, city: String, tint: Color, line:
 			var b := origin + _corners[(side + 1) % 6] * 0.985
 			_ink.draw_line(a, b, Color("#332e426e"), 3.5 * line, true, true)
 			_ink.draw_line(a, b, tint, (2.1 if _data["seats"].has("2") else 1.5) * line, true, true)
+
+
+## Case instable : couleur pâlie, hachures obliques et contour en tirets sur les six côtés.
+func _unstable_land(origin: Vector2, tint: Color, line: float) -> void:
+	var faded := Color(tint.lerp(Color("#d8d2c4"), 0.55), 0.20)
+	var outline := _hex(origin, 0.94)
+	_ink.draw_colored_polygon(outline, faded)
+	var hatch := Color(UNSTABLE_TINT, 0.80)
+	var reach := CELL * 1.1
+	for step in range(-5, 6):
+		var offset := Vector2(step * CELL * 0.24, 0.0)
+		var stroke := PackedVector2Array([origin + offset + Vector2(-reach, reach) * 0.5 * Vector2(1.0, PITCH),
+			origin + offset + Vector2(reach, -reach) * 0.5 * Vector2(1.0, PITCH)])
+		for piece: PackedVector2Array in Geometry2D.intersect_polyline_with_polygon(stroke, outline):
+			if piece.size() >= 2:
+				_ink.draw_line(piece[0], piece[piece.size() - 1], hatch, 1.6 * line, true, true)
+	for side in 6:
+		var a := origin + _corners[side] * 0.94
+		var b := origin + _corners[(side + 1) % 6] * 0.94
+		for dash in 4:
+			var start := a.lerp(b, dash / 4.0 + 0.04)
+			var finish := a.lerp(b, dash / 4.0 + 0.17)
+			_ink.draw_line(start, finish, Color("#332e426e"), 3.4 * line, true, true)
+			_ink.draw_line(start, finish, UNSTABLE_TINT, 2.0 * line, true, true)
 
 
 func _bot_tint(id: String) -> Color:

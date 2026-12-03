@@ -68,6 +68,8 @@ func refresh(capital: String, bot: Dictionary, data: Dictionary) -> void:
 	var specialty := world.resource_name(bot["specialty"])
 	parent.add_child(Fiche.fact("Spécialité", specialty))
 	parent.add_child(Fiche.fact("Territoire", "%s case%s" % [lands, "s" if lands > 1 else ""]))
+	parent.add_child(Fiche.fact("Influence", "%d / %d · %d habitants" % [lands - 1, Bots.land_capacity(bot),
+		int(bot.get("population", Bots.START_POPULATION))]))
 
 	parent.add_child(Fiche.rule())
 	var outgoing := PackedStringArray()

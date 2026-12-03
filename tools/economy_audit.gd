@@ -7,6 +7,7 @@ const Territory = preload("res://scripts/territory.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
+const Influence = preload("res://scripts/territory_influence.gd")
 
 const START := 1_800_000_000 # 8 h du premier jour de jeu
 const HOUR := 3600
@@ -46,7 +47,8 @@ func _initialize() -> void:
 			_time(result["first_artifact"]), " · arbre complet à ", _time(result["research_complete"]))
 		for id: String in result["forging"]:
 			print("  ", _item_spec(id)["name"], " forgé à ", _time(result["forging"][id]))
-		print("Attente observée sans action utile ≤ ", _time(result["idle_bound"]), " · minimum de vivres : ",
+		print("Attente observée sans action utile ≤ ", _time(result["idle_bound"]), " (influence pleine comprise : ",
+			_time(result["idle_overall"]), ") · minimum de vivres : ",
 			"%.1f" % result["min_food"], " · départs : ", result["departures"], " · pénuries des bourgs : ", result["bourg_shortages"])
 		print("Investissements cumulés, hors ventes : ", result["spent"])
 	quit()
@@ -61,7 +63,7 @@ static func simulate(visits: Array, horizons: Array) -> Dictionary:
 	var result := {"maximum": -1, "idle_bound": HOUR, "min_food": city.resources["vivres"],
 		"departures": 0, "bourg_shortages": 0, "samples": [], "spent": {}, "blockers": {},
 		"sales": 0, "wins": 0, "supplies": 0, "first_weapon": -1, "first_artifact": -1,
-		"research_complete": -1, "forging": {}}
+		"research_complete": -1, "forging": {}, "idle_overall": HOUR}
 	for id: String in city.resources:
 		result["spent"][id] = 0.0
 		result["blockers"][id] = 0
@@ -70,6 +72,7 @@ static func simulate(visits: Array, horizons: Array) -> Dictionary:
 	var visit := 0
 	var probe := 0
 	var last_available := 0
+	var last_useful := 0
 	var blocked := false
 	var sample := 0
 	while elapsed <= last_day * DAY:
@@ -88,7 +91,14 @@ static func simulate(visits: Array, horizons: Array) -> Dictionary:
 				result["research_complete"] = event["at"] - START
 		result["min_food"] = minf(result["min_food"], city.resources["vivres"])
 		# L’échantillon est pris avant la visite du matin suivante.
-		var was_available := _useful_now(city, atlas)
+		var useful := _useful_now(city, atlas)
+		if useful:
+			last_useful = elapsed
+		else:
+			result["idle_overall"] = maxi(result["idle_overall"], elapsed - last_useful)
+		# Influence pleine : la cité attend des habitants avant de s’étendre. Ces attentes
+		# sont mesurées à part (idle_overall) ; idle_bound garde les autres temps morts.
+		var was_available := useful or _saturated(city, atlas)
 		if was_available:
 			if blocked:
 				result["idle_bound"] = maxi(result["idle_bound"], elapsed - last_available)
@@ -111,7 +121,7 @@ static func simulate(visits: Array, horizons: Array) -> Dictionary:
 			if visit == visits.size():
 				visit = 0
 				day += 1
-			if was_available and not _useful_now(city, atlas):
+			if was_available and not _useful_now(city, atlas) and not _saturated(city, atlas):
 				blocked = true
 		elif pending_end == city.now and elapsed <= opening_duration():
 			_visit(city, atlas, result)
@@ -366,7 +376,7 @@ static func _expand(city: World, atlas: Dictionary, reserve: Dictionary, needs: 
 		Territory.perform(city, ["build", BOURG, "prevot"])
 
 	for id: String in FIRST_PLOTS:
-		if _open_tile(data, id) and capital in Territory.claim_sources_in(data, id):
+		if _open_tile(data, id) and capital in Territory.claim_sources_in(data, id) and _has_room(city, atlas):
 			Territory.perform(city, ["claim", id, capital])
 			break
 	if not data["surveyed"] and _affords_both(city, Territory.RESEARCH_PRICE, reserve):
@@ -380,7 +390,7 @@ static func _expand(city: World, atlas: Dictionary, reserve: Dictionary, needs: 
 		for resource: String in DEPOSIT_GOALS:
 			if pursued.has(resource) or deposits.has(resource) or needs.get(resource, 0) <= city.resources[resource]:
 				continue
-			var step := _claim_step(data, owner, resource)
+			var step := _claim_step(data, owner, resource) if _has_room(city, atlas) else ""
 			if not step.is_empty() and Territory.perform(city, ["claim", step, owner])["ok"]:
 				data["reserved_claims"][step] = true
 				pursued[resource] = true
@@ -389,10 +399,21 @@ static func _expand(city: World, atlas: Dictionary, reserve: Dictionary, needs: 
 		var project := _territory_project(city, data, owner, reserve)
 		if not project.is_empty():
 			Territory.perform(city, project)
-		elif city.building_level("academie") >= 3 and not data["claims"].has(owner):
+		elif city.building_level("academie") >= 3 and not data["claims"].has(owner) and _has_room(city, atlas):
 			var frontier := _productive_frontier(data, owner)
 			if not frontier.is_empty() and Territory.perform(city, ["claim", frontier, owner])["ok"]:
 				data["reserved_claims"][frontier] = true
+
+
+# Un joueur avisé ne rattache pas au-delà de sa capacité d’influence, rattachements en cours compris.
+static func _has_room(city: World, atlas: Dictionary) -> bool:
+	var summary := Influence.report(atlas, "1", city.population, city.building_level("academie"))
+	return int(summary["used"]) + atlas["seats"]["1"]["claims"].size() < int(summary["capacity"])
+
+
+# Plus aucune place d’influence : seule une hausse de population rouvrirait l’expansion.
+static func _saturated(city: World, atlas: Dictionary) -> bool:
+	return city.building_level("academie") >= 3 and not _has_room(city, atlas)
 
 
 static func _should_supply(city: World, atlas: Dictionary) -> bool:
@@ -571,12 +592,12 @@ static func _useful_now(city: World, atlas: Dictionary) -> bool:
 	var capital: String = data["capital"]
 	if not data["claims"].has(capital):
 		for id: String in FIRST_PLOTS:
-			if _open_tile(data, id) and capital in Territory.claim_sources_in(data, id):
+			if _open_tile(data, id) and capital in Territory.claim_sources_in(data, id) and _has_room(city, atlas):
 				return true
 	for owner: String in ([capital, BOURG] if data["cities"].has(BOURG) else [capital]):
 		if not _territory_project(city, data, owner, {}).is_empty():
 			return true
-		if city.building_level("academie") >= 3 and not data["claims"].has(owner) \
+		if city.building_level("academie") >= 3 and not data["claims"].has(owner) and _has_room(city, atlas) \
 				and not _productive_frontier(data, owner).is_empty():
 			return true
 	if _should_supply(city, atlas):
