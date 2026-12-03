@@ -13,6 +13,8 @@ var settings_path := "user://son.cfg"
 var music_volume := DEFAULT_MUSIC_VOLUME
 var effects_volume := DEFAULT_EFFECTS_VOLUME
 var effects_muted := false
+## Interrupteur général « Son du jeu » des Réglages : faux coupe le bus Master (musique et bruitages).
+var sound_on := true
 var suspended := false
 var _music_player: AudioStreamPlayer
 var _effects: Array[AudioStreamPlayer] = []
@@ -60,7 +62,7 @@ func _attach_button(node: Node) -> void:
 
 
 func play_effect(id: String) -> void:
-	if suspended or effects_muted or effects_volume <= 0.0 or not _samples.has(id):
+	if suspended or not sound_on or effects_muted or effects_volume <= 0.0 or not _samples.has(id):
 		return
 	var now := Time.get_ticks_msec()
 	var previous: int = _last_effect_ms.get(id, -EFFECT_COOLDOWN_MS)
@@ -120,6 +122,8 @@ func load_settings() -> void:
 	effects_volume = _volume(config.get_value("son", "effets", DEFAULT_EFFECTS_VOLUME), DEFAULT_EFFECTS_VOLUME)
 	var saved_mute: Variant = config.get_value("son", "effets_coupes", config.get_value("son", "muet", false))
 	effects_muted = saved_mute is bool and saved_mute
+	var saved_sound: Variant = config.get_value("son", "jeu", true)
+	sound_on = saved_sound if saved_sound is bool else true
 	_apply_mix()
 
 
@@ -129,25 +133,34 @@ func _volume(value: Variant, fallback: float) -> float:
 	return fallback
 
 
-func set_levels(music: float, effects: float, mute_effects: bool) -> void:
+## Volumes, coupure des bruitages et interrupteur général « Son du jeu » (faux : bus Master muet),
+## mémorisés dans settings_path et repris au lancement par load_settings.
+func set_levels(music: float, effects: float, mute_effects: bool, game_sound := sound_on) -> void:
 	music_volume = _volume(music, music_volume)
 	effects_volume = _volume(effects, effects_volume)
 	effects_muted = mute_effects
+	sound_on = game_sound
 	_apply_mix()
-	if effects_muted:
+	if effects_muted or not sound_on:
 		for voice in _effects:
 			voice.stop()
 	var config := ConfigFile.new()
 	config.set_value("son", "musique", music_volume)
 	config.set_value("son", "effets", effects_volume)
 	config.set_value("son", "effets_coupes", effects_muted)
+	config.set_value("son", "jeu", sound_on)
 	if config.save(settings_path) != OK:
 		push_warning("Impossible d’enregistrer les réglages du son.")
 
 
+## Coupe ou rétablit tout le son du jeu d’un geste, sans toucher aux volumes.
+func set_sound_on(value: bool) -> void:
+	set_levels(music_volume, effects_volume, effects_muted, value)
+
+
 func _apply_mix() -> void:
-	if OS.get_environment("PANDAGART_MUET") == "1":
-		AudioServer.set_bus_mute(0, true)
+	# Les tests imposent le silence (PANDAGART_MUET) ; sinon le bus Master suit « Son du jeu ».
+	AudioServer.set_bus_mute(0, OS.get_environment("PANDAGART_MUET") == "1" or not sound_on)
 	_bus_gain("Musique", music_volume)
 	_bus_gain("Effets", effects_volume, effects_muted)
 
@@ -156,11 +169,6 @@ func _bus_gain(bus: StringName, level: float, muted := false) -> void:
 	var index := AudioServer.get_bus_index(bus)
 	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(0.0001, level * _resume_gain)))
 	AudioServer.set_bus_mute(index, muted or suspended or level <= 0.0)
-
-
-func add_settings_button(parent: Control) -> void:
-	var panel = load("res://scripts/audio/sound_panel.gd")
-	panel.add_launcher(self, parent)
 
 
 func sheet_changed(before: String, after: String) -> void:

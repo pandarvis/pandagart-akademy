@@ -33,4 +33,4 @@ Le singleton expose aussi `is_reduce_motion_enabled()` (`UIAccessibilityIsReduce
 `UIKit.framework` dans le `.gdip`). Le pilote iOS de Godot 4.7 renvoie -1 (préférence inconnue) à
 `DisplayServer.accessibility_should_reduce_animation()` : sans plugin, le jeu anime donc normalement ;
 avec le plugin, **Réglages → Accessibilité → Mouvement → Réduire les animations** met la cité au repos.
-L’état lu s’affiche en bas des Réglages de la Chronique (« Animations : … ») et dans le relevé du banc.
+L’état lu s’affiche dans la section Affichage des Réglages, bouton ⚙ (« Animations : … ») et dans le relevé du banc.

@@ -123,7 +123,16 @@ func _check_shell(phone: Vector2i, captures: String) -> void:
 	_expect(bar.find_children("*", "ScrollContainer", true, false).is_empty(),
 		"Les réserves restent sur deux barres fixes à %d pt" % phone.x)
 	var counters := bar.find_children("*", "Button", true, false)
+	var gear: Button = game.shell.settings_button
+	_expect(counters.has(gear), "Le bouton ⚙ des Réglages est dans le bandeau à %d pt" % phone.x)
+	counters.erase(gear)
 	_expect(counters.size() == 11, "Les onze cases sont accessibles à %d pt" % phone.x)
+	var gear_rect := scale * gear.get_global_rect()
+	_expect(gear.is_visible_in_tree() and gear_rect.position.y >= top - 1 and gear_rect.end.x <= phone.x - 7
+		and gear_rect.size.x >= 43.0 and gear_rect.size.y >= 43.0,
+		"⚙ visible, sûr et de 44 pt à %d pt (%s)" % [phone.x, gear_rect])
+	for counter: Button in counters:
+		_expect(not gear_rect.intersects(scale * counter.get_global_rect()), "⚙ ne recouvre pas · " + counter.text)
 	_expect(bar.find_child("BarreUnites", true, false).get_child_count() == 4
 		and bar.find_child("BarreProduction", true, false).get_child_count() == 7, "Quatre cases d’unités et sept de production")
 	for counter: Button in counters:

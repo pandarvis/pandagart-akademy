@@ -11,6 +11,7 @@ const RELEASES := {
 			"La rue s’anime : les habitants vont travailler, les ateliers s’activent, les champs et les serres poussent.",
 			"Glissez et pincez pour visiter la cité. Le bouton Plan mène aux quartiers, Académie vous ramène au parvis.",
 			"La cité est plus fluide, même à l’ouverture d’un quartier.",
+			"La roue dentée en haut à droite ouvre les Réglages : coupez tout le son d’un geste, réduisez les animations, retrouvez l’aide.",
 		],
 	},
 	"0.9.0": {
