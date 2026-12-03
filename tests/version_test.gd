@@ -12,7 +12,7 @@ const CODES := ["version-un", "version-deux"]
 
 
 class VersionedSession extends Session:
-	var reported_version := {"marketing": "0.9.0", "build": "410", "commit": "abc1234"}
+	var reported_version := {"marketing": "0.10.0", "build": "410", "commit": "abc1234"}
 	var protocol := PROTOCOL
 
 	func _app_version() -> Dictionary:
@@ -26,7 +26,7 @@ func _run() -> void:
 	var folder := "res://.godot/version-test-%s" % Time.get_ticks_usec()
 	DirAccess.make_dir_recursive_absolute(folder)
 	var metadata := folder.path_join("version_build.json")
-	_expect(AppVersion.marketing() == "0.9.0", "La version marketing vient du projet")
+	_expect(AppVersion.marketing() == "0.10.0", "La version marketing vient du projet")
 	_expect(AppVersion.read_build(metadata) == {"build": "dev", "commit": "dev"},
 		"Un fichier absent donne le build et le commit de développement")
 	_write(metadata, "{")
@@ -35,15 +35,15 @@ func _run() -> void:
 	_write(metadata, '{"build":412,"commit":"a1b2c3d","date":"2026-12-02T09:00:00Z"}')
 	var installed := AppVersion.read_build(metadata)
 	_expect(installed == {"build": "412", "commit": "a1b2c3d"}, "Le build et le commit sont lus dans le JSON")
-	installed["marketing"] = "0.9.0"
-	_expect(AppVersion.format_label(installed) == "0.9.0 (build 412)", "Le libellé affiche la version et le build")
+	installed["marketing"] = "0.10.0"
+	_expect(AppVersion.format_label(installed) == "0.10.0 (build 412)", "Le libellé affiche la version et le build")
 	var current := AppVersion.read_build()
-	_expect(AppVersion.label() == "0.9.0 (build %s)" % current["build"] and AppVersion.commit() == current["commit"],
+	_expect(AppVersion.label() == "0.10.0 (build %s)" % current["build"] and AppVersion.commit() == current["commit"],
 		"L’application utilise le build et le commit de sa copie installée")
 
 	var draft := Feedback.describe({}, "Ma cité", 0, World.new(1700000000), Vector2i(390, 844), "iOS")
 	var report := Feedback.complete(draft, "Mon retour", "Idée", 1700000000)
-	_expect(report.get("marketing") == "0.9.0" and report.get("build") == AppVersion.build()
+	_expect(report.get("marketing") == "0.10.0" and report.get("build") == AppVersion.build()
 		and report.get("commit") == AppVersion.commit() and not report.has("version"),
 		"Un retour fraîchement créé porte les trois champs de la version installée")
 
@@ -75,7 +75,7 @@ func _check_launch(settings: String) -> void:
 	_expect(card != null and card.visible and card.title == "Quoi de neuf ?", "La carte s’affiche au premier lancement")
 	_expect(_find_label(title, "Version " + AppVersion.label()) != null, "Le titre affiche la version")
 	if card != null:
-		_expect(_find_label(card, "• " + WhatsNew.release_notes("0.9.0")[0]) != null, "La carte montre les nouveautés du jeu")
+		_expect(_find_label(card, "• " + WhatsNew.release_notes("0.10.0")[0]) != null, "La carte montre les nouveautés du jeu")
 		_expect(Rect2i(Vector2i.ZERO, root.size).encloses(Rect2i(card.position, card.size)),
 			"La carte tient dans l’écran de l’iPhone (%s, %s dans %s, intégrée : %s)" %
 			[card.position, card.size, root.size, card.is_embedded()])
@@ -105,6 +105,19 @@ func _check_build_notes(settings: String) -> void:
 	_expect(news.pending("0.9.0", "412").is_empty(), "Les notes de ce build ne s’affichent qu’une fois")
 	_expect(news.pending("0.9.1", "413") == ["Une nouveauté de la version 0.9.1"], "Une version marketing suivante rouvre la carte")
 
+	var upgrade := settings.get_base_dir().path_join("mise-a-jour.cfg")
+	var current_notes := WhatsNew.release_notes(AppVersion.marketing())
+	_expect(not current_notes.is_empty() and not WhatsNew.release_notes("0.9.0").is_empty(),
+		"La version courante a ses nouveautés et celles de 0.9.0 restent")
+	news = WhatsNew.new(upgrade)
+	_expect(news.remember("0.9.0", "412") == OK, "Un appareil a déjà vu les nouveautés de 0.9.0")
+	news = WhatsNew.new(upgrade)
+	_expect(news.pending(AppVersion.marketing(), "500") == current_notes,
+		"La mise à jour depuis 0.9.0 montre les nouveautés de la version courante")
+	_expect(news.remember(AppVersion.marketing(), "500") == OK, "Les nouveautés de la mise à jour sont mémorisées")
+	news = WhatsNew.new(upgrade)
+	_expect(news.pending(AppVersion.marketing(), "501").is_empty(), "Les nouveautés de la mise à jour ne s’affichent qu’une fois")
+
 
 func _check_chronicle() -> void:
 	var game = Game.instantiate()
@@ -119,14 +132,14 @@ func _check_chronicle() -> void:
 	var book: Control = game.tutorial.book
 	_press(book, GuideText.BOOK)
 	_press(book, "Nouveautés")
-	_expect(_find_label(book, "• " + WhatsNew.release_notes("0.9.0")[0]) != null,
+	_expect(_find_label(book, "• " + WhatsNew.release_notes("0.10.0")[0]) != null,
 		"Le Grimoire permet de relire les nouveautés après la fermeture de la carte")
 	game.free()
 
 
 func _check_login(folder: String) -> void:
 	var host := VersionedSession.new()
-	host.reported_version = {"marketing": "0.9.0", "build": "415", "commit": "def5678"}
+	host.reported_version = {"marketing": "0.10.0", "build": "415", "commit": "def5678"}
 	root.add_child(host)
 	var port := 34000 + randi_range(0, 10000)
 	var started := host.serve("127.0.0.1", port, folder, PackedStringArray(CODES))
@@ -138,7 +151,7 @@ func _check_login(folder: String) -> void:
 		root.add_child(client)
 		client.join("127.0.0.1", port, 1, CODES[0])
 		await _wait_for_status(client, "failed")
-		_expect(client.message == "Le Mac mini a la version 0.9.0 (build 415), cet iPhone 0.9.0 (build 410). Mettez-les à jour ensemble.",
+		_expect(client.message == "Le Mac mini a la version 0.10.0 (build 415), cet iPhone 0.10.0 (build 410). Mettez-les à jour ensemble.",
 			"Le refus de protocole reçu cite les deux versions")
 		client.protocol = Session.PROTOCOL
 		client.join("127.0.0.1", port, 1, CODES[0])

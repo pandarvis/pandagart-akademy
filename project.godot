@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="Pandagart Akademy"
-config/version="0.9.0"
+config/version="0.10.0"
 run/main_scene="res://titre.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 boot_splash/show_image=false
