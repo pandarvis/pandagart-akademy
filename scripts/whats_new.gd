@@ -3,6 +3,16 @@ extends RefCounted
 
 const SETTINGS_PATH := "user://appareil.cfg"
 const RELEASES := {
+	"0.10.0": {
+		"notes": [
+			"Découvrez la ville des Lanternes : rues courbes, places, marché, forges, cultures et faubourg des Hauts au-delà du pont.",
+			"Votre ville grandit avec l’Académie : hameau, village, bourg, petite ville, puis cité à remparts.",
+			"Reconnaissez chaque bâtiment de loin à son symbole de métier ; il se transforme nettement du niveau I au V.",
+			"La rue s’anime : les habitants vont travailler, les ateliers s’activent, les champs et les serres poussent.",
+			"Glissez et pincez pour visiter la cité. Le bouton Plan mène aux quartiers, Académie vous ramène au parvis.",
+			"La cité est plus fluide, même à l’ouverture d’un quartier.",
+		],
+	},
 	"0.9.0": {
 		"notes": [
 			"Découvrez les nouveaux blasons, les parchemins et les familiers des héros.",

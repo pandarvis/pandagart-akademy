@@ -1,5 +1,15 @@
 # Journal des nouveautés
 
+## 0.10.0 — 2026-12-03
+
+- **La ville des Lanternes.** La cité est entièrement refaite en 3D, comme un bourg ancien qui a poussé avec le temps : rues courbes, îlots irréguliers, petites places meublées et maisons qui suivent la rue. Les quartiers s’ouvrent autour de la place du marché, des Forges, des Cultures et du faubourg des Hauts-du-Val, au-delà du pont.
+- **Une ville qui grandit avec l’Académie.** La ville entière change de visage avec le niveau de l’Académie : hameau, village, bourg, petite ville, puis cité à remparts. Les rues passent de la terre battue aux pavés puis aux dalles, les toits du chaume à l’ardoise. Au passage de niveau, la caméra recule et une onde part de l’Académie pour révéler le nouvel âge.
+- **Bâtiments reconnaissables.** Chaque bâtiment porte au faîte un grand symbole de métier et une couleur de toit propre à sa famille. Il se transforme nettement du niveau I au V, du petit bâtiment simple au monument du quartier. Les parcelles verrouillées, libres, en chantier ou bâties se distinguent d’un coup d’œil, échafaudage compris.
+- **La rue vivante.** Les habitants vont travailler aux ateliers où vous les avez affectés. Les ateliers s’animent quand ils produisent (forge, scierie, alambic, marché), les champs poussent, mûrissent et se récoltent rang par rang, les verrières s’animent et une charrette relie la scierie aux Forges et au marché.
+- **Gestes.** Glissez d’un doigt, pincez pour zoomer, lâchez pour profiter de l’inertie. Le bouton **Plan** montre la vue d’ensemble et ses raccourcis de quartier ; le bouton **Académie** (ou un double toucher) vous ramène au parvis.
+- **Plus fluide.** La cité affiche des modèles allégés à distance et ne dessine plus ce qui sort de l’écran. L’ouverture d’un nouveau quartier se prépare sans à-coup et le retour à la cité depuis un autre écran est immédiat.
+- **Outil de mesure.** Un banc de mesure caché est intégré au jeu : dans la Chronique, onglet Réglages, touchez cinq fois de suite la ligne de version pour le lancer. Il tourne seul sur sa propre cité de démonstration, sans toucher à la partie.
+
 ## 0.9.0 — 2026-12-02
 
 - **Direction artistique.** L’Académie vous accueille sur un nouvel écran de titre. Retrouvez les blasons des ordres, les parchemins, les sceaux et les familiers des héros dans le jeu.

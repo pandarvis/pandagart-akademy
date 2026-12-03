@@ -68,7 +68,7 @@ set -euo pipefail
 if [[ "$4" == --export-debug ]]; then
     grep -Fxq 'application/app_store_team_id="AB12CDE345"' "$3/export_presets.cfg"
     grep -Fxq 'application/bundle_identifier="com.exemple.pandagart"' "$3/export_presets.cfg"
-    grep -Fxq 'application/short_version="0.9.0"' "$3/export_presets.cfg"
+    grep -Fxq 'application/short_version="0.10.0"' "$3/export_presets.cfg"
     grep -Fxq 'application/version="412"' "$3/export_presets.cfg"
     grep -Fq 'include_filter="assets/*-OFL.txt,version_build.json"' "$3/export_presets.cfg"
     grep -Eq '^\{"build":412,"commit":"0123456","date":"[^"]+Z"\}$' "$3/version_build.json"
@@ -166,7 +166,7 @@ plutil() {
         EnvironmentVariables.PANDAGART_CITE_2) printf 'code>deux-secret' ;;
         CFBundleIdentifier) printf 'com.exemple.pandagart' ;;
         CFBundleExecutable) printf 'Pandagart' ;;
-        CFBundleShortVersionString) printf '0.9.0' ;;
+        CFBundleShortVersionString) printf '0.10.0' ;;
         CFBundleVersion) printf '%s' "${IOS_PLIST_BUILD:-412}" ;;
         ExpirationDate) printf '2099-12-31T12:00:00Z' ;;
         *) return 1 ;;
@@ -358,7 +358,7 @@ verifier "$(cat "$trace")" "$(printf '%s\n' \
 verifier "$sortie" 'Installation échouée — iPhone de Kévin (jeu-ouvert)'
 verifier "$sortie" 'Mis à jour — iPhone salon (wifi)'
 verifier "$sortie" 'Commit : 0123456789abcdef'
-verifier "$sortie" 'Version : 0.9.0 (build 412)'
+verifier "$sortie" 'Version : 0.10.0 (build 412)'
 verifier "$(cat "$fixture_project/version_build.json")" '"build":412,"commit":"0123456"'
 verifier "$(cat "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist")" 'code&lt;un&amp;secret'
 verifier "$(cat "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist")" 'code&gt;deux-secret'
@@ -385,7 +385,7 @@ if IOS_PLIST_BUILD=1 bash "$deployer" --sans-serveur --sans-git; then
     printf 'Un build iOS signé avec un numéro incorrect doit être refusé.\n' >&2
     exit 1
 fi
-verifier "$(cat "$log")" 'L’app iOS signée ne porte pas la version 0.9.0 (build 412).'
+verifier "$(cat "$log")" 'L’app iOS signée ne porte pas la version 0.10.0 (build 412).'
 [[ $(cat "$trace") != *'install app'* ]]
 
 if sortie=$(perl -MFcntl=:flock -e '
