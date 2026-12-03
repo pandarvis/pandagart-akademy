@@ -2,7 +2,6 @@ extends "res://scripts/screens/screen.gd"
 
 const Strategy = preload("res://scripts/strategy.gd")
 const Format = preload("res://scripts/ui_format.gd")
-const Route = preload("res://scripts/tutorial/route.gd")
 
 
 var selected_expedition := "foret"
@@ -74,11 +73,6 @@ func add_battle_entry(site: String) -> void:
 		var message := Strategy.battle_blocker(game_world, site)
 		if not message.is_empty():
 			return message
-		if site == Route.ENCOUNTER and context.tutorial.guides_lanterns():
-			if Strategy.selected_hero(game_world) != Route.HERO:
-				return "Choisissez Maëlys pour mener la troupe."
-			if int(selection.get(Route.GUARD, 0)) < Strategy.GUIDED_GUARD_COUNT:
-				return "Choisissez au moins %s gardes pour les Lanternes." % Strategy.GUIDED_GUARD_COUNT
 		if selection.is_empty():
 			return "Choisissez au moins une unité."
 		var missing := Format.missing_cost(price, game_world.resources)

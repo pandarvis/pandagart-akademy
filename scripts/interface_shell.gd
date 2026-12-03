@@ -6,7 +6,6 @@ const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const TABS := {"cité": "Cité", "territoires": "Territoires", "marché": "Marché", "expéditions": "Expéditions", "chronique": "Chronique"}
 const Format = preload("res://scripts/ui_format.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
-const NextStep = preload("res://scripts/next_step.gd")
 const UNIT_COUNTERS := {"population": "Habitants", "troupes": "Troupes", "héros": "Héros", "ecus": "Écus"}
 const PRODUCTION_COUNTERS := ["vivres", "bois", "herbes", "cristaux", "pierre", "fer"]
 
@@ -162,12 +161,6 @@ var _reserve_panel: PanelContainer
 var _reserve_id := ""
 var _reserve_caller: Button
 var _update_reserve: Callable
-var _advice_card: PanelContainer
-var _advice_button: Button
-var _advice_icon: TextureRect
-var _advice_context: Label
-var _advice_action: Label
-var _advice: Dictionary
 var _chronicle_badge: TextureRect
 var _chronicle_seen: Array
 var _chronicle_world_id := 0
@@ -229,7 +222,6 @@ func mount() -> void:
 	stage_space = clear_space
 
 	_build_activity(shell)
-	_build_advice(shell)
 
 	sheet = Drawer.new()
 	_legacy_frame = Ui.parchment(14, 12)
@@ -515,7 +507,6 @@ func select_reserve(id: String, toggle := true) -> void:
 	_fit_reserve_panel()
 	_reserve_layer.show()
 	_sync_stock_buttons()
-	_update_advice()
 	Ui.Motion.cancel(_reserve_panel, &"_reserve_slide")
 	Ui.Motion.cancel(_reserve_panel, &"_ui_fade")
 	var resting := _points(4)
@@ -545,7 +536,6 @@ func close_reserve() -> bool:
 	if is_instance_valid(_reserve_caller) and _reserve_caller.is_visible_in_tree():
 		_reserve_caller.grab_focus()
 	_reserve_caller = null
-	_update_advice()
 	return true
 
 
@@ -621,66 +611,6 @@ func _build_activity(parent: Container) -> void:
 	line.add_child(_activity_open)
 
 
-func _build_advice(parent: Container) -> void:
-	_advice_card = Ui.panel(Ui.box(Ui.DOCK, Color.TRANSPARENT, 8))
-	_advice_card.name = "ProchaineEtape"
-	_advice_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	parent.add_child(_advice_card)
-	_advice_card.hide()
-	_advice_button = Ui.button("")
-	_advice_button.clip_text = true
-	_advice_button.pressed.connect(_follow_advice)
-	_advice_card.add_child(_advice_button)
-	var line := Ui.row(8)
-	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_advice_button.add_child(line)
-	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	line.offset_left = 12
-	line.offset_right = -12
-	_advice_icon = Ui.texture_icon(Ui.RESOURCE_EMBLEMS["population"], 20)
-	line.add_child(_advice_icon)
-	var words := Ui.stack(0)
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.add_child(words)
-	_advice_context = Ui.label("", 13, Ui.MUTED)
-	_advice_action = Ui.label("", 14, Ui.TEXT)
-	_advice_action.add_theme_font_override("font", Fiche.face("action"))
-	for label in [_advice_context, _advice_action]:
-		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		words.add_child(label)
-	var arrow := Ui.label("›", 16, Ui.GOLD)
-	arrow.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	line.add_child(arrow)
-	for state in Ui.BUTTON_TEXT_STATES:
-		_advice_button.add_theme_color_override(state, Color.TRANSPARENT)
-	Ui.button_surfaces(_advice_button, Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 8),
-		Ui.box(Ui.DOCK_SELECTED, Color.TRANSPARENT, 8))
-
-
-func _update_advice() -> void:
-	var phase: String = context.tutorial.state.get("phase", "")
-	var guided: bool = phase in ["welcome", "guided"] or (phase == "valley_later" and context._remote_play)
-	var available: bool = context.view == "cité" and not sheet.visible and _reserve_id.is_empty() and not guided
-	_advice = NextStep.recommend(game_world, Territory.seat_view(context.territory_map(), context.territory_seat(), false),
-		false, context.resource.net["vivres"], game_world.worker_assignments()) if available else {}
-	_advice_card.visible = not _advice.is_empty()
-	if _advice_card.visible:
-		var compact := NextStep.compact(_advice, game_world)
-		_advice_context.text = compact[0]
-		_advice_action.text = compact[1]
-		_advice_button.text = _advice["button"]
-		_advice_button.accessibility_name = "Prochaine étape. %s %s" % [_advice["text"], compact[1]]
-		_advice_icon.texture = Ui.RESOURCE_EMBLEMS["vivres" if _advice["action"] == "population" else "bois"]
-
-
-func _follow_advice() -> void:
-	remember_sheet_caller(_advice_button)
-	context.city._next_step = _advice
-	context.city._open_next_step()
-
-
 func detail_key() -> String:
 	if not context._resource_open.is_empty():
 		return context._resource_open
@@ -739,9 +669,6 @@ func fit_safe_area() -> void:
 	_nav_marker.offset_left = -_points(10)
 	_nav_marker.offset_right = _points(10)
 	_nav_marker.offset_bottom = _points(2)
-	_advice_button.custom_minimum_size = Vector2(_points(250), _points(52))
-	_advice_context.add_theme_font_size_override("font_size", roundi(_points(13)))
-	_advice_action.add_theme_font_size_override("font_size", roundi(_points(14)))
 	for side in [SIDE_LEFT, SIDE_RIGHT]:
 		_paper_frame.set_content_margin(side, _points(16))
 	for side in [SIDE_TOP, SIDE_BOTTOM]:
@@ -1592,7 +1519,6 @@ func refresh_live(passive := false) -> void:
 	_sync_counters(passive)
 	if _update_reserve.is_valid():
 		_update_reserve.call()
-	_update_advice()
 	_sheet_feedback.visible = _uses_sheet_feedback() and not context._feedback.is_empty() \
 		and (not on_paper or not context._remote_order_pending or context._resource_open == "population")
 	if _sheet_feedback.visible:

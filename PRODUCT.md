@@ -8,7 +8,7 @@ La vallée privée héberge deux cités alliées sur le réseau local. Chaque jo
 
 ## Première partie actuelle
 
-Sur l’écran de titre, **Entrer à l’Académie** mène à **La première lanterne**. Iris Brindelune invite à nommer la cité, puis **Fonder ma cité** lance le guide et **Jouer sans le guide** ouvre le jeu libre. Le guide relie la futaie, la population, le rattachement, l’exploitation d’un gisement, la recherche et la préparation du premier combat. Il propose aussi un exercice de caravane en vallée. Les aides **?** et le **Grimoire** restent accessibles ensuite.
+Sur l’écran de titre, **Entrer à l’Académie** ouvre directement la cité, sans carte ni bouton flottant. Le parcours d’Iris avance sur les actions réelles du joueur : la futaie, la population, le rattachement, l’exploitation d’un gisement, la recherche et la préparation du premier combat. Il propose aussi un exercice de caravane en vallée. La Chronique propose de reprendre l’étape en cours. Les aides **?** et le **Grimoire** restent accessibles ; ses réglages relancent ou passent le guide.
 
 ## État de la V1
 

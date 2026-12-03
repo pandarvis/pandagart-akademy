@@ -14,7 +14,6 @@ const Layout = preload("res://scripts/city_layout.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Route = preload("res://scripts/tutorial/route.gd")
 const Strategy = preload("res://scripts/strategy.gd")
-const GuideText = preload("res://scripts/tutorial/texts.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const CityCamera = preload("res://scripts/city_camera.gd")
@@ -80,7 +79,7 @@ func _verify_opening(screenshot_dir: String) -> void:
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_press(game, "Jouer sans le guide")
+	game.tutorial.skip()
 	var stage = game.city.stage
 	_expect(stage._settlement["academie"].get_meta("building") == "academie"
 		and stage._settlement["atelier"].get_meta("building") == "", "L’Académie domine les parcelles vides")
@@ -132,7 +131,7 @@ func _verify_city_levels(folder: String, screenshot_dir: String) -> void:
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_press(game, "Jouer sans le guide")
+	game.tutorial.skip()
 	var stage = game.city.stage
 	_expect(stage.accessible_sites().has("academie") and stage._settlement["futaie"].get_meta("building") == ""
 		and stage._settlement["serre"].get_meta("building") == "", "La partie commence avec la seule Académie")
@@ -295,11 +294,10 @@ func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	game.tutorial.input.text = "Brumeclaire"
-	_press(game.tutorial.card, "Fonder ma cité")
+	_expect(game.tutorial.step_id() == "build_futaie", "Une cité neuve commence le parcours d’Iris sans carte d’accueil")
 	game.city.visit_site("academie")
-	_expect(_find_label(game.shell.options, "Construisez la futaie.") == null,
-		"La consigne d’Iris concerne seulement le lieu guidé")
+	_expect(game.find_child("ConsigneIris", true, false) == null and _find_label(game.shell.options, "Construisez la futaie.") == null,
+		"La fiche de l’Académie n’affiche aucun cartouche d’Iris")
 	var academy_cost := _cost_component(game.shell.options)
 	_expect(academy_cost != null, "L’Académie affiche le composant de coût partagé")
 	var academy_cost_type := "" if academy_cost == null else academy_cost.get_class()
@@ -319,8 +317,9 @@ func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
 	_press(game, "Retour")
 
 	game.city.visit_site("futaie")
-	_expect(_find_label(game.shell.options, "Construisez la futaie.") != null and not game.tutorial.card.visible,
-		"La consigne d’Iris est intégrée à la parcelle guidée")
+	_expect(game.find_child("ConsigneIris", true, false) == null and _find_label(game.shell.options, "Construisez la futaie.") == null,
+		"La parcelle guidée n’affiche plus de cartouche « Iris · Étape »")
+	_expect_no_floating_iris(game, "parcelle de la futaie")
 	_press_worker(game.shell.options, "Batiment_futaie")
 	var futaie_cost := _cost_component(game.shell.options)
 	_expect(futaie_cost != null and futaie_cost.get_class() == academy_cost_type,
@@ -328,7 +327,7 @@ func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
 	await _expect_priced_footer(game, "Construire la Futaie", 45)
 	await _capture(screenshot_dir, "lot-d-futaie-" + suffix)
 	_press(game, "Fermer")
-	_expect(_find_button(game.tutorial.card, "Voir la parcelle") != null, "À la fermeture, Iris retrouve son raccourci")
+	_expect_no_floating_iris(game, "fermeture de la fiche")
 	game.tutorial.skip()
 
 	game.world.resources["bois"] = 200
@@ -757,8 +756,8 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_expect(_find_label(game, "Prochaine étape") == null, "Iris a la priorité sur la carte de conseil")
-	_press(game, "Jouer sans le guide")
+	_expect_no_floating_iris(game, "cité neuve")
+	game.tutorial.skip()
 	CityFixture.develop(game.world)
 	game.world.release_workers("serre", 1)
 	game.world.population = 15
@@ -766,20 +765,19 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 	game.render(true)
 	await process_frame
 	await process_frame
-	_expect(_find_label(game, "Prochaine étape") != null and _find_button(game, "Ouvrir Population") != null,
-		"Après Iris, le conseil de la Cité donne accès à Population quand les vivres baissent")
-	var card := game.find_child("ProchaineEtape", true, false) as Control
+	_expect(_find_label(game, "Prochaine étape") == null and _find_button(game, "Ouvrir Population") == null,
+		"Aucune carte de conseil ne flotte sur la Cité, même quand les vivres baissent")
+	_expect_no_floating_iris(game, "pénurie de vivres")
 	var dock := game.find_child("NavigationRail", true, false) as Control
-	_expect(card != null and game.get_viewport_rect().encloses(card.get_global_rect())
-		and card.size.is_equal_approx(Vector2(250, 52)) and card.get_global_rect().end.y <= dock.global_position.y,
-		"Le conseil occupe 250 × 52 pt au-dessus du dock en portrait 390 × 844")
+	_expect(dock.global_position.y - game.shell.stage_space.get_global_rect().end.y <= 12.0,
+		"La cité regagne la hauteur de l’ancienne carte de conseil en portrait 390 × 844")
 	_expect(game.shell._counter_values["population"].text == "15/16", "Le compteur affiche le rapport population/logement")
 	_expect(game.shell._counter_values["vivres"].text == "18" and game.shell._stock_alerts["vivres"].visible
 		and _find_label(game.shell._resource_bar, "−6/h") == null,
 		"Le bandeau affiche la réserve avec une alerte en cas de déficit")
-	await _capture(screenshot_dir, "mobile-cite-prochaine-etape")
-	_press(game, "Ouvrir Population")
-	_expect(game._resource_open == "population", "L’action ouvre la fiche Population")
+	await _capture(screenshot_dir, "mobile-cite-penurie")
+	game.shell._counter_buttons["population"].pressed.emit()
+	_expect(game._resource_open == "population", "Le compteur Habitants ouvre la fiche Population")
 	_press(game, "Fermer")
 	_press(game, "Vivres")
 	var detail: Control = game.shell._reserve_panel
@@ -929,7 +927,7 @@ func _verify_projected_touches(folder: String) -> void:
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_press(game, "Jouer sans le guide")
+	game.tutorial.skip()
 	CityFixture.develop(game.world)
 	game.render(true)
 	var portrait := Vector2i(390, 844)
@@ -1077,7 +1075,7 @@ func _verify_city(screenshot_dir: String) -> void:
 	game.save_folder = _test_folder
 	root.add_child(game)
 	await process_frame
-	_press(game, "Jouer sans le guide")
+	game.tutorial.skip()
 	CityFixture.develop(game.world)
 	game.render(true)
 	var detail: Control = game.shell._reserve_panel
@@ -1439,57 +1437,50 @@ func _verify_four_states(folder: String) -> void:
 
 
 func _verify_foundation_guide(folder: String) -> void:
+	# Plus aucun cartouche flottant « +  Futaie » : les repères des parcelles suffisent à la fondation.
 	var game = Game.instantiate()
 	game.save_folder = _test_folder.path_join("lot3-cartouche")
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_press(game, "Jouer sans le guide")
+	game.tutorial.skip()
 	var stage = game.city.stage
-	var cartouches: Array = game.find_children("CartoucheGuide", "Button", true, false)
-	_expect(cartouches.size() == 1 and game.city.foundation_guide_site() == "futaie" and stage.guide_visible()
-		and (cartouches[0] as Button).text == "+  Futaie", "Fondation · un seul cartouche guidé, sur la futaie")
+	_expect(game.find_children("CartoucheGuide", "Button", true, false).is_empty() and not stage.has_method("guide_visible"),
+		"Fondation · aucun cartouche guidé sur la scène")
+	_expect_no_floating_iris(game, "fondation sans guide")
 	await _capture(folder, "cartouche-fondation")
-	if cartouches.size() == 1:
-		var tap := (cartouches[0] as Button).get_global_rect().get_center()
-		_atlas_finger(0, true, tap)
-		_atlas_finger(0, false, tap)
-	_expect(game.city.selected_site == "futaie" and game.shell.sheet.visible and not stage.guide_visible(),
-		"Le cartouche ouvre la parcelle de la futaie et s’efface sous la fiche")
+	_open_site(game, "futaie")
+	_expect(game.city.selected_site == "futaie" and game.shell.sheet.visible, "La parcelle de la futaie s’ouvre sans cartouche")
 	_press_worker(game.shell.options, "Batiment_futaie")
 	_press(game.shell.footer, "Construire la Futaie")
 	_press(game, "Fermer")
-	_expect(stage.site_state("futaie") == "chantier" and not stage.guide_visible(), "Pendant un chantier, aucun cartouche")
+	_expect(stage.site_state("futaie") == "chantier", "La futaie passe en chantier")
 	game._advance_world(game.world.jobs["construction"]["end"])
 	game.render(true)
 	stage.reset_camera()
-	_expect(game.city.foundation_guide_site() == "serre" and stage.guide_visible(), "Le cartouche passe à la serre")
 	_open_site(game, "serre")
 	_press_worker(game.shell.options, "Batiment_serre")
 	_press(game.shell.footer, "Construire la Serre lunaire")
 	_press(game, "Fermer")
 	game._advance_world(game.world.jobs["construction"]["end"])
 	game.render(true)
-	_expect(game.city.foundation_guide_site().is_empty() and not stage.guide_visible()
-		and game.find_children("CartoucheGuide", "Button", true, false).size() == 1, "Fondation achevée · plus de cartouche")
+	_expect(stage.site_state("serre") == "batie" and game.find_children("CartoucheGuide", "Button", true, false).is_empty(),
+		"Fondation achevée · toujours aucun cartouche")
 	game.free()
 
-	# Avec Iris : le cartouche désigne le site de son étape de construction, et lui seul.
+	# Avec Iris : son étape de construction ne pose plus de cartouche sur la scène.
 	game = Game.instantiate()
 	game.save_folder = _test_folder.path_join("lot3-guide")
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
 	var guide = game.tutorial
-	_expect(game.city.foundation_guide_site().is_empty(), "Pendant l’accueil d’Iris, aucun cartouche")
-	_press(guide.card, GuideText.NAME_CITY)
-	guide.input.text = "Brumeclaire"
-	_press(guide.card, GuideText.FOUND)
 	stage = game.city.stage
 	var target: String = Route.city_site(game.world, guide.step_id(), guide.state)
-	_expect(guide.step_id() == "build_futaie" and not target.is_empty() and game.city.foundation_guide_site() == target
-		and stage.guide_site == target and game.find_children("CartoucheGuide", "Button", true, false).size() == 1,
-		"Avec Iris · un seul cartouche, sur le site de son étape")
+	_expect(guide.step_id() == "build_futaie" and not target.is_empty()
+		and game.find_children("CartoucheGuide", "Button", true, false).is_empty(),
+		"Avec Iris · aucun cartouche, même pendant son étape de construction")
+	_expect_no_floating_iris(game, "fondation avec Iris")
 	await _capture(folder, "cartouche-avec-iris")
 	game.free()
 
@@ -2730,7 +2721,7 @@ func _verify_lot6_course(save_folder: String, reduced: bool, folder: String) -> 
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_press(game, "Jouer sans le guide")
+	game.tutorial.skip()
 	var stage = game.city.stage
 	var vis = stage.visibility()
 	stage.reset_camera()
@@ -2846,7 +2837,7 @@ func _verify_lot6_bench() -> void:
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_press(game, "Jouer sans le guide")
+	game.tutorial.skip()
 	_press(game, "Chronique")
 	var version := game.find_child("VersionJeu", true, false) as Label
 	_expect(version != null and version.mouse_filter != Control.MOUSE_FILTER_IGNORE, "Lot 6 · la version des Réglages écoute les touchers")

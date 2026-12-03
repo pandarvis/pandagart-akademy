@@ -95,6 +95,8 @@ func _check_goal_reward(in_valley: bool, carried: bool) -> void:
 	root.add_child(game)
 	game.set_process(false)
 	if in_valley:
+		# L’appareil neuf commence le parcours d’Iris (plus d’accueil à nommer) ; ce bilan se lit hors tutoriel.
+		game.tutorial.skip()
 		var host := GameValley.new()
 		host.territory_map = Territory.new_map(start, true)
 		host._worlds = {1: city, 2: World.new(start)}

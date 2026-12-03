@@ -137,11 +137,11 @@ func _check_shell(phone: Vector2i, captures: String) -> void:
 	_expect(game.shell._counter_values["bois"].text == "105", "Un stock de 105 bois tient dans sa case à %d pt" % phone.x)
 	_expect(absf((scale * dock.get_global_rect()).size.y - 48.0) <= 1.0, "Onglets de 48 pt")
 	_expect(absf((scale * dock.get_global_rect()).end.y - (phone.y - 34)) <= 2.0, "Dock dans la zone sûre")
-	var advice := game.find_child("ProchaineEtape", true, false) as Control
-	var advice_rect := scale * advice.get_global_rect()
-	_expect(advice.is_visible_in_tree() and absf(advice_rect.size.y - 52.0) <= 1.0
-		and advice_rect.position.y > phone.y * 0.5 and advice_rect.end.y < (scale * dock.get_global_rect()).position.y,
-		"La prochaine étape tient dans une barre de 52 pt au-dessus du dock")
+	_expect(not _next_step_advice(game).is_empty(), "La cité de recette a bien un conseil à donner")
+	_expect_no_floating_iris(game, "cité établie à %d pt" % phone.x)
+	var clear: Rect2 = scale * game.shell.stage_space.get_global_rect()
+	_expect((scale * dock.get_global_rect()).position.y - clear.end.y <= 12.0,
+		"Sans carte de prochaine étape, la cité descend jusqu’au dock à %d pt" % phone.x)
 	await _capture(captures, "lot-b-cite-%d" % phone.x)
 	_touch_button(wood)
 	await _settle()
@@ -202,6 +202,13 @@ func _check_shell(phone: Vector2i, captures: String) -> void:
 	if "--reduce-motion" in OS.get_cmdline_user_args():
 		_expect(not Motion.has_movement(), "Mouvement réduit")
 	game.free()
+
+
+## Le conseil que la carte flottante affichait : la logique reste, sans interface.
+func _next_step_advice(game: Control) -> Dictionary:
+	var next_step := load("res://scripts/next_step.gd") as Script
+	return next_step.recommend(game.world, Territory.seat_view(game.territory_map(), game.territory_seat(), false),
+		false, game.resource.net["vivres"], game.world.worker_assignments())
 
 
 func _check_counters(game: Control, width: int, captures: String) -> void:

@@ -37,6 +37,7 @@ Ces étapes ne sont pas encore découpées plus finement. Le lot 6 prévoit le p
 
 - `scripts/city_stage.gd` : états de parcelle (`site_state()`), borne, panneau, échafaudages, file de préparation (`pending_builds()`, `flush_builds()`), halos, retrait du voile (`veil_retired()`) et cartouche guidé (`guide_site`, `guide_visible()`).
 - `scripts/screens/city_screen.gd` : `sync_stage()` passe aussi le site du cartouche (`foundation_guide_site()`, `refresh_guide()`).
+- *Retiré depuis (« sans Iris ») : le cartouche guidé (`guide_site`, `guide_visible()`, `foundation_guide_site()`, `refresh_guide()`) n’existe plus ; voir `docs/captures/sans-iris/`.*
 - `scripts/city_streets.gd` : `road_network_steps()` découpe le réseau en étapes courtes. `road_network()` les enchaîne comme avant.
 - `scripts/valley_fog.gdshader` : halos des bornes.
 - `scripts/tutorial/guide.gd` : une ligne. Quand Iris change d’étape, le cartouche suit. Le tutoriel ne change pas.

@@ -4,11 +4,6 @@ const CityStage = preload("res://scripts/city_stage.gd")
 const WorldMap = preload("res://scripts/territory_map.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
 const Format = preload("res://scripts/ui_format.gd")
-const NextStep = preload("res://scripts/next_step.gd")
-const GuideText = preload("res://scripts/tutorial/texts.gd")
-const GuideRoute = preload("res://scripts/tutorial/route.gd")
-## Étapes d’Iris qui désignent un site à bâtir : le cartouche de la fondation suit alors son choix.
-const GUIDED_BUILDS := ["build_futaie", "build_serre"]
 const PLOT_ICON = preload("res://assets/chantier.svg")
 const SCREENS := {"technologies": "Recherches", "forge": "Forge", "armurerie": "Armurerie"}
 const WORKSHOPS := "ateliers"
@@ -28,7 +23,6 @@ var _new_construction := false
 var _construction_world := 0
 var _deliveries := {}
 var _shown_delivery := ""
-var _iris_in_sheet := false
 var _heading_size := 0
 var _emblem_size := Vector2.ZERO
 var _building_frame := Ui.parchment(18, 12)
@@ -37,10 +31,6 @@ var camera_offset := Vector3.ZERO
 var camera_zoom := 0.0
 ## Cadrage voulu au départ de la cité (parvis, plan, quartier) : rejoué au retour dans la zone visible.
 var camera_intent := {}
-var _next_step_card: PanelContainer
-var _next_step_text: Label
-var _next_step_button: Button
-var _next_step := {}
 ## Bandeau de la cité (lot 4) : « Académie » (retour au parvis), lieu cadré et « Plan ».
 var _bar: HBoxContainer
 var _bar_home: Button
@@ -139,70 +129,9 @@ func _clear_for_camera() -> void:
 		context.render(false)
 
 
-func mount_next_step(parent: Container) -> void:
-	_next_step_card = Ui.panel(Ui.box(Ui.HUD, Ui.EDGE, 12, 10, 7))
-	_next_step_card.name = "ProchaineEtape"
-	_next_step_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_next_step_card.hide()
-	parent.add_child(_next_step_card)
-	var row := Ui.row(8)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_next_step_card.add_child(row)
-	var copy := Ui.stack(2)
-	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(copy)
-	copy.add_child(Ui.label("Prochaine étape", 18, Ui.GOLD, true))
-	_next_step_text = Ui.label("", 14, Ui.TEXT, false, true)
-	copy.add_child(_next_step_text)
-	_next_step_button = Ui.button("")
-	_next_step_button.custom_minimum_size.y = 48
-	_next_step_button.add_theme_font_size_override("font_size", 13)
-	_next_step_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_next_step_button.pressed.connect(_open_next_step)
-	row.add_child(_next_step_button)
-
-
-func update_next_step(food_balance: float) -> void:
-	var phase: String = context.tutorial.state.get("phase", "")
-	var tutorial_active: bool = phase in ["welcome", "guided"] or (phase == "valley_later" and context._remote_play)
-	if context.view != "cité" or context.shell.sheet.visible or tutorial_active:
-		_next_step_card.hide()
-		return
-	var advice := NextStep.recommend(game_world, Territory.seat_view(context.territory_map(), context.territory_seat(), false),
-		tutorial_active, food_balance, game_world.worker_assignments())
-	_next_step_card.visible = not advice.is_empty()
-	if advice != _next_step and not advice.is_empty():
-		_next_step_text.text = advice["text"]
-		_next_step_button.text = advice["button"]
-		_next_step_text.add_theme_color_override("font_color", Ui.ALERT if advice["action"] == "population" else Ui.TEXT)
-	_next_step = advice
-
-
-func _open_next_step() -> void:
-	var target: String = _next_step.get("target", "")
-	match _next_step.get("action", ""):
-		"population":
-			context._select_resource("population")
-		"upgrade", "build":
-			visit_site(target)
-		"research":
-			context.research.select_study(target)
-			visit_site("academie", "technologies")
-		"survey":
-			visit_site("academie", "recherche")
-		"expedition":
-			context.expedition.selected_expedition = target
-			context.navigate("expéditions")
-		"claim":
-			context.map.focus_cell_details(target)
-
-
 func sync_stage() -> void:
 	_restore_heading()
 	_sync_construction()
-	if not inspecting or not context._resource_open.is_empty() or _iris_instruction(selected_site).is_empty():
-		_show_iris_inline(false)
 	stage.selected = selected_site if inspecting else ""
 	stage.lots = game_world.lots
 	stage.levels = game_world.levels
@@ -219,57 +148,8 @@ func sync_stage() -> void:
 	stage.producing = site_production(stage.workers)
 	# Le chantier n’existe qu’une fois l’ordre accepté par le modèle (en vallée : l’instantané du serveur).
 	stage.active_site = _construction_site
-	stage.guide_site = foundation_guide_site()
-	stage.guide_caption = _guide_caption(stage.guide_site)
 	if stage.is_node_ready():
 		stage.synchronize()
-
-
-## Site du cartouche guidé de la fondation (vide : aucun). Avec Iris, il suit le site de son étape de
-## construction ; sans guide, il montre le premier bâtiment de fondation encore à bâtir. Jamais pendant
-## un chantier, l’accueil d’Iris ou une autre étape du guide.
-func foundation_guide_site() -> String:
-	if context.demo_city or int(game_world.levels.get("academie", 1)) > 1 or not _construction_site.is_empty():
-		return ""
-	var open := false
-	for site: String in World.FIRST_BUILDINGS:
-		open = open or game_world.building_level(site) == 0
-	if not open:
-		return ""
-	var guide = context.tutorial
-	if guide.state.get("phase", "") == "welcome":
-		return ""
-	var step: String = guide.step_id()
-	var site := ""
-	if not step.is_empty():
-		if step not in GUIDED_BUILDS:
-			return ""
-		site = GuideRoute.city_site(game_world, step, guide.state)
-	else:
-		for first: String in World.FIRST_BUILDINGS:
-			if game_world.building_level(first) == 0:
-				site = first
-				break
-	return site if not site.is_empty() and GuideRoute.free_site(game_world, site) else ""
-
-
-## Le guide d’Iris a changé (passer le guide, nouvelle étape) : le cartouche suit sans redessiner la cité.
-func refresh_guide() -> void:
-	if not is_instance_valid(stage):
-		return
-	var site := foundation_guide_site()
-	if site != stage.guide_site:
-		stage.guide_site = site
-		stage.guide_caption = _guide_caption(site)
-		stage.refresh_guide()
-
-
-func _guide_caption(site: String) -> String:
-	if site.is_empty():
-		return ""
-	if World.LOTS.has(site):
-		return "+  Construire ici"
-	return "+  " + String(World.BUILDINGS[site]["name"]).get_slice(" ", 0)
 
 
 func select_site(id: String, mode := "") -> void:
@@ -377,7 +257,6 @@ func refresh() -> void:
 		note += " · " + location
 	_building_heading(spec["name"], note, _building_icon(building, spec))
 	var body: VBoxContainer = context.shell.options
-	_add_iris_instruction(body, id)
 	if level == 1 and _deliveries.has(id):
 		_shown_delivery = id
 		_show_delivery(body, id, spec)
@@ -387,8 +266,6 @@ func refresh() -> void:
 		_show_academy_training_access(body, level)
 	elif spec.has("resource"):
 		_show_yield(body, id, spec, level)
-		if id == "futaie" and context.tutorial.step_id() == "assign" and _iris_in_sheet:
-			_destination(body, "Ouvrir Population", context._select_resource.bind("population"))
 	else:
 		body.add_child(Fiche.words(spec["description"]))
 	if level >= World.MAX_BUILDING_LEVEL:
@@ -403,7 +280,6 @@ func refresh() -> void:
 func _show_free_plot(site: String, location: String, choices: Array[String]) -> void:
 	_building_heading("Parcelle à construire", location, PLOT_ICON)
 	var body: VBoxContainer = context.shell.options
-	_add_iris_instruction(body, site)
 	if choices.is_empty():
 		body.add_child(Fiche.words("Aucun bâtiment disponible ici à ce niveau."))
 		return
@@ -430,7 +306,6 @@ func _show_quote(site: String, building: String, location: String) -> void:
 	var title := "Construire " + _building_name(building, spec)
 	_building_heading(title, location, _building_icon(building, spec))
 	var body: VBoxContainer = context.shell.options
-	_add_iris_instruction(body, site)
 	if spec.has("resource"):
 		var rate := production_rate(spec, 1, 1.0, production_factor())
 		body.add_child(Fiche.fact("À effectif complet", "%s %s/h" % [Format.rate(rate),
@@ -548,7 +423,6 @@ func _show_construction(site: String, building: String, location: String, job: D
 		status += " · " + location
 	_building_heading(spec["name"], status, _building_icon(building, spec))
 	var body: VBoxContainer = context.shell.options
-	_add_iris_instruction(body, site)
 	if site == "academie":
 		academy_tabs()
 	body.add_child(Fiche.words("Travaux en cours", "action", Fiche.GREEN))
@@ -559,7 +433,7 @@ func _show_construction(site: String, building: String, location: String, job: D
 	bar.max_value = maxi(1, due - int(job["start"]))
 	bar.value = bar.max_value - maxi(0, due - game_world.now)
 	body.add_child(bar)
-	if foundation and spec.has("resource") and _iris_instruction(site).is_empty():
+	if foundation and spec.has("resource"):
 		body.add_child(Fiche.words("Les postes ouvriront à la fin du chantier."))
 	if site == "academie":
 		_destination(body, "Formation et ateliers", open_academy_detail.bind(WORKSHOPS))
@@ -700,58 +574,6 @@ func _restore_heading() -> void:
 		_heading_size = 0
 
 
-func _iris_instruction(site: String) -> String:
-	var guide = context.tutorial
-	if not String(guide.state.get("minimized_step", "")).is_empty():
-		return ""
-	var step: String = guide.step_id()
-	if site == "serre" and step == "build_serre":
-		return "Construisez la serre lunaire pour nourrir la cité."
-	if site != "futaie":
-		return ""
-	match step:
-		"build_futaie": return "Construisez la futaie."
-		"upgrade": return "Ouvrez %s postes de bûcherons." % World.WORKER_SLOTS_PER_LEVEL
-		"assign":
-			if _construction_site == site:
-				return "Les postes de bûcherons ouvriront à la fin du chantier."
-			if game_world.building_level(site) > 0:
-				if game_world.worker_assignments().get(site, 0) >= game_world.worker_slots(site):
-					return "Libérez un poste, puis réaffectez un habitant."
-				return "Affectez un habitant à la futaie dans Population."
-			return "Construisez la futaie pour ouvrir des postes."
-	return ""
-
-
-func _add_iris_instruction(body: VBoxContainer, site: String) -> void:
-	var instruction := _iris_instruction(site)
-	if instruction.is_empty():
-		return
-	var guide = context.tutorial
-	var count := GuideText.STEPS.size() - 1 if guide.state.get("opening", false) else GuideText.LEGACY_STEPS.size()
-	var iris := Ui.stack(0)
-	iris.name = "ConsigneIris"
-	body.add_child(iris)
-	iris.add_child(Fiche.words("Iris · Étape %s sur %s" % [int(guide.state.get("step", 0)) + 1, count], "caption", Fiche.GREEN))
-	iris.add_child(Fiche.words(instruction))
-	_show_iris_inline(true)
-
-
-func _show_iris_inline(inline: bool) -> void:
-	var guide = context.tutorial
-	if not is_instance_valid(guide.card) or inline == _iris_in_sheet:
-		return
-	_iris_in_sheet = inline
-	# Le guide conserve son contenu et sa destination pendant le transfert vers la fiche.
-	guide.card.visible = not inline and not guide.last_display.is_empty() and guide.last_display[0] != "idle"
-
-
-func _keep_iris_inline() -> void:
-	if _iris_in_sheet and is_instance_valid(context) and context.tutorial.card.visible:
-		context.tutorial.card.hide()
-		context.tutorial._place_help()
-
-
 func _training_blocker() -> String:
 	if game_world.jobs.has("formation"):
 		return "Un apprenti est déjà en formation."
@@ -823,9 +645,6 @@ func park_stage() -> Control:
 
 
 func mount_stage(parent: Control) -> void:
-	var iris_card: PanelContainer = context.tutorial.card
-	if is_instance_valid(iris_card) and not iris_card.visibility_changed.is_connected(_keep_iris_inline):
-		iris_card.visibility_changed.connect(_keep_iris_inline, CONNECT_DEFERRED)
 	if is_instance_valid(parked_stage):
 		_remount_stage(parent)
 		return
@@ -872,7 +691,6 @@ func _remount_stage(parent: Control) -> void:
 ## Mémorise le cadrage manuel avant de quitter la cité : trajet achevé et inertie arrêtée.
 func remember_camera() -> void:
 	_restore_heading()
-	_show_iris_inline(false)
 	if is_instance_valid(stage):
 		stage.settle_camera()
 		camera_offset = stage.camera_offset()

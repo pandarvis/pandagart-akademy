@@ -27,7 +27,7 @@ func _verify_opening(folder: String, screenshot_dir: String, phone: Vector2i) ->
 	root.add_child(game)
 	game.set_process(false)
 	await process_frame
-	_press(game, "Jouer sans le guide")
+	game.tutorial.skip()
 	_press(game, "Population")
 	var empty := _find_label(game.shell.options, "Aucun poste de production ouvert")
 	_expect(empty != null
