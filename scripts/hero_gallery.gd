@@ -160,7 +160,7 @@ func display(id: String, selected: String, choosing: bool, equipment: Callable, 
 		hero_states := {}, fresh: Array[String] = []) -> VBoxContainer:
 	states = hero_states
 	unlocked_now.clear()
-	var entering := id != _page
+	var entering := id != _page or _scroll.get_child_count() == 0
 	var scroll_position := 0
 	if _page.is_empty():
 		_gallery_scroll = _scroll.scroll_vertical
@@ -189,6 +189,8 @@ func display(id: String, selected: String, choosing: bool, equipment: Callable, 
 			if hero_id in fresh and not is_greyed(hero_id):
 				unlocked_now.append(hero_id)
 				_play_unlock(card, hero_id)
+		if entering and scroll_position == 0:
+			Ui.Motion.reveal_rows(content)
 	else:
 		var hero: Dictionary = Catalog.HEROES[id]
 		_title.text = hero["name"]

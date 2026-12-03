@@ -277,6 +277,8 @@ build_ios() {
         > "$ios_project/export_presets.cfg" ||
         fail "Impossible de préparer le préréglage iOS."
     write_version_build "$ios_project/version_build.json" || fail "Impossible d’écrire la version de l’app iOS."
+    python3 "$project_dir/ios/plugins/pandagart_energie/prepare.py" install "$ios_project" --if-built ||
+        fail "Impossible d’installer le partage photo dans la copie d’export."
     run_ios "$godot" --headless --path "$ios_project" --import
     xcode_project="$ios_project/build/ios/Pandagart.xcodeproj"
     run_ios "$godot" --headless --path "$ios_project" --export-debug iOS "$xcode_project"

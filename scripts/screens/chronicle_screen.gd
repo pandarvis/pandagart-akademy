@@ -111,6 +111,21 @@ func refresh() -> void:
 		Fiche.style_button(audio_settings)
 		audio_settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	context.feedback.add_launcher(settings)
+	var reduce := CheckButton.new()
+	reduce.name = "ReduireAnimations"
+	reduce.text = "Réduire les animations"
+	reduce.accessibility_name = reduce.text
+	Fiche.style_button(reduce)
+	reduce.set_pressed_no_signal(Ui.Motion.preferences.reduce_motion)
+	context.shell.options.add_child(reduce)
+	var vibrations := CheckButton.new()
+	vibrations.name = "VibrationsRecompenses"
+	vibrations.text = "Vibrations de récompense"
+	vibrations.accessibility_name = vibrations.text
+	Fiche.style_button(vibrations)
+	vibrations.set_pressed_no_signal(Ui.Motion.preferences.vibrations)
+	vibrations.disabled = Ui.Motion.Transition.reduced_by_system() or Ui.Motion.Transition.reduced_by_game()
+	context.shell.options.add_child(vibrations)
 	var version := Fiche.words("Version " + AppVersion.label(), "caption", Fiche.SECONDARY)
 	version.name = "VersionJeu"
 	_listen_bench_taps(version)
@@ -119,6 +134,15 @@ func refresh() -> void:
 	var motion := Fiche.words(Ui.Motion.motion_status(), "caption", Fiche.SECONDARY)
 	motion.name = "EtatAnimations"
 	context.shell.options.add_child(motion)
+	reduce.toggled.connect(func(value: bool) -> void:
+		Ui.Motion.preferences.reduce_motion = value
+		Ui.Motion.preferences.save()
+		context.shell.refresh_motion_preference()
+		vibrations.disabled = Ui.Motion.Transition.reduced_by_system() or Ui.Motion.Transition.reduced_by_game()
+		motion.text = Ui.Motion.motion_status())
+	vibrations.toggled.connect(func(value: bool) -> void:
+		Ui.Motion.preferences.vibrations = value
+		Ui.Motion.preferences.save())
 
 
 ## Réglage caché du lot 6 : cinq touchers rapprochés sur la version lancent le banc de mesure de la cité

@@ -17,6 +17,7 @@ protected:
 public:
 	bool is_low_power_mode_enabled() const;
 	bool is_reduce_motion_enabled() const;
+	bool share_photo(const PackedByteArray &p_png) const;
 };
 
 void pandagart_energie_init();

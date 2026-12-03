@@ -22,6 +22,7 @@ const Quarters = preload("res://scripts/city_quarters.gd")
 const Kit = preload("res://scripts/city_kit.gd")
 const Trades = preload("res://scripts/city_trades.gd")
 const Ages = preload("res://scripts/city_ages.gd")
+const Rewards = preload("res://scripts/reward_presentation.gd")
 const CityLife = preload("res://scripts/city_life.gd")
 const TradesMotion = preload("res://scripts/city_trades_motion.gd")
 const CityCrops = preload("res://scripts/city_crops.gd")
@@ -146,6 +147,7 @@ var _fog_anim: Tween
 var _fog_ready := false
 var _ground_material: ShaderMaterial
 var _atmosphere: Environment
+var climate := preload("res://scripts/city_climate.gd").new()
 var _sun: DirectionalLight3D
 var _palette_level := -1
 var _all_lots_open := false
@@ -245,6 +247,7 @@ func _ready() -> void:
 	fog.name = "Voile"
 	add_child(fog)
 	_fog_rect = fog
+	climate.install(self)
 	_field = Node3D.new()
 	_viewport.add_child(_field)
 	_architecture = Architecture.new(self)
@@ -287,6 +290,7 @@ func _ready() -> void:
 	_selection_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_visibility = Visibility.new(_field)
 	_visibility.ignore(_selection_ring)
+	_visibility.ignore(_streets.morning_mist)
 	_viewport.size_changed.connect(_place_markers)
 	_viewport.size_changed.connect(_refresh_fog)
 	resized.connect(_place_markers)
@@ -372,6 +376,7 @@ func _sync_site(point: Node3D, id: String) -> void:
 	var rank := site_rank(id)
 	var model_key := "%s|%d" % [building, rank]
 	if point.get_meta("model_key", "") != model_key:
+		var delivered := not work and not building.is_empty() and bool(point.get_meta("building_work", false))
 		point.set_meta("model_key", model_key)
 		point.set_meta("building", building)
 		point.set_meta("rank", rank)
@@ -381,13 +386,13 @@ func _sync_site(point: Node3D, id: String) -> void:
 			var holder := Node3D.new()
 			holder.name = "Parcelle"
 			_queue_job("site:" + id, _parcel_steps(holder, building, rank, yaw),
-				_install_parcel.bind(point, holder), holder)
+				_install_parcel.bind(point, holder, delivered), holder)
 		else:
 			_drop_job("site:" + id)
 			var holder := Node3D.new()
 			holder.name = "Parcelle"
 			_fill_parcel(holder, id, building, rank, yaw)
-			_install_parcel(point, holder)
+			_install_parcel(point, holder, delivered)
 	var scaffold := "" if not work else ("chantier" if building.is_empty() else "amelioration")
 	var scaffold_key := "%s|%s|%d" % [scaffold, building, rank]
 	if point.get_meta("scaffold_key", "?") != scaffold_key:
@@ -436,7 +441,7 @@ func _parcel_steps(holder: Node3D, building: String, rank: int, yaw: float) -> A
 	return [_build_site.bind(holder, building, rank, yaw)]
 
 
-func _install_parcel(point: Node3D, holder: Node3D) -> void:
+func _install_parcel(point: Node3D, holder: Node3D, delivered := false) -> void:
 	var old := point.get_node_or_null("Parcelle")
 	if old != null:
 		for part in old.find_children("*", "MeshInstance3D", true, false):
@@ -446,7 +451,10 @@ func _install_parcel(point: Node3D, holder: Node3D) -> void:
 	point.add_child(holder)
 	point.move_child(holder, 0)
 	_invalidate_visibility()
-	holder.visible = _site_accessible(String(point.name).trim_prefix("Site_"))
+	var id := String(point.name).trim_prefix("Site_")
+	holder.visible = _site_accessible(id)
+	if delivered and holder.visible:
+		Rewards.building(self, holder, point.position, float(SITES[id]["size"]) * 0.72, screen_point)
 	# Les ancrages d’animation du nouveau modèle seront relus par la couche des métiers.
 	_ambience_dirty = true
 
@@ -545,6 +553,7 @@ func _notification(what: int) -> void:
 			sample_ambience()
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		_in_foreground = true
+		climate.next_read = 0
 
 
 ## Termine sur-le-champ les préparations en attente.
@@ -690,19 +699,23 @@ func _sync_fog() -> void:
 	_refresh_fog()
 
 
-func _sync_palette() -> void:
+func _sync_palette(force := false) -> void:
+	var weather_changed := climate.read_clock()
 	var level := clampi(int(levels.get("academie", 1)), 1, Palette.LEVELS.size()) - 1
 	var all_open := lot_access.size() == World.LOTS.size() and not lot_access.values().has(false)
-	if level == _palette_level and all_open == _all_lots_open:
+	if not force and not weather_changed and level == _palette_level and all_open == _all_lots_open:
 		return
-	var animate := _palette_level >= 0 and Ui.Motion.has_movement()
+	var animate := not force and _palette_level >= 0 and Ui.Motion.has_movement()
 	_palette_level = level
 	_all_lots_open = all_open
 	# Au dernier niveau de l’Académie, le voile se retire tout à fait (et sa surface cesse d’être dessinée).
 	_veil_retired = level == Palette.LEVELS.size() - 1
 	if not _veil_retired:
 		_fog_rect.visible = true
-	var colors: Dictionary = Palette.LEVELS[level]
+	var colors := climate.palette(self, Palette.LEVELS[level])
+	if weather_changed:
+		_visibility_pending = true
+	climate.sample(self, ambience_allowed() and (not _overview() or _crops.enabled))
 	var leaf: Color = colors["leaf"]
 	var leaf_highlight: Color = colors["leaf_highlight"]
 	var mist: float = 0.0 if _veil_retired else (Palette.CLEAR_DENSITY if all_open else float(colors["density"]))
@@ -980,6 +993,10 @@ static func _cell_reach(cell: Vector2i) -> float:
 ## Lot 3 : le choix des pièces du nouvel âge (15 à 60 ms) se fait à l’image suivante, hors de l’image
 ## de transition (_prepare_shift).
 func _begin_age_shift(from: int, to: int) -> void:
+	if Ages.age_of(to) > Ages.age_of(from):
+		var ribbon := Rewards.Ribbon.new()
+		var roman: String = ["I", "II", "III", "IV", "V"][Ages.age_of(to) - 1]
+		ribbon.show_reward(self, "ÂGE " + roman, Ages.title(to), Rewards.Fiche.ACADEMY, view_area)
 	var reach := 1.0
 	var old_groups := {}
 	for group: Node in _district.get_children():
@@ -1220,15 +1237,19 @@ func _finish_age_shift() -> void:
 func _light_scene() -> void:
 	var stage_environment := WorldEnvironment.new()
 	_atmosphere = Environment.new()
-	_atmosphere.background_mode = Environment.BG_COLOR
-	_atmosphere.background_color = Color("#152038")
+	_atmosphere.background_mode = Environment.BG_SKY
+	_atmosphere.sky = preload("res://assets/ville/ciel_soir.tres").duplicate(true)
 	_atmosphere.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_atmosphere.ambient_light_energy = 0.64
+	_atmosphere.ambient_light_energy = 0.62
+	_atmosphere.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	stage_environment.environment = _atmosphere
 	_field.add_child(stage_environment)
 	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(-53, -44, 0)
+	_sun.rotation_degrees = Vector3(-37, -52, 0)
+	_sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	_sun.shadow_enabled = true
+	_sun.shadow_opacity = 0.83
+	_sun.shadow_blur = 1.35
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	_sun.directional_shadow_max_distance = 37.0
 	_field.add_child(_sun)
@@ -1943,7 +1964,8 @@ func _window_light(root: Node3D, pos: Vector3, tint: String, strength: float) ->
 	var glow := OmniLight3D.new()
 	glow.position = pos
 	glow.light_color = Color(tint)
-	glow.light_energy = strength
+	glow.set_meta("day_energy", strength)
+	glow.light_energy = strength * (0.34 + 1.55 * climate.night)
 	glow.omni_range = 2.2
 	root.add_child(glow)
 
@@ -1997,6 +2019,8 @@ func _process(delta: float) -> void:
 			_visibility_pending = true
 	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
 		return
+	if _in_foreground and Time.get_ticks_msec() >= climate.next_read:
+		_sync_palette()
 	# Lot 4 : inertie et retour aux limites, puis cadrage rejoué quand la zone visible a changé.
 	advance_camera(delta)
 	_sync_view_area()
@@ -2089,6 +2113,8 @@ func sample_ambience() -> void:
 	_life.sample(ambience_clock, camera, width, street)
 	_trade_motion.sample(ambience_clock, camera, width, street)
 	_crops.sample(ambience_clock, camera, width, active)
+	_streets.water.set_shader_parameter("clock", ambience_clock)
+	climate.sample(self, active and (not _overview() or _crops.enabled))
 	ambience_samples += 1
 
 
@@ -2550,12 +2576,18 @@ func _material(color: String, glow: bool) -> StandardMaterial3D:
 	if not _materials.has(key):
 		var finish := StandardMaterial3D.new()
 		finish.albedo_color = Color(color)
-		finish.roughness = 0.92
+		finish.roughness = 0.88
+		if color == Architecture.SLATE or color == Architecture.SLATE_EDGE:
+			finish.roughness = 0.51
+		elif color == Architecture.BRONZE:
+			finish.metallic = 0.50
+			finish.roughness = 0.34
 		finish.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 		if glow:
 			finish.emission_enabled = true
 			finish.emission = Color(color)
-			finish.emission_energy_multiplier = 0.47
+			finish.emission_energy_multiplier = 0.36 + climate.night * 0.72
+			finish.roughness = 0.30
 		_materials[key] = finish
 	return _materials[key]
 
@@ -2600,6 +2632,7 @@ func _warm_light(label: String, pos: Vector3, tint: String, strength: float, rea
 	glow.name = label
 	glow.position = pos
 	glow.light_color = Color(tint)
-	glow.light_energy = strength
+	glow.set_meta("day_energy", strength)
+	glow.light_energy = strength * (0.34 + 1.55 * climate.night)
 	glow.omni_range = reach
 	_field.add_child(glow)

@@ -44,6 +44,17 @@ func receive_wars(snapshot: Dictionary) -> bool:
 	for campaign: Dictionary in current.values():
 		if campaign.has("battle"):
 			campaign["battle"].erase("duration_seconds")
+	# L’atlas suit la fraction de l’étape. Les commandes de la fiche ne
+	# changent qu’à la prochaine case, à l’arrivée ou à un autre ordre.
+	for id in current:
+		if not wars.has(id):
+			continue
+		for group in ["marches", "reinforcements", "returns"]:
+			var before: Array = wars[id].get(group, [])
+			var after: Array = current[id].get(group, [])
+			for i in mini(before.size(), after.size()):
+				if before[i].has("fraction") and after[i].has("fraction"):
+					before[i]["fraction"] = after[i]["fraction"]
 	if wars == current:
 		return false
 	context.audio.siege_changes(wars, current)

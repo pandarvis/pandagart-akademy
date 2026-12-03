@@ -9,8 +9,9 @@ void fragment() {
 	if (!OUTPUT_IS_SRGB) {
 		tint = mix(pow((tint + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)), tint * (1.0 / 12.92), lessThan(tint, vec3(0.04045)));
 	}
-	ALBEDO = tint;
-	ROUGHNESS = 0.32;
+	float rim = 1.0 - abs(dot(normalize(NORMAL), normalize(VIEW)));
+	ALBEDO = tint * 0.74;
+	ROUGHNESS = 0.27;
 	SPECULAR = 0.6;
-	EMISSION = tint * (glow + far_glow * 0.85);
+	EMISSION = tint * (glow + 0.14 + far_glow * 0.65) + rim * rim * vec3(0.12, 0.085, 0.045);
 }

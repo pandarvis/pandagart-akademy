@@ -5,18 +5,32 @@ le mode économie d’énergie d’iOS est actif. Côté GDScript, `scripts/ui_m
 interroge le singleton `PandagartEnergie` s’il existe ; sans lui, le mode est réputé désactivé et rien
 d’autre ne change.
 
-**État : sources seulement.** Le plugin n’est pas compilé et n’est pas activé dans le préréglage
-d’export iOS (`export_presets.cfg`). Il n’a pas été essayé sur un iPhone.
+Le dépôt livre les sources du pont UIKit et un descripteur modèle. Le déploiement Mac installe le
+plugin dans sa copie d’export lorsque les bibliothèques de développement et de production sont prêtes.
 
 ## Construire et activer (sur le Mac mini)
 
-1. Récupère les sources de Godot à la version des modèles d’export (`4.7.2-stable`) et génère les en-têtes
-   (`scons platform=ios target=template_release`), comme pour tout plugin iOS de Godot 4.
-2. Compile `pandagart_energie.mm` en bibliothèque statique pour `arm64` (appareil) et `arm64`/`x86_64`
-   (simulateur), puis assemble `pandagart_energie.xcframework` avec `xcodebuild -create-xcframework`.
-3. Place `pandagart_energie.xcframework` dans ce dossier, à côté de `pandagart_energie.gdip`.
-4. Dans **Projet → Exporter → iOS → Options**, coche le plugin **PandagartEnergie** (ligne
-   `plugins/PandagartEnergie=true` du préréglage), puis réexporte le projet Xcode.
+Depuis la racine du jeu, avec Xcode, les SDK iPhoneOS et iPhoneSimulator, Python 3, SCons et les
+sources du moteur au tag `4.7.2-stable`, lance la commande suivante.
+
+```sh
+python3 ios/plugins/pandagart_energie/prepare.py build /chemin/vers/godot-4.7.2-stable
+```
+
+Le script fait générer par SCons les en-têtes et les options de compilation de chaque cible, puis
+construit deux XCFrameworks arm64 (iPhone et simulateur Apple Silicon) dans
+`build/pandagart-ios-plugins/`. `tools/macos/deployer.sh` copie ces deux produits et leur descripteur
+dans son projet temporaire, puis active `plugins/PandagartEnergie=true` dans le préréglage iOS local.
+Pour l’export manuel d’une copie du projet, lance
+`python3 ios/plugins/pandagart_energie/prepare.py install /chemin/vers/copie-du-jeu`.
+
+## Photo
+
+`share_photo(png)` reçoit les octets de la prise de vue Godot et remet l’URL du PNG à
+`UIActivityViewController`. UIKit propose les destinations installées, dont l’enregistrement dans
+Fichiers. La fermeture du partage, y compris par Annuler, libère le fichier temporaire.
+Le jeu ne demande aucun accès en lecture à la photothèque et conserve les sauvegardes dans le bac
+à sable. Le parcours et les contrôles sur appareil figurent dans [la fiche photo](../../../rendu/waouh/PHOTO.md).
 
 ## Contrôle
 

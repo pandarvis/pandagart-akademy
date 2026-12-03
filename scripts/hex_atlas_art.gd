@@ -291,6 +291,33 @@ func army_marker(base: Vector2, tint: Color) -> void:
 	_canvas.draw_line(base + Vector2(-3, -1), base + Vector2(3, -1), Ui.INK, 1.5, true)
 
 
+## Une, deux ou trois silhouettes donnent le sens de la colonne. L’effectif
+## imprimé comprend chaque soldat de l’ordre reçu, même au-delà de trois.
+func marching_company(base: Vector2, heading: Vector2, tint: Color, strength: int, phase: float) -> void:
+	var facing := -1.0 if heading.x < 0 else 1.0
+	var count := 1 if strength < 0 else mini(strength, 3)
+	for i in count:
+		var foot := base - heading * float(i * 8) + Vector2(0, i % 2 * 4 - 3)
+		var stride := sin(phase * 6.4 + i * 1.7) * 2.4 if phase > 0.0 else 0.0
+		var body := foot - Vector2(0, 8 + absf(stride) * .45)
+		_canvas.draw_line(foot - Vector2(5,-1), foot + Vector2(5,1), Ui.HUD, 3, true)
+		_canvas.draw_line(body, foot + Vector2(stride+1, 0), Ui.INK, 2.4, true)
+		_canvas.draw_line(body, foot - Vector2(stride+1, 0), Ui.INK, 2.4, true)
+		_poly(body, [Vector2(-3,-4),Vector2(3,-4),Vector2(4,4),Vector2(-4,3)], tint)
+		_canvas.draw_circle(body + Vector2(facing,-6), 2.9, Ui.TEXT, true, -1, true)
+		if i == 0:
+			var staff := body + Vector2(facing*4, -17)
+			_canvas.draw_line(staff, body + Vector2(facing*4,2), Ui.INK, 1.7, true)
+			_poly(staff, [Vector2.ZERO,Vector2(-facing*9,0),Vector2(-facing*6,5),Vector2(0,4)], tint)
+	if strength < 0:
+		return
+	var text := str(strength)
+	var extent := Ui.SANS.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x + 7
+	var corner := base + Vector2(4, 4)
+	_canvas.draw_rect(Rect2(corner, Vector2(extent, 17)), Ui.HUD)
+	_canvas.draw_string(Ui.SANS, corner + Vector2(0,13), text, HORIZONTAL_ALIGNMENT_CENTER, extent, 13, Ui.TEXT)
+
+
 func siege_marker(point: Vector2) -> void:
 	_canvas.draw_circle(point, 10.5, Ui.HUD, true, -1.0, true)
 	_canvas.draw_arc(point, 10.0, 0.0, TAU, 26, Ui.ALERT, 1.8, true)

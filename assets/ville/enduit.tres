@@ -1,9 +1,7 @@
-[gd_resource type="StandardMaterial3D" format=3]
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://assets/ville/surfaces.gdshader" id="1"]
 
 [resource]
 resource_name = "enduit"
-vertex_color_use_as_albedo = true
-vertex_color_is_srgb = true
-roughness = 0.93
-metallic = 0.0
-metallic_specular = 0.5
+shader = ExtResource("1")

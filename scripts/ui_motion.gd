@@ -6,9 +6,14 @@ const FADE_REDUCED := 0.08
 const GAIN := 0.26
 const GAIN_COUNTER_DELAY := GAIN - GAUGE
 const PRESSED_SCALE := 0.96
+const Preferences = preload("res://scripts/presentation_preferences.gd")
+static var preferences: Preferences:
+	get: return Transition.preferences
+static var _last_reward_pulse := -1000
 
 
 class Transition:
+	static var preferences := Preferences.new()
 	## Réglage du jeu « Réduire les animations » (vrai : réduire) ; point d’injection des tests.
 	static var _reduce_motion_reader: Callable
 	## Préférence du système injectée (tests) : 1 réduire, 0 animer, -1 inconnue.
@@ -68,7 +73,7 @@ class Transition:
 
 	## Le jeu demande moins d’animations : réglage « Réduire les animations » ou « -- --reduce-motion ».
 	static func reduced_by_game() -> bool:
-		if "--reduce-motion" in OS.get_cmdline_user_args():
+		if preferences.reduce_motion or "--reduce-motion" in OS.get_cmdline_user_args():
 			return true
 		return _reduce_motion_reader.is_valid() and bool(_reduce_motion_reader.call())
 
@@ -160,6 +165,18 @@ static func has_movement() -> bool:
 	return Transition.has_movement()
 
 
+## Plusieurs retours confirmés au même instant (chantier + objectif) donnent un seul toucher.
+static func reward_pulse(driver := Callable(Input, "vibrate_handheld")) -> bool:
+	if not preferences.vibrations or not has_movement() or Transition.platform() not in ["iOS", "Android"]:
+		return false
+	var now := Time.get_ticks_msec()
+	if now - _last_reward_pulse < 260:
+		return false
+	_last_reward_pulse = now
+	driver.call(32, 0.28)
+	return true
+
+
 const MOTION_CAPTIONS := {
 	"actives": "actives",
 	"systeme": "réduites (système)",
@@ -196,6 +213,27 @@ static func reveal_detail(content: Control) -> void:
 	if not content.has_meta(&"_ui_fade"):
 		content.modulate.a = 0.0
 	fade(content, 1.0)
+
+
+## Les premiers portraits prennent la lumière dans l'ordre de lecture.
+## Le conteneur conserve la géométrie des cartes, y compris pendant un toucher.
+static func reveal_rows(rows: Container) -> void:
+	if not has_movement():
+		return
+	for index in mini(rows.get_child_count(), 4):
+		var row := rows.get_child(index) as Control
+		if row == null:
+			continue
+		_reveal_row(row, index * 0.035)
+
+
+static func _reveal_row(row: Control, delay: float) -> void:
+	var rest := row.modulate
+	var shade := rest * Color(0.78, 0.83, 0.88, 0.55)
+	row.modulate = shade
+	Transition.run(row, &"_ui_row_light", 0.18,
+		func(t: float) -> void: row.modulate = shade.lerp(rest, t),
+		Callable(), Tween.TRANS_CUBIC, Tween.EASE_OUT, delay)
 
 
 static func fade(content: Control, opacity: float, duration := TAB, done := Callable()) -> void:
@@ -297,15 +335,15 @@ class SoftButton extends Button:
 	func _release() -> void:
 		if _wash != null:
 			var moving := Transition.has_movement()
-			_press_paint(1.0, 0.0, 0.10 if moving else FADE_REDUCED,
-				Tween.TRANS_CUBIC if moving else Tween.TRANS_LINEAR)
+			_press_paint(1.0, 0.0, 0.17 if moving else FADE_REDUCED,
+				Tween.TRANS_BACK if moving else Tween.TRANS_LINEAR)
 
 	func _press_paint(target_scale: float, tint: float, duration: float, curve: Tween.TransitionType) -> void:
 		var from_scale := paint_scale
 		var from_tint := _wash.modulate.a
 		Transition.run(self, &"_ui_press", duration, func(t: float) -> void:
 			paint_scale = lerpf(from_scale, target_scale if Transition.has_movement() else 1.0, t)
-			_wash.modulate.a = lerpf(from_tint, tint, t)
+			_wash.modulate.a = lerpf(from_tint, tint, clampf(t, 0.0, 1.0))
 			_fit_paint(), Callable(), curve)
 
 	func _fit_paint() -> void:
@@ -422,9 +460,10 @@ class DetailSheet extends Control:
 		var opacity := 1.0 if opening_from_closed else surface.modulate.a
 		_draw_at(start, opacity)
 		if wanted:
-			Transition.run(self, &"_ui_sheet", 0.22, func(t: float) -> void:
-				var overshoot := -3.0 / maxf(1.0, _sheet_rect().size.y * Transition._screen_points(self))
-				var first := 0.18 / 0.22
+			Transition.run(self, &"_ui_sheet", 0.26, func(t: float) -> void:
+				var rebound := minf(6.0, absf(start) * 8.0)
+				var overshoot := -rebound / maxf(1.0, _sheet_rect().size.y * Transition._screen_points(self))
+				var first := 0.17 / 0.26
 				var y: float = (Tween.interpolate_value(start, overshoot - start, t / first, 1.0,
 					Tween.TRANS_CUBIC, Tween.EASE_OUT) if t < first else
 					Tween.interpolate_value(overshoot, -overshoot, (t - first) / (1.0 - first), 1.0,
