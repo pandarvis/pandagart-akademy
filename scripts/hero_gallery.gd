@@ -11,8 +11,22 @@ const Portraits = preload("res://scripts/hero_portraits.gd")
 const Stats = preload("res://scripts/army_stats.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const TouchScroll = preload("res://scripts/touch_scroll.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const Format = preload("res://scripts/ui_format.gd")
 const STAT_ICONS := {"attack": preload("res://assets/interface/stat-attaque.svg"),
 	"defense": preload("res://assets/interface/stat-defense.svg")}
+const LOCK_ICON: Texture2D = preload("res://assets/interface/cadenas.svg")
+## États d’un héros dans la galerie, d’après Strategy.hero_status et le niveau de l’Académie.
+## trained : formé ; training : en formation ; available : niveau atteint, à former ;
+## locked : niveau d’Académie insuffisant ; reserved : héros d’une autre armée.
+const STATE_ORDER := ["trained", "training", "available", "locked", "reserved"]
+## États grisés : portrait et illustration en niveaux de gris, pas de formation.
+const GREYED := ["locked", "reserved"]
+## Opacité des statistiques et de la capacité d’un héros grisé : visibles, en plus discret.
+const MUTED_ALPHA := 0.6
+## Passage du gris aux couleurs d’un héros débloqué pendant la session, en secondes.
+const UNLOCK_SECONDS := 0.6
+const UNLOCK_SECONDS_REDUCED := 0.3
 ## Statistiques mises en avant en tête de fiche et sur les cartes, puis les autres en plus petit.
 const HEADLINE_STATS := ["attack", "defense"]
 const MINOR_STATS := ["shield", "initiative", "morale", "efficiency", "hp"]
@@ -39,6 +53,10 @@ var _scroll: TouchScroll
 var _footer: VBoxContainer
 var _page := ""
 var _gallery_scroll := 0
+## État de chaque héros au dernier affichage (voir states_for).
+var states := {}
+## Héros dont la carte vient de passer du gris aux couleurs, au dernier affichage de la liste.
+var unlocked_now: Array[String] = []
 
 
 func _ready() -> void:
@@ -72,7 +90,76 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		back_requested.emit()
 
 
-func display(id: String, selected: String, choosing: bool, equipment: Callable, familiar: Callable) -> VBoxContainer:
+## État de chaque héros du catalogue pour la partie : affichage seulement, les règles restent celles
+## de Strategy (hero_status, niveau d’Académie requis).
+static func states_for(world) -> Dictionary:
+	var academy := int(world.building_level("academie"))
+	var result := {}
+	for id: String in Catalog.HEROES:
+		if not Strategy.HEROES.has(id):
+			result[id] = {"state": "reserved", "level": 0, "seconds": 0}
+			continue
+		var status := Strategy.hero_status(world, id)
+		var level := int(Strategy.HEROES[id]["level"])
+		var state := "available"
+		if status["trained"]:
+			state = "trained"
+		elif status["training"]:
+			state = "training"
+		elif academy < level:
+			state = "locked"
+		result[id] = {"state": state, "level": level, "seconds": int(status["seconds"])}
+	return result
+
+
+## Ordre de la galerie : formés (le chef en tête), en formation, disponibles, puis verrouillés par
+## niveau requis croissant, et enfin les héros d’une autre armée. Ordre du catalogue à égalité.
+static func gallery_order(hero_states: Dictionary, selected := "") -> Array[String]:
+	var ids: Array[String] = []
+	var rank := {}
+	var index := 0
+	for id: String in Catalog.HEROES:
+		ids.append(id)
+		var info: Dictionary = hero_states.get(id, {})
+		var state: String = info.get("state", "trained")
+		var weight := STATE_ORDER.find(state) * 1000 + index
+		if state == "locked":
+			weight += int(info.get("level", 0)) * 100
+		if state == "trained" and id == selected:
+			weight -= 100
+		rank[id] = weight
+		index += 1
+	ids.sort_custom(func(a: String, b: String) -> bool: return rank[a] < rank[b])
+	return ids
+
+
+func state_of(id: String) -> String:
+	return states.get(id, {}).get("state", "trained")
+
+
+## Le héros est grisé : niveau d’Académie insuffisant ou héros d’une autre armée.
+func is_greyed(id: String) -> bool:
+	return state_of(id) in GREYED
+
+
+## Ligne d’état sous le nom : niveau requis, réservé, disponible, formé ou en formation.
+func state_caption(id: String) -> String:
+	var info: Dictionary = states.get(id, {})
+	match info.get("state", ""):
+		"locked": return "Académie niveau %s requise" % info["level"]
+		"reserved": return "Réservé aux %s" % Catalog.FACTIONS[Catalog.HEROES[id]["faction"]]["name"]
+		"available": return "Disponible · formation %s" % Format.duration(int(info.get("seconds", 0)))
+		"training": return "Formation en cours"
+		"trained": return "Dans la troupe"
+	return ""
+
+
+## hero_states : état de chaque héros (states_for) ; fresh : héros débloqués depuis le dernier
+## affichage, dont la carte passe du gris aux couleurs.
+func display(id: String, selected: String, choosing: bool, equipment: Callable, familiar: Callable,
+		hero_states := {}, fresh: Array[String] = []) -> VBoxContainer:
+	states = hero_states
+	unlocked_now.clear()
 	var entering := id != _page
 	var scroll_position := 0
 	if _page.is_empty():
@@ -96,13 +183,18 @@ func display(id: String, selected: String, choosing: bool, equipment: Callable, 
 	_note.visible = not id.is_empty()
 	if id.is_empty():
 		_title.text = "Choisir un héros" if choosing else "Galerie des héros"
-		for hero_id in Catalog.HEROES:
-			content.add_child(_card(hero_id, hero_id == selected))
+		for hero_id in gallery_order(states, selected):
+			var card := _card(hero_id, hero_id == selected)
+			content.add_child(card)
+			if hero_id in fresh and not is_greyed(hero_id):
+				unlocked_now.append(hero_id)
+				_play_unlock(card, hero_id)
 	else:
 		var hero: Dictionary = Catalog.HEROES[id]
 		_title.text = hero["name"]
 		_note.text = "%s · %s" % [Catalog.FACTIONS[hero["faction"]]["name"], hero["role"]]
 		_emblem.texture = Portraits.texture_for(id)
+		Portraits.set_grey(_emblem, 1.0 if is_greyed(id) else 0.0)
 		_detail(content, id, equipment, familiar)
 		_footer.add_child(Fiche.rule())
 		if entering:
@@ -122,16 +214,23 @@ func _card(id: String, selected: bool) -> Button:
 	var hero: Dictionary = Catalog.HEROES[id]
 	var faction: String = hero["faction"]
 	var tint: Color = FACTION_COLORS[faction]
+	var greyed := is_greyed(id)
+	var state := state_of(id)
+	var caption := state_caption(id)
 	var card := Fiche.button("")
 	card.name = "Heros_" + id
+	card.set_meta(&"hero_state", state)
 	var stats := troop_stats(id)
 	card.accessibility_name = "%s · %s · %s · Attaque %s · Défense %s" % [hero["name"], Catalog.FACTIONS[faction]["name"],
 		hero["active"]["name"], short_number(stats["attack"]), short_number(stats["defense"])]
+	if not caption.is_empty():
+		card.accessibility_name += " · " + caption
 	if selected:
 		card.accessibility_name += " · À la tête de la troupe"
 	var outline := Fiche.GREEN if selected else Fiche.RULE
-	Ui.button_surfaces(card, Ui.box(Fiche.PAPER, outline, 7),
-		Ui.box(Fiche.SOFT, tint, 7))
+	var paper := Fiche.PAPER.lerp(Fiche.SOFT, 0.55) if greyed else Fiche.PAPER
+	Ui.button_surfaces(card, Ui.box(paper, outline, 7),
+		Ui.box(Fiche.SOFT, Fiche.SECONDARY if greyed else tint, 7))
 	# Après le gabarit des boutons de fiche (44 pt) : la carte garde la hauteur de sa vignette.
 	Ui.point_layout(card, func(points: float) -> void:
 		card.custom_minimum_size = Vector2(0.0, CARD_HEIGHT / points)
@@ -146,14 +245,25 @@ func _card(id: String, selected: bool) -> Button:
 	margin.add_theme_constant_override("margin_right", 12)
 	var row := Ui.row(12)
 	margin.add_child(row)
-	row.add_child(_portrait(id, 74))
+	var portrait := _portrait(id, 74)
+	Portraits.set_grey(portrait, 1.0 if greyed else 0.0)
+	row.add_child(portrait)
 	var text := Ui.stack(1)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(text)
-	text.add_child(Fiche.words(hero["name"], "section"))
-	text.add_child(Fiche.words(Catalog.FACTIONS[faction]["name"], "caption", tint))
-	text.add_child(Fiche.words(hero["active"]["name"], "caption", Fiche.SECONDARY))
+	var title := Ui.row(5)
+	text.add_child(title)
+	if greyed:
+		title.add_child(_lock_icon(15.0))
+	var name_label := Fiche.words(hero["name"], "section", Fiche.SECONDARY if greyed else Fiche.INK)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_child(name_label)
+	text.add_child(Fiche.words(Catalog.FACTIONS[faction]["name"], "caption", Fiche.SECONDARY if greyed else tint))
+	var ability := Fiche.words(hero["active"]["name"], "caption", Fiche.SECONDARY)
+	text.add_child(ability)
+	if not caption.is_empty():
+		text.add_child(_state_line(state, caption))
 	var figures := Ui.stack(2)
 	figures.name = "Stats_" + id
 	figures.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -163,9 +273,62 @@ func _card(id: String, selected: bool) -> Button:
 		figure.name = "Stat_" + key
 		figures.add_child(figure)
 		figure.add_child(_stat_icon(key, 18.0))
-		var value := _figure(short_number(stats[key]), 19.0)
+		var value := _figure(short_number(stats[key]), 19.0, Fiche.SECONDARY if greyed else Fiche.INK)
 		figure.add_child(value)
+	if greyed:
+		ability.modulate.a = MUTED_ALPHA
+		figures.modulate.a = MUTED_ALPHA
 	return card
+
+
+## Petit cadenas des héros verrouillés, devant le nom.
+func _lock_icon(size_points: float) -> TextureRect:
+	var icon := Ui.texture_icon(LOCK_ICON, 0)
+	icon.name = "Cadenas"
+	Ui.point_layout(icon, func(points: float) -> void:
+		icon.custom_minimum_size = Vector2(size_points, size_points) / points)
+	return icon
+
+
+## Ligne d’état de la carte : pastille « Dans la troupe » ou « Formation en cours », sinon une légende.
+func _state_line(state: String, caption: String) -> Control:
+	if state in ["trained", "training"]:
+		var badge := Ui.panel(Ui.box(Color(Fiche.GREEN, 0.14) if state == "trained" else Color(Fiche.RULE, 0.35),
+			Fiche.CLEAR, 5, 6, 1))
+		badge.name = "Etat"
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		var words := Fiche.words(caption, "caption", Fiche.GREEN if state == "trained" else Fiche.INK)
+		words.autowrap_mode = TextServer.AUTOWRAP_OFF
+		badge.add_child(words)
+		return badge
+	var line := Fiche.words(caption, "caption", Fiche.GREEN if state == "available" else Fiche.SECONDARY)
+	line.name = "Etat"
+	return line
+
+
+## Carte d’un héros débloqué pendant la session : le portrait passe du gris aux couleurs et la ligne
+## d’état apparaît ; avec du mouvement, le portrait marque aussi une courte pulsation. Fondu seul si
+## « Réduire les animations ».
+func _play_unlock(card: Button, id: String) -> void:
+	var portrait := card.find_child("Portrait_" + id, true, false) as Control
+	var line := card.find_child("Etat", true, false) as Control
+	var moving := Ui.Motion.has_movement()
+	card.set_meta(&"hero_unlock_motion", moving)
+	Portraits.set_grey(portrait, 1.0)
+	if line != null:
+		line.modulate.a = 0.0
+	Ui.Motion.Transition.run(card, &"_hero_unlock", UNLOCK_SECONDS if moving else UNLOCK_SECONDS_REDUCED,
+		func(t: float) -> void:
+			Portraits.set_grey(portrait, 1.0 - t)
+			if line != null:
+				line.modulate.a = t
+			if moving and Ui.Motion.has_movement():
+				portrait.pivot_offset = portrait.size * 0.5
+				portrait.scale = Vector2.ONE * (1.0 + 0.07 * sin(PI * t))
+			else:
+				portrait.scale = Vector2.ONE,
+		Callable(), Tween.TRANS_SINE if moving else Tween.TRANS_LINEAR, Tween.EASE_IN_OUT)
 
 
 ## Moyennes par combattant de la troupe type de la faction du héros : un combattant de chaque type,
@@ -283,7 +446,22 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 	companion.anchor_bottom = 1.0
 	companion.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	companion.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	# Héros grisé : illustration en niveaux de gris, cadenas et niveau requis ; stats et capacités
+	# restent lisibles, en plus discret.
+	var greyed := is_greyed(id)
+	var muted: Array[Control] = []
+	if greyed:
+		banner.grey = 1.0
+		companion.modulate = Color(0.78, 0.78, 0.78, 0.85)
+		var lock := Ui.row(8)
+		lock.name = "Verrou"
+		content.add_child(lock)
+		lock.add_child(_lock_icon(20.0))
+		var requirement := Fiche.words(state_caption(id), "section", Fiche.SECONDARY)
+		requirement.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lock.add_child(requirement)
 	_headline(content, id)
+	muted.append(content.get_child(content.get_child_count() - 1))
 
 	var identity := Ui.stack(2)
 	content.add_child(identity)
@@ -301,6 +479,7 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 
 	var active: Dictionary = hero["active"]
 	var ability := _section(content, "Capacité active")
+	muted.append(ability)
 	ability.add_child(Fiche.words(active["name"], "section"))
 	ability.add_child(Fiche.words(active["description"]))
 	var effect := _active_effect(active["effect"])
@@ -313,13 +492,20 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 		ability.add_child(Fiche.words("Jauge pleine au début du combat.", "caption", Fiche.SECONDARY))
 
 	var passives := _section(content, "Passives")
+	muted.append(passives)
 	passives.add_child(Fiche.words("S’appliquent aux unités de la même faction.", "caption", Fiche.SECONDARY))
 	for passive in hero["passives"]:
 		passives.add_child(Fiche.words(passive["name"], "section"))
 		passives.add_child(Fiche.words(_passive_description(passive)))
 	_show_army_example(content, id, faction)
+	muted.append(content.get_child(content.get_child_count() - 1))
 
-	equipment.call(_section(content, "Équipement"), id)
+	var gear := _section(content, "Équipement")
+	muted.append(gear)
+	equipment.call(gear, id)
+	if greyed:
+		for block in muted:
+			block.modulate.a = MUTED_ALPHA
 
 
 func _portrait(id: String, size_px: int) -> TextureRect:

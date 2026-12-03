@@ -27,12 +27,38 @@ var _known_world := 0
 ## Héros en formation lors de la dernière observation.
 var _training_heroes := {}
 var _arrivals: Array[String] = []
+## Héros verrouillés (niveau d’Académie insuffisant) lors de la dernière observation de la partie.
+var _locked_heroes := {}
+var _locked_world := 0
+## Héros débloqués pendant la session dont la carte n’a pas encore joué son passage aux couleurs.
+var _fresh_unlocks: Array[String] = []
+
+
+## Suit les héros débloqués par une montée de niveau de l’Académie. Comme pour les arrivées, la
+## première observation d’une partie mémorise l’état sans rien animer.
+func watch_unlocks() -> Dictionary:
+	var states := HeroGallery.states_for(game_world)
+	var locked := {}
+	for id: String in states:
+		if states[id]["state"] == "locked":
+			locked[id] = true
+	var world_id := game_world.get_instance_id()
+	if world_id != _locked_world:
+		_locked_world = world_id
+		_fresh_unlocks.clear()
+	else:
+		for id: String in _locked_heroes:
+			if not locked.has(id) and id not in _fresh_unlocks:
+				_fresh_unlocks.append(id)
+	_locked_heroes = locked
+	return states
 
 
 ## Appelé après chaque rendu. La première observation d’une partie (chargement, reprise d’une
 ## sauvegarde, passage en vallée) mémorise ses héros sans rien montrer : la scène ne joue qu’à la
 ## fin d’une formation vue en cours pendant la session, une seule fois par héros.
 func watch_arrivals() -> void:
+	watch_unlocks()
 	var trained := {}
 	var data: Dictionary = game_world.strategy_data
 	var roster: Variant = data.get("heroes")
@@ -173,7 +199,13 @@ func refresh_hero_gallery() -> void:
 		_requested_hero = ""
 	context.shell.frame.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	context.shell.sheet.surface.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	var footer := _hero_gallery.display(_hero_page, selected, _choosing_hero, show_hero_equipment, _familiar_for)
+	var states := watch_unlocks()
+	var fresh: Array[String] = []
+	if _hero_page.is_empty():
+		fresh = _fresh_unlocks.duplicate()
+		_fresh_unlocks.clear()
+	var footer := _hero_gallery.display(_hero_page, selected, _choosing_hero, show_hero_equipment, _familiar_for,
+		states, fresh)
 	if not _hero_page.is_empty():
 		if _editing_artifact:
 			_artifact_action(footer, _hero_page)
@@ -232,6 +264,12 @@ func _hero_actions(footer: VBoxContainer, id: String) -> void:
 			context.submit_order(order))
 	elif state["training"]:
 		context.workshop_controls.training_progress(footer, "Formation en cours", "hero", id)
+	elif _hero_gallery.state_of(id) == "locked":
+		# Verrouillé : pas de bouton de formation, seulement le niveau d’Académie à atteindre.
+		var lock := Fiche.words("%s pour former %s." % [_hero_gallery.state_caption(id), first_name],
+			"body", Fiche.SECONDARY)
+		lock.name = "FormationVerrouillee"
+		footer.add_child(lock)
 	else:
 		context.shell.folio_action(_hero_gallery.body(), footer, "Former " + first_name, spec["cost"], state["seconds"],
 			["train_hero", id], _hero_blocker.bind(id), "La formation du héros commence.")
