@@ -88,8 +88,8 @@ func _verify_orchestration(screenshot_dir: String) -> void:
 		await _verify_motion(game)
 	_expect(game.get_viewport_rect().size.x < game.get_viewport_rect().size.y, "La partie Windows utilise le format portrait")
 	_expect(game.find_child("CameraVille", true, false) is Camera3D, "La cité utilise une caméra Godot 3D native")
-	var starting_mist: Variant = game.city.stage._fog_material.get_shader_parameter("density")
-	_expect(starting_mist is float and starting_mist > 0.9, "Le voile reste dense autour de la cité au premier niveau")
+	_expect(game.city.stage.find_child("Voile", false, false) == null and game.city.stage.countryside().get_child_count() > 0,
+		"Au premier niveau, la cité s’entoure de campagne, sans voile")
 	_expect(_find_button(game, "Améliorer l’Académie") == null, "Les commandes du bâtiment sont masquées avant sélection")
 	_expect_touch_style(_find_button(game, "Bois"))
 	_expect_touch_style(_find_button(game, "Cité"))

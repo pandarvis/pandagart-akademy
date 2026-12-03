@@ -59,6 +59,8 @@ func capture() -> Dictionary:
 	var sheet := ""
 	if _game.valley_screen.cold_reconnect_visible():
 		sheet = "reconnexion_vallee"
+	elif is_instance_valid(_game.settings) and _game.settings.visible:
+		sheet = "réglages"
 	elif _game.chronicle.report_view.visible:
 		sheet = "resultat_combat" if _game.chronicle.report_view._showing_battle_result else "bilan_absence"
 	elif _game.heroes._hero_gallery != null:

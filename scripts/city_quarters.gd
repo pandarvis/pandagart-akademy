@@ -1001,6 +1001,13 @@ func build_yard(root: Node3D, yard: Dictionary) -> void:
 			for i in 3:
 				m._solid(local, Vector3(-.45 + i * .45, .3, 0), Vector3(.55, .55, .45), ["#677e5c", "#6f8a5e", "#5f7a58"][i], 7)
 
+## Plan complet des quartiers (maisons et arrières d’îlots de chaque rang), calculé au premier besoin.
+## La campagne (city_countryside.gd) en tire l’emprise de la cité à chaque niveau.
+func plan() -> Dictionary:
+	if _plan.is_empty():
+		_compute_plan()
+	return _plan
+
 ## Plan complet des rangs II à V (adresses, gabarits, cours), calculé une fois puis partagé.
 func _compute_plan() -> void:
 	houses.clear()

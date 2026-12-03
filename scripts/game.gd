@@ -20,6 +20,8 @@ const AUTOSAVE_INTERVAL_MSEC := 15_000
 const RENDER_IDLE_DELAY := 0.5
 const Audio = preload("res://scripts/audio/audio_director.gd")
 const FeedbackSheet = preload("res://scripts/screens/feedback_sheet.gd")
+const SettingsScreen = preload("res://scripts/screens/settings_screen.gd")
+const DisplaySettings = preload("res://scripts/display_settings.gd")
 const CityBench = preload("res://scripts/city_bench.gd")
 const Notifications = preload("res://scripts/notifications.gd")
 ## En vallée, le serveur avance sans la partie : les échéances restent valables au-delà du rattrapage solo.
@@ -95,6 +97,8 @@ var workshop_controls := preload("res://scripts/screens/workshop_controls.gd").n
 var tutorial := preload("res://scripts/tutorial/guide.gd").new()
 var feedback: FeedbackSheet
 var notification_settings: Notifications.Settings
+## Écran Réglages, ouvert par le bouton ⚙ du bandeau.
+var settings: SettingsScreen
 
 
 func _ready() -> void:
@@ -109,6 +113,8 @@ func _ready() -> void:
 	_valley.updated.connect(_receive_valley)
 	_valley.status_changed.connect(_valley_status_changed)
 	theme = Ui.theme()
+	# « Réduire les animations » (écran Réglages) s’applique dès le lancement, avant la coque.
+	DisplaySettings.restore(DisplaySettings.path_in(save_folder))
 	demo_city = demo_city or CityDemo.requested()
 	if demo_city:
 		var wall := _wall_timestamp()
@@ -134,6 +140,8 @@ func _ready() -> void:
 	chronicle.mount_report()
 	feedback = FeedbackSheet.new()
 	add_child(feedback)
+	settings = SettingsScreen.new(self)
+	add_child(settings)
 	_built = true
 	get_viewport().size_changed.connect(_resize)
 	_resize()
@@ -656,6 +664,8 @@ func _update_safe_area() -> void:
 	heroes.fit_safe_area()
 	tutorial.fit_safe_area()
 	SafeArea.apply(chronicle.report_view, insets)
+	if is_instance_valid(settings):
+		settings.fit_safe_area()
 	if is_instance_valid(city.stage):
 		city.stage.safe_insets = insets
 	if is_instance_valid(map.atlas):
@@ -873,6 +883,8 @@ func _exit_tree() -> void:
 		OS.low_processor_usage_mode_sleep_usec = _initial_idle_sleep
 		if _background:
 			RenderingServer.render_loop_enabled = _render_loop_was_enabled
+	if _built:
+		DisplaySettings.release()
 	if _built and is_instance_valid(audio):
 		audio.end_session()
 

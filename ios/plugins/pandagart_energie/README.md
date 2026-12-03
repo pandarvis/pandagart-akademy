@@ -36,3 +36,11 @@ Avec **Réglages → Accessibilité → Mouvement → Réduire les animations**,
 Réglages de la Chronique affiche « réduites (système) » et la préférence `1`.
 
 Sans plugin, l’économie se simule au lancement avec `-- --eco-ville`.
+
+## Réduire les animations (préférence du système)
+
+Le singleton expose aussi `is_reduce_motion_enabled()` (`UIAccessibilityIsReduceMotionEnabled()`, d’où
+`UIKit.framework` dans le `.gdip`). Le pilote iOS de Godot 4.7 renvoie -1 (préférence inconnue) à
+`DisplayServer.accessibility_should_reduce_animation()` : sans plugin, le jeu anime donc normalement ;
+avec le plugin, **Réglages → Accessibilité → Mouvement → Réduire les animations** met la cité au repos.
+L’état lu s’affiche dans la section Affichage des Réglages, bouton ⚙ (« Animations : … ») et dans le relevé du banc.

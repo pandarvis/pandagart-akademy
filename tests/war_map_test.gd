@@ -535,7 +535,9 @@ func _test_bot_siege() -> void:
 	if host == null:
 		return
 	var defender: World = host._worlds[1]
-	_prepare_army(defender, 28)
+	# Orren et sa garnison tiennent le raid (18 gardes, 6 fusiliers) plus de 24 h avant l’arrivée des renforts.
+	_prepare_army(defender, 17)
+	defender.strategy_data["units"]["veille_vitrail"] = 2
 	_prepare_army(host._worlds[2], 10)
 	_add_frontier(host.territory_map, defender)
 	var clients := await _clients(port)
@@ -597,7 +599,7 @@ func _test_bot_siege() -> void:
 	await _refresh_at(host, clients, reinforcement_at, func() -> bool: return not _war(first, id).get("battle", {}).is_empty())
 	var battle: Dictionary = _war(first, id).get("battle", {})
 	var sources: Dictionary = battle.get("forces", {}).get("defender", {}).get("sources", {})
-	_expect(sources.get("1", {}).get("initial") == {"garde": 28}
+	_expect(sources.get("1", {}).get("initial") == {"garde": 17, "veille_vitrail": 2}
 		and sources.get("2", {}).get("reinforcements") == {"garde": 2},
 		"Le bilan du défenseur garde les renforts alliés à part")
 	var expected_gain := wood_rate * (reinforcement_at - (arrival + 24 * HOUR + 1)) / HOUR

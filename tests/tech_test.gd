@@ -162,17 +162,18 @@ func _test_modifier_order() -> void:
 	var research := ["prismes_de_veille", "prismes_de_veille", "sylviculture", "inconnue"]
 	var artifacts := ["sceau_des_lanternes", "sceau_des_lanternes"]
 	var weapons := {"arcaniste": "prisme_ambre"}
-	# (18 × 0,5 + 3) × 1,25 = 15, puis +5, ×1,10 et +2.
+	# 18 × 0,5 × 1,10 × 1,04 (passives de Maëlys) × 1,25 (forêt), puis +5, ×1,10 et +2.
+	var led := 9.0 * 1.10 * 1.04 * 1.25
 	var stages := [
-		[loadout.context_for([], [], {}, base), 15.0],
-		[loadout.context_for(research, [], {}, base), 20.0],
-		[loadout.context_for(research, artifacts, {}, base), 22.0],
-		[loadout.context_for(research, artifacts, weapons, base), 24.0],
+		[loadout.context_for([], [], {}, base), led],
+		[loadout.context_for(research, [], {}, base), led + 5.0],
+		[loadout.context_for(research, artifacts, {}, base), (led + 5.0) * 1.10],
+		[loadout.context_for(research, artifacts, weapons, base), (led + 5.0) * 1.10 + 2.0],
 	]
 	for stage in stages:
 		var army := Stats.effective_army({"arcaniste": 2}, stage[0])
 		_expect(is_equal_approx(army["arcaniste"]["stats"]["attack"], stage[1]),
-			"L’attaque vaut %.1f à cette étape du calcul" % stage[1])
+			"L’attaque vaut %.2f à cette étape du calcul" % stage[1])
 	var equipped := Stats.effective_army({"arcaniste": 2}, stages.back()[0])
 	_expect(equipped["arcaniste"]["stats"]["shield"] == 5.0 and equipped["arcaniste"]["stats"]["initiative"] == 18.0,
 		"Le sceau renforce le bouclier et le prisme accélère le groupe équipé")
@@ -202,9 +203,11 @@ func _test_equipment_conditions() -> void:
 
 
 func _test_battle() -> void:
+	# Brasier ajoute la moitié de l’attaque à la première frappe : le garde, cuirassé de 10 PV de plus,
+	# y survit sans équipement, puis tombe sous la frappe plus forte et plus précoce de la troupe équipée.
 	var base := {"hero": "flamme", "morale": 100}
 	var units := {"arcaniste": 2}
-	var defender := {"units": {"garde": 1}, "context": {"morale": 100}}
+	var defender := {"units": {"garde": 1}, "context": {"morale": 100, "weapons": [{"flat": {"hp": 10}}]}}
 	var normal := Battle.begin({"units": units, "context": base}, defender)
 	var context: Dictionary = loadout.context_for([], ["sceau_des_lanternes"], {"arcaniste": "prisme_ambre"}, base)
 	var equipped := Battle.begin({"units": units, "context": context}, defender)

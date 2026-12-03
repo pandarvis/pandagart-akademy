@@ -233,10 +233,16 @@ func _check_interface(picture: Image) -> void:
 		return
 	game._valley.feedback.store = Store.new(_folder.path_join("fiche"))
 	game.navigate("chronique")
-	_press(game, "Envoyer un retour")
+	_expect(_find_button(game.shell.options, "Envoyer un retour") == null, "Le retour ne s’envoie plus depuis la Chronique")
+	game.shell.settings_button.pressed.emit()
+	var section := game.settings.find_child("SectionRetours", true, false) as Control
+	_expect(section != null and _find_button(section, "Envoyer un retour") != null, "Les Réglages ont leur section Retours")
+	_press(game.settings, "Envoyer un retour")
 	_expect(feedback_view.visible and feedback_view.find_child("TexteRetour", true, false) is TextEdit,
-		"La Chronique ouvre une fiche avec un champ multiligne")
+		"Les Réglages ouvrent une fiche avec un champ multiligne")
+	_expect(feedback_view._report.get("context", {}).get("sheet", "") == "réglages", "Le retour indique l’écran Réglages")
 	_press(feedback_view, "Fermer")
+	game.settings.close()
 	game.navigate("cité")
 	await process_frame
 	_press(game, "?")

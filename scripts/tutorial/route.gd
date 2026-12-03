@@ -202,12 +202,13 @@ static func lesson(game: Control, spec: Array, state: Dictionary) -> Array:
 			var hero := Strategy.hero_status(world, HERO)
 			var guard := Strategy.unit_status(world, GUARD)
 			var required := Strategy.GUIDED_GUARD_COUNT
-			if hero["training"]:
-				return [Text.WAIT_HERO % Format.duration(int(hero["due_at"]) - world.now), ""]
+			# Maëlys se forme en heures : les gardes se forment pendant son attente.
 			if int(guard["count"]) < required and not guard["training"]:
 				return [Text.FORM_GUARDS % required, "Voir les unités"]
+			if hero["training"]:
+				return [Text.WAIT_HERO % Format.duration(int(hero["due_at"]) - world.now), ""]
 			if not hero["trained"]:
-				return [Text.HERO_TIP, "Voir Maëlys"]
+				return [Text.HERO_TIP % Format.duration(int(hero["seconds"])), "Voir Maëlys"]
 			if not hero["selected"]:
 				return ["Choisissez Maëlys comme chef sur sa fiche.", "Voir Maëlys"]
 			if int(guard["count"]) < required:

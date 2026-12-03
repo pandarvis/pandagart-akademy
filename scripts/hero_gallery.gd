@@ -43,6 +43,14 @@ const ROLES := {"ligne": "Unités de ligne", "mage": "Mages", "tireur": "Tireurs
 const BANNER_HEIGHT := 340.0
 ## Hauteur d’une carte de la galerie, en points : vignette de 74 et marges.
 const CARD_HEIGHT := 92.0
+## Effectif de la troupe type qui sert à chiffrer l’apport d’un héros sur sa fiche.
+const WORTH_TROOP := 20
+const PLURALS := {"garde": "gardes", "arcaniste": "arcanistes", "eclaireur": "éclaireurs",
+	"cerf_lanterne": "cerfs-lanternes", "veille_vitrail": "veilleurs du vitrail",
+	"legionnaire_cendres": "légionnaires", "arbaletrier_scories": "arbalétriers",
+	"cendromancien": "cendromanciens", "molosse_cendres": "molosses", "portier_du_four": "portiers du four",
+	"fusilier": "fusiliers", "tirailleur": "tirailleurs", "dragon_monte": "dragons montés",
+	"artilleur": "servants de batterie", "guide_du_relais": "guides du relais"}
 
 var _title: Label
 var _emblem: TextureRect
@@ -53,6 +61,7 @@ var _scroll: TouchScroll
 var _footer: VBoxContainer
 var _page := ""
 var _gallery_scroll := 0
+static var _worth_cache := {}
 ## État de chaque héros au dernier affichage (voir states_for).
 var states := {}
 ## Héros dont la carte vient de passer du gris aux couleurs, au dernier affichage de la liste.
@@ -421,6 +430,104 @@ func _headline(content: VBoxContainer, id: String) -> void:
 		"caption", Fiche.SECONDARY))
 
 
+## Troupes de prédilection : « Brille avec : … », puis l’apport mesuré au combat
+## sur une troupe type de 20 gardes et, s’il diffère, sur sa troupe de prédilection.
+func _worth(content: VBoxContainer, id: String) -> void:
+	var first_name := String(Catalog.HEROES[id]["name"]).get_slice(" ", 0)
+	var block := Ui.stack(3)
+	block.name = "ApportHeros"
+	content.add_child(block)
+	var shines := Fiche.words("Brille avec : %s" % favored_summary(id))
+	shines.name = "BrilleAvec"
+	block.add_child(shines)
+	var troops := ["garde"]
+	var favorite := favorite_unit(id)
+	if not favorite.is_empty() and favorite != "garde":
+		troops.append(favorite)
+	for unit: String in troops:
+		var beaten := worth(id, unit)
+		var line := Fiche.words("%d %s menés par %s battent jusqu’à %d %s, soit %s %% d’effectifs." % [
+			WORTH_TROOP, _plural(unit), first_name, beaten, _plural(unit),
+			_signed(roundf(100.0 * (beaten - WORTH_TROOP) / WORTH_TROOP))], "caption", Fiche.GREEN)
+		line.name = "Apport_" + unit
+		block.add_child(line)
+
+
+## Plus grand effectif de la même troupe, sans héros, que WORTH_TROOP combattants
+## menés par le héros battent en attaquant (moteur de combat, hors terrain et équipement).
+static func worth(id: String, unit: String, count := WORTH_TROOP) -> int:
+	var key := "%s/%s/%d" % [id, unit, count]
+	if not _worth_cache.has(key):
+		# La recherche part de l’égalité d’effectifs : quelques combats suffisent à l’ouverture de la fiche.
+		var opponents := count
+		var step := 1 if _led_wins(id, unit, count, count) else -1
+		while opponents >= 1 and opponents <= 3 * count and _led_wins(id, unit, count, opponents) == (step > 0):
+			opponents += step
+		_worth_cache[key] = opponents - 1 if step > 0 else opponents
+	return _worth_cache[key]
+
+
+static func _led_wins(id: String, unit: String, count: int, opponents: int) -> bool:
+	var state := Battle.begin({"units": {unit: count}, "context": {"hero": id}}, {"units": {unit: opponents}})
+	Battle.advance(state, 24 * 3600)
+	return state["winner"] == "attacker"
+
+
+## Rôles et tags des passives conditionnelles, avec les unités qui en profitent.
+static func favored_summary(id: String) -> String:
+	var parts := PackedStringArray()
+	for passive: Dictionary in Catalog.HEROES[id]["passives"]:
+		var conditions: Dictionary = passive.get("conditions", {})
+		if conditions.is_empty():
+			continue
+		var names := PackedStringArray()
+		for unit_id: String in Catalog.UNITS:
+			if _favors(conditions, unit_id):
+				names.append(Catalog.UNITS[unit_id]["name"])
+		parts.append("%s (%s)" % [_target_name(conditions), ", ".join(names)])
+	return " · ".join(parts) if not parts.is_empty() else "toutes les troupes"
+
+
+## Troupe de prédilection de la faction du héros, sinon de toute faction.
+static func favorite_unit(id: String) -> String:
+	var fallback := ""
+	for passive: Dictionary in Catalog.HEROES[id]["passives"]:
+		var conditions: Dictionary = passive.get("conditions", {})
+		if conditions.is_empty():
+			continue
+		for unit_id: String in Catalog.UNITS:
+			if _favors(conditions, unit_id):
+				if Catalog.UNITS[unit_id]["faction"] == Catalog.HEROES[id]["faction"]:
+					return unit_id
+				if fallback.is_empty():
+					fallback = unit_id
+	return fallback
+
+
+static func _favors(conditions: Dictionary, unit_id: String) -> bool:
+	var unit: Dictionary = Catalog.UNITS[unit_id]
+	for key: String in conditions:
+		if key == "tag":
+			if conditions[key] not in unit["tags"]:
+				return false
+		elif key == "unit":
+			if conditions[key] != unit_id:
+				return false
+		elif unit.get(key) != conditions[key]:
+			return false
+	return true
+
+
+static func _target_name(conditions: Dictionary) -> String:
+	if conditions.is_empty():
+		return "Toutes les troupes"
+	return ROLES.get(conditions.get("role"), "Unités magiques" if conditions.get("tag") == "magique" else "Troupe")
+
+
+static func _plural(unit: String) -> String:
+	return PLURALS.get(unit, Catalog.UNITS[unit]["name"])
+
+
 static func _signed_short(value: float) -> String:
 	return ("+" if value >= 0.0 else "−") + short_number(absf(value))
 
@@ -462,6 +569,8 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 		lock.add_child(requirement)
 	_headline(content, id)
 	muted.append(content.get_child(content.get_child_count() - 1))
+	_worth(content, id)
+	muted.append(content.get_child(content.get_child_count() - 1))
 
 	var identity := Ui.stack(2)
 	content.add_child(identity)
@@ -493,7 +602,7 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 
 	var passives := _section(content, "Passives")
 	muted.append(passives)
-	passives.add_child(Fiche.words("S’appliquent aux unités de la même faction.", "caption", Fiche.SECONDARY))
+	passives.add_child(Fiche.words("S’appliquent aux troupes de toutes les factions menées par le héros.", "caption", Fiche.SECONDARY))
 	for passive in hero["passives"]:
 		passives.add_child(Fiche.words(passive["name"], "section"))
 		passives.add_child(Fiche.words(_passive_description(passive)))
@@ -524,19 +633,22 @@ func _section(parent: VBoxContainer, title: String) -> VBoxContainer:
 
 
 func _active_effect(effect: Dictionary) -> String:
+	var share: Variant = effect.get("percent", 100)
 	match effect["kind"]:
-		"bonus_damage": return "+%s dégâts à la frappe." % effect["amount"]
-		"barrier": return "Absorbe jusqu’à %s dégâts pour la troupe." % effect["amount"]
-		"heal": return "Efface jusqu’à %s dégâts accumulés par la troupe." % effect["amount"]
-		"interrupt_retaliation": return "Annule la prochaine riposte adverse."
-		"piercing_strike": return "Ignore %s %% du bouclier adverse sur la frappe." % effect["shield_bypass_percent"]
-		"restore_morale": return "+%s points de moral pour la troupe." % effect["amount"]
+		"bonus_damage": return "La frappe suivante porte %s %% de l’attaque de la troupe en plus." % share
+		"barrier": return "Absorbe des dégâts à hauteur de %s %% des PV de la troupe." % share
+		"heal": return "Soigne %s %% des PV de la troupe : les plaies d’abord, puis des blessés reprennent le combat." % share
+		"interrupt_retaliation":
+			return "Annule la prochaine riposte adverse." if share >= 100 else "Retient %s %% de la prochaine riposte adverse." % share
+		"piercing_strike": return "Ignore %s %% du bouclier adverse, et la frappe porte %s %% de l’attaque de la troupe en plus." % [
+			effect["shield_bypass_percent"], share]
+		"restore_morale": return "+%s points de moral pour la troupe, au-delà de 100 (jusqu’à +%s)." % [effect["amount"], 2 * int(effect["amount"])]
 	return ""
 
 
 func _passive_description(passive: Dictionary) -> String:
 	var conditions: Dictionary = passive["conditions"]
-	var target: String = ROLES.get(conditions.get("role"), "Unités magiques" if conditions.get("tag") == "magique" else "Troupe")
+	var target := _target_name(conditions)
 	var bonuses: PackedStringArray = []
 	for key in Catalog.STAT_KEYS:
 		if passive.get("flat", {}).has(key):

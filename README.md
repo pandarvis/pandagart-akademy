@@ -16,7 +16,7 @@ Pour identifier un export Windows, lancez `bash tools/version.sh` depuis Git Bas
 
    Aux Lanternes, une victoire rapporte du butin si un crédit a été réservé au départ. Elle compte pour le Conseil même sans butin. Au retour, les blessés entrent selon les places libres. Les autres attendent en convalescence.
 
-Faites glisser la Cité pour explorer la carte 3D et zoomez avec deux doigts ou la molette. **Recentrer** ramène au cadrage initial. Touchez un bâtiment pour voir son rôle et son amélioration. Les niveaux de l’académie lèvent la brume sur de nouvelles parcelles. Les compteurs de ressources ouvrent le détail des réserves et de leur production.
+Faites glisser la Cité pour explorer la carte 3D et zoomez avec deux doigts ou la molette. **Recentrer** ramène au cadrage initial. Touchez un bâtiment pour voir son rôle et son amélioration. Les niveaux de l’académie étendent la ville sur la campagne qui l’entoure et ouvrent de nouvelles parcelles. Les compteurs de ressources ouvrent le détail des réserves et de leur production.
 
 En solo, les productions, les chantiers, les formations, les voyages et les batailles rattrapent le temps écoulé au retour. Après plus de 15 minutes réelles, **Pendant votre absence** s’ouvre automatiquement. Retrouvez ensuite ce bilan dans la **Chronique**. Les événements d’une absence courte rejoignent la Chronique comme les autres événements.
 

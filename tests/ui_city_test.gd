@@ -17,6 +17,9 @@ const Strategy = preload("res://scripts/strategy.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const CityCamera = preload("res://scripts/city_camera.gd")
+const Countryside = preload("res://scripts/city_countryside.gd")
+const CityQuarters = preload("res://scripts/city_quarters.gd")
+const CityKit = preload("res://scripts/city_kit.gd")
 const LOT3_FOLDERS := ["lot3-etats", "lot3-cartouche", "lot3-guide", "lot3-ancienne", "lot3-absence-livree",
 	"lot3-absence-chantier", "lot3-vallee-a", "lot3-vallee-b"]
 
@@ -34,6 +37,10 @@ func _run() -> void:
 	if "--lot6-only" in OS.get_cmdline_user_args():
 		await _verify_lot6("")
 		_finish("ui_city · lot 6", LOT6_FOLDERS)
+		return
+	if "--campagne-only" in OS.get_cmdline_user_args():
+		await _verify_countryside(_test_folder.path_join("campagne"))
+		_finish("ui_city · sans brouillard", ["campagne"])
 		return
 	if "--motion-only" in OS.get_cmdline_user_args():
 		await _verify_motion_preference()
@@ -63,8 +70,9 @@ func _run() -> void:
 	await _verify_lot4("")
 	await _verify_lot5("")
 	await _verify_lot6("")
+	await _verify_countryside(_test_folder.path_join("campagne"))
 	await _verify_motion_preference()
-	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "niveaux", "niveaux-ancienne", "passage-age", "bandeau", "plan-complet", "refus", "conseil", "touchers",
+	_finish("ui_city", ["fondation", "fiches-430", "fiches-390", "niveaux", "niveaux-ancienne", "passage-age", "bandeau", "plan-complet", "refus", "conseil", "touchers", "campagne",
 		"absence-courte", "absence-longue", "absence-trois-heures"] + LOT3_FOLDERS + LOT4_FOLDERS + LOT5_FOLDERS + LOT6_FOLDERS
 		+ MOTION_FOLDERS)
 
@@ -185,13 +193,9 @@ func _verify_city_levels(folder: String, screenshot_dir: String) -> void:
 	_expect(spurs.has("place_marche") and spurs.has("traverse_marche") and not stage.open_streets.has("traverse_rives")
 		and Layout.threshold_served("belvedere", Layout.reachable_streets(stage.open_streets)),
 		"Une desserte ponctuelle relie l’ancien lot au parvis sans ouvrir tout le rang")
-	var uncovered := true
 	var site: Vector3 = Layout.SITES["belvedere"]["position"]
-	for clearing: Vector4 in stage.fog_clearings():
-		var offset := (Vector2(site.x, site.z) - Vector2(clearing.x, clearing.y)) / Vector2(clearing.z, clearing.w)
-		if offset.length_squared() < 0.65:
-			uncovered = false
-	_expect(not uncovered, "Le voile s’ouvre sur l’ancien lot et son chemin")
+	_expect(stage.countryside_rank() == 2 and Countryside.rank_at(Vector2(site.x, site.z)) <= 2 and _countryside_matches(stage, 2),
+		"La campagne s’efface autour de l’ancien lot et de son chemin")
 	stage.focus_site("belvedere")
 	_expect(_framed_on(stage, "belvedere"), "La caméra peut rejoindre l’ancien lot")
 	await _capture(screenshot_dir, "ville-ancienne-partie")
@@ -232,12 +236,17 @@ func _verify_age_passage(folder: String) -> void:
 		"Quand l’Académie monte en jeu, le passage d’âge commence")
 	var widest := zoom
 	var waves := 0
+	var sinking := false
 	var started := Time.get_ticks_msec()
 	while stage.age_transition_active() and Time.get_ticks_msec() - started < 8000:
 		await process_frame
 		widest = maxf(widest, stage.camera.size)
 		if stage.age_transition_active():
 			waves = maxi(waves, (stage._shift["swapped"] as Dictionary).size())
+		sinking = sinking or stage.countryside().get_children().any(func(group: Node3D) -> bool:
+			return int(group.get_meta(&"rank")) == 4 and group.visible and group.scale.y < 0.99)
+	_expect(sinking and _countryside_matches(stage, 4),
+		"Sans brouillard · les haies et bosquets du nouvel anneau se couchent sous l’onde, la ville pousse sur la campagne")
 	var quarters: Array = stage._field.get_children().filter(func(node: Node) -> bool:
 		return String(node.name).begins_with("Quartiers"))
 	_expect(not stage.age_transition_active() and stage.city_age() == 4 and quarters.size() == 1
@@ -846,15 +855,16 @@ func _verify_finished_city(folder: String, screenshot_dir: String) -> void:
 	root.add_child(game)
 	await process_frame
 	_expect(game.world.building_level("academie") == 5, "La ville de démonstration démarre à l’académie de niveau 5")
-	_expect(game.city.stage._visible_clearings.size() == World.LOTS.size(), "Toutes les parcelles de la ville finie sont révélées")
+	_expect(World.LOTS.keys().all(func(id: String) -> bool: return game.city.stage.accessible_sites().has(id)),
+		"Toutes les parcelles de la ville finie sont ouvertes")
 	var buildings: Array = game.world.lots.values()
 	for id in World.LOT_BUILDINGS:
 		_expect(id in buildings, "Un bâtiment de chaque type est présent dans la démo · " + id)
 	_expect(_find_label(game, "Ville de démonstration") != null, "La ville de test est identifiée dans le jeu")
 	_expect(game.city.stage.camera.size < game.city.stage.MAX_ZOOM * 0.5 and game.city.stage.camera.size > game.city.stage.DEFAULT_ZOOM
 		and not game.city.stage.is_camera_offset(), "La démonstration s’ouvre sur une vue d’ensemble rapprochée")
-	var final_mist: Variant = game.city.stage._fog_material.get_shader_parameter("density")
-	_expect(final_mist is float and final_mist < 0.065, "La brume devient légère quand toute la cité est découverte")
+	_expect(game.city.stage.find_child("Voile", false, false) == null and _countryside_matches(game.city.stage, 5),
+		"Sans brouillard · la cité finie est entourée de sa campagne lointaine")
 	var valley_floor := game.city.stage.get("_ground_material") as ShaderMaterial
 	_expect(valley_floor != null and valley_floor.shader.resource_path.ends_with("valley_ground.gdshader"),
 		"La ville découverte repose sur un fond de vallée terrestre")
@@ -879,7 +889,6 @@ func _verify_city_palettes(folder: String, screenshot_dir: String) -> void:
 	root.add_child(game)
 	await process_frame
 	game.city.stage.set_camera_view(game.CityDemo.CAMERA_CENTER, game.CityDemo.CAMERA_ZOOM)
-	var previous_mist := 1.0
 	var previous_ground := Color.TRANSPARENT
 	for level in range(1, 6):
 		game.world.levels["academie"] = level
@@ -888,14 +897,14 @@ func _verify_city_palettes(folder: String, screenshot_dir: String) -> void:
 				game.world.lots[lot] = game.CityDemo.BUILDING_PLAN[lot]
 				game.world.lot_levels[lot] = 1
 		game.render(true)
+		# Le passage d’âge (la campagne se couche sous l’onde) se termine avant le contrôle.
+		game.city.stage.complete_age_transition()
 		var transition: Tween = game.city.stage._palette_transition
 		if transition != null and transition.is_running():
 			await transition.finished
-		var current_mist: float = game.city.stage._fog_material.get_shader_parameter("density")
 		var current_ground: Color = game.city.stage._ground_material.get_shader_parameter("soil_color")
-		_expect(current_mist < previous_mist and current_ground != previous_ground,
-			"Le palier %s change l’ambiance et allège la brume" % level)
-		previous_mist = current_mist
+		_expect(current_ground != previous_ground and _countryside_matches(game.city.stage, level),
+			"Le palier %s change l’ambiance et la ville gagne sur la campagne" % level)
 		previous_ground = current_ground
 		await _capture(screenshot_dir, "mobile-ambiance-%s" % level)
 	game.free()
@@ -1099,8 +1108,9 @@ func _verify_city(screenshot_dir: String) -> void:
 	await _capture(screenshot_dir, "mobile-cite")
 	var locked_lot: Button = game.city.stage._markers["belvedere"]
 	var lock_face := locked_lot.get_theme_stylebox("normal") as StyleBoxFlat
-	_expect(locked_lot.icon is CompressedTexture2D and locked_lot.icon.resource_path.ends_with("/cadenas.svg")
-		and lock_face != null and is_zero_approx(lock_face.bg_color.a), "Le cadenas en relief s’affiche directement sur la carte")
+	_expect(locked_lot.icon == null and lock_face != null and is_zero_approx(lock_face.bg_color.a)
+		and _shows(game.city.stage, "belvedere", "Borne"),
+		"Sans cadenas : la borne de bois signale seule la parcelle du prochain palier")
 	var building_site: Button = game.city.stage._markers["clos"]
 	var building_face := building_site.get_theme_stylebox("normal") as StyleBoxFlat
 	_expect(building_site.icon is CompressedTexture2D and building_site.icon.resource_path.ends_with("/chantier.svg")
@@ -1113,7 +1123,7 @@ func _verify_city(screenshot_dir: String) -> void:
 		_atlas_finger(0, true, lock_center)
 		_atlas_finger(0, false, lock_center)
 		_expect(game.city.selected_site == "belvedere" and _find_label(game, "Académie niveau 2") != null,
-			"Le toucher sur le cadenas ouvre la condition d’accès de la parcelle")
+			"Le toucher sur la borne ouvre la condition d’accès de la parcelle")
 		if game.shell.sheet.visible:
 			_press(game, "Fermer")
 		game.city.stage.reset_camera()
@@ -1305,17 +1315,12 @@ func _verify_four_states(folder: String) -> void:
 	var spot: Vector3 = Layout.SITES[site]["position"]
 	game.world.resources.merge({"bois": 9000.0, "herbes": 9000.0, "cristaux": 900.0, "pierre": 900.0, "ecus": 900.0}, true)
 
-	# 1 · Sous le voile : une borne à cadenas, rien d’autre ; la brume s’éclaircit sans s’ouvrir.
+	# 1 · Terrain à venir : une borne discrète (piquet et petit panneau) sur le pré, rien d’autre.
 	_expect(stage.site_state(site) == "verrouillee" and _shows(stage, site, "Borne") and not _shows(stage, site, "Parcelle")
-		and not _shows(stage, site, "Panneau"), "Sous le voile · la borne à cadenas signale l’anneau suivant, rien d’autre")
-	var halo := false
-	for ring: Vector4 in stage.fog_halos():
-		halo = halo or Vector2(ring.x, ring.y).distance_to(Vector2(spot.x, spot.z)) < 0.01
-	var covered := true
-	for clearing: Vector4 in stage.fog_clearings():
-		var offset := (Vector2(spot.x, spot.z) - Vector2(clearing.x, clearing.y)) / Vector2(clearing.z, clearing.w)
-		covered = covered and offset.length_squared() >= 1.0
-	_expect(halo and covered, "Sous le voile · la brume s’éclaircit autour de la borne sans s’ouvrir")
+		and not _shows(stage, site, "Panneau"), "Terrain à venir · la borne signale l’anneau suivant, rien d’autre")
+	_expect(_discreet_borne(stage, site), "Terrain à venir · la borne est un piquet de bois sans laiton ni lueur")
+	_expect(Countryside.rank_at(Vector2(spot.x, spot.z)) == 2 and _countryside_matches(stage, 1),
+		"Terrain à venir · le site est encore en campagne, aucune rue future n’apparaît")
 	var ring_two: Array[String] = []
 	for id: String in World.LOTS:
 		if World.LOT_REQUIREMENTS[id] == 2:
@@ -1324,7 +1329,7 @@ func _verify_four_states(folder: String) -> void:
 	_open_site(game, site)
 	_expect(game.shell.sheet_title.text == World.LOTS[site] and _find_label(game, "Académie niveau 2") != null,
 		"Sous le voile · la fiche donne le rang requis")
-	await _lot3_shot(game, folder, "etat-1-sous-le-voile", site)
+	await _lot3_shot(game, folder, "etat-1-terrain-a-venir", site)
 
 	# Déblocage en jeu : l’état suit le modèle à l’image même ; l’Académie et le réseau du nouvel anneau
 	# se préparent sur les images suivantes, puis remplacent les anciens. Aucune autre emprise ne bouge.
@@ -1423,7 +1428,7 @@ func _verify_four_states(folder: String) -> void:
 		and not stage.age_transition_active() and stage.pending_builds() == 0,
 		"Rechargement · échafaudage, niveau et accès reconstitués sans passage d’âge")
 
-	# Dernier niveau : le voile se retire, plus aucune borne.
+	# Dernier niveau : plus aucune borne, seule la campagne lointaine reste autour de la cité.
 	game.world.levels["academie"] = 5
 	game.render(true)
 	stage.complete_age_transition()
@@ -1431,8 +1436,7 @@ func _verify_four_states(folder: String) -> void:
 	if fade != null and fade.is_running():
 		await fade.finished
 	await process_frame
-	_expect(stage.veil_retired() and float(stage._fog_material.get_shader_parameter("density")) == 0.0
-		and _bornes(stage).is_empty() and stage.fog_halos().is_empty(), "Niveau V · le voile se retire, plus aucune borne")
+	_expect(_bornes(stage).is_empty() and _countryside_matches(stage, 5), "Niveau V · plus aucune borne, la campagne lointaine reste")
 	game.free()
 
 
@@ -1506,13 +1510,10 @@ func _verify_legacy_parcels(folder: String) -> void:
 		"L’ancien marché du Clos reste à sa place")
 	_expect(stage.site_state("porte") == "chantier" and stage._settlement["porte"].get_meta("scaffold") == "chantier"
 		and not _bornes(stage).has("porte"), "Le chantier actif de l’ancienne partie garde son échafaudage")
-	_expect(_same_items(_bornes(stage), ["belvedere"]), "Seul le site encore voilé de l’anneau suivant porte une borne")
+	_expect(_same_items(_bornes(stage), ["belvedere"]), "Seul le site encore fermé de l’anneau suivant porte une borne")
 	var site: Vector3 = Layout.SITES["porte"]["position"]
-	var cleared := false
-	for clearing: Vector4 in stage.fog_clearings():
-		var offset := (Vector2(site.x, site.z) - Vector2(clearing.x, clearing.y)) / Vector2(clearing.z, clearing.w)
-		cleared = cleared or offset.length_squared() < 0.65
-	_expect(cleared, "Le voile s’ouvre sur le chantier de l’ancienne partie")
+	_expect(Countryside.rank_at(Vector2(site.x, site.z)) <= stage.countryside_rank() and _countryside_matches(stage, stage.countryside_rank()),
+		"La campagne s’efface autour du chantier de l’ancienne partie")
 	await _lot3_shot(game, folder, "ancienne-partie-rives", "rives", 16.0)
 	# Les anciens choix restent proposés : la liste suit World.available_buildings() (hors quartier compris).
 	game.world.levels["academie"] = 2
@@ -2436,13 +2437,13 @@ func _verify_motion_preference() -> void:
 		await process_frame
 	_expect(stage.ambience_clock > clock, "iPhone · l’horloge d’ambiance avance d’image en image")
 
-	# Réglages de la Chronique : l’indicateur en lecture seule.
-	_press(game, "Chronique")
-	var status := game.find_child("EtatAnimations", true, false) as Label
-	_expect(status != null and status.text == Ui.Motion.motion_status() and status.text.begins_with("Animations : actives")
-		and status.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+	# Écran Réglages (bouton ⚙), section Affichage : l’indicateur en lecture seule.
+	_press_settings(game)
+	var status := game.settings.find_child("EtatAnimations", true, false) as Label
+	_expect(status != null and status.is_visible_in_tree() and status.text == Ui.Motion.motion_status()
+		and status.text.begins_with("Animations : actives") and status.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 		"iPhone · les Réglages affichent « %s »" % (status.text if status != null else "rien"))
-	_press(game, "Cité")
+	game.settings.close()
 	await process_frame
 	stage = game.city.stage
 
@@ -2762,6 +2763,8 @@ func _verify_lot6_course(save_folder: String, reduced: bool, folder: String) -> 
 		print("Lot 6 · %s · niveau %d : %d images, pire %.1f ms (headless)" % [label, level, frames, worst / 1000.0])
 		_expect(_lot6_models(stage, "academie").any(func(part: MeshInstance3D) -> bool: return part.visible)
 			and vis.culled_count > 0, "Lot 6 · %s · niveau %d : rejet hors champ réappliqué après le passage" % [label, level])
+		_expect(_countryside_matches(stage, level),
+			"Lot 6 · %s · niveau %d : la campagne gagnée par la ville s’est effacée, le reste demeure" % [label, level])
 		if reduced:
 			_expect(not stage.street_life_running() and not stage.life_layer().visible
 				and stage.trades_layer().emissions("atelier") == 0,
@@ -2829,8 +2832,16 @@ func _verify_lot6_course(save_folder: String, reduced: bool, folder: String) -> 
 	game.free()
 
 
-## Le banc intégré : lancé par cinq touchers sur la version (Réglages de la Chronique), il mesure ses
-## cinq scénarios et écrit son relevé dans user://perf/.
+func _press_settings(game: Control) -> void:
+	var gear: Button = game.shell.settings_button
+	_expect(gear != null and gear.is_visible_in_tree() and not gear.disabled, "Bouton ⚙ disponible")
+	if gear != null:
+		gear.pressed.emit()
+	_expect(game.settings.visible, "Le bouton ⚙ ouvre les Réglages")
+
+
+## Le banc intégré : lancé par cinq touchers sur la version (écran Réglages, section À propos), il
+## mesure ses cinq scénarios et écrit son relevé dans user://perf/.
 func _verify_lot6_bench() -> void:
 	var game = Game.instantiate()
 	game.save_folder = _test_folder.path_join("lot6-banc")
@@ -2839,8 +2850,11 @@ func _verify_lot6_bench() -> void:
 	await process_frame
 	game.tutorial.skip()
 	_press(game, "Chronique")
-	var version := game.find_child("VersionJeu", true, false) as Label
-	_expect(version != null and version.mouse_filter != Control.MOUSE_FILTER_IGNORE, "Lot 6 · la version des Réglages écoute les touchers")
+	_expect(game.shell.options.find_child("VersionJeu", true, false) == null, "Lot 6 · la Chronique ne porte plus la version")
+	_press_settings(game)
+	var version := game.settings.find_child("VersionJeu", true, false) as Label
+	_expect(version != null and version.is_visible_in_tree() and version.mouse_filter != Control.MOUSE_FILTER_IGNORE,
+		"Lot 6 · la version des Réglages écoute les touchers")
 	if version == null:
 		game.free()
 		return
@@ -2884,3 +2898,170 @@ func _lot6_tap(label: Label) -> void:
 	touch.pressed = true
 	touch.position = label.size * 0.5
 	label.gui_input.emit(touch)
+
+
+# --- Ville sans brouillard : une campagne neutre autour de la cité ------------------------------------
+
+
+## Campagne accordée au rang : les groupes atteints par la ville sont cachés (et redressés), les autres
+## restent affichés ; les prés du sol s’arrêtent à l’emprise du rang.
+func _countryside_matches(stage: Control, rank: int) -> bool:
+	var fine: bool = stage.countryside_rank() == rank and stage.countryside().get_child_count() > 0
+	for group: Node3D in stage.countryside().get_children():
+		var beyond := int(group.get_meta(&"rank")) > rank
+		fine = fine and group.visible == beyond and group.scale.is_equal_approx(Vector3.ONE)
+	var edge: Variant = stage._ground_material.get_shader_parameter("city_edge")
+	return fine and edge is PackedFloat32Array and edge == Countryside.edge(rank)
+
+
+## Borne discrète : un piquet et un petit panneau de bois (moins de 0,6 de haut), sans laiton, sans
+## vitrage lumineux ni lampe.
+func _discreet_borne(stage: Control, id: String) -> bool:
+	var borne := (stage._settlement[id] as Node3D).get_node_or_null("Borne") as Node3D
+	if borne == null:
+		return false
+	var top := 0.0
+	var fine := borne.find_children("*", "Light3D", true, false).is_empty()
+	for part: MeshInstance3D in borne.find_children("*", "MeshInstance3D", true, false):
+		top = maxf(top, (part.transform * part.mesh.get_aabb()).end.y)
+		for s in part.mesh.get_surface_count():
+			var material := part.mesh.surface_get_material(s)
+			fine = fine and material != CityKit.MATERIALS[CityKit.LAITON] and material != CityKit.MATERIALS[CityKit.VITRAGE]
+	return fine and top > 0.3 and top < 0.6
+
+
+## Grille des emprises (boîtes par cases de 4 unités) pour les contrôles de recouvrement.
+func _solid_grid(solids: Array) -> Dictionary:
+	var grid := {}
+	for polygon: PackedVector2Array in solids:
+		var box := Layout.polygon_bounds(polygon).grow(0.4)
+		for cx in range(floori(box.position.x / 4.0), floori(box.end.x / 4.0) + 1):
+			for cz in range(floori(box.position.y / 4.0), floori(box.end.y / 4.0) + 1):
+				var key := Vector2i(cx, cz)
+				if not grid.has(key):
+					grid[key] = []
+				grid[key].append(polygon)
+	return grid
+
+
+## Un point de campagne (et son voisinage de 0,35) touche-t-il le bâti, le mur ou une tour de l’enceinte ?
+func _touches_city(p: Vector2, grid: Dictionary, walls: Array, towers: Array) -> bool:
+	for probe: Vector2 in [p, p + Vector2(0.35, 0), p - Vector2(0.35, 0), p + Vector2(0, 0.35), p - Vector2(0, 0.35)]:
+		for polygon: PackedVector2Array in grid.get(Vector2i(floori(probe.x / 4.0), floori(probe.y / 4.0)), []):
+			if Geometry2D.is_point_in_polygon(probe, polygon):
+				return true
+	for piece: Array in walls:
+		if p.distance_to(Geometry2D.get_closest_point_to_segment(p, piece[0], piece[1])) < 0.9:
+			return true
+	for tower: Vector2 in towers:
+		if p.distance_to(tower) < 1.2:
+			return true
+	return false
+
+
+## Recette « Ville sans brouillard » : plus de voile ; une campagne neutre (prés, haies, bosquets, chemins)
+## que la ville gagne niveau après niveau sans jamais la chevaucher ; la caméra glisse un peu sur la
+## campagne et ne montre jamais de bord vide, vue Plan comprise.
+func _verify_countryside(save_folder: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(430, 932)
+	root.content_scale_size = Vector2i(430, 932)
+	var game := Game.instantiate()
+	game.save_folder = save_folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	game.tutorial.skip()
+	var stage = game.city.stage
+	var veils: Array = stage.get_children().filter(func(node: Node) -> bool:
+		return node is CanvasItem and (node as CanvasItem).material != null)
+	_expect(stage.find_child("Voile", false, false) == null and veils.is_empty()
+		and not ResourceLoader.exists("res://scripts/valley_fog.gdshader"), "Sans brouillard · aucun voile ne couvre la cité")
+
+	# Haies, bosquets et chemins, rangés par rang de cité ; la campagne lointaine (COUNTRY) reste toujours.
+	var ranks := {}
+	var lanes := 0
+	var plants := 0
+	for group: Node3D in stage.countryside().get_children():
+		ranks[int(group.get_meta(&"rank"))] = true
+		lanes += group.find_children("Chemin", "MeshInstance3D", false, false).size()
+		for batch: MultiMeshInstance3D in group.find_children("*", "MultiMeshInstance3D", false, false):
+			plants += batch.multimesh.instance_count
+	var hedges: int = Countryside.plantings().get(Countryside.COUNTRY, []).size()
+	_expect(ranks.has(2) and ranks.has(3) and ranks.has(4) and ranks.has(5) and ranks.has(Countryside.COUNTRY)
+		and lanes >= 6 and plants > 500 and hedges > 300,
+		"Sans brouillard · campagne posée : %d pièces de haies et bosquets par rang, %d de campagne lointaine, %d tronçons de chemins" % [
+			plants, hedges, lanes])
+	_expect(_countryside_matches(stage, 1) and stage.open_streets.all(func(name: String) -> bool:
+		return Layout.street_rank(name) <= 1), "Sans brouillard · niveau I : campagne autour du hameau, aucune rue future")
+	var first_borne := ""
+	for id: String in Layout.SITES:
+		if _shows(stage, id, "Borne"):
+			first_borne = id
+			_expect(_discreet_borne(stage, id) and (stage._markers[id] as Button).icon == null,
+				"Sans brouillard · borne discrète et sans cadenas · " + id)
+	_expect(not first_borne.is_empty(), "Sans brouillard · les bornes du prochain niveau restent")
+
+	# À chaque niveau, ni haie, ni bosquet, ni chemin encore affiché ne touche le bâti, le mur ou les tours.
+	var quarters := CityQuarters.new(CityKit.new())
+	var plantings := Countryside.plantings()
+	for level in range(1, 6):
+		var doors: Array[String] = []
+		for id: String in Layout.SITES:
+			if int(Layout.SITES[id]["rank"]) <= level:
+				doors.append(id)
+		var roads := Layout.open_streets(level, doors)
+		quarters.select(level, roads)
+		var grid := _solid_grid(quarters.enclosure_solids(roads))
+		var walls: Array = quarters.enclosure.get("pieces", [])
+		var towers: Array = quarters.enclosure.get("towers", [])
+		var hits: Array[Vector2] = []
+		for rank: int in plantings:
+			if rank <= level:
+				continue
+			for entry: Array in plantings[rank]:
+				var at: Vector3 = (entry[1] as Transform3D).origin
+				if _touches_city(Vector2(at.x, at.z), grid, walls, towers):
+					hits.append(Vector2(at.x, at.z))
+		for path: Dictionary in Countryside.lanes():
+			for p: Vector2 in path["line"]:
+				if Countryside.rank_at(p) > level and Layout.river_distance(p) >= 2.3 and Countryside.EXTENT.has_point(p) \
+						and _touches_city(p, grid, walls, towers):
+					hits.append(p)
+		_expect(hits.is_empty(), "Sans brouillard · niveau %d : la campagne ne chevauche jamais la ville (%d contacts %s)" % [
+			level, hits.size(), hits.slice(0, 4)])
+
+	# Limites de caméra : un peu de campagne au-delà de la ville, jamais de bord vide.
+	for level in range(1, 6):
+		game.world.levels["academie"] = level
+		for lot in game.CityDemo.BUILDING_PLAN:
+			if game.world.lot_unlocked(lot) and game.world.lots[lot].is_empty():
+				game.world.lots[lot] = game.CityDemo.BUILDING_PLAN[lot]
+				game.world.lot_levels[lot] = 1
+		game.render(true)
+		stage.complete_age_transition()
+		var open: Rect2 = Layout.open_bounds(level, stage.accessible_sites())
+		_expect(stage._open_limits().encloses(open.grow(stage.COUNTRYSIDE_MARGIN - 0.01)),
+			"Sans brouillard · niveau %d : la caméra glisse jusqu’à %.0f unités au-delà de la ville" % [level, stage.COUNTRYSIDE_MARGIN])
+		var covered := true
+		var worst := Vector2.ZERO
+		for zoom: float in [stage.DEFAULT_ZOOM, stage.max_zoom() * 0.6, stage.max_zoom()]:
+			for corner: Vector3 in [Vector3(-500, 0, -500), Vector3(500, 0, -500), Vector3(-500, 0, 500), Vector3(500, 0, 500)]:
+				stage.set_camera_view(corner, zoom)
+				var frame: Vector2 = stage.size
+				for screen: Vector2 in [Vector2.ZERO, Vector2(frame.x, 0), Vector2(0, frame.y), frame]:
+					var ground: Vector3 = stage._ground_point(screen)
+					# Le retour élastique laisse dépasser les limites de moins de 2 unités.
+					if not Countryside.EXTENT.grow(-2.5).has_point(Vector2(ground.x, ground.z)):
+						covered = false
+						worst = Vector2(ground.x, ground.z)
+		_expect(covered, "Sans brouillard · niveau %d : aux limites de la caméra, le décor couvre tout l’écran (hors décor : %s)" % [
+			level, worst])
+		stage.show_plan()
+		stage.settle_camera()
+		_expect(stage.is_plan_view() and _countryside_matches(stage, level),
+			"Sans brouillard · niveau %d : la vue Plan montre la ville sur sa campagne" % level)
+	game.free()
+	root.size = previous_size
+	root.content_scale_size = previous_canvas

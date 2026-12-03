@@ -501,6 +501,16 @@ static func closest_on_line(point: Vector2, line: PackedVector2Array) -> Vector2
 	return best
 
 
+## Altitude du relief (distance : à l’axe de la rivière) : replat du bourg, berges basses et, au-delà
+## de FLAT_LAND, collines puis crêtes. Partagée par le maillage du relief et la campagne.
+static func elevation(x: float, z: float, distance: float) -> float:
+	var edge := maxf(absf(x) - 24.4, maxf(-z - 35.3, z - 38.5))
+	var hill := smoothstep(0.5, 11.0, edge)
+	var undulation := 1.65 + 0.86 * sin(x * 0.21 + z * 0.13) + 0.79 * cos(z * 0.31 - x * 0.095)
+	undulation += smoothstep(7.0, 32.0, edge) * (3.1 + 2.55 * sin(z * 0.13) + 2.35 * cos(x * 0.17))
+	return lerpf(-0.87, hill * undulation - 0.065, smoothstep(0.83, 2.4, distance))
+
+
 ## Distance à l’axe de la rivière.
 static func river_distance(p: Vector2) -> float:
 	var nearest := INF

@@ -10,6 +10,7 @@ extends RefCounted
 
 const Layout = preload("res://scripts/city_layout.gd")
 const Ages = preload("res://scripts/city_ages.gd")
+const Countryside = preload("res://scripts/city_countryside.gd")
 const PAVING = preload("res://scripts/city_paving.gdshader")
 const SECTOR_SIZE := 10.0
 const WOODS_SECTOR := 32.0
@@ -58,11 +59,7 @@ static func river_distance(p: Vector2) -> float:
 
 
 static func _elevation(x: float, z: float, distance: float) -> float:
-	var edge := maxf(absf(x) - 24.4, maxf(-z - 35.3, z - 38.5))
-	var hill := smoothstep(0.5, 11.0, edge)
-	var undulation := 1.65 + 0.86 * sin(x * 0.21 + z * 0.13) + 0.79 * cos(z * 0.31 - x * 0.095)
-	undulation += smoothstep(7.0, 32.0, edge) * (3.1 + 2.55 * sin(z * 0.13) + 2.35 * cos(x * 0.17))
-	return lerpf(-0.87, hill * undulation - 0.065, smoothstep(0.83, 2.4, distance))
+	return Layout.elevation(x, z, distance)
 
 
 static func height_at(x: float, z: float) -> float:
@@ -178,14 +175,10 @@ func woods(root: Node3D, leaves: Array[Material], trunk: Material, stone: Materi
 	var reserved: Array[Rect2] = []
 	for zone: Array in Layout.UNLOCK_ZONES:
 		reserved.append((zone[1] as Rect2).grow(0.5))
-	for i in 920:
-		var x := rng.randf_range(-48, 48)
-		var z := rng.randf_range(-57, 57)
-		var h := rng.randf_range(1.4, 3.8)
-		var shade := rng.randi_range(0, 4)
+	var wood := func(x: float, z: float, h: float, shade: int) -> void:
 		var p := Vector2(x, z)
 		if river_distance(p) < 2.4:
-			continue
+			return
 		var reserve := absf(x) < 3.1 and z > -7 and z < 37
 		for area in reserved:
 			if area.has_point(p):
@@ -193,12 +186,41 @@ func woods(root: Node3D, leaves: Array[Material], trunk: Material, stone: Materi
 				break
 		# Aucun arbre sur une rue, même future, ni sur le front de ses maisons.
 		if reserve or not Layout.streets_near(p, 2.6).is_empty():
-			continue
+			return
 		var clump := sin(x * 0.23 + z * 0.35) + cos(z * 0.31 - x * 0.17)
+		if Countryside.rank_at(p) == Countryside.COUNTRY:
+			# Campagne : prés dégagés près de la cité, bosquets épars, puis la lisière des bois sur les
+			# collines ; les chemins de terre restent libres.
+			var height := height_at(x, z)
+			var forest := Countryside.depth(p) > Countryside.FOREST_DEPTH or height > 1.9
+			if Countryside.near_lane(p, 1.3) or (clump < 0.8 and not (forest and clump > -0.5)):
+				return
+			tree.call(Vector3(x, height, z), h, clump > 0.49 or height > 3.2, shade)
+			return
 		if clump < -0.25 or (absf(x) < 23.5 and z > -32 and z < 36 and clump < 0.88):
-			continue
+			return
 		# Les silhouettes proches du bourg sont feuillues, les conifères marquent les crêtes.
 		tree.call(Vector3(x, height_at(x, z), z), h, clump > 0.49, shade)
+	for i in 920:
+		var x := rng.randf_range(-48, 48)
+		var z := rng.randf_range(-57, 57)
+		var h := rng.randf_range(1.4, 3.8)
+		wood.call(x, z, h, rng.randi_range(0, 4))
+	# La lisière se prolonge jusqu’aux bords de ce que la caméra peut montrer (vue Plan comprise).
+	var far := RandomNumberGenerator.new()
+	far.seed = 40231
+	var extent: Rect2 = Countryside.EXTENT
+	for i in 1150:
+		var x := far.randf_range(extent.position.x, extent.end.x)
+		var z := far.randf_range(extent.position.y, extent.end.y)
+		var h := far.randf_range(1.6, 3.9)
+		var shade := far.randi_range(0, 4)
+		if absf(x) < 48 and absf(z) < 57:
+			continue
+		wood.call(x, z, h, shade)
+	# Haies et arbres de haie de la campagne lointaine (les autres rangs ont leurs groupes, city_stage.gd).
+	for entry: Array in Countryside.plantings().get(Countryside.COUNTRY, []):
+		place.call(int(entry[0]), (entry[1] as Transform3D).origin, (entry[1] as Transform3D).basis)
 	for point: Vector2 in [Vector2(-3.3, -4.8), Vector2(-3.65, -3.3), Vector2(3.55, -4.1), Vector2(-3.37, 0), Vector2(3.45, -1.6)]:
 		tree.call(Vector3(point.x, 0, point.y), rng.randf_range(1.5, 2.05), false, rng.randi_range(0, 2))
 	for j in range(1, RIVER.size()):
@@ -217,6 +239,9 @@ func woods(root: Node3D, leaves: Array[Material], trunk: Material, stone: Materi
 			if y > -0.48:
 				place.call(5, Vector3(p.x, maxf(y, -0.39), p.y), Basis.from_scale(Vector3(0.41, 0.37, 0.48) * size))
 	var meshes := [crown, crown, crown, stem, cone, boulder]
+	# Formes locales (sphère de diamètre 1, cylindres de rayon 1 et de hauteur 1) : boîtes des lots.
+	var shapes := [AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE), AABB(Vector3(-1, -0.5, -1), Vector3(2, 1, 2))]
+	var bounds := [shapes[0], shapes[0], shapes[0], shapes[1], shapes[1], shapes[0]]
 	var materials := [leaves[0], leaves[1], leaves[2], trunk, leaves[0], stone]
 	for key: Vector2i in sectors:
 		var group := Node3D.new()
@@ -230,6 +255,7 @@ func woods(root: Node3D, leaves: Array[Material], trunk: Material, stone: Materi
 			batch.transform_format = MultiMesh.TRANSFORM_3D
 			batch.mesh = meshes[kind]
 			batch.instance_count = poses.size()
+			batch.custom_aabb = Countryside.batch_bounds(bounds[kind], poses)
 			for n in poses.size():
 				batch.set_instance_transform(n, poses[n])
 			var instance := MultiMeshInstance3D.new()

@@ -537,6 +537,48 @@ static func counter(accessible: String, color := Ui.TEXT) -> Ui.Motion.RollingCo
 	return roll
 
 
+## Interrupteur sur parchemin : libellé à gauche, bascule verte à droite, cible de TOUCH points de haut.
+static func switch(caption: String, on: bool) -> CheckButton:
+	var toggle := CheckButton.new()
+	toggle.text = caption
+	toggle.accessibility_name = caption
+	toggle.button_pressed = on
+	toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toggle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toggle.add_theme_font_override("font", face("action"))
+	for state in Ui.BUTTON_TEXT_STATES:
+		toggle.add_theme_color_override(state, INK)
+	var flat := StyleBoxEmpty.new()
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		toggle.add_theme_stylebox_override(state, flat)
+	toggle.add_theme_stylebox_override("focus", Ui.box(CLEAR, Color("#836234"), 7, 0, 0, 2))
+	Ui.point_layout(toggle, func(points: float) -> void:
+		toggle.custom_minimum_size.y = ceilf(TOUCH / points)
+		toggle.add_theme_font_size_override("font_size", maxi(1, roundi(ROLES.body[0] / points)))
+		var on_icon := _switch_icon(true, points)
+		var off_icon := _switch_icon(false, points)
+		for state in ["checked", "checked_disabled"]:
+			toggle.add_theme_icon_override(state, on_icon)
+		for state in ["unchecked", "unchecked_disabled"]:
+			toggle.add_theme_icon_override(state, off_icon))
+	return toggle
+
+
+static var _switch_icons := {}
+
+
+static func _switch_icon(on: bool, points: float) -> Texture2D:
+	var scale := clampf(1.0 / points, 0.25, 4.0)
+	var key := "%s/%.2f" % [on, scale]
+	if not _switch_icons.has(key):
+		var svg := ('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="28"><rect x="1" y="1" width="46" height="26" rx="13" fill="#%s"/><circle cx="34" cy="14" r="10" fill="#%s"/></svg>' % [GREEN.to_html(false), PAPER.to_html(false)]) if on \
+			else ('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="28"><rect x="1" y="1" width="46" height="26" rx="13" fill="#%s" stroke="#%s" stroke-width="2"/><circle cx="14" cy="14" r="9" fill="#%s" stroke="#%s" stroke-width="2"/></svg>' % [SOFT.to_html(false), RULE.to_html(false), PAPER.to_html(false), RULE.to_html(false)])
+		var image := Image.new()
+		image.load_svg_from_string(svg, scale)
+		_switch_icons[key] = ImageTexture.create_from_image(image)
+	return _switch_icons[key]
+
+
 static func gain(layer: Control, caption: String, from: Vector2, to: Vector2) -> bool:
 	var chip := Ui.panel(Ui.box(Ui.DOCK, Ui.EDGE, 6, 8, 3))
 	chip.add_child(words(caption, "action", Ui.GOLD))

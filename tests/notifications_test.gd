@@ -246,10 +246,10 @@ func _check_game_file() -> void:
 	_expect(doc.get("demander_autorisation") == true, "Le premier chantier de plus de 10 minutes demande l’autorisation")
 	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_expect(Notifications.read(path).get("notifications", []).size() == ids.size(), "Le passage en arrière-plan réécrit le fichier")
-	game.navigate("chronique")
+	game.settings.open()
 	await process_frame
-	var toggle := game.find_child("InterrupteurNotifications", true, false) as CheckButton
-	_expect(toggle != null and toggle.button_pressed, "Les Réglages de la Chronique montrent l’interrupteur Notifications")
+	var toggle := game.settings.find_child("InterrupteurNotifications", true, false) as CheckButton
+	_expect(toggle != null and toggle.button_pressed, "L’écran Réglages montre l’interrupteur Notifications")
 	if toggle != null:
 		toggle.button_pressed = false
 		doc = Notifications.read(path)

@@ -110,7 +110,7 @@ Quand le terminal affiche « vallée prête », laisse-le ouvert. Tu peux retrou
 Le banc de mesure est intégré au jeu. Il pose sa propre cité de démonstration au rang V et ne lit ni ne modifie ta partie.
 
 1. Installe la version à mesurer, ouvre l’app et laisse-la tourner une minute pour qu’elle chauffe.
-2. Ouvre la **Chronique**, fais défiler jusqu’aux **Réglages** et touche cinq fois de suite, en moins de quatre secondes, la ligne **Version …**.
+2. Touche le bouton **⚙** en haut à droite, fais défiler l’écran **Réglages** jusqu’à **À propos** et touche cinq fois de suite, en moins de quatre secondes, la ligne **Version …**.
 3. Pose l’iPhone et n’y touche plus pendant environ 25 secondes. Le banc enchaîne seul la vue fixe au niveau V, le glissement continu, le pincement, l’ouverture d’un anneau et la livraison d’un chantier.
 4. Le relevé s’affiche ensuite : moyenne, P95 et pire image de chaque scénario, temps CPU et GPU de rendu, appels de rendu, mémoire statique et vidéo, pic de reconstruction et premier affichage de la cité. Fais une capture d’écran (bouton latéral + volume haut), puis touche **Fermer le banc**.
 5. Le relevé est aussi enregistré dans le dossier `perf` des données de l’app (`banc-<date>.json` et `.txt`). Pour le récupérer depuis le Mac : dans Xcode, ouvre **Window → Devices and Simulators**, choisis l’iPhone, puis **Pandagart Akademy → ⋯ → Download Container…**. Les fichiers sont dans `AppData/Documents/perf/` du paquet téléchargé.
@@ -119,11 +119,11 @@ Pour comparer deux versions, refais la mesure dans les mêmes conditions : batte
 
 ## 7. La cité ne s’anime pas
 
-La ligne **Animations : …** en bas des **Réglages** de la Chronique (et en tête du relevé du banc) dit pourquoi :
+La ligne **Animations : …** de la section **Affichage** des **Réglages** (bouton ⚙) (et en tête du relevé du banc) dit pourquoi :
 
 - **actives** : passants, métiers, cultures, inertie et transitions tournent normalement ;
 - **réduites (système)** : iOS demande moins d’animations (**Réglages → Accessibilité → Mouvement → Réduire les animations**) ;
-- **réduites (jeu)** : le jeu lui-même demande moins d’animations (réglage « Réduire les animations » du jeu, ou lancement avec `-- --reduce-motion`) ;
+- **réduites (jeu)** : le jeu lui-même demande moins d’animations (interrupteur « Réduire les animations » des Réglages, mémorisé dans `affichage.cfg` à côté de la sauvegarde, ou lancement avec `-- --reduce-motion`) ;
 - **économie d’énergie** : le mode économie d’énergie d’iOS met seulement la rue de la cité au repos.
 
 La même ligne donne la préférence lue chez le système : `-1` signifie « inconnue » (le pilote iOS de Godot 4.7 ne la fournit pas) ; le jeu anime alors normalement. Avec le plugin `PandagartEnergie` (compilé et activé par le déploiement, voir la section 8), iOS fournit la préférence et l’état du mode économie d’énergie dans `Documents/appareil-ios.json`. Le relevé du banc ajoute « rue vivante active » ou la raison du repos de la rue.
@@ -149,7 +149,7 @@ Règles de confort :
 - une échéance à moins d’une minute n’est pas annoncée : le joueur la voit en jeu. En solo, une échéance à plus de 24 h ne l’est pas non plus, car le jeu ne rattrape que 24 h d’absence ;
 - en vallée, seule la cité du joueur compte. Rien n’est annoncé pour l’autre cité ni pour les caravanes qu’elle envoie.
 
-L’interrupteur **Notifications** se trouve dans la **Chronique → Réglages**. Coupé, il vide la liste et l’iPhone retire les notifications déjà programmées. Il sera déplacé dans l’écran Réglages quand celui-ci existera.
+L’interrupteur des notifications se trouve dans l’écran **Réglages** (bouton ⚙), section **Notifications**. Coupé, il vide la liste et l’iPhone retire les notifications déjà programmées.
 
 ### Fonctionnement
 
@@ -183,5 +183,5 @@ Si la compilation échoue, l’export continue sans ce plugin. Le résumé l’i
 2. Déploie normalement (`bash tools/macos/lancer-deploiement.sh`). Dans `~/Library/Logs/Pandagart/deploiement-dernier.txt`, vérifie les lignes « Plugin iOS PandagartNotifications compilé et activé » et « Plugin iOS PandagartEnergie compilé et activé ».
 3. Sur l’iPhone, lance un chantier de plus de 10 minutes, quitte l’app, puis rouvre-la : iOS demande l’autorisation. Touche **Autoriser**.
 4. Lance un chantier de 15 à 20 minutes, puis quitte l’app. Vérifie que la notification arrive à la fin du chantier, écran verrouillé, avec le titre du bâtiment.
-5. Coupe l’interrupteur **Notifications** dans la Chronique, quitte l’app : plus rien n’arrive.
+5. Coupe l’interrupteur de la section **Notifications** des Réglages (⚙), quitte l’app : plus rien n’arrive.
 6. Pour lire le fichier écrit par le jeu : **Xcode → Window → Devices and Simulators → Pandagart Akademy → ⋯ → Download Container…**, puis `AppData/Documents/notifications.json`.
