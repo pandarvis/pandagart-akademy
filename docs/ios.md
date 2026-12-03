@@ -172,16 +172,48 @@ Si la compilation échoue, l’export continue sans ce plugin. Le résumé l’i
 
 ### Vérifier sur le Mac mini (après la fusion)
 
-1. Mets le dépôt à jour, puis lance la vérification. Elle compile les deux plugins dans un dossier temporaire et ne modifie pas le dépôt :
+1. Mets le dépôt à jour, puis lance la vérification. Elle compile les plugins (notifications, économie d’énergie, partage de photo) dans un dossier temporaire et ne modifie pas le dépôt :
 
    ```bash
    bash tools/macos/plugins-ios.sh --verifier
    bash tests/macos/plugins_ios_test.sh
    ```
 
-   Chaque plugin doit afficher « OK — … compilé (arm64 iphoneos), symboles init/deinit présents ». En cas d’échec, le message de `clang` s’affiche au-dessus.
-2. Déploie normalement (`bash tools/macos/lancer-deploiement.sh`). Dans `~/Library/Logs/Pandagart/deploiement-dernier.txt`, vérifie les lignes « Plugin iOS PandagartNotifications compilé et activé » et « Plugin iOS PandagartEnergie compilé et activé ».
+   Chaque plugin doit afficher « OK — … compilé (arm64 iphoneos), symboles init/deinit présents ». En cas d’échec, le message de `clang` s’affiche au-dessus. La vérification contrôle aussi la clé `NSPhotoLibraryAddUsageDescription` du préréglage iOS (section 9).
+2. Déploie normalement (`bash tools/macos/lancer-deploiement.sh`). Dans `~/Library/Logs/Pandagart/deploiement-dernier.txt`, vérifie les lignes « Plugin iOS PandagartNotifications compilé et activé », « Plugin iOS PandagartEnergie compilé et activé » et « Plugin iOS PandagartPartage compilé et activé ».
 3. Sur l’iPhone, lance un chantier de plus de 10 minutes, quitte l’app, puis rouvre-la : iOS demande l’autorisation. Touche **Autoriser**.
 4. Lance un chantier de 15 à 20 minutes, puis quitte l’app. Vérifie que la notification arrive à la fin du chantier, écran verrouillé, avec le titre du bâtiment.
 5. Coupe l’interrupteur de la section **Notifications** des Réglages (⚙), quitte l’app : plus rien n’arrive.
 6. Pour lire le fichier écrit par le jeu : **Xcode → Window → Devices and Simulators → Pandagart Akademy → ⋯ → Download Container…**, puis `AppData/Documents/notifications.json`.
+
+## 9. Partager une photo de la cité
+
+Le mode photo de la cité (bouton appareil photo de la barre de la cité) ouvre la **feuille de partage d’iOS** : **Messages**, **AirDrop**, **Mail**, **Enregistrer l’image** (dans Photos)… Le joueur peut envoyer sa ville à un proche ou la garder dans sa photothèque.
+
+### Fonctionnement
+
+Comme les notifications, le plugin `ios/plugins/pandagart_partage/` n’inclut **aucun en-tête Godot** : un seul fichier Objective-C++, compilé et activé par le déploiement (section 8). Le jeu et le plugin dialoguent par fichiers, dans `Documents/partage/` (`user://partage/` côté jeu, `scripts/photo_share.gd`) :
+
+1. Au lancement, le plugin écrit `pret.json`. Sans ce fichier, le jeu ne tente pas le partage.
+2. Au déclencheur, le jeu écrit la photo `Pandagart-<date>.png`, puis `demande.json` (`identifiant`, `chemin` : nom du PNG). Le bouton affiche « Partage… ».
+3. Un minuteur du plugin (toutes les 0,3 s, sur le fil principal) voit la demande, la supprime et présente `UIActivityViewController` au-dessus du jeu.
+4. À la fermeture de la feuille, le plugin écrit `partage-resultat.json` (`etat` : `termine`, `annule` ou `erreur`) et supprime la photo. Le jeu affiche « Photo partagée » après un envoi ou un enregistrement, et rien si la feuille est fermée sans choix.
+
+Détails du contrat : `ios/plugins/pandagart_partage/README.md`.
+
+### Sans le plugin
+
+Si le plugin manque (compilation échouée, ancienne version) ou ne prend pas la demande dans les 3 s, le mode photo garde le repli : la photo est figée, les commandes se masquent et le jeu demande une capture d’écran de l’iPhone (bouton latéral + volume haut). Le résumé du déploiement l’indique : « Plugin iOS PandagartPartage non compilé : le mode photo garde la capture d’écran… ».
+
+### Photos
+
+**Enregistrer l’image** exige la clé `NSPhotoLibraryAddUsageDescription` dans `Info.plist`. Le préréglage iOS de `export_presets.cfg` l’ajoute (**Application → Additional Plist Content**) avec le texte « Pandagart enregistre les photos de votre cité dans Photos. ». Sans elle, iOS fermerait l’app au moment d’enregistrer ; `bash tools/macos/plugins-ios.sh --verifier` la contrôle. iOS pose la question au premier enregistrement. Pour changer d’avis ensuite : **Réglages → Confidentialité et sécurité → Photos → Pandagart Akademy**.
+
+### Vérifier sur l’iPhone (après la fusion)
+
+1. Lance `bash tools/macos/plugins-ios.sh --verifier` sur le Mac : la ligne « OK — PandagartPartage : compilé… » et la ligne « OK — NSPhotoLibraryAddUsageDescription… » doivent apparaître.
+2. Déploie, puis vérifie la ligne « Plugin iOS PandagartPartage compilé et activé » dans `~/Library/Logs/Pandagart/deploiement-dernier.txt`.
+3. Sur l’iPhone, ouvre la cité, touche l’appareil photo, cadre, puis touche le déclencheur. La feuille de partage s’ouvre.
+4. Choisis **Messages**, envoie la photo : le mode photo affiche « Photo partagée ».
+5. Reprends une photo, choisis **Enregistrer l’image**. Touche **Autoriser** à la première demande d’iOS. La photo apparaît dans l’app Photos.
+6. Reprends une photo et ferme la feuille sans rien choisir : aucun message, le déclencheur reste disponible.

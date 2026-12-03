@@ -17,7 +17,7 @@ echec() {
 
 source "$tools/plugins-ios.sh"
 
-# Les deux plugins n’incluent que le SDK iOS.
+# Les plugins n’incluent que le SDK iOS.
 for dir in "${ios_plugin_dirs[@]}"; do
     ios_plugin_check_source "$project_dir/ios/plugins/$dir/$dir.mm" || echec "$dir.mm dépend des en-têtes Godot"
     grep -q '^void '"${dir}"'_init() {$' "$project_dir/ios/plugins/$dir/$dir.mm" ||
@@ -31,6 +31,21 @@ grep -q 'UserNotifications.framework' "$project_dir/ios/plugins/pandagart_notifi
 printf '#include "core/config/engine.h"\n' > "$fixture/godot.mm"
 if ios_plugin_check_source "$fixture/godot.mm"; then echec "une source qui inclut core/ doit être refusée"; fi
 [[ $(ios_plugin_symbol pandagart_notifications_init) == __Z28pandagart_notifications_initv ]] || echec "symbole C++ attendu"
+[[ $(ios_plugin_symbol pandagart_partage_deinit) == __Z24pandagart_partage_deinitv ]] || echec "symbole C++ du partage attendu"
+
+# Feuille de partage : plugin compilé, UIKit lié, demande lue dans Documents/partage, clé Photos dans le préréglage.
+[[ " ${ios_plugin_dirs[*]} " == *' pandagart_partage '* ]] || echec "le plugin de partage doit être compilé"
+[[ $(ios_plugin_name "$project_dir/ios/plugins/pandagart_partage/pandagart_partage.gdip") == PandagartPartage ]] ||
+    echec "nom du plugin de partage"
+grep -q 'UIKit.framework' "$project_dir/ios/plugins/pandagart_partage/pandagart_partage.gdip" ||
+    echec "le .gdip du partage doit lier UIKit.framework"
+for mot in UIActivityViewController demande.json partage-resultat.json pret.json '@"partage"' NSTimer; do
+    grep -q -- "$mot" "$project_dir/ios/plugins/pandagart_partage/pandagart_partage.mm" || echec "pandagart_partage.mm : $mot attendu"
+done
+ios_plugin_photo_usage "$project_dir/export_presets.cfg" || echec "NSPhotoLibraryAddUsageDescription manque dans le préréglage iOS"
+grep -q 'Pandagart enregistre les photos de votre cité dans Photos.' "$project_dir/export_presets.cfg" || echec "texte de la clé Photos"
+grep -v 'NSPhotoLibraryAddUsageDescription' "$project_dir/export_presets.cfg" > "$fixture/sans-photos.cfg"
+if ios_plugin_photo_usage "$fixture/sans-photos.cfg"; then echec "un préréglage sans la clé Photos doit être refusé"; fi
 
 # Simulation : les étapes sont annoncées, rien n’est compilé.
 sortie=$(bash "$tools/plugins-ios.sh" --simulation)
@@ -63,7 +78,8 @@ xcrun() {
             touch "$2" ;;
         libtool) touch "$4" ;;
         nm) printf '0000 T __Z28pandagart_notifications_initv\n0000 T __Z30pandagart_notifications_deinitv\n'
-            printf '0000 T __Z22pandagart_energie_initv\n0000 T __Z24pandagart_energie_deinitv\n' ;;
+            printf '0000 T __Z22pandagart_energie_initv\n0000 T __Z24pandagart_energie_deinitv\n'
+            printf '0000 T __Z22pandagart_partage_initv\n0000 T __Z24pandagart_partage_deinitv\n' ;;
         *) return 1 ;;
     esac
 }
@@ -77,7 +93,8 @@ export -f xcrun xcodebuild
 
 copie="$fixture/copie"
 mkdir -p "$copie/ios/plugins"
-cp -R "$project_dir/ios/plugins/pandagart_notifications" "$project_dir/ios/plugins/pandagart_energie" "$copie/ios/plugins/"
+cp -R "$project_dir/ios/plugins/pandagart_notifications" "$project_dir/ios/plugins/pandagart_energie" \
+    "$project_dir/ios/plugins/pandagart_partage" "$copie/ios/plugins/"
 cp "$project_dir/export_presets.cfg" "$copie/export_presets.cfg"
 : > "$fixture/resume"
 ios_plugins_prepare "$copie" "$fixture/travail" "$copie/export_presets.cfg" "$fixture/resume" > /dev/null
@@ -86,6 +103,9 @@ grep -q 'Plugin iOS PandagartEnergie compilé et activé.' "$fixture/resume" || 
 [[ -f "$copie/ios/plugins/pandagart_notifications/pandagart_notifications.xcframework/Info.plist" ]] || echec "xcframework absent"
 grep -qx 'plugins/PandagartNotifications=true' "$copie/export_presets.cfg" || echec "notifications non activées"
 grep -qx 'plugins/PandagartEnergie=true' "$copie/export_presets.cfg" || echec "énergie non activée"
+grep -q 'Plugin iOS PandagartPartage compilé et activé.' "$fixture/resume" || echec "partage compilé"
+grep -qx 'plugins/PandagartPartage=true' "$copie/export_presets.cfg" || echec "partage non activé"
+[[ -d "$copie/ios/plugins/pandagart_partage/pandagart_partage.xcframework/ios-arm64" ]] || echec "xcframework du partage absent"
 grep -q 'clang++ -x objective-c++ .*-fobjc-arc .*-arch arm64 .*pandagart_notifications.mm' "$fixture/commandes" ||
     echec "commande de compilation : $(cat "$fixture/commandes")"
 grep -q 'xcodebuild -create-xcframework -library .*libpandagart_notifications.a' "$fixture/commandes" || echec "xcframework non créé"
@@ -99,6 +119,7 @@ cp "$project_dir/export_presets.cfg" "$copie/export_presets.cfg"
 CLANG_ECHEC=1 ios_plugins_prepare "$copie" "$fixture/travail2" "$copie/export_presets.cfg" "$fixture/resume" > /dev/null 2>&1 ||
     echec "un plugin non compilé ne doit pas arrêter le déploiement"
 grep -q 'PandagartNotifications non compilé : l’app part SANS notifications' "$fixture/resume" || echec "échec non signalé"
+grep -q 'PandagartPartage non compilé : le mode photo garde la capture d’écran' "$fixture/resume" || echec "échec du partage non signalé"
 if grep -q '^plugins/' "$copie/export_presets.cfg"; then echec "aucun plugin ne doit être activé après un échec"; fi
 [[ ! -e "$copie/ios/plugins/pandagart_notifications/pandagart_notifications.xcframework" ]] || echec "xcframework partiel laissé"
 

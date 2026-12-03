@@ -279,7 +279,7 @@ build_ios() {
         > "$ios_project/export_presets.cfg" ||
         fail "Impossible de préparer le préréglage iOS."
     write_version_build "$ios_project/version_build.json" || fail "Impossible d’écrire la version de l’app iOS."
-    # Notifications et économie d’énergie : plugins natifs compilés ici, activés dans la copie seulement.
+    # Notifications, économie d’énergie et partage de photo : plugins natifs compilés ici, activés dans la copie seulement.
     step="plugins iOS"
     ios_plugins_prepare "$ios_project" "$work/plugins-ios" "$ios_project/export_presets.cfg" "$summary"
     step="export iOS"
