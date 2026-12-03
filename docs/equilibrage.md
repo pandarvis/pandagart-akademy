@@ -75,6 +75,23 @@ Un héros vaut 20 à 40 % d’effectifs en plus, quelle que soit la taille de l�
 - Le joueur vise d’abord le Prisme d’ambre pour ses arcanistes, puis le Sceau des Lanternes pour Flamme. Il continue avec l’Arc de brume des éclaireurs, l’Estoc du relais des gardes et les artefacts compatibles, selon leur prix et leur disponibilité. Flamme passe du Sceau à la Montre des passes, puis au Vitrail des serments, à la Cuirasse ou à l’Étendard lorsqu’ils sont disponibles. Le joueur attend le retour du héros avant de changer son artefact.
 - Au marché, la ville comble un manque ponctuel sur un chantier ou vend un surplus. Aux Lanternes, une expédition mobilise six éclaireurs quand les cristaux peuvent servir et que la réserve de vivres permet d’accueillir les blessés.
 
+- La ville ne rattache aucune case au-delà de sa capacité d’influence, rattachements en cours compris (voir ci-dessous).
+
+## Capacité d’influence
+
+Un territoire immense sans habitants ne tient pas. Valeurs retenues ([territory_influence.gd](../scripts/territory_influence.gd)) :
+
+- capacité = ⌊habitants du siège / 2⌋ + 2 × niveau de l’Académie. Les habitants comptent la capitale et ses bourgs ;
+- le cœur de chaque ville (capitale, bourg) est gratuit ; chaque autre case tenue consomme une unité. Un gisement occupe en plus ses travailleurs ;
+- au-delà, les cases en excès, les plus lointaines de leur ville d’abord (puis q et r décroissants), deviennent instables : production × 0,5, contour en tirets hachuré sur la carte, « Instable : il manque N habitants » dans la fiche ;
+- alerte dans la Chronique à l’entrée en instabilité et 3 h avant la perte ; perte (case neutre, chantier abandonné, travailleurs rendus) après 24 h de jeu ; retour à la stabilité si la population remonte avant ;
+- une ancienne sauvegarde déjà en excès reçoit le délai complet de 24 h à partir du chargement ; une case assiégée attend l’issue du siège ;
+- les cités bots suivent la même formule avec un rang fixe de 2 à la place de l’Académie : 12 habitants au départ, +1 par jour jusqu’à 36. Elles ne rattachent pas au-delà de leur capacité.
+
+Exemples : la fondation (4 habitants, Académie 1) tient 4 cases ; 12 habitants à l’Académie 1 en tiennent 8 ; 106 habitants et un bourg de 26 à l’Académie 5 en tiennent 76.
+
+Conséquence sur l’audit : sans la règle, le joueur simulé rattachait une case à chaque visite jusqu’à 180 cases (quatre visites) ou 260 (six visites) à J120 avec 132 habitants. Ces rattachements gratuits comblaient les temps morts. Avec la règle, il plafonne à 76 cases vers J30–J60, et ses attentes sans action utile, influence pleine comprise, montent à environ 19 jours en fin de partie (attente de la dernière recherche). Le test d’équilibrage borne donc à 8 h les attentes hors influence pleine et rapporte les autres.
+
 L’audit relève l’état avant la visite du matin à J1, J7, J30, J60, J90 et J120. Il sonde aussi la disponibilité des actions utiles au moins une fois par heure et après les visites. Une nuit de dix heures sans jouer laisse tourner l’économie. L’attente mesurée porte sur la disponibilité d’une action pendant cette période. Les manques comptent les ressources sous le prix du chantier prioritaire à une visite où la file urbaine est libre. Les investissements comptabilisent les débits de la visite hors ventes et hors entretien courant de la population.
 
 ## Mesures de l’audit de référence

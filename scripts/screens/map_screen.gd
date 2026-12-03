@@ -1,6 +1,7 @@
 extends "res://scripts/screens/screen.gd"
 
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
+const Influence = preload("res://scripts/territory_influence.gd")
 
 
 var selected_cell := ""
@@ -12,6 +13,7 @@ var _atlas_legend: PanelContainer
 var _own_legend: Label
 var _ally_legend: Label
 var _map_sheet_body: Control
+var _influence_label: Label
 var camera_state := Vector3.ZERO
 
 
@@ -139,10 +141,18 @@ func mount_header(shell: VBoxContainer) -> void:
 	_atlas_bar = Ui.row(8)
 	_atlas_bar.hide()
 	shell.add_child(_atlas_bar)
+	var heading := VBoxContainer.new()
+	heading.add_theme_constant_override("separation", 0)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_atlas_bar.add_child(heading)
 	var atlas_title := Ui.label("Carte du monde", 25, Ui.TEXT, true)
-	atlas_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	atlas_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_atlas_bar.add_child(atlas_title)
+	heading.add_child(atlas_title)
+	_influence_label = Ui.label("", 14, Ui.MUTED)
+	_influence_label.name = "CapaciteInfluence"
+	_influence_label.add_theme_constant_override("outline_size", 5)
+	_influence_label.add_theme_color_override("font_outline_color", Color("#122025e6"))
+	heading.add_child(_influence_label)
 	_atlas_valley = Ui.button("Jouer à deux", false, "territoires")
 	_atlas_valley.visible = not context.demo_city and not OS.has_feature("web")
 	_atlas_valley.pressed.connect(context.valley_screen.open)
@@ -162,9 +172,28 @@ func mount_header(shell: VBoxContainer) -> void:
 	legend.add_child(Ui.label("Cités du jeu", 13, HexAtlas.KINGDOM_TINT))
 
 
+## Capacité d'influence du siège : cases tenues hors cœurs de ville / capacité.
+func influence_summary() -> Dictionary:
+	var world: World = game_world
+	return Influence.report(context.territory_map(), context.territory_seat(), world.population,
+		world.building_level("academie"))
+
+
+func sync_influence() -> void:
+	var summary := influence_summary()
+	_influence_label.text = Influence.label(summary)
+	var over: int = summary["excess"]
+	if over > 0:
+		_influence_label.text += " · %d case%s instable%s" % [over, "s" if over > 1 else "", "s" if over > 1 else ""]
+	_influence_label.add_theme_color_override("font_color", Ui.ALERT if over > 0 else Ui.MUTED)
+	_influence_label.tooltip_text = "Une case pour 2 habitants, plus 2 par niveau de l’Académie. Le cœur de chaque ville est gratuit."
+
+
 func sync_header() -> void:
 	_atlas_bar.visible = context.view == "territoires"
 	_atlas_valley.text = "Votre vallée" if context._remote_play else "Jouer à deux"
+	if _atlas_bar.visible:
+		sync_influence()
 	_atlas_legend.visible = _atlas_bar.visible and context._remote_play
 	if _atlas_legend.visible:
 		_own_legend.add_theme_color_override("font_color", HexAtlas.SEAT_TINTS[context.territory_seat()])

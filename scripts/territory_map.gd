@@ -51,6 +51,9 @@ const ESSENCE_SITES := {
 # Une unité par jour et par poste sur un filon de qualité 1.
 const ESSENCE_RATE := 0.04
 const SPECIALTY_BONUS := 1.5
+## Une case instable, au-delà de la capacité d’influence (territory_influence.gd), produit moitié moins.
+const UNSTABLE_KEY := "unstable_since"
+const UNSTABLE_YIELD := 0.5
 const DEPOSIT_RICHNESS := {
 	"bois": [9.0, 11.0, 13.0], "pierre": [6.0, 8.0, 10.0],
 	"vivres": [8.0, 10.0, 12.0], "herbes": [5.0, 7.0, 9.0],
@@ -165,7 +168,8 @@ static func deposit_assignment_blocker(plot: Dictionary) -> String:
 
 
 static func production_multiplier(atlas: Dictionary, id: String) -> float:
-	return float(atlas.get("war_effects", {}).get(id, 1.0))
+	var steady := UNSTABLE_YIELD if atlas.get("tiles", {}).get(id, {}).has(UNSTABLE_KEY) else 1.0
+	return float(atlas.get("war_effects", {}).get(id, 1.0)) * steady
 
 
 static func title(id: String) -> String:

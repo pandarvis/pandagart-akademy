@@ -3,6 +3,7 @@ extends "res://scripts/screens/screen.gd"
 const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Route = preload("res://scripts/tutorial/route.gd")
+const Influence = preload("res://scripts/territory_influence.gd")
 
 
 var _selected_building := ""
@@ -45,6 +46,8 @@ func refresh(id: String) -> void:
 		status = "Repaire"
 	context.shell.heading(settlement["name"] if not settlement.is_empty() else Map.title(id),
 		"", "%s · %s" % [desc, status], Ui.NAV_EMBLEMS["territoires"])
+	if not owned.is_empty() and settlement.is_empty():
+		_stability(id)
 	if data["bot_tiles"].has(id):
 		action_button(context.shell.options, "Voir la cité", context.map.select_cell.bind(data["bot_tiles"][id]), false, true)
 	if terrain == "eau":
@@ -86,6 +89,25 @@ func refresh(id: String) -> void:
 		["territoire", "build", id, kind], Territory.building_blocker.bind(world, "build", id, data), "")
 
 
+## Case tenue au-delà de la capacité d'influence : habitants manquants et délai avant la perte.
+func _stability(id: String) -> void:
+	var line := Fiche.words("", "body", Fiche.RED)
+	line.name = "CaseInstable"
+	context.shell.options.add_child(line)
+	var update := func() -> void:
+		var plot: Dictionary = context.territory_map()["tiles"].get(id, {})
+		var missing: int = context.map.influence_summary()["missing"].get(id, -1)
+		if missing >= 0:
+			line.text = Influence.tile_status(plot, missing, game_world.now)
+		elif Influence.is_unstable(plot):
+			line.text = "Instable : la population suffit de nouveau. La case se stabilise à la prochaine heure."
+		else:
+			line.text = ""
+		line.visible = not line.text.is_empty()
+	update.call()
+	context.live_updates.append(update)
+
+
 func _choose_building(kind: String) -> void:
 	_selected_building = kind
 	context.render(true)
@@ -101,6 +123,9 @@ func _show_ally(id: String, terrain: String, plot: Dictionary, owner: Dictionary
 	var status := "Capitale alliée" if id == capital else ("Bourg allié" if is_city else "Terres de l’alliée · " + String(owner["name"]))
 	context.shell.heading(owner["name"] if is_city else Map.title(id), "", "%s · %s" % [terrain, status], Ui.NAV_EMBLEMS["territoires"])
 	context.shell.options.add_child(Fiche.words("Lecture seule", "caption", Fiche.SECONDARY))
+	if Influence.is_unstable(plot):
+		context.shell.options.add_child(Fiche.words("Instable : l’alliée manque d’habitants pour tenir cette case.",
+			"caption", Fiche.RED))
 	if is_city:
 		if id != capital and context._remote_play and session.state == "connected":
 			context.caravan.add_send_button(context.shell.options, id)
@@ -163,6 +188,14 @@ func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
 			context.shell.options.add_child(Fiche.selection(data["cities"][settlement]["name"],
 				"Rattachement_" + settlement, settlement == _selected_owner, _choose_owner.bind(settlement)))
 	var settlement := _selected_owner
+	var summary: Dictionary = context.map.influence_summary()
+	if int(summary["used"]) >= int(summary["capacity"]):
+		var missing := Influence.residents_needed(int(summary["used"]) + 1, int(summary["population"]),
+			world.building_level("academie"))
+		var warning := Fiche.words("%s : au-delà de la capacité, la case la plus lointaine deviendra instable. Il manquera %d habitant%s." %
+			[Influence.label(summary), missing, "s" if missing > 1 else ""], "caption", Fiche.RED)
+		warning.name = "AlerteInfluence"
+		context.shell.options.add_child(warning)
 	var seconds := ceili(Territory.claim_effort(id) / Territory.pressure(world, settlement, id, 0, data))
 	var order := ["territoire", "claim", id, settlement]
 	context.shell.folio_action(context.shell.options, context.shell.footer,

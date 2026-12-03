@@ -8,6 +8,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const Influence = preload("res://scripts/territory_influence.gd")
 const KEY := Map.SOLO_KEY
 const POPULATION_STEP := 3600
 const RAID_DELAY := 12 * 3600
@@ -54,7 +55,8 @@ static func new_map(at: int, with_ally := false) -> Dictionary:
 		var start: Array = Map.CAPITALS[seat]
 		var capital: String = start[0]
 		atlas["seats"][seat] = {"capital": capital, "at": at, "population_at": at + POPULATION_STEP,
-			"claims": {}, "work": {}, "supplies": {}, "research": {}, "surveyed": false, "deposit_staffing": true}
+			"claims": {}, "work": {}, "supplies": {}, "research": {}, "surveyed": false, "deposit_staffing": true,
+			Influence.RULE_KEY: Influence.RULE_VERSION}
 		atlas["cities"][capital] = _settlement(start[1], World.STARTING_POPULATION, World.STARTING_FOOD_STOCK, seat)
 		atlas["tiles"][capital] = _plot(capital, "academie", 1)
 		atlas["tiles"][start[2]] = _plot(capital, "ferme", 1)
@@ -114,6 +116,8 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 		if not World.valid_number(level) or floorf(level) != level or level < 0 or level > World.MAX_BUILDING_LEVEL \
 				or (level == 0) != (kind == "") or not plot.get("damaged", false) is bool:
 			return false
+		if not Influence.valid_plot(plot) or (plot.has(Influence.SINCE) and plot["city"] == id):
+			return false
 		if plot.has("population") and (not World.valid_number(plot["population"]) or plot["population"] < 0
 				or floorf(plot["population"]) != plot["population"]):
 			return false
@@ -148,6 +152,13 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 					or not grievance.get("against") is String or not Map.valid(grievance["against"]) \
 					or not World.valid_number(grievance.get("at")):
 				return false
+		var residents: Variant = kingdom.get("population", 0)
+		var shaky: Variant = kingdom.get("unstable", {})
+		if not World.valid_number(residents) or residents < 0 or floorf(residents) != residents or not shaky is Dictionary:
+			return false
+		for tile in shaky:
+			if not tile is String or not Map.valid(tile) or not World.valid_number(shaky[tile]):
+				return false
 	var bot_tiles: Variant = atlas.get("bot_tiles", {})
 	var bots_at: Variant = atlas.get("bots_at", 0)
 	if not bot_tiles is Dictionary or not World.valid_number(bots_at) or bots_at < 0:
@@ -166,7 +177,7 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 		if data["at"] <= 0 or floorf(data["at"]) != data["at"] or floorf(data["population_at"]) != data["population_at"] \
 				or data["population_at"] <= data["at"] or not data.get("surveyed") is bool:
 			return false
-		if not data.get("deposit_staffing", false) is bool:
+		if not data.get("deposit_staffing", false) is bool or not Influence.valid_seat(data):
 			return false
 		for queue in ["claims", "work", "supplies", "research"]:
 			if not data.get(queue) is Dictionary:
@@ -253,6 +264,8 @@ static func map_state(world: World, at := -1) -> Dictionary:
 		for settlement: Dictionary in atlas["cities"].values():
 			settlement["seat"] = "1"
 		atlas["seats"]["1"]["deposit_staffing"] = false
+		# Ancienne partie : délai complet de 24 h pour les cases déjà en excès.
+		atlas["seats"]["1"].erase(Influence.RULE_KEY)
 		atlas.erase("bots_at")
 		for kingdom: Dictionary in atlas["kingdoms"].values():
 			kingdom.erase("balance")
@@ -929,6 +942,7 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 	var current := timestamp
 	for player: Dictionary in atlas["seats"].values():
 		current = mini(current, int(player["at"]))
+		Influence.adopt(player, timestamp)
 	if current == timestamp:
 		advance_seats.call(timestamp)
 		return
@@ -951,6 +965,7 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 
 static func advance_city(world: World, atlas: Dictionary, seat: String, timestamp: int, events: Array[Dictionary]) -> Dictionary:
 	Bots.ensure(atlas)
+	Influence.adopt(atlas["seats"][seat], timestamp)
 	prepare_deposit_workers(world, atlas, seat)
 	return world.advance_to(timestamp, func(produce_to: Callable) -> void:
 		_advance_on_map(world, atlas, seat, timestamp, events, produce_to))
@@ -972,6 +987,10 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 		var settlement: Dictionary = data["cities"][id]
 		if settlement["seat"] == seat and settlement.has("convalescence"):
 			recovering[id] = settlement
+	var player: Dictionary = atlas["seats"][seat]
+	var grace := Influence.grace_from(player)
+	# Une case assiégée reste tenue jusqu'à l'issue du siège, puis la règle reprend.
+	var besieged := func(id: String) -> bool: return WarMap._busy_target(atlas, id)
 	while current < timestamp:
 		if level_at > 0 and current >= level_at:
 			academy += 1
@@ -998,6 +1017,10 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 		var study_rate := _research_rate(data) if not study.is_empty() else 0.0
 		if study_rate > 0.0:
 			next = mini(next, _estimate(current, study["remaining"], study_rate))
+		# Alerte et perte d'une case instable tombent à leur heure, même hors ligne.
+		var influence_due := Influence.next_deadline(atlas, seat, current)
+		if influence_due > 0:
+			next = mini(next, influence_due)
 
 		next = clampi(next, current, timestamp)
 		var seconds := next - current
@@ -1022,8 +1045,14 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 			capital["population"] = world.population
 			_change_population(data, _economy(world, data), current, events)
 			data["population_at"] = current + POPULATION_STEP
+		# La capacité d'influence suit la population à chaque échéance.
+		var influence := Influence.update(atlas, seat, world.population, world.building_level("academie"),
+			current, grace, besieged)
+		if not influence.is_empty():
+			events.append_array(influence)
+			world.sync_deposit_workers()
 	capital["food"] = world.resources["vivres"]
-	var player: Dictionary = atlas["seats"][seat]
+	Influence.settle_grace(player, current)
 	player["at"] = current
 	for key in ["population_at", "research", "surveyed"]:
 		player[key] = data[key]
@@ -1102,6 +1131,9 @@ static func _finish_building(data: Dictionary, city_id: String, job: Dictionary,
 			existing["level"] = 1
 			if kind == "prevot":
 				existing["city"] = id
+				# Le cœur d'un bourg est gratuit : il ne peut plus être instable.
+				existing.erase(Influence.SINCE)
+				existing.erase(Influence.WARNED)
 				var base_name: String = BOURG_NAMES.get(id, "Bourg de " + Map.title(id))
 				var name := base_name
 				var suffix := 2
