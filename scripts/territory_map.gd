@@ -1,25 +1,43 @@
 extends RefCounted
 ## Stable axial coordinates and terrain for the valley.
+##
+## Deux géographies partagent le même relief (terrain, rivière, côte) :
+## - la géographie historique, celle de toute carte sans identifiant de géographie ;
+## - la vallée v2 (plan 14 de la carte v2), réservée aux parties créées depuis.
+## La carte porte son identifiant sous GEOGRAPHY_KEY, en solo comme en vallée, et
+## l’instantané envoyé aux clients le transmet. La simulation passe le profil de
+## sa carte (profile_of) ; l’affichage lit le profil actif, posé par use_map au
+## chargement d’une partie et à chaque instantané de vallée.
 
 const RADIUS := 42
 const ORIGIN := "0:0"
 const SOLO_KEY := "territoires_hexagones"
-const CAPITALS := {
-	"1": [ORIGIN, "Pandagart", "0:1"],
-	"2": ["2:2", "Lunargent", "2:3"],
-}
+const GEOGRAPHY_KEY := "geography"
+const HISTORIC := "historique"
+const VALLEY_V2 := "vallee-2"
+## Géographie la plus récente de cette version.
+const CURRENT := VALLEY_V2
+const GEOGRAPHIES := [HISTORIC, VALLEY_V2]
 const NEIGHBORS := [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1),
 	Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1)]
 const TERRAINS := {
 	"plaine": "Plaine", "foret": "Forêt", "colline": "Colline",
 	"montagne": "Montagne", "lande": "Lande", "eau": "Eau",
 }
-const KINGDOMS := {
+
+# --- Catalogue historique -------------------------------------------------------
+# Ses lieux fixent aussi le relief commun : leurs exceptions de terrain restent
+# valables dans la vallée v2, même là où leur rôle a changé.
+const HISTORIC_CAPITALS := {
+	"1": [ORIGIN, "Pandagart", "0:1"],
+	"2": ["2:2", "Lunargent", "2:3"],
+}
+const HISTORIC_KINGDOMS := {
 	"-3:0": ["aube", "Clairval", "aube"], "2:-2": ["cendres", "Cendrecime", "cendres"],
 	"-12:10": ["regain", "Haut-Regain", "humains"], "16:-14": ["silex", "Silexbourg", "humains"],
 	"14:6": ["brume", "Brumelac", "cendres"], "-9:19": ["cerf", "Val-du-Cerf", "aube"],
 }
-const LANDMARKS := {
+const HISTORIC_LANDMARKS := {
 	"0:0": ["Pandagart", "colline", 2], "1:0": ["Bois des Lanternes", "foret", 3],
 	"1:-1": ["Col des Veilleurs", "colline", 2], "0:-1": ["Promontoire du Guet", "colline", 2],
 	"0:1": ["Prairie des Halles", "plaine", 2], "1:1": ["Prés du Gué", "plaine", 3],
@@ -39,15 +57,61 @@ const LANDMARKS := {
 	"-1:-7": ["Éboulis du Givre", "montagne", 2],
 	"9:3": ["Croupe des Scories", "montagne", 2],
 }
-const RAID_SITES := ["2:0", "-3:1"]
+const HISTORIC_RAID_SITES := ["2:0", "-3:1"]
 # Deux ou trois paires terrestres par essence. Chaque paire a la même qualité et la
 # même distance à la capitale la plus proche, avec une case de chaque côté.
 # Les coordonnées fixes gardent les gisements visibles stables entre parties.
-const ESSENCE_SITES := {
+const HISTORIC_ESSENCE_SITES := {
 	"ambre_de_lisiere": ["8:-7", "-6:9", "-10:2", "12:-8"], # 8 et 10 cases, forêts
 	"givre_de_scories": ["-1:-7", "9:3", "-5:-10", "17:-13", "-18:0", "20:-14"], # 8, 15 et 18 cases
 	"foudre_de_veine": ["-14:12", "16:-10", "-7:-9", "18:-9"], # 14 et 16 cases, collines
 }
+
+# --- Vallée v2 (plan 14 de la carte v2) -------------------------------------------
+# Lunargent à 11 cases de Pandagart ; chaque rivale à 22–35 cases des deux sièges.
+# Les terrains sont ceux du relief commun. La seconde capitale et sa ferme
+# n’apparaissent qu’à la création d’une vallée à deux.
+const V2_CAPITALS := {
+	"1": [ORIGIN, "Pandagart", "0:1"],
+	"2": ["-8:-3", "Lunargent", "-8:-2"],
+}
+const V2_KINGDOMS := {
+	"-33:4": ["aube", "Clairval", "aube"], "-1:-25": ["cendres", "Cendrecime", "cendres"],
+	"18:-28": ["silex", "Silexbourg", "humains"], "22:-9": ["brume", "Brumelac", "cendres"],
+	"3:21": ["cerf", "Val-du-Cerf", "aube"], "-32:22": ["regain", "Haut-Regain", "humains"],
+}
+# Un repaire par bassin de départ, à 3 pas de sa capitale, dans l’ordre du plan :
+# Pandagart, Lunargent, Clairval, Cendrecime, Silexbourg, Brumelac, Val-du-Cerf, Haut-Regain.
+const V2_RAID_SITES := ["-1:3", "-11:-2", "-34:7", "1:-24", "17:-25", "21:-6", "5:18", "-35:22"]
+# Pour chaque bassin, dans le même ordre : ambre sur une forêt à 5 pas, givre sur
+# une montagne à 7 pas, foudre sur une colline à 6 pas, par voie terrestre.
+const V2_ESSENCE_SITES := {
+	"ambre_de_lisiere": ["-5:1", "-8:2", "-31:-1", "-1:-30", "21:-26", "22:-14", "8:16", "-27:19"],
+	"givre_de_scories": ["3:4", "-1:-7", "-37:11", "6:-26", "11:-24", "17:-11", "6:25", "-32:15"],
+	"foudre_de_veine": ["4:2", "-2:-7", "-33:10", "5:-28", "14:-22", "17:-10", "4:26", "-31:16"],
+}
+## Qualité de chaque filon d’essence de la vallée v2.
+const V2_ESSENCE_GRADE := 2
+# Noms et qualités imposés par la vallée v2, par-dessus les lieux historiques
+# conservés. Une qualité nulle garde celle du relief.
+const V2_PLACES := {
+	"-8:-3": ["Lunargent", 2], "-8:-2": ["Prés d’Argent", 2],
+	"-1:3": ["Lisière des Feux Follets", 0], "-11:-2": ["Guet du Voile", 0],
+	"-34:7": ["Redoute du Voile", 0], "1:-24": ["Tour du Voile Gris", 0],
+	"17:-25": ["Fourré des Lanternes", 0], "21:-6": ["Bastide du Voile", 0],
+	"5:18": ["Bois des Esprits", 0], "-35:22": ["Poste du Voile", 0],
+	"-5:1": ["Lisière d’Ambre", 2], "-8:2": ["Bois Doré", 2], "-31:-1": ["Futaie de Résine", 2],
+	"-1:-30": ["Sapinière Blonde", 2], "21:-26": ["Lisière du Miel", 2], "22:-14": ["Bois des Larmes", 2],
+	"8:16": ["Taillis Ambré", 2], "-27:19": ["Sous-bois de Sève", 2],
+	"3:4": ["Cairn du Bout du Val", 2], "-1:-7": ["Éboulis du Givre", 2], "-37:11": ["Pic des Scories", 2],
+	"6:-26": ["Aiguille Blanche", 2], "11:-24": ["Moraine Gelée", 2], "17:-11": ["Crocs du Givre", 2],
+	"6:25": ["Mont Frimas", 2], "-32:15": ["Éperon Glacé", 2],
+	"4:2": ["Butte de l’Orage", 2], "-2:-7": ["Crête Fulgurante", 2], "-33:10": ["Colline des Éclairs", 2],
+	"5:-28": ["Tertre Tonnant", 2], "14:-22": ["Veine d’Azur", 2], "17:-10": ["Coteau Grondant", 2],
+	"4:26": ["Butte des Étincelles", 2], "-31:16": ["Mamelon de Foudre", 2],
+}
+const V2_BOURG_NAMES := {"-8:-2": "Bourg d’Argent"}
+
 # Une unité par jour et par poste sur un filon de qualité 1.
 const ESSENCE_RATE := 0.04
 const SPECIALTY_BONUS := 1.5
@@ -59,6 +123,20 @@ const DEPOSIT_RICHNESS := {
 	"vivres": [8.0, 10.0, 12.0], "herbes": [5.0, 7.0, 9.0],
 	"fer": [4.0, 5.0, 6.0], "cristaux": [2.0, 3.0, 4.0],
 }
+
+## Géographie donnée aux nouvelles parties, solo (world_store.gd) et vallée (valley_session.gd).
+## Les suites qui éprouvent les règles sur le catalogue historique la fixent à HISTORIC.
+static var new_games := CURRENT
+## Profil actif de l’affichage, et ses tables sous leurs anciens noms.
+static var active := HISTORIC
+static var CAPITALS: Dictionary = HISTORIC_CAPITALS
+static var KINGDOMS: Dictionary = HISTORIC_KINGDOMS
+static var LANDMARKS: Dictionary = HISTORIC_LANDMARKS
+static var RAID_SITES: Array = HISTORIC_RAID_SITES
+static var ESSENCE_SITES: Dictionary = HISTORIC_ESSENCE_SITES
+static var _tables := {}
+# Un seul dictionnaire pour la session : qui le garde suit le profil actif.
+static var _live_essences := {}
 
 
 static func key(cell: Vector2i) -> String:
@@ -81,6 +159,129 @@ static func valid(id: String) -> bool:
 	return id == key(cell) and distance(cell) <= RADIUS
 
 
+# --- Profils ----------------------------------------------------------------------
+
+## Identifiant de géographie d’une carte ou d’une vue de siège. Absent : historique.
+## Une valeur inconnue est rendue telle quelle pour que known() la refuse.
+static func profile_of(atlas: Variant) -> String:
+	if not atlas is Dictionary:
+		return HISTORIC
+	var profile: Variant = atlas.get(GEOGRAPHY_KEY, HISTORIC)
+	return profile if profile is String else ""
+
+
+static func known(profile: String) -> bool:
+	return profile in GEOGRAPHIES
+
+
+## Vrai si la carte ne porte pas d’identifiant ou un identifiant connu de cette version.
+static func valid_geography(atlas: Dictionary) -> bool:
+	return not atlas.has(GEOGRAPHY_KEY) or known(profile_of(atlas))
+
+
+## Inscrit la géographie dans une nouvelle carte. L’historique reste implicite.
+static func stamp(atlas: Dictionary, profile: String) -> void:
+	if profile == HISTORIC:
+		atlas.erase(GEOGRAPHY_KEY)
+	else:
+		atlas[GEOGRAPHY_KEY] = profile
+
+
+## Pose le profil lu par l’affichage et par les appels sans profil.
+static func use(profile: String) -> void:
+	active = profile if known(profile) else HISTORIC
+	var table := _table(active)
+	CAPITALS = table["capitals"]
+	KINGDOMS = table["kingdoms"]
+	LANDMARKS = table["landmarks"]
+	RAID_SITES = table["raid_sites"]
+	ESSENCE_SITES = table["essence_sites"]
+	_live_essences.clear()
+	_live_essences.merge(_essence_deposits_of(active))
+
+
+static func use_map(atlas: Dictionary) -> void:
+	use(profile_of(atlas))
+
+
+## Sièges : [capitale, nom de départ, ferme de départ].
+static func capitals(profile := "") -> Dictionary:
+	return _table(profile)["capitals"]
+
+
+## Royaumes de départ : case → [identifiant, nom, ordre].
+static func kingdoms(profile := "") -> Dictionary:
+	return _table(profile)["kingdoms"]
+
+
+## Lieux nommés : case → [nom, terrain, qualité].
+static func landmarks(profile := "") -> Dictionary:
+	return _table(profile)["landmarks"]
+
+
+static func raid_sites(profile := "") -> Array:
+	return _table(profile)["raid_sites"]
+
+
+## Filons d’essence : essence → cases.
+static func essence_sites(profile := "") -> Dictionary:
+	return _table(profile)["essence_sites"]
+
+
+## Case de départ d’un royaume (« aube », « cendres »…), vide s’il n’existe pas.
+static func kingdom_tile(kingdom: String, profile := "") -> String:
+	var table := kingdoms(profile)
+	for id: String in table:
+		if table[id][0] == kingdom:
+			return id
+	return ""
+
+
+## Nom imposé à un bourg fondé sur cette case, vide sinon.
+static func bourg_name(id: String, profile := "") -> String:
+	return _table(profile)["bourgs"].get(id, "")
+
+
+## Rencontre d’un repaire (Strategy.ENCOUNTERS) : les esprits en forêt, une garnison ailleurs.
+static func lair_site(id: String) -> String:
+	return "foret" if terrain(coordinates(id)) == "foret" else "tour"
+
+
+static func _table(profile: String) -> Dictionary:
+	var id := active if profile.is_empty() else profile
+	if not _tables.has(id):
+		_tables[id] = _build(id)
+	return _tables[id]
+
+
+static func _build(profile: String) -> Dictionary:
+	if profile == VALLEY_V2:
+		var places := HISTORIC_LANDMARKS.duplicate()
+		for id: String in V2_PLACES:
+			var cell := coordinates(id)
+			var grade: int = V2_PLACES[id][1]
+			places[id] = [V2_PLACES[id][0], terrain(cell), grade if grade > 0 else _relief_quality(cell)]
+		places.make_read_only()
+		return _sealed({"capitals": V2_CAPITALS, "kingdoms": V2_KINGDOMS, "landmarks": places,
+			"raid_sites": V2_RAID_SITES, "essence_sites": V2_ESSENCE_SITES, "bourgs": V2_BOURG_NAMES})
+	if profile != HISTORIC:
+		push_error("Géographie inconnue : %s. La géographie historique la remplace." % profile)
+	return _sealed({"capitals": HISTORIC_CAPITALS, "kingdoms": HISTORIC_KINGDOMS, "landmarks": HISTORIC_LANDMARKS,
+		"raid_sites": HISTORIC_RAID_SITES, "essence_sites": HISTORIC_ESSENCE_SITES, "bourgs": {}})
+
+
+static func _sealed(table: Dictionary) -> Dictionary:
+	var essence_of := {}
+	for essence: String in table["essence_sites"]:
+		for id: String in table["essence_sites"][essence]:
+			essence_of[id] = essence
+	table["essence_of"] = essence_of
+	table.make_read_only()
+	return table
+
+
+# --- Relief commun ------------------------------------------------------------------
+
 ## Abscisse du cours à une rangée axiale. Les lieux fixes priment sur ce tracé.
 static func river_column(row: int) -> int:
 	return roundi(5.0 + sin(row * 0.21) * 4.6 + cos(row * 0.37) * 1.9)
@@ -93,14 +294,17 @@ static func _offshore(cell: Vector2i) -> bool:
 
 
 static func is_river(cell: Vector2i) -> bool:
-	return cell.x == river_column(cell.y) and not LANDMARKS.has(key(cell)) and not KINGDOMS.has(key(cell)) and not _offshore(cell)
+	var id := key(cell)
+	return cell.x == river_column(cell.y) and not HISTORIC_LANDMARKS.has(id) and not HISTORIC_KINGDOMS.has(id) \
+		and not _offshore(cell)
 
 
+## Terrain du relief commun, identique dans toutes les géographies.
 static func terrain(cell: Vector2i) -> String:
 	var id := key(cell)
-	if LANDMARKS.has(id):
-		return LANDMARKS[id][1]
-	if KINGDOMS.has(id):
+	if HISTORIC_LANDMARKS.has(id):
+		return HISTORIC_LANDMARKS[id][1]
+	if HISTORIC_KINGDOMS.has(id):
 		return "plaine"
 	var q := float(cell.x)
 	var r := float(cell.y)
@@ -120,8 +324,16 @@ static func terrain(cell: Vector2i) -> String:
 	return "lande" if moisture < -0.89 else "plaine"
 
 
-static func quality(cell: Vector2i) -> int:
-	var landmark: Array = LANDMARKS.get(key(cell), [])
+static func quality(cell: Vector2i, profile := "") -> int:
+	var landmark: Array = landmarks(profile).get(key(cell), [])
+	if not landmark.is_empty():
+		return landmark[2]
+	return _relief_quality(cell)
+
+
+# Qualité de la géographie historique, base de la vallée v2.
+static func _relief_quality(cell: Vector2i) -> int:
+	var landmark: Array = HISTORIC_LANDMARKS.get(key(cell), [])
 	if not landmark.is_empty():
 		return landmark[2]
 	var richness := sin(cell.x * 0.58 + cell.y * 0.23) + cos(cell.y * 0.42 - cell.x * 0.31)
@@ -129,17 +341,17 @@ static func quality(cell: Vector2i) -> int:
 
 
 ## Richesse par homme et par heure. Les essences remplacent le gisement ordinaire.
-static func deposit(id: String) -> Dictionary:
+static func deposit(id: String, profile := "") -> Dictionary:
 	if not valid(id):
 		return {}
 	var cell := coordinates(id)
 	var ground := terrain(cell)
 	if ground == "eau":
 		return {}
-	var grade := quality(cell)
-	for essence in ESSENCE_SITES:
-		if id in ESSENCE_SITES[essence]:
-			return {"resource": essence, "richness": grade * ESSENCE_RATE}
+	var grade := quality(cell, profile)
+	var essence: String = _table(profile)["essence_of"].get(id, "")
+	if not essence.is_empty():
+		return {"resource": essence, "richness": grade * ESSENCE_RATE}
 	var resource := ""
 	match ground:
 		"foret": resource = "bois"
@@ -150,28 +362,36 @@ static func deposit(id: String) -> Dictionary:
 	return {"resource": resource, "richness": DEPOSIT_RICHNESS[resource][grade - 1]}
 
 
-static func essence_deposits() -> Dictionary:
+## Filons d’essence et leur gisement. Sans profil, le dictionnaire suit le profil actif.
+static func essence_deposits(profile := "") -> Dictionary:
+	if not profile.is_empty() and profile != active:
+		return _essence_deposits_of(profile)
+	if _live_essences.is_empty():
+		_live_essences.merge(_essence_deposits_of(active))
+	return _live_essences
+
+
+static func _essence_deposits_of(profile: String) -> Dictionary:
 	var result := {}
-	for ids: Array in ESSENCE_SITES.values():
-		for id: String in ids:
-			result[id] = deposit(id)
+	for id: String in _table(profile)["essence_of"]:
+		result[id] = deposit(id, profile)
 	return result
 
 
-static func deposit_slots(id: String, plot: Dictionary) -> int:
-	if plot.is_empty() or deposit(id).is_empty():
+static func deposit_slots(id: String, plot: Dictionary, profile := "") -> int:
+	if plot.is_empty() or deposit(id, profile).is_empty():
 		return 0
 	var level := maxi(0, int(plot["level"])) if plot["building"] in ["ferme", "scierie", "carriere"] else 0
-	return quality(coordinates(id)) + level
+	return quality(coordinates(id), profile) + level
 
 
-static func deposit_output(id: String, plot: Dictionary, specialty: String, workers: int) -> Dictionary:
-	var site := deposit(id)
+static func deposit_output(id: String, plot: Dictionary, specialty: String, workers: int, profile := "") -> Dictionary:
+	var site := deposit(id, profile)
 	if site.is_empty() or plot.is_empty() or plot.get("damaged", false):
 		return {}
 	var resource: String = site["resource"]
 	var bonus := SPECIALTY_BONUS if resource == specialty else 1.0
-	return {resource: mini(workers, deposit_slots(id, plot)) * float(site["richness"]) * bonus}
+	return {resource: mini(workers, deposit_slots(id, plot, profile)) * float(site["richness"]) * bonus}
 
 
 static func deposit_assignment_blocker(plot: Dictionary) -> String:
@@ -185,9 +405,10 @@ static func production_multiplier(atlas: Dictionary, id: String) -> float:
 	return float(atlas.get("war_effects", {}).get(id, 1.0)) * steady
 
 
-static func title(id: String) -> String:
-	if KINGDOMS.has(id):
-		return KINGDOMS[id][1]
-	if LANDMARKS.has(id):
-		return LANDMARKS[id][0]
+static func title(id: String, profile := "") -> String:
+	var table := _table(profile)
+	if table["kingdoms"].has(id):
+		return table["kingdoms"][id][1]
+	if table["landmarks"].has(id):
+		return table["landmarks"][id][0]
 	return TERRAINS[terrain(coordinates(id))] + " · " + id.replace(":", ", ")

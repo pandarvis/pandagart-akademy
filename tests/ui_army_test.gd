@@ -1,6 +1,7 @@
 extends "res://tests/support/ui_test.gd"
 
 const CityFixture = preload("res://tests/support/city_fixture.gd")
+const HexMap = preload("res://scripts/territory_map.gd")
 
 const Game = preload("res://main.tscn")
 const World = preload("res://scripts/world.gd")
@@ -13,6 +14,8 @@ const Format = preload("res://scripts/ui_format.gd")
 
 
 func _run() -> void:
+	# Ces scénarios sont écrits sur la géographie historique ; la vallée v2 a ses propres tests.
+	HexMap.new_games = HexMap.HISTORIC
 	var screenshot_dir := _screenshot_dir()
 	await _verify_unit_selection(_test_folder.path_join("recrutement"))
 	await _verify_expedition_requirements(screenshot_dir)

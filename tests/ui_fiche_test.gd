@@ -7,6 +7,7 @@ const Goals = preload("res://scripts/academy_goals.gd")
 const Fiche = preload("res://scripts/ui_fiche.gd")
 const Daily = preload("res://scripts/daily_goals.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
+const HexMap = preload("res://scripts/territory_map.gd")
 const Ui = preload("res://scripts/ui.gd")
 const Motion = Ui.Motion
 const TouchScroll = preload("res://scripts/touch_scroll.gd")
@@ -16,6 +17,8 @@ const SETTINGS_SECTIONS := ["SectionSon", "SectionAffichage", "SectionNotificati
 
 
 func _run() -> void:
+	# Ces scénarios sont écrits sur la géographie historique ; la vallée v2 a ses propres tests.
+	HexMap.new_games = HexMap.HISTORIC
 	root.content_scale_size = Vector2i(430, 932)
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP

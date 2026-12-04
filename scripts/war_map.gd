@@ -314,7 +314,7 @@ static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String,
 			if _lair_victory(state) \
 					and campaign.get("reward_reservations", {}).get(army["owner"], true):
 				var home: World = worlds[army["owner"]]
-				var rewards := home.expedition_loot(_lair_site(campaign["target"]))
+				var rewards := home.expedition_loot(Map.lair_site(campaign["target"]))
 				for resource in rewards:
 					home.resources[resource] += rewards[resource]
 			trip["credited"] = true
@@ -561,7 +561,7 @@ static func valid_save(atlas: Dictionary) -> bool:
 			return false
 		if campaign.has("reward_reservations"):
 			var reserved: Variant = campaign["reward_reservations"]
-			if not reserved is Dictionary or campaign["target"] not in Map.RAID_SITES:
+			if not reserved is Dictionary or campaign["target"] not in Map.raid_sites(Map.profile_of(atlas)):
 				return false
 			for seat in reserved:
 				if seat not in ["1", "2"] or not reserved[seat] is bool:
@@ -740,9 +740,9 @@ static func _battlefield(atlas: Dictionary, target := "") -> Dictionary:
 		tiles[id] = _bot_tile(id, id)
 	for id: String in atlas["bot_tiles"]:
 		tiles[id] = _bot_tile(id, atlas["bot_tiles"][id])
-	for id: String in Map.RAID_SITES:
+	for id: String in Map.raid_sites(Map.profile_of(atlas)):
 		if not tiles.has(id):
-			var spec: Dictionary = Strategy.ENCOUNTERS[_lair_site(id)]
+			var spec: Dictionary = Strategy.ENCOUNTERS[Map.lair_site(id)]
 			tiles[id] = {"owner": id, "kind": "lair", "terrain": Map.terrain(Map.coordinates(id)),
 				"defender": {"units": spec["units"], "context": {"hero": spec.get("hero", "")}}}
 	if not target.is_empty() and tiles.get(target, {}).get("kind") == "bot":
@@ -754,16 +754,12 @@ static func _bot_tile(id: String, capital: String) -> Dictionary:
 	return {"owner": capital, "city": capital, "kind": "bot", "terrain": Map.terrain(Map.coordinates(id))}
 
 
-static func _lair_site(id: String) -> String:
-	return "foret" if id == Map.RAID_SITES[0] else "tour"
-
-
 static func _owner(atlas: Dictionary, id: String) -> String:
 	if atlas["tiles"].has(id):
 		return atlas["cities"][atlas["tiles"][id]["city"]]["seat"]
 	if atlas["kingdoms"].has(id):
 		return id
-	return atlas["bot_tiles"].get(id, id if id in Map.RAID_SITES else "")
+	return atlas["bot_tiles"].get(id, id if id in Map.raid_sites(Map.profile_of(atlas)) else "")
 
 
 static func _joined_count(state: Dictionary) -> int:

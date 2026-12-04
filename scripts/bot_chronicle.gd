@@ -49,7 +49,8 @@ static func _changes(before: Dictionary, atlas: Dictionary, world: World) -> Arr
 	if at <= int(before["bots_at"]):
 		return events
 	var expansion := {}
-	var essences := HexMap.essence_deposits()
+	var geography := HexMap.profile_of(atlas)
+	var essences := HexMap.essence_deposits(geography)
 	for tile: String in atlas["bot_tiles"]:
 		var capital: String = atlas["bot_tiles"][tile]
 		if before["bot_tiles"].get(tile) == capital or before["tiles"].has(tile):
@@ -57,7 +58,7 @@ static func _changes(before: Dictionary, atlas: Dictionary, world: World) -> Arr
 		var name: String = atlas["kingdoms"][capital]["name"]
 		if essences.has(tile):
 			var essence := world.resource_name(essences[tile]["resource"])
-			events.append(_event(name + " prend une essence", "%s à %s." % [essence, HexMap.title(tile)], at))
+			events.append(_event(name + " prend une essence", "%s à %s." % [essence, HexMap.title(tile, geography)], at))
 		else:
 			if not expansion.has(capital):
 				expansion[capital] = []
@@ -71,7 +72,7 @@ static func _changes(before: Dictionary, atlas: Dictionary, world: World) -> Arr
 		var capital: String = expansion.keys()[0]
 		var lands: Array = expansion[capital]
 		var name: String = atlas["kingdoms"][capital]["name"]
-		var detail := "Rattache %s." % HexMap.title(lands[0]) if lands.size() == 1 else "Rattache %s terres." % lands.size()
+		var detail := "Rattache %s." % HexMap.title(lands[0], geography) if lands.size() == 1 else "Rattache %s terres." % lands.size()
 		events.append(_event(name + " s’étend", detail, at))
 	for capital: String in atlas["kingdoms"]:
 		var bot: Dictionary = atlas["kingdoms"][capital]
@@ -86,8 +87,8 @@ static func _changes(before: Dictionary, atlas: Dictionary, world: World) -> Arr
 			if not essences.has(tile) or former["grievances"].get(tile, {}).get("against") == rival:
 				continue
 			var essence := world.resource_name(essences[tile]["resource"])
-			var holder: String = atlas["kingdoms"].get(rival, {}).get("name", HexMap.title(rival))
-			var detail := "Convoite « %s » à %s, sur les terres de %s." % [essence, HexMap.title(tile), holder]
+			var holder: String = atlas["kingdoms"].get(rival, {}).get("name", HexMap.title(rival, geography))
+			var detail := "Convoite « %s » à %s, sur les terres de %s." % [essence, HexMap.title(tile, geography), holder]
 			events.append(_event(name + " conteste un gisement", detail, int(grievances[tile]["at"])))
 	return events
 

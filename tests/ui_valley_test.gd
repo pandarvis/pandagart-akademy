@@ -15,6 +15,8 @@ const AppVersion = preload("res://scripts/app_version.gd")
 
 
 func _run() -> void:
+	# Ces scénarios sont écrits sur la géographie historique ; la vallée v2 a ses propres tests.
+	HexMap.new_games = HexMap.HISTORIC
 	var screenshot_dir := _screenshot_dir()
 	await _verify_cold_reconnect(_test_folder.path_join("reconnexion"), screenshot_dir)
 	await _verify_valley_territory_game(_test_folder.path_join("vallee"), screenshot_dir)

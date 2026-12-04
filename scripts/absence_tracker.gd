@@ -122,18 +122,19 @@ static func snapshot(world: World, atlas: Dictionary, seat: String, routes := []
 		cities[id] = entry
 	result["cities"] = cities
 	var places := {}
-	for id: String in territory["tiles"].keys() + territory["bot_tiles"].keys() + territory["kingdoms"].keys() + Array(Map.RAID_SITES):
-		places[id] = Map.title(id)
+	var geography := Map.profile_of(atlas)
+	for id: String in territory["tiles"].keys() + territory["bot_tiles"].keys() + territory["kingdoms"].keys() + Map.raid_sites(geography):
+		places[id] = Map.title(id, geography)
 	var work := {}
 	for job: Dictionary in territory["work"].values():
 		work[Territory.BUILDINGS[job["kind"]]["name"]] = job["tile"]
-		places[job["tile"]] = Map.title(job["tile"])
+		places[job["tile"]] = Map.title(job["tile"], geography)
 	result["territory_work"] = work
 	result["wars"] = {}
 	var campaigns := wars if in_valley else WarMap.seat_view(atlas, seat)
 	for id: String in campaigns:
 		var war: Dictionary = campaigns[id]
-		places[war["target"]] = cities.get(war["target"], {}).get("name", Map.title(war["target"]))
+		places[war["target"]] = cities.get(war["target"], {}).get("name", Map.title(war["target"], geography))
 		result["wars"][id] = {"target": war["target"], "status": war["status"], "lead": war["lead"],
 			"defender": war.get("defender", ""), "invited": war.get("invited", ""),
 			"expires_at": war.get("expires_at", 0), "marches": war.get("marches", []),

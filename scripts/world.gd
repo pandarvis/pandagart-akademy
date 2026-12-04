@@ -367,7 +367,7 @@ func worker_assignments() -> Dictionary:
 
 func worker_slots(site: String) -> int:
 	if ":" in site:
-		return TerritoryMap.deposit_slots(site, _controlled_deposit_plot(site))
+		return TerritoryMap.deposit_slots(site, _controlled_deposit_plot(site), TerritoryMap.profile_of(_deposit_map()))
 	return _slots_for(_site_spec(site, lots), building_level(site))
 
 
@@ -445,7 +445,7 @@ func _deposit_output(site: String, workers: int) -> Dictionary:
 	if plot.is_empty():
 		return {}
 	var specialty: String = _deposit_map()["cities"][plot["city"]].get("specialty", "")
-	return TerritoryMap.deposit_output(site, plot, specialty, workers)
+	return TerritoryMap.deposit_output(site, plot, specialty, workers, TerritoryMap.profile_of(_deposit_map()))
 
 
 static func _site_spec(site: String, layout: Dictionary) -> Dictionary:

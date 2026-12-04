@@ -87,12 +87,12 @@ const TRADE_GOODS := ["bois", "herbes", "cristaux", "pierre"]
 # actuelle reste limitée aux ressources qu’elle sait afficher.
 const MARKET_GOODS := ["bois", "herbes", "cristaux", "pierre", "vivres", "fer"]
 const CITIES := {
-	"aube": {"name": "Clairval", "tile": "-3:0", "seconds": 28, "tax": 0.08, "storage": 36, "offset": 0},
-	"cendres": {"name": "Cendrecime", "tile": "2:-2", "seconds": 42, "tax": 0.13, "storage": 42, "offset": 2},
-	"regain": {"name": "Haut-Regain", "tile": "-12:10", "seconds": 100, "tax": 0.09, "storage": 42, "offset": 1},
-	"silex": {"name": "Silexbourg", "tile": "16:-14", "seconds": 138, "tax": 0.10, "storage": 44, "offset": 3},
-	"brume": {"name": "Brumelac", "tile": "14:6", "seconds": 160, "tax": 0.12, "storage": 38, "offset": 4},
-	"cerf": {"name": "Val-du-Cerf", "tile": "-9:19", "seconds": 154, "tax": 0.08, "storage": 36, "offset": 5},
+	"aube": {"name": "Clairval", "seconds": 28, "tax": 0.08, "storage": 36, "offset": 0},
+	"cendres": {"name": "Cendrecime", "seconds": 42, "tax": 0.13, "storage": 42, "offset": 2},
+	"regain": {"name": "Haut-Regain", "seconds": 100, "tax": 0.09, "storage": 42, "offset": 1},
+	"silex": {"name": "Silexbourg", "seconds": 138, "tax": 0.10, "storage": 44, "offset": 3},
+	"brume": {"name": "Brumelac", "seconds": 160, "tax": 0.12, "storage": 38, "offset": 4},
+	"cerf": {"name": "Val-du-Cerf", "seconds": 154, "tax": 0.08, "storage": 36, "offset": 5},
 }
 
 const MARKET_PERIOD := 90
@@ -741,7 +741,7 @@ static func _update_market(world, city: String, atlas: Dictionary, timestamp: in
 	var market: Variant = markets.get(city)
 	var balance: Variant
 	if not atlas.is_empty():
-		balance = Bots.market_balance(atlas, city, spec["tile"])
+		balance = Bots.market_balance(atlas, city, Map.kingdom_tile(city))
 		if balance.is_empty():
 			markets.erase(city)
 			return {}
@@ -753,7 +753,7 @@ static func _update_market(world, city: String, atlas: Dictionary, timestamp: in
 	if atlas.is_empty():
 		balance = market.get("balance")
 		if not balance is Dictionary or MARKET_GOODS.any(func(good: String) -> bool: return not _number(balance.get(good))):
-			balance = Bots.market_balance(atlas, city, spec["tile"])
+			balance = Bots.market_balance(atlas, city, Map.kingdom_tile(city))
 	market["balance"] = balance
 	var changes := mini(maxi(0, cycle - int(market["cycle"])), 30)
 	var storage := int(spec["storage"])

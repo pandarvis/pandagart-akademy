@@ -126,6 +126,8 @@ func _ready() -> void:
 	notification_settings = Notifications.Settings.new(save_folder)
 	Strategy.ensure(world)
 	Territory.prepare(world, world.now)
+	# L’atlas et les fiches lisent la géographie de la partie chargée.
+	Territory.Map.use_map(territory_map())
 	for component in [shell, city, map, resource, population, heroes, units, market, expedition, battle,
 			campaigns, valley_screen, caravan, chronicle, goals, research, forge, armory, workshop_controls,
 			settlement, tile, bot_city, deposit]:
@@ -476,6 +478,7 @@ func _leave_valley() -> void:
 		_load_solo_clock()
 		Strategy.ensure(world)
 		Territory.prepare(world, world.now)
+		Territory.Map.use_map(territory_map())
 		_latest_completion = ""
 		_completion_until = 0
 		_catch_up(_wall_anchor - store._resume_at)

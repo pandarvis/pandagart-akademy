@@ -307,7 +307,7 @@ func _show_caravans() -> void:
 		row.add_child(words)
 		var incoming: bool = int(route["to_seat"]) == context._valley_seat
 		var destination: String = route["destination"]
-		var bourg: bool = incoming and destination != HexMap.CAPITALS[context.territory_seat()][0]
+		var bourg: bool = incoming and destination != context._remote_territory["seats"][context.territory_seat()]["capital"]
 		var direction := "Envoyée · " + city_name(destination)
 		if incoming:
 			direction = "En route vers votre bourg" if bourg else "En route vers votre capitale"

@@ -5,6 +5,7 @@ const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
+const TerritoryMap = preload("res://scripts/territory_map.gd")
 const Simulation = preload("res://tools/playtest/simulation.gd")
 const Robot = preload("res://tools/playtest/robot.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
@@ -36,6 +37,8 @@ var failures := 0
 
 
 func _initialize() -> void:
+	# Ces scénarios sont écrits sur la géographie historique ; la vallée v2 a ses propres tests.
+	TerritoryMap.new_games = TerritoryMap.HISTORIC
 	_run.call_deferred()
 
 

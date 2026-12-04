@@ -42,7 +42,7 @@ static func advance(world: World, atlas: Dictionary, seat: String) -> Array:
 		var tile := pillagers_tile(atlas, seat)
 		if not tile.is_empty():
 			data["pillagers"] = {"tile": tile, "since": due, "status": "threat"}
-			events.append(world.record("combat", "Des pillards rôdent · " + Map.title(tile),
+			events.append(world.record("combat", "Des pillards rôdent · " + Map.title(tile, Map.profile_of(atlas)),
 				"Une petite bande campe à côté de la capitale. Elle ne détruit rien, mais la case reste menacée.", due))
 	return events
 
@@ -76,6 +76,7 @@ static func _welcome(world: World, data: Dictionary, at: int) -> Dictionary:
 ## Première case libre voisine de la capitale du siège, dans l’ordre des voisins.
 static func pillagers_tile(atlas: Dictionary, seat: String) -> String:
 	var capital: String = atlas["seats"][seat]["capital"]
+	var lairs := Map.raid_sites(Map.profile_of(atlas))
 	var reserved := {}
 	for player: Dictionary in atlas["seats"].values():
 		for city: String in player.get("claims", {}):
@@ -83,7 +84,7 @@ static func pillagers_tile(atlas: Dictionary, seat: String) -> String:
 	for offset: Vector2i in Map.NEIGHBORS:
 		var cell := Map.coordinates(capital) + offset
 		var id := Map.key(cell)
-		if not Map.valid(id) or Map.terrain(cell) == "eau" or reserved.has(id) or id in Map.RAID_SITES \
+		if not Map.valid(id) or Map.terrain(cell) == "eau" or reserved.has(id) or id in lairs \
 				or atlas["tiles"].has(id) or atlas.get("kingdoms", {}).has(id) or atlas.get("bot_tiles", {}).has(id):
 			continue
 		return id
