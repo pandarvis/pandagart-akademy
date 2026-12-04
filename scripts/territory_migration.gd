@@ -73,7 +73,7 @@ static func _import_outposts(atlas: Dictionary, claims: Dictionary, worlds: Dict
 		if plot.is_empty():
 			var world: World = worlds[seat]
 			world.resources["ecus"] += COMPENSATION
-			world.record("territoire", "Reprise · " + Map.title(anchor),
+			world.record("territoire", "Reprise · " + Map.title(anchor, Map.HISTORIC),
 				"%s écus versés pour l’avant-poste historique faute de case libre." % COMPENSATION, timestamp)
 		else:
 			atlas["tiles"][plot] = {"city": capital, "building": "", "level": 0}

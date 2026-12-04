@@ -20,6 +20,8 @@ class BotValleyHost extends GameValley:
 
 
 func _run() -> void:
+	# Ces scénarios sont écrits sur la géographie historique ; la vallée v2 a ses propres tests.
+	HexMap.new_games = HexMap.HISTORIC
 	var screenshot_dir := _screenshot_dir()
 	await _verify_map(screenshot_dir)
 	await _verify_render_cache()
@@ -369,7 +371,7 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 	game.save_folder = folder
 	root.add_child(game)
 	game.set_process(false)
-	var capital: String = Strategy.CITIES["cendres"]["tile"]
+	var capital: String = HexMap.kingdom_tile("cendres")
 	var atlas: Dictionary = game.territory_map()
 	game._advance_world(Bots.next_tick(atlas))
 	var land: String = atlas["bot_tiles"].find_key(capital)
@@ -410,7 +412,7 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 	if destinations != null:
 		for i in destinations.item_count:
 			var city: String = destinations.get_item_metadata(i)
-			var bot: Dictionary = atlas["kingdoms"][Strategy.CITIES[city]["tile"]]
+			var bot: Dictionary = atlas["kingdoms"][HexMap.kingdom_tile(city)]
 			_expect(bot["name"] in destinations.get_item_text(i)
 				and Ui.BOT_FACTIONS[bot["faction"]]["name"] in destinations.get_item_text(i)
 				and game.world.resource_name(bot["specialty"]) in destinations.get_item_text(i)

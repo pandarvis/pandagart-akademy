@@ -3,6 +3,7 @@
 ## Prochaine version
 
 - **Premières minutes.** L’Académie atteint le niveau II en quatre à cinq minutes : Futaie en 20 s, Serre lunaire en 30 s, Futaie II en 45 s. Au niveau II, Maëlys rejoint l’Académie gratuitement avec 5 gardes, puis une bande de pillards campe sur une case voisine. Chassez-la en une minute de combat pour rattacher votre premier territoire. Rien ne vous dirige : un contour discret marque l’action conseillée et la Chronique affiche le prochain objectif.
+- **Nouvelle vallée.** Les nouvelles parties, en solo comme à deux, s’ouvrent sur une vallée redessinée. Lunargent est à 11 cases de Pandagart, les six cités du jeu à 22–35 cases des deux capitales. Près de chacune des huit capitales, un repaire et trois filons d’essence de qualité 2 (ambre, givre, foudre) attendent à quelques jours de marche. Les parties en cours gardent leur carte. Mettez à jour le Mac mini et les iPhone ensemble.
 - **Rythme des combats.** La durée d’un tour suit la taille des armées : une escarmouche se joue en une minute environ, 20 contre 20 en une vingtaine de minutes, de grandes armées en plusieurs heures. Le vainqueur et les pertes ne changent pas. Les batailles en cours gardent leur rythme.
 
 ## 0.10.0 — 2026-12-03

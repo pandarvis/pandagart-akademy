@@ -40,7 +40,7 @@ static func ensure(atlas: Dictionary) -> void:
 	for id: String in atlas["kingdoms"]:
 		var bot: Dictionary = atlas["kingdoms"][id]
 		if not bot.has("faction"):
-			bot["faction"] = _faction(bot["id"])
+			bot["faction"] = _faction(bot["id"], Map.profile_of(atlas))
 		if not bot.has("aggressiveness") or (RAID_AGGRESSIVENESS.has(bot["id"]) \
 				and not bot.has("raid_again_at") and bot["aggressiveness"] == DEFAULT_AGGRESSIVENESS):
 			bot["aggressiveness"] = RAID_AGGRESSIVENESS.get(bot["id"], DEFAULT_AGGRESSIVENESS)
@@ -64,8 +64,8 @@ static func next_tick(atlas: Dictionary) -> int:
 	return int(atlas["bots_at"]) + DAY
 
 
-static func _faction(city: String) -> String:
-	for spec: Array in Map.KINGDOMS.values():
+static func _faction(city: String, geography: String) -> String:
+	for spec: Array in Map.kingdoms(geography).values():
 		if spec[0] == city:
 			return spec[2]
 	return "humains"
@@ -81,7 +81,7 @@ static func advance(atlas: Dictionary, timestamp: int) -> void:
 	for seat: Dictionary in atlas["seats"].values():
 		for claim: Dictionary in seat["claims"].values():
 			reserved[claim["tile"]] = true
-	var essences := Map.essence_deposits()
+	var essences := Map.essence_deposits(Map.profile_of(atlas))
 	while next_tick(atlas) <= timestamp:
 		var at := next_tick(atlas)
 		var intentions := {}
@@ -146,7 +146,9 @@ static func can_raid(bot: Dictionary, capital: String, at: int, danger: float) -
 static func _economy(atlas: Dictionary, capital: String, specialty: String) -> Dictionary:
 	var owned: Dictionary = atlas.get("bot_tiles", {})
 	var plots: Dictionary = atlas.get("tiles", {})
-	var kingdoms: Dictionary = atlas.get("kingdoms", Map.KINGDOMS)
+	# Sans carte (client de vallée, ancienne sauvegarde), le profil actif fait foi.
+	var geography := "" if atlas.is_empty() else Map.profile_of(atlas)
+	var kingdoms: Dictionary = atlas.get("kingdoms", Map.kingdoms(geography))
 	# Deux équipes par case rattachée. Une équipe peut aussi récolter dans chaque
 	# gisement ordinaire libre du premier anneau de la capitale.
 	var sites := {capital: 2.0}
@@ -159,12 +161,12 @@ static func _economy(atlas: Dictionary, capital: String, specialty: String) -> D
 	for step: Vector2i in Map.NEIGHBORS:
 		var id := Map.key(center + step)
 		if not owned.has(id) and not plots.has(id) and not kingdoms.has(id):
-			var deposit := Map.deposit(id)
+			var deposit := Map.deposit(id, geography)
 			if NEEDS.has(deposit.get("resource")):
 				sites[id] = 1
 	var production := {}
 	for id: String in sites:
-		var deposit := Map.deposit(id)
+		var deposit := Map.deposit(id, geography)
 		if not deposit.is_empty():
 			var resource: String = deposit["resource"]
 			production[resource] = float(production.get(resource, 0.0)) + float(sites[id]) * float(deposit["richness"])
@@ -211,7 +213,7 @@ static func _plan_expansion(atlas: Dictionary, capital: String, reserved: Dictio
 				continue
 			first_steps[neighbor] = neighbor
 			frontier.append(neighbor)
-			var deposit := Map.deposit(neighbor)
+			var deposit := Map.deposit(neighbor, Map.profile_of(atlas))
 			var score := float(deposit["richness"]) * (1.5 if deposit["resource"] == bot["specialty"] else 1.0)
 			if score > best:
 				best = score

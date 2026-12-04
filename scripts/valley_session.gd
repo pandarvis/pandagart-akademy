@@ -20,7 +20,7 @@ const Project = preload("res://scripts/valley_project.gd")
 const FeedbackTransfer = preload("res://scripts/feedback_transfer.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
 const PORT := 24422
-const PROTOCOL := 8
+const PROTOCOL := 9
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
@@ -120,6 +120,7 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 		peer.close()
 		return ERR_FILE_CORRUPT
 	now = _start_host_clock(now)
+	Map.use_map(territory_map)
 	Bots.ensure(territory_map)
 	if territory_map.has("wars"):
 		territory_map["war_effects"] = WarMap.production_effects(territory_map)
@@ -172,14 +173,21 @@ func _load_state(folder: String, now: int) -> bool:
 		return false
 
 	_reset_saved_state()
+	var fresh := true
 	for seat in [1, 2]:
 		var store := Store.new(folder.path_join("cite-%s" % seat))
 		var world: World = store.load_world(now, false)
 		if store.read_only:
 			return false
 		_worlds[seat] = world
-	territory_map = Territory.new_map(now, true)
-	return _migrate_outposts(TerritoryMigration.load_registry(folder), now)
+		fresh = fresh and store.new_city
+	var registry: Variant = TerritoryMigration.load_registry(folder)
+	# Une nouvelle vallée reçoit la géographie courante. Des cités déjà jouées ou des
+	# avant-postes de l’ancien registre gardent la géographie historique.
+	var claims: Variant = registry.get("claims", {}) if registry is Dictionary else null
+	var geography := Map.new_games if fresh and claims is Dictionary and claims.is_empty() else Map.HISTORIC
+	territory_map = Territory.new_map(now, true, geography)
+	return _migrate_outposts(registry, now)
 
 
 func _reset_saved_state() -> void:
@@ -1025,6 +1033,11 @@ func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void
 func _deliver(data: Dictionary, other: Dictionary, atlas: Dictionary, report: Dictionary, result: Dictionary) -> void:
 	if state not in ["connecting", "connected"]:
 		return
+	# Une vallée d’une autre version peut porter une géographie inconnue d’ici.
+	if not Map.valid_geography(atlas):
+		fail("Cette vallée utilise une autre version de Pandagart.")
+		return
+	Map.use_map(atlas)
 	var connected_now := state == "connecting"
 	var now := Time.get_ticks_msec()
 	last_received_time = Time.get_time_string_from_system()

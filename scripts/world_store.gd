@@ -33,6 +33,10 @@ func load_world(timestamp: int, solo := true) -> RefCounted:
 	new_city = not checked.has("world") and not read_only
 	if checked.has("world"):
 		world = checked["world"]
+	elif new_city and _solo:
+		# Seule une nouvelle partie solo reçoit la géographie courante ; une sauvegarde
+		# existante garde celle de sa carte, historique si elle n’en porte pas.
+		Territory.map_state(world, timestamp, TerritoryMap.new_games)
 	return world
 
 

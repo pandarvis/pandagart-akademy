@@ -47,12 +47,14 @@ static func prepare(world: World, at: int) -> Dictionary:
 	return seat_view(map_state(world, at), "1")
 
 
-static func new_map(at: int, with_ally := false) -> Dictionary:
+static func new_map(at: int, two_seats := false, geography := Map.HISTORIC) -> Dictionary:
 	var atlas := {"seats": {}, "tiles": {}, "cities": {}, "kingdoms": {}}
-	for id in Map.KINGDOMS:
-		atlas["kingdoms"][id] = {"id": Map.KINGDOMS[id][0], "name": Map.KINGDOMS[id][1], "faction": Map.KINGDOMS[id][2]}
-	for seat in (["1", "2"] if with_ally else ["1"]):
-		var start: Array = Map.CAPITALS[seat]
+	Map.stamp(atlas, geography)
+	var kingdoms := Map.kingdoms(geography)
+	for id: String in kingdoms:
+		atlas["kingdoms"][id] = {"id": kingdoms[id][0], "name": kingdoms[id][1], "faction": kingdoms[id][2]}
+	for seat in (["1", "2"] if two_seats else ["1"]):
+		var start: Array = Map.capitals(geography)[seat]
 		var capital: String = start[0]
 		atlas["seats"][seat] = {"capital": capital, "at": at, "population_at": at + POPULATION_STEP,
 			"claims": {}, "work": {}, "supplies": {}, "research": {}, "surveyed": false, "deposit_staffing": true,
@@ -88,6 +90,10 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 	for key in ["seats", "cities", "tiles", "kingdoms"]:
 		if not atlas.get(key) is Dictionary:
 			return false
+	# Une géographie inconnue vient d’une version plus récente : la carte reste intacte.
+	if not Map.valid_geography(atlas):
+		push_warning("Carte territoriale · géographie inconnue : %s." % atlas[Map.GEOGRAPHY_KEY])
+		return false
 	if atlas["seats"].size() != seats.size():
 		return false
 	for city_id in atlas["cities"]:
@@ -245,7 +251,10 @@ static func _valid_order(order: Variant, progress: String) -> bool:
 			order[progress] > order["start"] and floorf(order[progress]) == order[progress])
 
 
-static func map_state(world: World, at := -1) -> Dictionary:
+## Carte solo du monde. Sans carte enregistrée, en crée une dans `geography` :
+## l’historique par défaut, la géographie courante pour une nouvelle partie
+## (world_store.gd). Une ancienne carte à plat garde toujours l’historique.
+static func map_state(world: World, at := -1, geography := Map.HISTORIC) -> Dictionary:
 	var saved: Variant = world.strategy_data.get(KEY)
 	if saved is Dictionary and saved.has("seats"):
 		Bots.ensure(saved)
@@ -253,7 +262,7 @@ static func map_state(world: World, at := -1) -> Dictionary:
 			saved["war_effects"] = WarMap.production_effects(saved)
 		prepare_deposit_workers(world, saved, "1")
 		return saved
-	var atlas := new_map(world.now if at < 0 else at)
+	var atlas := new_map(world.now if at < 0 else at, false, Map.HISTORIC if saved is Dictionary else geography)
 	world.strategy_data[KEY] = atlas
 	if saved is Dictionary:
 		# Keep existing solo hex saves playable, including work in progress.
@@ -282,6 +291,7 @@ static func prepare_deposit_workers(world: World, atlas: Dictionary, seat: Strin
 	player["deposit_staffing"] = true
 	var ids: Array = atlas["tiles"].keys()
 	ids.sort()
+	var geography := Map.profile_of(atlas)
 	# Reconstitue au plus près l'ancien débit, avec les habitants libres.
 	# Bois et pierre précèdent les fermes, dont la récolte entre désormais au stock de la cité.
 	for building in LEGACY_YIELDS:
@@ -291,9 +301,9 @@ static func prepare_deposit_workers(world: World, atlas: Dictionary, seat: Strin
 			if settlement["seat"] != seat or plot["building"] != building or plot.get("damaged", false):
 				continue
 			var old_jobs := clampf(int(settlement["population"]) / (22.0 if plot["city"] == player["capital"] else 12.0), 0.0, 1.45)
-			var grade := Map.quality(Map.coordinates(id))
+			var grade := Map.quality(Map.coordinates(id), geography)
 			var old_rate: float = LEGACY_YIELDS[building] * (0.68 + 0.16 * grade) * pow(int(plot["level"]), 0.78) * old_jobs
-			var richness := float(Map.deposit(id).get("richness", 0.0))
+			var richness := float(Map.deposit(id, geography).get("richness", 0.0))
 			if richness > 0.0 and old_rate > 0.0:
 				var already: int = world.worker_assignments().get(id, 0)
 				var wanted := mini(world.worker_slots(id), maxi(1, roundi(old_rate / richness))) - already
@@ -305,6 +315,7 @@ static func prepare_deposit_workers(world: World, atlas: Dictionary, seat: Strin
 static func seat_view(atlas: Dictionary, seat: String, with_wars := true) -> Dictionary:
 	var data: Dictionary = atlas["seats"][seat].duplicate()
 	data["seat"] = seat
+	Map.stamp(data, Map.profile_of(atlas))
 	for key in ["tiles", "cities", "kingdoms", "bot_tiles"]:
 		data[key] = atlas.get(key, {})
 	data["war_effects"] = atlas.get("war_effects", {})
@@ -517,19 +528,20 @@ static func _worked_deposits(world: World, data: Dictionary, city_id := "", spec
 
 static func _deposit_view(id: String, data: Dictionary, assignments: Dictionary, multipliers: Dictionary,
 		specialty := "") -> Dictionary:
-	var site := Map.deposit(id)
+	var geography := Map.profile_of(data)
+	var site := Map.deposit(id, geography)
 	if site.is_empty():
 		return {}
 	var plot: Dictionary = data["tiles"].get(id, {})
 	var owner: String = plot.get("city", "")
 	var usable := _owns_city(data, owner)
-	var slots := Map.deposit_slots(id, plot) if usable else 0
+	var slots := Map.deposit_slots(id, plot, geography) if usable else 0
 	var workers := mini(slots, int(assignments.get(id, 0)))
 	var resource: String = site["resource"]
 	var output := {}
 	if workers > 0:
 		var chosen: String = data["cities"][owner]["specialty"] if specialty.is_empty() else specialty
-		output = Map.deposit_output(id, plot, chosen, workers)
+		output = Map.deposit_output(id, plot, chosen, workers, geography)
 	site.merge({"city": owner, "slots": slots, "workers": workers,
 		"production": float(output.get(resource, 0.0)) * float(multipliers.get(resource, 1.0))
 			* Map.production_multiplier(data, id)})
@@ -554,7 +566,9 @@ static func zone_report(world: World, city_id: String, data := {}) -> Dictionary
 	var workers := 0
 	var assignments := world.worker_assignments()
 	var multipliers := world.production_multipliers()
-	var essence_sites := Map.essence_deposits()
+	var geography := Map.profile_of(data)
+	var essence_sites := Map.essence_deposits(geography)
+	var lairs := Map.raid_sites(geography)
 	var bot_distances := {}
 	for id: String in ids:
 		var distance: int = zone[id]
@@ -577,8 +591,8 @@ static func zone_report(world: World, city_id: String, data := {}) -> Dictionary
 		if distance == 1 and not owner.is_empty() and not _owns_city(data, owner):
 			threats.append({"kind": "border", "tile": id, "distance": distance, "city": owner,
 				"name": data["cities"][owner]["name"]})
-		if id in Map.RAID_SITES:
-			var raid := {"kind": "raid", "tile": id, "distance": distance, "name": Map.title(id)}
+		if id in lairs:
+			var raid := {"kind": "raid", "tile": id, "distance": distance, "name": Map.title(id, geography)}
 			if owner == city_id:
 				raid["protected"] = is_protected_in(data, id)
 				if plot.has("raid_at") and (plot.get("damaged", false) or _nearby_building(data, id, "guet")):
@@ -661,7 +675,7 @@ static func zone_advice(world: World, city_id: String, data := {}) -> Array[Dict
 			if count > hires:
 				work_site = id
 				hires = count
-		if Map.quality(Map.coordinates(id)) < RICH_GRADE:
+		if Map.quality(Map.coordinates(id), Map.profile_of(data)) < RICH_GRADE:
 			continue
 		var neutral: bool = site["city"].is_empty() and not pending.has(id)
 		if site["resource"] == "bois" and (owned or (neutral and distance == 1)):
@@ -673,17 +687,17 @@ static func zone_advice(world: World, city_id: String, data := {}) -> Array[Dict
 	if unassigned > 0:
 		var idle := "%d habitant%s sans poste" % [unassigned, "s" if unassigned > 1 else ""]
 		if hires > 0:
-			advice.append({"text": "%s. Affectez-en %d à %s." % [idle, hires, Map.title(work_site)],
+			advice.append({"text": "%s. Affectez-en %d à %s." % [idle, hires, Map.title(work_site, Map.profile_of(data))],
 				"order": ["workers", work_site, str(hires)]})
 		else:
 			advice.append({"text": "%s. Examinez les postes du bourg." % idle, "focus": city_id})
 	if not rich_site.is_empty():
 		var resource := world.resource_name(report["deposits"][rich_site]["resource"]).to_lower()
 		if rich_distance == 1 and not data["claims"].has(city_id):
-			advice.append({"text": "Un gisement riche de %s est libre à %s. Rattachez cette case." % [resource, Map.title(rich_site)],
+			advice.append({"text": "Un gisement riche de %s est libre à %s. Rattachez cette case." % [resource, Map.title(rich_site, Map.profile_of(data))],
 				"order": ["claim", rich_site, city_id]})
 		else:
-			advice.append({"text": "Repérez le gisement riche de %s à %s." % [resource, Map.title(rich_site)],
+			advice.append({"text": "Repérez le gisement riche de %s à %s." % [resource, Map.title(rich_site, Map.profile_of(data))],
 				"focus": rich_site})
 	if not low_food and report["specialty"] != "bois" and rich_forests >= 3:
 		var forecast := _forecast_bourg_food(world, data, city_id, "bois")
@@ -802,7 +816,7 @@ static func perform_on_map(world: World, atlas: Dictionary, seat: String, order:
 		"rename":
 			return _rename(data, id, order[2])
 		"workers":
-			if existing.is_empty() or Map.deposit(id).is_empty():
+			if existing.is_empty() or Map.deposit(id, Map.profile_of(atlas)).is_empty():
 				return _failure("Cette case n’offre aucun gisement exploitable.")
 			var count := int(order[2])
 			if str(count) != order[2] or count == 0 or absi(count) > world.population:
@@ -828,12 +842,12 @@ static func perform_on_map(world: World, atlas: Dictionary, seat: String, order:
 				var target: String = claim["tile"]
 				var remaining := _estimate(0, claim["remaining"], _pressure(data, world, city_id, target, 0))
 				return _failure("%s rattache déjà %s. Encore %s." %
-					[data["cities"][city_id]["name"], Map.title(target), Format.duration(remaining)])
+					[data["cities"][city_id]["name"], Map.title(target, Map.profile_of(data)), Format.duration(remaining)])
 			if data["reserved_claims"].has(id):
 				var claiming_city: String = data["reserved_claims"][id]
 				if not _owns_city(data, claiming_city):
 					return _failure("%s rattache %s. Vos armées peuvent continuer à la traverser." %
-						[data["cities"][claiming_city]["name"], Map.title(id)])
+						[data["cities"][claiming_city]["name"], Map.title(id, Map.profile_of(data))])
 				return _failure("%s rattache déjà ce terrain. Choisissez une autre case marquée d'un point doré." %
 					data["cities"][claiming_city]["name"])
 			data["claims"][city_id] = {"tile": id, "start": world.now, "remaining": claim_effort(id)}
@@ -1065,7 +1079,7 @@ static func activity_rows(world: World, data := {}) -> Array[Dictionary]:
 	for city_id in data["claims"]:
 		var claim: Dictionary = data["claims"][city_id]
 		var end := _estimate(world.now, claim["remaining"], _pressure(data, world, city_id, claim["tile"], 0))
-		jobs.append(_activity(claim, end, "Influence · " + Map.title(claim["tile"])))
+		jobs.append(_activity(claim, end, "Influence · " + Map.title(claim["tile"], Map.profile_of(data))))
 	for job: Dictionary in data["work"].values():
 		jobs.append(_activity(job, job["end"], String(BUILDINGS[job["kind"]]["name"]) + " · Chantier"))
 	for job: Dictionary in data["supplies"].values():
@@ -1087,7 +1101,7 @@ static func _finish_orders(world: World, data: Dictionary, current: int, events:
 			var id: String = claim["tile"]
 			data["tiles"][id] = _plot(city_id)
 			data["claims"].erase(city_id)
-			events.append(_event("Rattachement · " + Map.title(id), "Cette case rejoint " + String(data["cities"][city_id]["name"]) + ".", current))
+			events.append(_event("Rattachement · " + Map.title(id, Map.profile_of(data)), "Cette case rejoint " + String(data["cities"][city_id]["name"]) + ".", current))
 	for city_id in data["work"].keys():
 		var job: Dictionary = data["work"][city_id]
 		if int(job["end"]) <= current:
@@ -1103,16 +1117,16 @@ static func _finish_orders(world: World, data: Dictionary, current: int, events:
 		if int(existing.get("raid_at", 0)) > 0 and int(existing["raid_at"]) <= current and _owns_city(data, existing["city"]):
 			existing.erase("raid_at")
 			if _nearby_building(data, id, "fortin"):
-				events.append(_event("Raid repoussé · " + Map.title(id), "Le fortin a protégé l’exploitation.", current))
+				events.append(_event("Raid repoussé · " + Map.title(id, Map.profile_of(data)), "Le fortin a protégé l’exploitation.", current))
 			elif existing.get("damaged", false):
 				var repair: Dictionary = data["work"].get(existing["city"], {})
 				if repair.get("tile", "") != id or repair.get("action", "") != "repair":
 					data["tiles"][id] = _plot(existing["city"])
-					events.append(_event("Exploitation détruite · " + Map.title(id), "La ville conserve la case et peut y reconstruire.", current))
+					events.append(_event("Exploitation détruite · " + Map.title(id, Map.profile_of(data)), "La ville conserve la case et peut y reconstruire.", current))
 			else:
 				existing["damaged"] = true
 				existing["raid_at"] = current + FOLLOW_UP_RAID
-				events.append(_event("Exploitation endommagée · " + Map.title(id), "Réparez ou fortifiez la case avant le prochain raid.", current))
+				events.append(_event("Exploitation endommagée · " + Map.title(id, Map.profile_of(data)), "Réparez ou fortifiez la case avant le prochain raid.", current))
 	var research: Dictionary = data["research"]
 	if not research.is_empty() and float(research["remaining"]) <= 0.00001:
 		data["research"] = {}
@@ -1134,7 +1148,10 @@ static func _finish_building(data: Dictionary, city_id: String, job: Dictionary,
 				# Le cœur d'un bourg est gratuit : il ne peut plus être instable.
 				existing.erase(Influence.SINCE)
 				existing.erase(Influence.WARNED)
-				var base_name: String = BOURG_NAMES.get(id, "Bourg de " + Map.title(id))
+				var geography := Map.profile_of(data)
+				var base_name: String = BOURG_NAMES.get(id, Map.bourg_name(id, geography))
+				if base_name.is_empty():
+					base_name = "Bourg de " + Map.title(id, geography)
 				var name := base_name
 				var suffix := 2
 				while _name_taken(data, name):
@@ -1143,7 +1160,7 @@ static func _finish_building(data: Dictionary, city_id: String, job: Dictionary,
 				data["cities"][id] = _settlement(name, 12, 150.0, data["seat"])
 				events.append(_event("Bourg fondé · " + name, "Le prévôt peut diriger sa propre expansion.", current))
 				return
-			if id in Map.RAID_SITES and kind in ["scierie", "ferme", "carriere"]:
+			if id in Map.raid_sites(Map.profile_of(data)) and kind in ["scierie", "ferme", "carriere"]:
 				existing["raid_at"] = current + RAID_DELAY
 			events.append(_event("Construction · " + title, "Le bâtiment entre en service pour " + String(data["cities"][city_id]["name"]) + ".", current))
 		"upgrade":
@@ -1237,7 +1254,7 @@ static func _bourg_food_flow(data: Dictionary, id: String, specialty: String, de
 	var population := int(data["cities"][id]["population"])
 	var production := 3.2
 	if specialty == "vivres":
-		production += 5.0 + Map.quality(Map.coordinates(id)) * 3.0
+		production += 5.0 + Map.quality(Map.coordinates(id), Map.profile_of(data)) * 3.0
 	var made := production * clampf(population / 12.0, 0.0, 1.45) * Map.production_multiplier(data, id) + deposit_food
 	var used := population * 0.92
 	return {"made": made, "used": used, "balance": made - used}

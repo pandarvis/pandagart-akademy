@@ -3,6 +3,7 @@ extends "res://tests/support/muted_scene_tree.gd"
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 
 const Session = preload("res://scripts/valley_session.gd")
+const Map = preload("res://scripts/territory_map.gd")
 const Game = preload("res://main.tscn")
 const CODES := ["forme-une", "forme-deux"]
 const START := 1_800_000_000
@@ -70,6 +71,7 @@ func _check_reconnect() -> void:
 	ally.join("localhost", port, ALLY_SEAT, CODES[ALLY_SEAT - 1])
 	if not _expect(await _wait(_both_online), "Les deux sièges reçoivent leur état initial"):
 		return
+	_check_new_geography(client)
 	var saved_profile := folder.path_join(Session.CONNECTION_FILE)
 	if not _expect(FileAccess.file_exists(saved_profile), "La première connexion réussie mémorise le profil"):
 		return
@@ -89,6 +91,9 @@ func _check_reconnect() -> void:
 		"La cité libère l’un de ses deux bûcherons")
 	var route := await _order(client, "caravane", ["0:0", {"bois": 8}, "livraison"])
 	_expect(route.get("ok", false), "Une caravane est en route")
+	var cells := Map.distance(Map.coordinates("0:0"), Map.coordinates(Map.capitals(Map.new_games)["2"][0]))
+	_expect(cells == 11 and route.get("due_at") == host.clock + Session.CARAVAN_BASE_SECONDS + cells * Session.CARAVAN_SECONDS_PER_HEX,
+		"La caravane entre les deux sièges suit la distance de la nouvelle géographie (11 cases, 167 s)")
 
 	var delays: Array[int] = []
 	var transitions: Array[String] = [game.shell._status.text]
@@ -127,9 +132,39 @@ func _check_reconnect() -> void:
 	await _check_refusal(client, OldClient.new(), CODES[GAME_SEAT - 1], "version")
 	game._leave_valley()
 	_expect(not FileAccess.file_exists(saved_profile), "Se déconnecter efface le profil")
+	_expect(Map.active == Map.profile_of(game.territory_map()), "Le retour en solo reprend la géographie de la partie solo")
 	game.free()
 	game = _open_game()
 	_expect(game._valley.state == "idle" and not game._remote_play, "Le lancement suivant reste en solo")
+	_check_unknown_geography()
+
+
+## Une nouvelle vallée à deux utilise la nouvelle géographie sur les deux clients.
+func _check_new_geography(client: Session) -> void:
+	var expected := Map.new_games
+	_expect(expected == Map.VALLEY_V2 and Map.profile_of(host.territory_map) == expected,
+		"La nouvelle vallée est créée dans la vallée v2")
+	for view: Dictionary in [client.territory_map, ally.territory_map, game.territory_map()]:
+		_expect(Map.profile_of(view) == expected and view["seats"]["1"]["capital"] == "0:0"
+			and view["seats"]["2"]["capital"] == "-8:-3" and view["kingdoms"].has("22:-9") and not view["kingdoms"].has("-3:0"),
+			"Chaque client reçoit la géographie v2 et ses capitales")
+	_expect(Map.active == expected and Map.RAID_SITES.has("-11:-2"), "Le client affiche la géographie reçue")
+	_expect(game.territory_seat() == "2" and game.capital_name() == "Lunargent"
+		and game.territory_map()["tiles"].get("-8:-2", {}).get("building") == "ferme",
+		"Le siège 2 gouverne Lunargent et sa ferme du plan 14")
+
+
+## Un client refuse un instantané dont la géographie lui est inconnue, sans la réinterpréter.
+func _check_unknown_geography() -> void:
+	var before := Map.active
+	var stranger := Session.new()
+	root.add_child(stranger)
+	stranger.state = "connecting"
+	stranger._deliver({}, {}, {Map.GEOGRAPHY_KEY: "vallee-99", "seats": {}}, {}, {})
+	_expect(stranger.state == "failed" and "autre version" in stranger.message and stranger.territory_map.is_empty(),
+		"Une géographie inconnue arrête la connexion avec un message de version")
+	_expect(Map.active == before, "Le profil affiché reste celui de la partie en cours")
+	stranger.free()
 
 
 func _check_link_loss(client: Session) -> void:

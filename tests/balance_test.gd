@@ -217,7 +217,7 @@ func _check_conquered_market() -> void:
 	_expect(order["ok"] and city.resources["ecus"] == 0, "La vente de surplus fonctionne sans écus et paie à l’arrivée")
 	if not order["ok"]:
 		return
-	atlas["kingdoms"].erase(Strategy.CITIES["aube"]["tile"])
+	atlas["kingdoms"].erase(Strategy.Map.kingdom_tile("aube"))
 	var saved := World.new(city.now)
 	_expect(saved.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "Le contrat reste en cours après la conquête")
 	var before := saved.resources.duplicate()

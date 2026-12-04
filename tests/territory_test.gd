@@ -31,8 +31,14 @@ func _initialize() -> void:
 	_check_unstable_recovery()
 	_check_unstable_offline()
 	_check_influence_old_save()
+	_check_v2_layout()
+	_check_v2_land_routes()
+	_check_v2_maps()
+	_check_v2_new_solo()
+	_check_v2_rules()
+	_check_historic_untouched()
 	if failures == 0:
-		print("OK — cases, influence locale, chantier, fortin, bourgs, recherche hors ligne et capacité d’influence")
+		print("OK — cases, influence locale, chantier, fortin, bourgs, recherche hors ligne, capacité d’influence et géographies")
 	quit(failures)
 
 
@@ -446,6 +452,217 @@ func _check_influence_old_save() -> void:
 	_expect(loaded["tiles"].has("3:-1"), "Pas de perte avant 24 h après le chargement")
 	Territory.advance(restored, opened + 24 * 3600)
 	_expect(not loaded["tiles"].has("3:-1"), "La case est perdue 24 h après le chargement")
+
+
+# --- Géographie v2 (carte v2, lot 5) -------------------------------------------------
+
+const V2 := Map.VALLEY_V2
+const ESSENCE_TERRAINS := {"ambre_de_lisiere": "foret", "givre_de_scories": "montagne", "foudre_de_veine": "colline"}
+const LAND_STEPS := {"repaire": 3, "ambre_de_lisiere": 5, "givre_de_scories": 7, "foudre_de_veine": 6}
+
+
+## Les huit capitales dans l’ordre du plan 14 : les deux sièges, puis les six royaumes.
+func _v2_capitals() -> Array[String]:
+	var capitals: Array[String] = [Map.capitals(V2)["1"][0], Map.capitals(V2)["2"][0]]
+	for id: String in ["-33:4", "-1:-25", "18:-28", "22:-9", "3:21", "-32:22"]:
+		capitals.append(id)
+	return capitals
+
+
+func _check_v2_layout() -> void:
+	var seats := Map.capitals(V2)
+	var kingdoms := Map.kingdoms(V2)
+	var capitals := _v2_capitals()
+	_expect(seats["1"] == ["0:0", "Pandagart", "0:1"] and seats["2"] == ["-8:-3", "Lunargent", "-8:-2"],
+		"v2 · Pandagart et Lunargent ont leur capitale et leur ferme du plan 14")
+	_expect(kingdoms.keys().size() == 6 and capitals.slice(2) == kingdoms.keys(), "v2 · six royaumes aux coordonnées du plan 14")
+	var expected := {"-33:4": ["aube", "Clairval", "aube"], "-1:-25": ["cendres", "Cendrecime", "cendres"],
+		"18:-28": ["silex", "Silexbourg", "humains"], "22:-9": ["brume", "Brumelac", "cendres"],
+		"3:21": ["cerf", "Val-du-Cerf", "aube"], "-32:22": ["regain", "Haut-Regain", "humains"]}
+	_expect(kingdoms == expected, "v2 · chaque royaume garde son identifiant, son nom et son ordre")
+	var places: Array[String] = capitals.duplicate()
+	places.append_array([seats["1"][2], seats["2"][2]])
+	places.append_array(Map.raid_sites(V2))
+	for ids: Array in Map.essence_sites(V2).values():
+		places.append_array(ids)
+	var unique := {}
+	for id in places:
+		unique[id] = true
+	_expect(places.size() == 42 and unique.size() == 42, "v2 · huit capitales, deux fermes et 32 sites, tous distincts")
+	for id in places:
+		var cell := Map.coordinates(id)
+		_expect(Map.valid(id) and Map.distance(cell) <= Map.RADIUS, "v2 · %s est dans le rayon 42" % id)
+		_expect(Map.terrain(cell) != "eau", "v2 · %s est une case terrestre" % id)
+	var pandagart := Map.coordinates(seats["1"][0])
+	var lunargent := Map.coordinates(seats["2"][0])
+	var couple := Map.distance(pandagart, lunargent)
+	_expect(couple >= 10 and couple <= 12, "v2 · Lunargent à 10–12 cases de Pandagart (%d)" % couple)
+	for id: String in kingdoms:
+		var cell := Map.coordinates(id)
+		for seat: Vector2i in [pandagart, lunargent]:
+			var far := Map.distance(cell, seat)
+			_expect(far >= 22 and far <= 35, "v2 · %s à 22–35 cases de chaque siège (%d)" % [kingdoms[id][1], far])
+	for seat: String in seats:
+		var farm: String = seats[seat][2]
+		var cell := Map.coordinates(farm)
+		_expect(Map.distance(cell, Map.coordinates(seats[seat][0])) == 1, "v2 · la ferme %s touche sa capitale" % farm)
+		_expect(Map.terrain(cell) == "plaine" and Map.quality(cell, V2) == 2, "v2 · la ferme %s est une plaine de qualité 2" % farm)
+	for essence: String in Map.essence_sites(V2):
+		var ids: Array = Map.essence_sites(V2)[essence]
+		_expect(ids.size() == 8, "v2 · huit filons de %s" % essence)
+		for id: String in ids:
+			var cell := Map.coordinates(id)
+			var site := Map.deposit(id, V2)
+			_expect(Map.terrain(cell) == ESSENCE_TERRAINS[essence], "v2 · %s repose sur son terrain naturel (%s)" % [id, essence])
+			_expect(Map.quality(cell, V2) == Map.V2_ESSENCE_GRADE and site["resource"] == essence
+				and is_equal_approx(site["richness"], 2 * Map.ESSENCE_RATE), "v2 · %s est un filon de qualité 2" % id)
+			_expect(Map.distance(cell) <= 37, "v2 · le filon %s reste à 37 cases au plus du centre" % id)
+	_expect(Map.raid_sites(V2).size() == 8, "v2 · huit repaires")
+	var names := {}
+	for id in places:
+		names[Map.title(id, V2)] = true
+		_expect(not Map.title(id, V2).contains(" · "), "v2 · %s porte un nom de lieu (%s)" % [id, Map.title(id, V2)])
+	_expect(names.size() == 42, "v2 · les 42 lieux ont des noms distincts")
+	_expect(Map.title("-8:-3", V2) == "Lunargent" and Map.title("-8:-2", V2) == "Prés d’Argent",
+		"v2 · la seconde capitale et sa ferme sont nommées")
+
+
+## Parcours en largeur sur les six voisins terrestres depuis la capitale de chaque bassin.
+func _check_v2_land_routes() -> void:
+	var capitals := _v2_capitals()
+	var sites := {"repaire": Map.raid_sites(V2)}
+	sites.merge(Map.essence_sites(V2))
+	for basin in capitals.size():
+		var origin: String = capitals[basin]
+		var steps := _land_steps(origin)
+		for kind: String in sites:
+			var id: String = sites[kind][basin]
+			_expect(steps.get(id, -1) == LAND_STEPS[kind], "v2 · %s (%s) à %d pas terrestres de %s, trouvé %s" %
+				[id, kind, LAND_STEPS[kind], origin, steps.get(id, -1)])
+			var own := Map.distance(Map.coordinates(id), Map.coordinates(origin))
+			for other: String in capitals:
+				if other != origin:
+					_expect(Map.distance(Map.coordinates(id), Map.coordinates(other)) > own,
+						"v2 · %s est strictement plus proche de %s que de %s" % [id, origin, other])
+
+
+func _land_steps(origin: String) -> Dictionary:
+	var steps := {origin: 0}
+	var queue: Array[String] = [origin]
+	var index := 0
+	while index < queue.size():
+		var id := queue[index]
+		index += 1
+		for offset: Vector2i in Map.NEIGHBORS:
+			var cell := Map.coordinates(id) + offset
+			var next := Map.key(cell)
+			if steps.has(next) or not Map.valid(next) or Map.terrain(cell) == "eau":
+				continue
+			steps[next] = int(steps[id]) + 1
+			queue.append(next)
+	return steps
+
+
+func _check_v2_maps() -> void:
+	var solo: Dictionary = Territory.new_map(START, false, V2)
+	_expect(Map.profile_of(solo) == V2 and solo[Map.GEOGRAPHY_KEY] == V2, "v2 · la carte porte son identifiant de géographie")
+	_expect(solo["seats"].keys() == ["1"] and solo["cities"].keys() == ["0:0"]
+		and solo["tiles"].keys().size() == 2 and solo["tiles"]["0:1"]["building"] == "ferme",
+		"v2 · en solo, seul Pandagart et sa ferme apparaissent")
+	_expect(solo["kingdoms"].keys() == Map.kingdoms(V2).keys() and solo["kingdoms"]["-33:4"]["name"] == "Clairval",
+		"v2 · les royaumes de la carte suivent le plan 14")
+	var valley: Dictionary = Territory.new_map(START, true, V2)
+	_expect(valley["seats"]["2"]["capital"] == "-8:-3" and valley["cities"]["-8:-3"]["name"] == "Lunargent"
+		and valley["tiles"]["-8:-2"] == {"city": "-8:-3", "building": "ferme", "level": 1},
+		"v2 · la vallée à deux ajoute Lunargent et sa ferme")
+	_expect(Territory.valid_map(valley, ["1", "2"]) and Territory.valid_map(solo, ["1"]), "v2 · les cartes v2 sont valides")
+	var view: Dictionary = Territory.seat_view(valley, "2")
+	_expect(Map.profile_of(view) == V2, "v2 · la vue d’un siège transporte la géographie")
+	var future := solo.duplicate(true)
+	future[Map.GEOGRAPHY_KEY] = "vallee-99"
+	_expect(not Territory.valid_map(future, ["1"]), "Une géographie inconnue est refusée sans être réinterprétée")
+	var copied: Dictionary = JSON.parse_string(JSON.stringify(valley))
+	_expect(Territory.valid_map(copied, ["1", "2"]) and Map.profile_of(copied) == V2,
+		"v2 · la géographie survit à la sérialisation JSON")
+
+
+func _check_v2_new_solo() -> void:
+	var folder := "user://territory-v2-%s" % Time.get_ticks_usec()
+	var store := Store.new(folder)
+	var world: World = store.load_world(START)
+	_expect(store.new_city and Map.profile_of(world.strategy_data.get(Map.SOLO_KEY)) == Map.new_games,
+		"Une nouvelle partie solo reçoit la géographie des nouvelles parties")
+	_expect(Map.new_games == V2, "Les nouvelles parties utilisent la vallée v2")
+	var atlas: Dictionary = Territory.map_state(world)
+	Map.use_map(atlas)
+	_expect(Map.active == V2 and Map.KINGDOMS.has("22:-9") and Map.RAID_SITES.has("-1:3")
+		and Map.essence_deposits().has("-5:1") and not Map.essence_deposits().has("8:-7"),
+		"Le profil actif expose la géographie de la partie chargée")
+	_claim(world, "1:0")
+	_expect(store.save(world), "La nouvelle partie solo s’enregistre")
+	var reloaded: World = Store.new(folder).load_world(START + 600)
+	var loaded: Variant = reloaded.strategy_data.get(Map.SOLO_KEY)
+	_expect(Map.profile_of(loaded) == V2 and loaded["tiles"].get("1:0", {}).get("city") == "0:0",
+		"Le rechargement garde la géographie v2 et le rattachement")
+	Map.use(Map.HISTORIC)
+	_remove_solo_save(folder)
+	DirAccess.remove_absolute(folder)
+
+
+func _check_v2_rules() -> void:
+	var world := World.new(START)
+	world.strategy_data[Map.SOLO_KEY] = Territory.new_map(START, false, V2)
+	var atlas: Dictionary = Territory.map_state(world)
+	# Les règles lisent la géographie de la carte, pas le profil actif (resté historique).
+	_expect(Map.active == Map.HISTORIC, "Le test garde le profil actif historique")
+	_expect(Map.deposit("-5:1", V2)["resource"] == "ambre_de_lisiere" and Map.deposit("8:-7", V2)["resource"] == "bois",
+		"v2 · les anciens filons redeviennent des gisements ordinaires")
+	_expect(Map.title("2:2", V2) == "Colline · 2, 2" and Map.title("-3:0", V2) == "Plaine · -3, 0",
+		"v2 · l’ancienne capitale et l’ancien royaume prennent leur nom de terrain")
+	_expect(Map.lair_site("-1:3") == "foret" and Map.lair_site("-11:-2") == "tour"
+		and Map.lair_site("2:0") == "foret" and Map.lair_site("-3:1") == "tour", "Le terrain du repaire choisit sa rencontre")
+	var FirstSteps: GDScript = load("res://scripts/first_steps.gd")
+	_expect(FirstSteps.pillagers_tile(atlas, "1") == "1:0", "v2 · les pillards campent à côté de Pandagart")
+	var WarMap: GDScript = load("res://scripts/war_map.gd")
+	var field: Dictionary = WarMap._battlefield(atlas)
+	var lairs: Array = field.keys().filter(func(id: String) -> bool: return field[id].get("kind") == "lair")
+	lairs.sort()
+	var expected := Map.raid_sites(V2).duplicate()
+	expected.sort()
+	_expect(lairs == expected, "v2 · les repaires du champ de bataille sont ceux du plan 14")
+	_expect(field["-33:4"]["kind"] == "bot" and not field.has("-3:0"), "v2 · les royaumes du champ de bataille suivent la carte")
+	var Bots: GDScript = load("res://scripts/bot_cities.gd")
+	Bots.advance(atlas, START + 20 * Bots.DAY)
+	var strays: Array = atlas["bot_tiles"].keys().filter(func(id: String) -> bool:
+		return Map.distance(Map.coordinates(id), Map.coordinates(atlas["bot_tiles"][id])) > Bots.ESSENCE_RADIUS)
+	_expect(not atlas["bot_tiles"].is_empty() and strays.is_empty(), "v2 · les royaumes s’étendent autour de leurs capitales")
+	var Strategy: GDScript = load("res://scripts/strategy.gd")
+	_expect(not Bots.market_balance(atlas, "aube", Map.kingdom_tile("aube")).is_empty(),
+		"v2 · le marché de Clairval retrouve sa cité sur la carte")
+	_expect(Strategy.CITIES.keys().all(func(city: String) -> bool: return not Map.kingdom_tile(city, V2).is_empty()),
+		"v2 · chaque marché a son royaume dans la géographie")
+	var report: Dictionary = Territory.seat_view(atlas, "1")
+	_expect(Territory.claim_sources_in(report, "1:0") == ["0:0"], "v2 · Pandagart rattache le Bois des Lanternes")
+	var Route: GDScript = load("res://scripts/tutorial/route.gd")
+	_expect(Route.claim_cell(report) == Route.FIRST_CELL, "v2 · le tutoriel propose le Bois des Lanternes")
+
+
+func _check_historic_untouched() -> void:
+	var atlas: Dictionary = Territory.new_map(START, true)
+	_expect(not atlas.has(Map.GEOGRAPHY_KEY) and Map.profile_of(atlas) == Map.HISTORIC,
+		"Une carte historique ne porte pas d’identifiant de géographie")
+	_expect(atlas["seats"]["2"]["capital"] == "2:2" and atlas["kingdoms"].has("-3:0") and atlas["tiles"].has("2:3"),
+		"La géographie historique garde Lunargent en 2:2 et ses royaumes")
+	_expect(Map.raid_sites(Map.HISTORIC) == ["2:0", "-3:1"] and Map.deposit("8:-7", Map.HISTORIC)["resource"] == "ambre_de_lisiere"
+		and Map.quality(Vector2i(3, 4), Map.HISTORIC) == 3, "Le catalogue historique reste intact")
+	var differing := 0
+	for q in range(-Map.RADIUS, Map.RADIUS + 1):
+		for r in range(maxi(-Map.RADIUS, -q - Map.RADIUS), mini(Map.RADIUS, Map.RADIUS - q) + 1):
+			var id := Map.key(Vector2i(q, r))
+			if Map.deposit(id, Map.HISTORIC) != Map.deposit(id, V2):
+				differing += 1
+	# 24 filons v2, 14 anciens filons (dont l’Éboulis du Givre, commun) et Lunargent.
+	_expect(differing > 0 and differing <= 24 + 14 + 2, "Seuls les lieux du plan changent de gisement (%d cases)" % differing)
 
 
 func _claim(world: World, id: String) -> void:

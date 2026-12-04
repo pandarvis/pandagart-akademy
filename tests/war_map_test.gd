@@ -27,6 +27,8 @@ class TestHost extends Session:
 
 
 func _initialize() -> void:
+	# Ces scénarios sont écrits sur la géographie historique ; la vallée v2 a ses propres tests.
+	Map.new_games = Map.HISTORIC
 	call_deferred("_run")
 
 

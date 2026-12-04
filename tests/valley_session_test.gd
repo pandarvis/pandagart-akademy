@@ -32,6 +32,8 @@ var failures := 0
 
 
 func _initialize() -> void:
+	# Ces scénarios sont écrits sur la géographie historique ; la vallée v2 a ses propres tests.
+	Map.new_games = Map.HISTORIC
 	call_deferred("_run")
 
 
@@ -43,6 +45,8 @@ func _run() -> void:
 	await _check_legacy_save("standalone")
 	await _check_legacy_save("external")
 	await _check_hex_map()
+	await _check_geography_reload(Map.HISTORIC)
+	await _check_geography_reload(Map.VALLEY_V2)
 	_check_weekly_project()
 	_check_delivery_threshold()
 	_check_influence_rule()
@@ -659,6 +663,86 @@ func _check_refusals(host: TestHost, client: Session) -> void:
 	await _city_order(client, "trade", ["aube", "bois", "sell", 3], false,
 		"Une caravane revient dans 35 s. Vous pourrez en envoyer une autre à son retour.")
 	shipments.clear()
+
+
+## Une vallée créée dans `geography` garde sa géographie, ses exploitations et sa
+## caravane en vol après un redémarrage du serveur. L’historique reste sans identifiant.
+func _check_geography_reload(geography: String) -> void:
+	var label := "Vallée %s · " % geography
+	var folder := "user://valley-geography-%s-%s" % [geography, Time.get_ticks_usec()]
+	var port := 32000 + randi_range(0, 9000)
+	var pinned := Map.new_games
+	Map.new_games = geography
+	var host := TestHost.new()
+	root.add_child(host)
+	var started := host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"])
+	Map.new_games = pinned
+	_expect(started == OK, label + "le serveur démarre une nouvelle vallée")
+	if started != OK:
+		host.free()
+		_remove_save(folder)
+		return
+	var start: Array = Map.capitals(geography)["2"]
+	_expect(Map.profile_of(host.territory_map) == geography and host.territory_map.has(Map.GEOGRAPHY_KEY) == (geography != Map.HISTORIC),
+		label + "la carte porte sa géographie")
+	_expect(host.territory_map["seats"]["2"]["capital"] == start[0] and host.territory_map["tiles"].get(start[2], {}).get("building") == "ferme",
+		label + "Lunargent et sa ferme sont à leur place")
+	for city: World in host._worlds.values():
+		CityFixture.develop(city)
+	host._worlds[1].resources["fer"] = 40.0
+	var first := Session.new()
+	var second := Session.new()
+	root.add_child(first)
+	root.add_child(second)
+	first.join("127.0.0.1", port, 1, "forme-une")
+	second.join("127.0.0.1", port, 2, "forme-deux")
+	await _wait(func() -> bool: return first.state == "connected" and second.state == "connected")
+	_expect(first.state == "connected" and second.state == "connected", label + "les deux clients se connectent")
+	if first.state == "connected" and second.state == "connected":
+		for client: Session in [first, second]:
+			_expect(Map.profile_of(client.territory_map) == geography and client.territory_map["seats"]["2"]["capital"] == start[0],
+				label + "chaque client reçoit la géographie de la vallée")
+		_expect(Map.active == geography, label + "le client affiche la géographie reçue")
+		await _hex_order(second, ["workers", start[2], "1"], true)
+		var cells := Map.distance(Vector2i.ZERO, Map.coordinates(start[0]))
+		var route := {}
+		var collect := func(update: Dictionary) -> void: route.merge(update["order"], true)
+		first.updated.connect(collect)
+		first.send_order("caravane", [start[0], {"fer": 10}, "geographie"], "geographie")
+		await _wait(func() -> bool: return not first.busy)
+		first.updated.disconnect(collect)
+		_expect(route.get("ok") == true and route.get("due_at") == host.clock + Session.CARAVAN_BASE_SECONDS
+			+ cells * Session.CARAVAN_SECONDS_PER_HEX, label + "la caravane suit la distance entre les deux sièges")
+	var before := {"tiles": host.territory_map["tiles"].duplicate(true), "cities": host.territory_map["cities"].duplicate(true),
+		"kingdoms": host.territory_map["kingdoms"].duplicate(true), "caravans": host._caravans.duplicate(true),
+		"resources": [host._worlds[1].resources.duplicate(), host._worlds[2].resources.duplicate()],
+		"workers": host._worlds[2].worker_assignments()}
+	var saved: Dictionary = _read_save(folder.path_join(Session.SAVE_FILE))
+	_expect(Map.profile_of(saved.get("map", {})) == geography, label + "la sauvegarde garde la géographie")
+	first.free()
+	second.free()
+	host.free()
+	Map.use(Map.HISTORIC)
+	host = TestHost.new()
+	root.add_child(host)
+	_expect(host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"]) == OK, label + "le serveur reprend la vallée")
+	_expect(Map.profile_of(host.territory_map) == geography and Map.active == geography, label + "la reprise garde la géographie")
+	var after := {"tiles": host.territory_map["tiles"], "cities": host.territory_map["cities"], "kingdoms": host.territory_map["kingdoms"]}
+	# La sauvegarde JSON rend les entiers en flottants : comparer les deux formes sérialisées.
+	_expect(_as_json(after) == _as_json({"tiles": before["tiles"], "cities": before["cities"], "kingdoms": before["kingdoms"]}),
+		label + "propriétaires et noms intacts après reprise")
+	_expect(_as_json(host._caravans) == _as_json(before["caravans"]) and before["caravans"].size() == 1
+		and host._caravans[0]["destination"] == start[0], label + "la caravane en vol garde son échéance et sa destination")
+	_expect([host._worlds[1].resources, host._worlds[2].resources] == before["resources"]
+		and host._worlds[2].worker_assignments() == before["workers"] and before["workers"].get(start[2]) == 1,
+		label + "stocks et exploitation intacts après reprise")
+	host.free()
+	Map.use(Map.HISTORIC)
+	_remove_save(folder)
+
+
+func _as_json(value: Variant) -> Variant:
+	return JSON.parse_string(JSON.stringify(value))
 
 
 func _remove_save(folder: String) -> void:

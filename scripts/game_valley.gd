@@ -76,7 +76,7 @@ func _advance_goal_day(worlds: Dictionary, at: int) -> Dictionary:
 		var campaign: Dictionary = territory_map.get("wars", {}).get(event.get("war_id", ""), {})
 		var lead := int(campaign.get("lead", "0"))
 		if lead in [1, 2]:
-			_contribute(by_player, lead, int(event["at"]), "Expédition commune gagnée · " + Map.title(campaign["target"]))
+			_contribute(by_player, lead, int(event["at"]), "Expédition commune gagnée · " + Map.title(campaign["target"], Map.profile_of(territory_map)))
 	return by_player
 
 

@@ -23,6 +23,8 @@ var failures := 0
 
 
 func _initialize() -> void:
+	# Ces scénarios sont écrits sur la géographie historique ; la vallée v2 a ses propres tests.
+	Map.new_games = Map.HISTORIC
 	call_deferred("_run")
 
 
@@ -34,6 +36,8 @@ func _run() -> void:
 	_check_legacy_save()
 	_check_legacy_frost_sites()
 	await _check_valley()
+	_check_v2_deposits()
+	_check_historic_solo_reload()
 	if failures == 0:
 		print("OK — gisements, essences, main-d’œuvre, reprise et contrôle des sièges")
 	quit(failures)
@@ -80,6 +84,51 @@ func _check_distribution() -> void:
 				"Chaque capitale a un filon de givre lent à huit cases.")
 	_expect(Map.essence_deposits() == rare and Map.deposit("0:1") == {"resource": "vivres", "richness": 10.0},
 		"Le gisement est stable et sa richesse dépend de la qualité")
+
+
+## Vallée v2 : 24 filons de qualité 2 sur leur terrain naturel, gisements ordinaires ailleurs.
+func _check_v2_deposits() -> void:
+	var v2 := Map.VALLEY_V2
+	var rare := Map.essence_deposits(v2)
+	_expect(rare.size() == 24, "v2 · 24 filons d’essence")
+	for id: String in rare:
+		_expect(rare[id]["richness"] == 2 * Map.ESSENCE_RATE, "v2 · le filon %s a la richesse de la qualité 2" % id)
+	_expect(Map.deposit("-8:-2", v2) == {"resource": "vivres", "richness": 10.0}
+		and Map.deposit("0:1", v2) == Map.deposit("0:1", Map.HISTORIC), "v2 · les deux fermes de départ sont des plaines de qualité 2")
+	var world := CityFixture.established(START)
+	world.strategy_data[Map.SOLO_KEY] = Territory.new_map(START, false, v2)
+	Strategy.ensure(world)
+	var atlas := Territory.map_state(world)
+	# Une scierie posée sur le filon d’ambre du bassin de Pandagart.
+	atlas["tiles"]["-5:1"] = {"city": "0:0", "building": "scierie", "level": 1}
+	var site := Territory.deposit(world, "-5:1")
+	_expect(site["resource"] == "ambre_de_lisiere" and site["slots"] == 3, "v2 · qualité 2 + scierie I = 3 postes sur l’ambre")
+	_expect(world.assign_workers("-5:1", 2) and is_equal_approx(Territory.yield_rates(world).get("ambre_de_lisiere", 0.0), 0.16),
+		"v2 · deux postes donnent 0,16 ambre par heure")
+	_expect(Map.active == Map.HISTORIC and Territory.deposit(world, "8:-7")["resource"] == "bois",
+		"v2 · la règle lit la géographie de la carte même quand l’affichage est historique")
+
+
+## Un solo historique avec exploitation se recharge sans changer de géographie.
+func _check_historic_solo_reload() -> void:
+	var folder := "user://deposit-historic-%s" % Time.get_ticks_usec()
+	var world := CityFixture.established(START)
+	Strategy.ensure(world)
+	var atlas := Territory.map_state(world)
+	_expect(not atlas.has(Map.GEOGRAPHY_KEY), "Historique · la carte solo existante n’a pas d’identifiant")
+	_expect(world.release_workers("serre", 1) and world.assign_workers("0:1", 1), "Historique · la ferme est exploitée")
+	var store := Store.new(folder)
+	store.load_world(START)
+	_expect(store.save(world), "Historique · la partie s’enregistre")
+	var reloaded: World = Store.new(folder).load_world(START)
+	var loaded: Dictionary = reloaded.strategy_data.get(Map.SOLO_KEY, {})
+	_expect(not loaded.has(Map.GEOGRAPHY_KEY) and loaded["kingdoms"].has("-3:0")
+		and loaded["tiles"].get("0:1", {}).get("city") == "0:0", "Historique · la reprise garde la carte historique")
+	_expect(reloaded.worker_assignments().get("0:1") == 1 and is_equal_approx(reloaded.resources["vivres"], world.resources["vivres"]),
+		"Historique · l’exploitation et les stocks sont intacts")
+	for slot in ["a.json", "b.json"]:
+		DirAccess.remove_absolute(folder.path_join(slot))
+	DirAccess.remove_absolute(folder)
 
 
 func _check_workers() -> void:

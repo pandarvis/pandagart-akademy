@@ -154,9 +154,9 @@ static func deadlines(atlas: Dictionary, seat: String) -> Array[Dictionary]:
 		var lost := int(plot[SINCE]) + GRACE
 		if not plot.get(WARNED, false):
 			result.append({"tile": id, "kind": "alerte", "at": lost - WARNING_BEFORE,
-				"title": "Case bientôt perdue · " + Map.title(id),
+				"title": "Case bientôt perdue · " + Map.title(id, Map.profile_of(atlas)),
 				"body": "Plus que 3 h pour accueillir des habitants avant que la case redevienne neutre."})
-		result.append({"tile": id, "kind": "perte", "at": lost, "title": "Case perdue · " + Map.title(id),
+		result.append({"tile": id, "kind": "perte", "at": lost, "title": "Case perdue · " + Map.title(id, Map.profile_of(atlas)),
 			"body": "Faute d'habitants, la case redevient neutre."})
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] < b["at"])
 	return result
@@ -176,20 +176,20 @@ static func update(atlas: Dictionary, seat: String, capital_population: int, aca
 			if is_unstable(plot):
 				plot.erase(SINCE)
 				plot.erase(WARNED)
-				events.append(_event("Case stabilisée · " + Map.title(id),
+				events.append(_event("Case stabilisée · " + Map.title(id, Map.profile_of(atlas)),
 					"Assez d'habitants tiennent à nouveau cette case. Sa production reprend.", at))
 			continue
 		if not is_unstable(plot):
 			plot[SINCE] = maxi(at, grace_from)
 			var missing: int = over[id]
-			events.append(_event("Case instable · " + Map.title(id),
+			events.append(_event("Case instable · " + Map.title(id, Map.profile_of(atlas)),
 				"Il manque %d habitant%s pour tenir cette case. Sa production baisse de moitié et elle redeviendra neutre dans 24 h." %
 				[missing, "s" if missing > 1 else ""], at))
 			continue
 		var lost := int(plot[SINCE]) + GRACE
 		if at >= lost - WARNING_BEFORE and not plot.get(WARNED, false):
 			plot[WARNED] = true
-			events.append(_event("Case bientôt perdue · " + Map.title(id),
+			events.append(_event("Case bientôt perdue · " + Map.title(id, Map.profile_of(atlas)),
 				"Plus que 3 h pour accueillir des habitants avant que la case redevienne neutre.", maxi(lost - WARNING_BEFORE, int(plot[SINCE]))))
 		if at >= lost and not (keep.is_valid() and keep.call(id)):
 			var city: String = plot["city"]
@@ -199,7 +199,7 @@ static func update(atlas: Dictionary, seat: String, capital_population: int, aca
 			if work.get(city, {}).get("tile") == id:
 				work.erase(city)
 				detail += " Le chantier en cours est abandonné."
-			events.append(_event("Case perdue · " + Map.title(id), detail, lost))
+			events.append(_event("Case perdue · " + Map.title(id, Map.profile_of(atlas)), detail, lost))
 	return events
 
 
