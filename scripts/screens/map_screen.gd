@@ -267,6 +267,8 @@ func mount_header(shell: VBoxContainer) -> void:
 	_influence_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	heading.add_child(_influence_label)
 	_atlas_valley = _map_button("Jouer à deux")
+	# Visible hors web (iPhone) : la rangée réduit le titre, dont l’influence se termine par « … », pas l’entrée.
+	_atlas_valley.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	_atlas_valley.visible = not context.demo_city and not OS.has_feature("web")
 	_atlas_valley.pressed.connect(context.valley_screen.open)
 	row.add_child(_atlas_valley)

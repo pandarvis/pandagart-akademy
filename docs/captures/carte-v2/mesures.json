@@ -1,0 +1,190 @@
+{
+  "01-vallee": {
+    "calls": 229,
+    "height": 932,
+    "primitives": 25118,
+    "width": 430
+  },
+  "02-region": {
+    "calls": 182,
+    "height": 932,
+    "primitives": 28714,
+    "width": 430
+  },
+  "03-local": {
+    "calls": 161,
+    "height": 932,
+    "primitives": 28692,
+    "width": 430
+  },
+  "04-filtres": {
+    "calls": 187,
+    "height": 932,
+    "primitives": 30052,
+    "width": 430
+  },
+  "05-capitale": {
+    "calls": 113,
+    "height": 932,
+    "opening_peak_calls": 123,
+    "primitives": 24471,
+    "width": 430
+  },
+  "06-lunargent": {
+    "calls": 69,
+    "height": 932,
+    "opening_peak_calls": 74,
+    "primitives": 15113,
+    "width": 430
+  },
+  "07-cite-du-jeu": {
+    "calls": 164,
+    "height": 932,
+    "opening_peak_calls": 170,
+    "primitives": 20389,
+    "width": 430
+  },
+  "08-bourg": {
+    "calls": 117,
+    "height": 932,
+    "opening_peak_calls": 122,
+    "primitives": 27951,
+    "width": 430
+  },
+  "09-instable": {
+    "calls": 184,
+    "height": 932,
+    "opening_peak_calls": 185,
+    "primitives": 28121,
+    "width": 430
+  },
+  "10-armee": {
+    "calls": 164,
+    "height": 932,
+    "primitives": 28888,
+    "width": 430
+  },
+  "11-region-390": {
+    "calls": 206,
+    "height": 844,
+    "primitives": 29894,
+    "width": 390
+  },
+  "budget": {
+    "ceiling": 302,
+    "peak": 229,
+    "within_ceiling": true
+  },
+  "decembre-07h": {
+    "calls": 186,
+    "height": 932,
+    "primitives": 28722,
+    "width": 430
+  },
+  "decembre-12h": {
+    "calls": 182,
+    "height": 932,
+    "primitives": 28714,
+    "width": 430
+  },
+  "decembre-17h": {
+    "calls": 182,
+    "height": 932,
+    "primitives": 28714,
+    "width": 430
+  },
+  "decembre-22h": {
+    "calls": 182,
+    "height": 932,
+    "primitives": 28714,
+    "width": 430
+  },
+  "geometry": {
+    "capital": "0:0",
+    "distances_from_seats": {
+      "Brumelac": [
+        22,
+        30
+      ],
+      "Cendrecime": [
+        26,
+        22
+      ],
+      "Clairval": [
+        33,
+        25
+      ],
+      "Haut-Regain": [
+        32,
+        25
+      ],
+      "Silexbourg": [
+        28,
+        26
+      ],
+      "Val-du-Cerf": [
+        24,
+        35
+      ]
+    },
+    "kingdom": "-33:4",
+    "profile": "vallee-2",
+    "second": "-8:-3",
+    "second_distance": 11
+  },
+  "overview_cities": [
+    "0:0",
+    "-8:-3",
+    "-1:-25",
+    "-32:22",
+    "-33:4",
+    "18:-28",
+    "22:-9",
+    "3:21",
+    "-2:1"
+  ],
+  "rang-1": {
+    "calls": 113,
+    "height": 932,
+    "opening_peak_calls": 119,
+    "primitives": 24471,
+    "width": 430
+  },
+  "rang-2": {
+    "calls": 113,
+    "height": 932,
+    "opening_peak_calls": 119,
+    "primitives": 24471,
+    "width": 430
+  },
+  "rang-3": {
+    "calls": 113,
+    "height": 932,
+    "opening_peak_calls": 119,
+    "primitives": 24471,
+    "width": 430
+  },
+  "rang-4": {
+    "calls": 113,
+    "height": 932,
+    "opening_peak_calls": 119,
+    "primitives": 24471,
+    "width": 430
+  },
+  "rang-5": {
+    "calls": 113,
+    "height": 932,
+    "opening_peak_calls": 119,
+    "primitives": 24471,
+    "width": 430
+  },
+  "region_labels": {
+    "covered": "[[P: (0.0, 0.0), S: (430.0, 271.0)], [P: (0.0, 830.0), S: (430.0, 102.0)]]",
+    "free": "[P: (8.0, 271.0), S: (414.0, 559.0)]",
+    "visible": [
+      "0:0",
+      "-8:-3",
+      "-2:1"
+    ]
+  }
+}

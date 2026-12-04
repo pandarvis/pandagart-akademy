@@ -64,6 +64,14 @@ func _verify_unstable_tile(folder: String) -> void:
 	var header := game.find_child("CapaciteInfluence", true, false) as Label
 	_expect(header != null and header.is_visible_in_tree() and header.text == "Influence 9 / 8 · 1 case instable",
 		"L’écran des territoires affiche la capacité d’influence")
+	await process_frame
+	# Hors web (iPhone), l’entrée de la vallée partage la rangée du titre : elle ne doit pas être rognée.
+	var entry: Button = game.map._atlas_valley
+	var font := entry.get_theme_font("font")
+	var needed := font.get_string_size(entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1, entry.get_theme_font_size("font_size")).x
+	_expect(entry.is_visible_in_tree() and entry.size.x >= needed and entry.get_global_rect().end.x <= root.size.x
+		and header.get_global_rect().end.x <= entry.get_global_rect().position.x,
+		"« %s » reste lisible en entier à côté du titre de la carte : %.0f / %.0f pt" % [entry.text, entry.size.x, needed])
 	game.map.select_cell("3:-1")
 	var status := game.shell.options.find_child("CaseInstable", true, false) as Label
 	_expect(status != null and status.visible and status.text.begins_with("Instable : il manque 2 habitants"),
