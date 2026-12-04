@@ -2,7 +2,7 @@
 
 ## La vallée après les cours
 
-À la tombée du jour, on reconnaît l’Académie à son atelier vitré, au pont qui la relie au bourg et aux deux lanternes suspendues sur le chemin. Celle de la rive opposée compte autant que celle de l’école. Cette paire de lumières revient dans les envois à l’alliée et donne un visage au jeu à deux.
+À la tombée du jour, on reconnaît l’Académie à son atelier vitré, au pont qui la relie au bourg et aux deux lanternes suspendues sur le chemin. Celle de la rive opposée compte autant que celle de l’école. Cette paire de lumières revient dans les envois vers l’autre cité et donne un visage au jeu à deux.
 
 Le dessin part des volumes en aplats de [`assets/pandagart.svg`](../assets/pandagart.svg) et de la baie de vitrail déjà présente derrière Maëlys. La lumière arrive en haut à gauche. Un toit se lit en deux pans, une joue en deux valeurs, le relief d’un cachet en trois. Dans la vallée, les crêtes lointaines perdent leurs contours dans le mauve. Le pont, les familiers et les commandes gardent des silhouettes franches.
 
@@ -18,7 +18,7 @@ Le thème est construit dans [`scripts/ui.gd`](../scripts/ui.gd). Les rapports c
 | Sauge grise `#A6BDB4` | Panneau `#30454B` | 5,1 | Renseignements secondaires |
 | Laiton clair `#EFD5A3` | Ruban `#293E43` | 7,9 | Inscription du bandeau |
 | Encre `#263537` | Parchemin `#F1E2C2` | 10,0 | Dialogue, registre, coûts |
-| Menthe `#B3DFCB` | Surface `#223238` | 9,1 | Destination alliée, focus |
+| Menthe `#B3DFCB` | Surface `#223238` | 9,1 | Destination de l’autre cité, focus |
 | Argile claire `#EFB09F` | Surface `#223238` | 7,2 | Alerte accompagnée d’un verbe |
 
 Les cires emploient une empreinte claire sur un centre sombre. La coche ambre (`#FFF1CA` sur `#844D26`, 6,1), le triangle garance (`#FFF1DA` sur `#803D49`, 7,0) et les deux sillons verts (`#E1F7D9` sur `#306359`, 6,1) se distinguent aussi en niveaux de gris. Le sceau accompagne le libellé de l’action. La pastille marque une nouvelle entrée, dont le libellé reste accessible dans la liste.
@@ -79,7 +79,7 @@ Chaque dessin se présente sur fond transparent. Pour une boucle, garder les pat
 Iris vouvoie le joueur. Elle connaît le poids d’un sac et le nom de celle qui l’attend. Une phrase d’ambiance se fonde sur un détail que le joueur peut voir ou entendre. Une consigne nomme l’action avec le libellé affiché. Les temps, coûts et conséquences restent explicites dans l’interface.
 
 - **À la première lanterne** — « Posez-la près de la fenêtre. Depuis l’autre rive, on saura où vous trouver. »
-- **Avant un envoi** — « Votre alliée attend ce bois. Touchez Envoyer pour faire partir la caravane. »
+- **Avant un envoi** — « L’autre cité attend ce bois. Touchez Envoyer pour faire partir la caravane. »
 - **À l’Académie** — « La cloche a fini de sonner. Dans la galerie, on entend encore une plume courir sur le papier. »
 
 Ce sont des propositions éditoriales pour le ticket d’intégration. Les dialogues et la progression actuels se trouvent dans [`scripts/tutorial/texts.gd`](../scripts/tutorial/texts.gd).

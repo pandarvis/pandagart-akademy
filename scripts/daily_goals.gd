@@ -15,7 +15,7 @@ const CATALOG := {
 	"build_twice": {"label": "Lancez deux chantiers en cité", "event": "construction", "target": 2, "good": "bois", "amount": 15},
 	"research": {"label": "Lancez une recherche", "event": "research", "target": 1, "good": "bois", "amount": 12},
 	"victory": {"label": "Gagnez une expédition", "event": "victory", "target": 1, "good": "herbes", "amount": 12},
-	"caravan": {"label": "Livrez au moins %s unités à votre alliée en une caravane" % CARAVAN_MIN_DELIVERY,
+	"caravan": {"label": "Livrez au moins %s unités à l’autre cité en une caravane" % CARAVAN_MIN_DELIVERY,
 		"event": "caravan", "target": 1, "good": "ecus", "amount": 5},
 }
 

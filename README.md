@@ -1,6 +1,6 @@
 # Pandagart Akademy
 
-Jeu de gestion d’une cité magique. Le solo est enregistré sur l’appareil. La vallée privée héberge deux cités alliées sur votre réseau, sur une carte hexagonale commune enregistrée côté serveur.
+Jeu de gestion d’une cité magique. Le solo est enregistré sur l’appareil. La vallée privée héberge deux cités libres sur votre réseau, sur une carte hexagonale commune enregistrée côté serveur.
 
 ## Jouer sur Windows
 
@@ -28,8 +28,8 @@ En solo, les productions, les chantiers, les formations, les voyages et les bata
 - Un **gisement** est la ressource d’un terrain. Dans **Territoires**, rattachez la case puis affectez un habitant pour l’exploiter.
 - L’**influence** est le nombre de cases que vos habitants peuvent tenir : une case pour deux habitants (capitale et bourgs), plus deux par niveau de l’Académie. Le cœur de chaque ville est gratuit. **Territoires** affiche « Influence 14 / 18 ». Au-delà, les cases les plus lointaines deviennent **instables** : elles produisent moitié moins, leur contour est hachuré et leur fiche indique les habitants manquants. Une case instable depuis 24 h redevient neutre ; la Chronique prévient à l’entrée en instabilité et 3 h avant la perte. Si la population remonte avant, la case redevient stable.
 - Une **essence** est une ressource magique rare dont certaines recherches et recettes de forge ont besoin.
-- Une **caravane** transporte des marchandises achetées ou vendues au **Marché**, ou des ressources envoyées à une cité alliée. Une livraison vers un bourg allié transporte des vivres.
-- La **vallée** est la carte hexagonale de **Territoires**. En solo, elle réunit votre cité et les cités du jeu. En vallée à deux, le serveur partage la carte et les échanges entre deux cités alliées.
+- Une **caravane** transporte des marchandises achetées ou vendues au **Marché**, ou des ressources envoyées à l’autre cité de la vallée. Une livraison vers un de ses bourgs transporte des vivres.
+- La **vallée** est la carte hexagonale de **Territoires**. En solo, elle réunit votre cité et les cités du jeu. En vallée à deux, le serveur partage la carte et les échanges entre deux cités libres : aucune alliance n’est imposée.
 
 ## Héberger deux cités sur le Mac mini
 
@@ -45,9 +45,9 @@ Quand le terminal indique « vallée prête », laissez-le ouvert. Sur chaque ap
 
 Pour lancer la vallée automatiquement à l’ouverture de session et consulter ses journaux, suivez le [guide du serveur sur le Mac mini](docs/serveur-mac.md).
 
-Les deux joueurs parcourent la même carte hexagonale dans **Territoires**. Les terres de Pandagart sont dorées, celles de Lunargent sont vert jade et les cités du jeu sont mauves. Chaque joueur peut consulter les terres de son alliée et gérer ses propres cases et bourgs depuis leurs fiches. **Votre vallée** affiche les marches ennemies et les sièges chez l’alliée, avec un accès à la campagne. **Voir l’activité de la vallée** donne accès aux recherches, fondations de bourgs et livraisons récentes de l’alliée. Ouvrez **Envoyer une caravane** depuis cette fiche ou depuis un bourg allié pour livrer jusqu’à 100 unités à la capitale ou des vivres à un bourg. **Caravanes en route** indique les trajets envoyés et entrants.
+Les deux joueurs parcourent la même carte hexagonale dans **Territoires**. Les terres de Pandagart sont dorées, celles de Lunargent sont vert jade et les cités du jeu sont mauves. Chaque joueur peut consulter les terres de l’autre cité et gérer ses propres cases et bourgs depuis leurs fiches. **Votre vallée** affiche les marches ennemies et les sièges chez l’autre cité, avec un accès à la campagne. **Voir l’activité de la vallée** donne accès aux recherches, fondations de bourgs et livraisons récentes de l’autre cité. Ouvrez **Envoyer une caravane** depuis cette fiche ou depuis un bourg de l’autre cité pour livrer jusqu’à 100 unités à la capitale ou des vivres à un bourg. **Caravanes en route** indique les trajets envoyés et entrants.
 
-Le **Projet de la semaine** est facultatif. Chaque cité peut contribuer à son heure en livrant au moins 20 vivres à un bourg allié ou en menant une expédition commune à la victoire. La semaine commence le lundi à 0 h UTC selon l’horloge du serveur. Deux contributions valent une mention dans chacune des chroniques.
+Le **Projet de la semaine** est facultatif. Chaque cité peut contribuer à son heure en livrant au moins 20 vivres à un bourg de l’autre cité ou en menant une expédition commune à la victoire. La semaine commence le lundi à 0 h UTC selon l’horloge du serveur. Deux contributions valent une mention dans chacune des chroniques.
 
 Après la première connexion réussie, l’app mémorise la vallée et la rejoint automatiquement au lancement et au retour au premier plan. Au démarrage, l’écran affiche la cité attendue, avec **Réessayer**, **Corriger la connexion** et **Jouer en solo**. Après une coupure, l’app espace les essais de 1, 2, 5, 10 puis 30 secondes et recharge l’état complet dès que le serveur répond. L’indicateur affiche **En ligne**, **Reconnexion…** ou **Hors ligne** avec l’heure du dernier état reçu. Un refus de code, de siège ou de version affiche le motif et arrête les essais. Pour oublier la connexion, ouvrez **Territoires → Votre vallée → Changer de vallée / se déconnecter**. [Reconnexion sur iPhone](docs/ios.md#5-reconnexion-et-changement-de-vallée)
 
@@ -59,7 +59,7 @@ Le serveur écrit `carte-vallee.json` au format `SAVE_VERSION = 5` et lit aussi 
 
 La carte porte sa géographie dans la clé `geography`, en solo comme dans `map` et dans l’instantané envoyé aux clients. Sans cette clé, la carte garde la géographie historique pendant toute sa vie (Lunargent en `2:2`). Une nouvelle partie solo et une nouvelle vallée à deux reçoivent la vallée v2 (`vallee-2`) : Lunargent en `-8:-3`, à 11 cases de Pandagart, six cités du jeu à 22–35 cases des deux capitales, et pour chacune des huit capitales un repaire à 3 pas, un ambre à 5 pas, un givre à 7 pas et une foudre à 6 pas, tous les filons en qualité 2. Le relief est le même dans les deux géographies. Une carte ou un instantané d’une géographie inconnue est refusé. Les profils sont définis dans [territory_map.gd](scripts/territory_map.gd).
 
-L’ordre réseau `send_order("caravane", [destination, cargo, request_id])` débite la capitale du siège authentifié dès le départ. `destination` est l’identifiant hexagonal `q:r` de la capitale ou d’un bourg de l’alliée. `cargo` associe des clés de `world.resources` à des quantités de type `int` strictement positives, avec un plafond de 100 unités au total. Un bourg accepte uniquement `vivres`. Le trajet dure 68 secondes plus 9 secondes par case de distance hexagonale entre la capitale de départ et la destination. Le serveur vérifie la place disponible à l’arrivée et renvoie le surplus. Il livre aussi quand le destinataire est hors ligne et inscrit le détail dans les deux chroniques.
+L’ordre réseau `send_order("caravane", [destination, cargo, request_id])` débite la capitale du siège authentifié dès le départ. `destination` est l’identifiant hexagonal `q:r` de la capitale ou d’un bourg de l’autre cité. `cargo` associe des clés de `world.resources` à des quantités de type `int` strictement positives, avec un plafond de 100 unités au total. Un bourg accepte uniquement `vivres`. Le trajet dure 68 secondes plus 9 secondes par case de distance hexagonale entre la capitale de départ et la destination. Le serveur vérifie la place disponible à l’arrivée et renvoie le surplus. Il livre aussi quand le destinataire est hors ligne et inscrit le détail dans les deux chroniques.
 
 ### Ordres de guerre
 
@@ -69,19 +69,19 @@ En vallée, utilisez `send_order("guerre", paramètres)`. En solo, les mêmes pa
 | --- | --- |
 | `["envoyer", cible, unités]` | Départ de la capitale vers un repaire ou une case bot. `arrival_at` indique l’arrivée prévue. |
 | `["inviter", cible, unités]` | Réserve la première armée pour une expédition commune en vallée. L’invitation expire à `expires_at` et rend les réserves si elle expire. |
-| `["rejoindre", war_id, unités]` | L’alliée engage sa propre armée. Chacune part de sa capitale. `arrival_at` est l’arrivée de la dernière armée. L’armée de tête fournit le contexte de combat commun. |
-| `["renfort", war_id, unités]` | Déploie des troupes pendant la marche ennemie ou un siège actif qui vise votre cité ou votre alliée. L’arrivée est prévue à `arrival_at`. Une armée alliée rejoint la bataille depuis une case limitrophe accessible. |
+| `["rejoindre", war_id, unités]` | L’autre cité engage sa propre armée. Chacune part de sa capitale. `arrival_at` est l’arrivée de la dernière armée. L’armée de tête fournit le contexte de combat commun. |
+| `["renfort", war_id, unités]` | Déploie des troupes pendant la marche ennemie ou un siège actif qui vise votre cité ou l’autre cité. L’arrivée est prévue à `arrival_at`. L’armée venue en renfort rejoint la bataille depuis une case limitrophe accessible. |
 | `["evacuer", war_id]` | Le défenseur évacue une seule fois la case assiégée. `evacuation` contient `tile`, `buildings_lost` et `residents_saved` par cité. Les travailleurs retrouvent une place libre dans la population et les résidents de la case rejoignent leur cité. |
 
-Une réponse contient `ok` et `message`. En cas de succès, elle contient aussi `war_id`. En vallée, elle est fournie dans `updated.order`. `snapshot.wars` est un dictionnaire indexé par `war_id` avec les campagnes auxquelles le siège participe, les invitations qui lui sont destinées et les campagnes bots qui visent un des deux alliés. En solo, la même vue est accessible dans `Territory.state(world)["wars"]`. Chaque campagne expose `status`, `target`, `lead`, `defender`, `invited`, `marches`, `reinforcements`, `returns`, `battle`, `attacked_tiles`, `zone`, `result`, `evacuation` et `finished_at`. Chaque trajet indique sa provenance, son héros éventuel, son chemin, sa position et `arrival_at`. Les dates sont exprimées en secondes Unix. Le bilan `battle.forces` répartit les effectifs et les pertes par provenance.
+Une réponse contient `ok` et `message`. En cas de succès, elle contient aussi `war_id`. En vallée, elle est fournie dans `updated.order`. `snapshot.wars` est un dictionnaire indexé par `war_id` avec les campagnes auxquelles le siège participe, les invitations qui lui sont destinées et les campagnes bots qui visent l’un des deux sièges. En solo, la même vue est accessible dans `Territory.state(world)["wars"]`. Chaque campagne expose `status`, `target`, `lead`, `defender`, `invited`, `marches`, `reinforcements`, `returns`, `battle`, `attacked_tiles`, `zone`, `result`, `evacuation` et `finished_at`. Chaque trajet indique sa provenance, son héros éventuel, son chemin, sa position et `arrival_at`. Les dates sont exprimées en secondes Unix. Le bilan `battle.forces` répartit les effectifs et les pertes par provenance.
 
-Une alliée peut envoyer un renfort préventif pendant la marche ennemie, même si le site est sans garnison. Les renforts présents à l’ouverture défendent le site. Le jeu vous avertit si le renfort arrivera après l’assaut.
+L’autre cité peut envoyer un renfort préventif pendant la marche ennemie, même si le site est sans garnison. Les renforts présents à l’ouverture défendent le site. Le jeu vous avertit si le renfort arrivera après l’assaut.
 
 Une victoire contre un repaire rapporte du butin si la capitale a réservé 1 crédit au départ. Chaque capitale peut stocker jusqu’à 8 crédits et en récupère 1 toutes les 3 h. Sans crédit, la victoire compte quand même, sans butin. Reprendre une case à un bot ne coûte aucun crédit. Sur l’Atlas, les victoires contre les repaires et les victoires communes comptent pour les objectifs du jour et les quêtes du Conseil. Une victoire commune compte pour les deux cités.
 
 Les blessés de retour entrent en capitale ou au bourg selon les places libres. Les autres attendent en convalescence. Chaque heure, la ville en accueille selon ses places et ses vivres. Elle dépense 1 unité de vivres par blessé admis de cette façon. Les survivants redeviennent disponibles à leur retour.
 
-Les armées des joueurs peuvent traverser les terres de l’alliée et contournent les cases ennemies intermédiaires. Le défenseur déploie les troupes disponibles de son siège pour la cité qui possède la case. La cité de tête reçoit la case conquise. La prise d’une capitale ennemie libère les autres terres de ce royaume.
+Les armées des joueurs peuvent traverser les terres de l’autre cité et contournent les cases ennemies intermédiaires. Le défenseur déploie les troupes disponibles de son siège pour la cité qui possède la case. La cité de tête reçoit la case conquise. La prise d’une capitale ennemie libère les autres terres de ce royaume.
 
 Cendrecime a une agressivité de 0,65. Les autres cités bots démarrent à 0,12. À chaque échéance quotidienne, un bot peut choisir une seule exploitation frontalière et lancer un assaut si sa menace atteint 0,30. Le tirage dépend du bot et de la date, avec une probabilité de 1 % multipliée par la menace et 30 jours de repos après un départ. Le niveau de production et les fortifications abaissent cette menace. Un siège traite le temps de combat 24 fois plus lentement que les expéditions indépendantes et peut durer jusqu’à 72 heures. L’invitation commune reste ouverte 24 heures. Les durées et les effectifs se règlent dans `war_map.gd`, `war_march.gd`, `war_siege.gd` et `bot_cities.gd`.
 
@@ -194,6 +194,16 @@ seuil de 8 h actualise `docs/playtest/resultats.md`. Les autres passages
 complets écrivent leur tableau dans `build/playtest/resultats.md`.
 Utilisez `--profile=occasionnel` pour une seule partie ou `--blocked-hours=12`
 pour changer le seuil de signalement des périodes sans action utile.
+
+```text
+godot --headless --audio-driver Dummy --path . --script res://tools/playtest/carte_v2.gd
+```
+
+Ce protocole compare la géographie historique et la vallée v2 sur 45 jours :
+partie à deux, absence d’un siège de J7 à J30 avec relecture du serveur, solo.
+Il écrit `docs/playtest/carte-v2.md` (relevés J1, J7, J14, J30, J45 par siège
+et par matière). `-- --only=vallee-2:miroir` joue une seule partie et
+`-- --report` relit les journaux de `build/playtest/carte-v2/`.
 
 Les deux robots du couple partagent leurs demandes au moment de leurs visites.
 La vallée traite ensuite leurs envois comme les autres caravanes. Le profil

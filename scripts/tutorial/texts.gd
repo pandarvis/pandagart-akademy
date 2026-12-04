@@ -53,7 +53,7 @@ const LEGACY_STEPS := [
 	["research", "Voir les recherches", "Sous %s, touchez Rechercher. Dans %s, vos lieux de production de bois rapporteront %s %% de plus."],
 	["recruit", "Voir les unités", FORM_GUARDS],
 	["battle", "Aller aux Lanternes", "Maëlys et %s gardes sont prêts. Choisissez les %s gardes et engagez le combat. Les frappes sont automatiques. Vous pouvez revenir voir le résultat plus tard."],
-	["caravan", "Voir la caravane", "Votre alliée recevra ce bois. Touchez + à côté de Bois, puis Envoyer. Le bois quitte votre réserve au départ."],
+	["caravan", "Voir la caravane", "L’autre cité recevra ce bois. Touchez + à côté de Bois, puis Envoyer. Le bois quitte votre réserve au départ."],
 ]
 ## Parcours des premières minutes (carnets « route » 2) : des objectifs à lire dans la
 ## Chronique et un contour discret sur l’action conseillée, rien qui dirige. Chaque
@@ -90,8 +90,8 @@ const PAGES := {
 	"deposit": ["Les gisements", "Un gisement est ce qu’un terrain peut fournir, comme du bois ou de la pierre. Touchez + après avoir rattaché le terrain. Une essence est un matériau magique rare utilisé en recherche et à la forge."],
 	"settlement": ["Capitales et bourgs", "Un bourg est une petite ville que vous fondez avec une Maison du prévôt. Il a sa propre réserve de nourriture. La spécialité Recherche aide votre capitale à terminer la Cartographie runique."],
 	"bot": ["Les cités des ordres", "Un ordre est une alliance de cités. Les cités rivales mettent leurs surplus en vente. Un conflit peut naître si deux cités convoitent le même terrain."],
-	"valley": ["Votre vallée à deux", "Choisissez Cité 1 ou Cité 2 selon le code qu’on vous a donné. Entrez l’adresse du Mac mini et le code de votre cité. Une fois dans la vallée, ouvrez la fiche de votre alliée pour lui envoyer une caravane."],
-	"caravan": ["Les caravanes alliées", "Choisissez la destination, puis ajoutez des ressources avec +. Une caravane emporte jusqu’à %s unités. Vers un bourg, chargez uniquement des vivres."],
+	"valley": ["Votre vallée à deux", "Choisissez Cité 1 ou Cité 2 selon le code qu’on vous a donné. Entrez l’adresse du Mac mini et le code de votre cité. Dans la vallée, chaque cité suit sa propre voie. Vous pouvez ouvrir la fiche de l’autre cité pour lui envoyer une caravane."],
+	"caravan": ["Les caravanes entre cités", "Choisissez la destination, puis ajoutez des ressources avec +. Une caravane emporte jusqu’à %s unités. Vers un bourg, chargez uniquement des vivres."],
 	"research": ["La recherche", "L’arbre des recherches débloque des bonus et des recettes. Vous pouvez y lancer une étude à la fois. Touchez le nom d’une étude requise pour la retrouver. La Cartographie runique se lance à part et accélère les caravanes de vivres."],
 	"forge": ["La forge", "La forge fabrique des armes pour vos troupes et des artefacts pour vos héros. Après fabrication, équipez une arme dans l’Armurerie ou un artefact sur la fiche d’un héros."],
 	"armory": ["L’armurerie", "Choisissez un type de troupe pour voir ses armes compatibles. Équiper une arme donne le bonus aux combattants de ce type."],
@@ -99,7 +99,7 @@ const PAGES := {
 	"units": ["Les unités", "Les unités sont vos combattants. Le garde protège la troupe. L’éclaireur frappe vite. Retrouvez vos recrues sous Votre armée à la fin de leur formation."],
 	"expedition": ["Les expéditions", "Le butin d’un repaire exige une victoire et 1 crédit de butin réservé au départ. Vous pouvez stocker jusqu’à %s crédits par capitale. Vous récupérez 1 crédit toutes les %s. Sans crédit, la victoire compte quand même, sans butin. Le crédit réservé est rendu en cas de défaite ou de bataille indécise.\n\nChoisissez un repaire, un chef et vos combattants. Les troupes laissées en réserve peuvent entrer plus tard en renfort."],
 	"battle": ["La bataille", "Les victoires contre un repaire et les victoires communes sur l’Atlas comptent pour le Conseil. Elles font avancer les objectifs du jour et les quêtes qui demandent une victoire.\n\nChaque camp frappe quand sa jauge de prochaine frappe se remplit. Quand sa jauge est pleine, le pouvoir du héros se déclenche à la prochaine frappe. Vous pouvez envoyer vos troupes en réserve en renfort."],
-	"campaigns": ["Marches et sièges", "Votre alliée peut envoyer un renfort préventif pendant la marche ennemie, même si le site est sans garnison. Le jeu vous avertit si le renfort arrivera après l’assaut. Reprendre une case à un bot ne coûte aucun crédit de butin.\n\nUne marche est le trajet d’une armée. En vallée, votre alliée a %s pour accepter une invitation. Un siège arrête la production de la case attaquée. Évacuer protège les habitants et fait perdre les bâtiments de la case."],
+	"campaigns": ["Marches et sièges", "L’autre cité peut envoyer un renfort préventif pendant la marche ennemie, même si le site est sans garnison. Le jeu vous avertit si le renfort arrivera après l’assaut. Reprendre une case à un bot ne coûte aucun crédit de butin.\n\nUne marche est le trajet d’une armée. En vallée, l’autre cité a %s pour accepter une invitation. Un siège arrête la production de la case attaquée. Évacuer protège les habitants et fait perdre les bâtiments de la case."],
 	"market": ["Le marché", "Achetez avec des écus ou gagnez des écus en vendant vos surplus. Le total indiqué pour le lot est fixé au départ. Les ressources achetées ou les écus d’une vente arrivent avec la caravane."],
 	"chronicle": ["La chronique", "Le bilan résume ce qui a changé pendant votre absence. La chronique garde les événements récents."],
 }

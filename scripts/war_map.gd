@@ -69,7 +69,7 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 		return _failure("Aucun trajet terrestre autorisé vers cette case.")
 	var ally := "2" if seat == "1" else "1"
 	if action == "inviter" and not worlds.has(ally):
-		return _failure("Cette expédition commune requiert une alliée dans la vallée.")
+		return _failure("Cette expédition commune requiert une seconde cité dans la vallée.")
 	var id := _allocate_id(atlas)
 	campaign = {"target": reference, "enemy": enemy, "lead": seat, "invited": "",
 		"state": {}, "finished_at": 0}

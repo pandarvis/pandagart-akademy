@@ -15,6 +15,8 @@ const Catalog = preload("res://scripts/army_catalog.gd")
 const Gallery = preload("res://scripts/hero_gallery.gd")
 const Quick = preload("res://tests/support/first_minutes.gd")
 const FirstSteps = preload("res://scripts/first_steps.gd")
+const GeographyAudit = preload("res://tools/playtest/geography_audit.gd")
+const Map = preload("res://scripts/territory_map.gd")
 const DAY := 86_400
 const HOUR := 3600
 var failures := 0
@@ -37,6 +39,7 @@ func _initialize() -> void:
 	_check_hero_worth()
 	_check_hero_training()
 	_check_hero_saves()
+	_check_map_geographies()
 	if failures == 0:
 		print("OK — premières minutes, plancher de durée, marchés, expéditions, progression jusqu’à J120, forge et poids des héros")
 	quit(failures)
@@ -380,7 +383,7 @@ func _check_perfect_playthroughs() -> void:
 		_expect(run["maximum"] >= 30 * DAY and run["maximum"] == run["work"] + run["idle"],
 			"%s termine après trente jours, selon les durées des chantiers et l’inactivité" % scenario)
 		if scenario.begins_with("duo"):
-			_expect(run["caravans"] > 0, "Le duo utilise les caravanes alliées")
+			_expect(run["caravans"] > 0, "Le duo utilise les caravanes entre cités")
 		if scenario.begins_with("marche"):
 			_expect(run["sales"] + run["buys"] > 0, "Le parcours marchand utilise les comptoirs")
 
@@ -452,6 +455,44 @@ func _check_hero_saves() -> void:
 		"Le héros formé reste à la tête de la troupe et la formation garde son échéance")
 	Actions.advance(restored, city.now + 35)
 	_expect(Strategy.hero_status(restored, "runes")["trained"], "La formation en cours se termine à son ancienne échéance")
+
+## Carte v2 · lot 6 : délais, chemins et efforts comparés des deux géographies. Les valeurs
+## sont celles consignées dans docs/equilibrage.md (section Carte v2) : un changement de
+## règle ou de profil doit mettre ce relevé à jour avec la décision correspondante.
+func _check_map_geographies() -> void:
+	var old := GeographyAudit.audit(Map.HISTORIC)
+	var new := GeographyAudit.audit(Map.VALLEY_V2)
+	for seat: String in ["1", "2"]:
+		var before: Dictionary = old["seats"][seat]
+		var after: Dictionary = new["seats"][seat]
+		_expect(before["caravan"]["outbound_seconds"] == 104 and after["caravan"]["outbound_seconds"] == 167,
+			"Caravane entre joueurs : 104 s en historique, 167 s en vallée v2 (siège %s)" % seat)
+		var steps := {}
+		for kind: String in after["basin"]:
+			steps[kind] = after["basin"][kind]["steps"]
+			_expect(after["basin"][kind]["closest_capital"], "Le site %s du siège %s est plus proche de sa capitale" % [kind, seat])
+		_expect(steps == {"repaire": 3, "ambre_de_lisiere": 5, "givre_de_scories": 7, "foudre_de_veine": 6},
+			"Bassin v2 du siège %s à 3/5/7/6 pas : %s" % [seat, steps])
+		_expect(after["march_to_other"]["steps"] == 11 and before["march_to_other"]["hours"] == 5.0,
+			"Marche entre sièges : 4 pas et 5 h en historique, 11 pas en vallée v2 (siège %s)" % seat)
+		_expect(after["influence"]["capacity"] == before["influence"]["capacity"], "Même influence de départ (siège %s)" % seat)
+	_expect(new["seats"]["1"]["march_to_other"]["hours"] == 12.5 and new["seats"]["2"]["march_to_other"]["hours"] == 13.5,
+		"Marche v2 : 12 h 30 de Pandagart à Lunargent, 13 h 30 au retour (écart 4)")
+	_expect(new["seats"]["1"]["claims"]["effort"]["median"] == 40.0 and new["seats"]["2"]["claims"]["effort"]["median"] == 60.0
+		and old["seats"]["2"]["claims"]["effort"]["median"] == 46.0,
+		"Effort du premier anneau : 40 à Pandagart, 46 → 60 à Lunargent (écart 2)")
+	var wood: Dictionary = new["seats"]["2"]["ordinary"]["bois"]
+	var stone: Dictionary = new["seats"]["2"]["ordinary"]["pierre"]
+	_expect(wood["steps"] == 4 and stone["steps"] == 4 and old["seats"]["2"]["ordinary"]["bois"]["steps"] == 1
+		and new["seats"]["1"]["ordinary"]["bois"]["steps"] == 1,
+		"Lunargent v2 : forêt et colline à 4 pas contre 1 (écart 1)")
+	_expect(old["bots"]["first_contact"].has("Cendrecime") and new["bots"]["first_contact"].is_empty(),
+		"Les cités du jeu touchent un siège en historique, aucune avant J45 en vallée v2 (écart 5)")
+	var held := 0
+	for row: Dictionary in new["bots"]["checkpoints"][45].values():
+		held += int(row["essences"])
+	_expect(held == 18, "Chaque cité du jeu tient trois essences à J45 en vallée v2 : %d" % held)
+
 
 func _expect(condition: bool, message: String) -> void:
 	if not condition:

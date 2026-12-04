@@ -394,7 +394,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Votre vallée")
 	var options: Control = game.shell.options
 	_expect(_find_label(options, "En ligne") != null, "La fiche Vallée affiche son propre état En ligne")
-	_expect(_find_label(options, "Une armée marche vers Bourg du Gué de votre alliée. Arrivée dans 2 h.") != null,
+	_expect(_find_label(options, "Une armée marche vers Bourg du Gué, chez l’autre cité. Arrivée dans 2 h.") != null,
 		"La marche ennemie chez l’alliée est visible dans Votre vallée")
 	_expect(_find_label(options, "Projet de la semaine") != null and _find_label(options, "Bourg du Gué ravitaillé.") != null,
 		"Le projet de la semaine affiche le geste déjà accompli par l’alliée")

@@ -749,7 +749,7 @@ func _exchange_order(seat: int, parameters: Array, id: String) -> Dictionary:
 	var destination: Variant = parameters[0]
 	var cargo: Variant = parameters[1]
 	if not _allied_destination(destination, other):
-		return {"ok": false, "message": "La destination doit être la capitale ou un bourg de votre alliée."}
+		return {"ok": false, "message": "La destination doit être la capitale ou un bourg de l’autre cité."}
 	var error := _cargo_error(world, cargo, destination != _capital(other))
 	if not error.is_empty():
 		return {"ok": false, "message": error}

@@ -1060,17 +1060,48 @@ func _pointer(point:Vector2,down:bool,double_tap:=false) -> void:
 		return
 	for item:Dictionary in _secondary:
 		if (item.rect as Rect2).has_point(point):
-			var distinct:={}
-			for member:String in item.members: distinct[member]=true
-			if distinct.size()>1:
-				var average:=Vector2.ZERO
-				for member:String in distinct:
-					average+=_position(Map.coordinates(member))
-				_center=average/float(distinct.size())
-				_zoom=maxf(_for_width(63.0),minf(_for_width(145.0),_zoom*1.65))
-				_was_placed=true
-				_refresh()
-			else:
-				location_selected.emit(item.id)
+			_open_secondary(item)
 			return
+	# Cartouches (20 pt) et repères (23 pt) se dessinent petits, mais leur cible fait
+	# au moins 44 × 44 pt : un toucher voisin choisit la cible la plus proche.
+	var nearest:Variant=null
+	var best:=INF
+	for id:String in _label_rects:
+		var rect:Rect2=_label_rects[id]
+		if touch_rect(rect).has_point(point) and rect.get_center().distance_squared_to(point)<best:
+			best=rect.get_center().distance_squared_to(point)
+			nearest=id
+	for item:Dictionary in _secondary:
+		var rect:Rect2=item.rect
+		if touch_rect(rect).has_point(point) and rect.get_center().distance_squared_to(point)<best:
+			best=rect.get_center().distance_squared_to(point)
+			nearest=item
+	if nearest is String:
+		location_selected.emit(nearest)
+		return
+	if nearest is Dictionary:
+		_open_secondary(nearest)
+		return
 	if Map.valid(cell): location_selected.emit(cell)
+
+
+## Zone tactile d’un cartouche ou d’un repère : son dessin, agrandi à 44 × 44 pt au minimum.
+func touch_rect(rect:Rect2) -> Rect2:
+	var minimum:=44.0/_points()
+	var grow:=Vector2(maxf(0.0,minimum-rect.size.x),maxf(0.0,minimum-rect.size.y))*.5
+	return rect.grow_individual(grow.x,grow.y,grow.x,grow.y)
+
+
+func _open_secondary(item:Dictionary) -> void:
+	var distinct:={}
+	for member:String in item.members: distinct[member]=true
+	if distinct.size()>1:
+		var average:=Vector2.ZERO
+		for member:String in distinct:
+			average+=_position(Map.coordinates(member))
+		_center=average/float(distinct.size())
+		_zoom=maxf(_for_width(63.0),minf(_for_width(145.0),_zoom*1.65))
+		_was_placed=true
+		_refresh()
+	else:
+		location_selected.emit(item.id)
