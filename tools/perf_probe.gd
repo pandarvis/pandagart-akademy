@@ -23,6 +23,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	# Le scénario de référence envoie ses deux armées sur les repaires historiques.
+	Map.new_games = Map.HISTORIC
 	root.size = PORTRAIT
 	root.content_scale_size = PORTRAIT
 	root.gui_embed_subwindows = true
@@ -43,7 +45,7 @@ func _run() -> void:
 	root.add_child(atlas)
 	atlas.show_overview()
 	await _sample("vue d’ensemble au repos", func(_i: int) -> void: pass)
-	atlas.reset_camera()
+	atlas.restore_camera(Vector3(0, 0, 0.80))
 	await _sample("zoom serré au repos", func(_i: int) -> void: pass)
 	await _sample("glissement à 0,80", func(i: int) -> void:
 		atlas.restore_camera(Vector3(sin(i * 0.037) * 650.0, i * 4.0, 0.80)))

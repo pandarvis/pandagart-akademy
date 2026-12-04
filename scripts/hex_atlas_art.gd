@@ -36,6 +36,32 @@ class Ink extends RefCounted:
 		item = target
 		_scaled_strokes = scaled_strokes
 
+	## Les variantes d’un arbre ou bâtiment sont triangulées une fois à l’origine.
+	## Une seule commande envoie ensuite toutes les silhouettes du secteur.
+	func triangles() -> Ink:
+		var model:=Ink.new(RID())
+		model._points.resize(_indices.size())
+		model._colors.resize(_indices.size())
+		for i in _indices.size():
+			model._points[i]=_points[_indices[i]]
+			model._colors[i]=_colors[_indices[i]]
+		return model
+
+	func place(model:Ink, origin:Vector2) -> void:
+		_points.append_array(Transform2D(0.0,origin)*model._points)
+		_colors.append_array(model._colors)
+
+	static var _sequential:=PackedInt32Array()
+
+	func flush_models() -> void:
+		var count:=_points.size()
+		if count==0: return
+		if _sequential.size()<count:
+			var start:=_sequential.size()
+			_sequential.resize(count)
+			for i in range(start,count): _sequential[i]=i
+		RenderingServer.canvas_item_add_triangle_array(item,_sequential.slice(0,count),_points,_colors)
+
 	func flush() -> void:
 		if _indices.is_empty():
 			return
@@ -53,6 +79,11 @@ class Ink extends RefCounted:
 			_uvs.resize(_points.size())
 		for i in Geometry2D.triangulate_polygon(points):
 			_indices.append(start + i)
+
+	func draw_hex_face(points: PackedVector2Array, color: Color) -> void:
+		var start:=_points.size()
+		for p in points: _vertex(p,color)
+		for i in range(1,5): _tri(start,start+i,start+i+1)
 
 	func draw_colored_polygon(points: PackedVector2Array, color: Color) -> void:
 		var start := _points.size()
@@ -584,3 +615,25 @@ func _poly(base: Vector2, points: Array, tone: Color) -> void:
 	for point: Vector2 in points:
 		vertices.append(base + point)
 	_canvas.draw_colored_polygon(vertices, tone)
+
+## Motifs posés sur la carte de terrain continue. Les pentes et les clairs de neige sont orientés au nord-ouest.
+func valley_detail(p:Vector2, coord:Vector2i, kind:String, winter:bool, broad:bool) -> void:
+	var shape:=posmod(coord.x*67+coord.y*43,31)
+	var scale_factor:=2.25 if broad else 1.0
+	if kind=="montagne" or kind=="colline":
+		var slate:=Color("#75898a") if kind=="montagne" else Color("#82917b")
+		var rise:=(44.0+shape*.8 if kind=="montagne" else 23.0+shape*.3)*scale_factor
+		var width:=(48.0+shape*.55)*scale_factor
+		_ridge(p+Vector2(-width*.35,0),width*.65,rise*.52,slate.darkened(.05),winter)
+		_ridge(p+Vector2(width*.13,2),width,rise,slate,winter or kind=="montagne")
+	elif kind=="foret":
+		for i in (4 if broad else 6):
+			var k:=float(shape+i*47)
+			var pos:=p+Vector2(sin(k*1.72)*31.0,cos(k*.80)*16.0)*scale_factor
+			var h:=(19.0+10.0*(.5+.5*sin(k*.65)))*scale_factor
+			if i==1 and not winter:
+				_broadleaf(pos,h,Color("#698463"))
+				continue
+			_pine(pos,h,Color("#547367"))
+			if winter:
+				_poly(pos,[Vector2(-h*.17,-h*.54),Vector2(.0,-h),Vector2(h*.085,-h*.58),Vector2(0,-h*.64)],Color("#c1cdbd"))

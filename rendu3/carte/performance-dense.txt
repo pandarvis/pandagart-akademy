@@ -1,0 +1,16 @@
+Godot 4.7.2-stable (official) · Windows · headless · Intel(R) Core(TM) i9-9900K CPU @ 3.60GHz
+initial · nœuds 9 · orphelins 0 · mémoire Godot 61.04 Mio · VRAM 0.00 Mio
+Chargement · 1311 terres, 48 villes, 2 campagnes (siège et marche) · p50 43.39 ms · p95 55.87 ms · max 55.87 ms
+vue d’ensemble au repos · p50 13.80 ms · p95 13.83 ms · max 13.85 ms · draw calls moy. n/d (headless)
+vue d’ensemble au repos · nœuds 72 · orphelins 0 · mémoire Godot 67.62 Mio · VRAM 0.00 Mio
+zoom serré au repos · p50 13.80 ms · p95 13.82 ms · max 13.86 ms · draw calls moy. n/d (headless)
+zoom serré au repos · nœuds 72 · orphelins 0 · mémoire Godot 67.77 Mio · VRAM 0.00 Mio
+glissement à 0,80 · p50 13.80 ms · p95 13.82 ms · max 14.09 ms · draw calls moy. n/d (headless)
+glissement à 0,80 · nœuds 72 · orphelins 0 · mémoire Godot 68.07 Mio · VRAM 0.00 Mio
+zoom continu · p50 13.80 ms · p95 15.97 ms · max 24.33 ms · draw calls moy. n/d (headless)
+zoom continu · nœuds 72 · orphelins 0 · mémoire Godot 68.36 Mio · VRAM 0.00 Mio
+carte fermée · nœuds 9 · orphelins 0 · mémoire Godot 63.19 Mio · VRAM 0.00 Mio
+cité développée animée · p50 13.80 ms · p95 13.83 ms · max 13.87 ms · draw calls moy. n/d (headless)
+cité développée animée · nœuds 797 · orphelins 0 · mémoire Godot 104.88 Mio · VRAM 0.00 Mio
+Cité · 286 instances, 281 maillages, 503 surfaces, 86 matériaux
+cité fermée · nœuds 9 · orphelins 0 · mémoire Godot 67.29 Mio · VRAM 0.00 Mio

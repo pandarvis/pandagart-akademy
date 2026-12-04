@@ -20,8 +20,14 @@ class BotValleyHost extends GameValley:
 
 
 func _run() -> void:
+	root.size=Vector2i(390,844)
+	root.content_scale_size=root.size
 	# Ces scénarios sont écrits sur la géographie historique ; la vallée v2 a ses propres tests.
 	HexMap.new_games = HexMap.HISTORIC
+	if "--atlas-only" in OS.get_cmdline_user_args():
+		await _verify_render_cache()
+		await _finish("atlas · cadrage, filtres, masques et climat",[])
+		return
 	var screenshot_dir := _screenshot_dir()
 	await _verify_map(screenshot_dir)
 	await _verify_render_cache()
@@ -72,39 +78,103 @@ func _verify_unstable_tile(folder: String) -> void:
 
 
 func _verify_render_cache() -> void:
-	var map := HexAtlas.new()
-	map.size = Vector2(390, 844)
-	map.sync(Territory.new_map(1_800_000_000), "1", "")
+	var original_size:=root.size
+	var original_scale:=root.content_scale_size
+	root.size=Vector2i(390,844)
+	root.content_scale_size=root.size
+	var map:=HexAtlas.new()
+	map.size=Vector2(390,844)
+	var data:=Territory.new_map(1_800_000_000,true,HexMap.HISTORIC)
+	map.sync(data,"2","")
 	root.add_child(map)
 	await process_frame
 	await process_frame
-	var first := map.render_cache_stats()
-	_expect(first["terrain_cells"] > 0 and first["terrain_cells"] < 300
-		and not map._flat_cells.has(Vector2i(16, -14)),
-		"À 0,80, seules les cases proches du portrait sont soumises au rendu")
-	_expect(first["landform_draws"] > 0 and first["deposit_draws"] > 0,
-		"Le relief et les gisements visibles ont été dessinés")
-	await process_frame
-	_expect(map.render_cache_stats() == first, "Le relief et les gisements sont conservés à l’image suivante")
-	map.sync_wars({"siège": {"attacked_tiles": ["0:0"], "zone": {"tiles": ["0:0"]}}})
+	_expect(map.zoom_band()=="region" and absf(map.cell_width_points()-18.0)<0.2,"Ouverture régionale à 18 pt sur 390")
+	_expect(map.screen_for_cell("2:2").distance_to(map._anchor())<.05,"La région s’ouvre sur le siège connecté")
+	var home_color:=map._owner_color("0:0")
+	map.sync(data,"1","")
+	_expect(map._owner_color("0:0")==home_color and home_color==Color("#b88735"),"Le pigment du propriétaire ne dépend pas de l’observateur")
+	_expect(map.secondary_count()==0 and map._deposit_markers.is_empty(),"Aucune cible secondaire sans filtre en région")
 	await process_frame
 	await process_frame
-	_expect(map.render_cache_stats() == first, "Un siège ne reconstruit ni le terrain ni les gisements")
-	var former := map.camera_state()
-	var deposit := map._deposit_markers["0:0"].get_center()
-	map.restore_camera(former + Vector3(20, 0, 0))
+	var signature:=map._stamp
+	var borders:Dictionary=map._ownership_sectors.batches.duplicate()
+	data.seats["1"]["at"]=123
+	data.cities["0:0"]["stock"]={"bois":24}
+	map.sync(data,"1","")
+	_expect(map._stamp==signature and map._ownership_sectors.batches==borders,"Une livraison préserve les frontières et le dessin des villes")
+	data.seats["1"]["claims"]={"essai":{"tile":"1:0"}}
+	map.sync(data,"1","1:0")
+	_expect(map._pending_claim and map._stamp==signature,"Le rattachement sélectionné apparaît sans invalider les possessions")
+	data.seats["1"]["claims"].clear()
+	map.sync(data,"1","")
+	var first:=map.render_cache_stats()
 	await process_frame
-	await process_frame
-	_expect(map.render_cache_stats()["deposit_draws"] == first["deposit_draws"]
-		and map._deposit_markers["0:0"].get_center().x < deposit.x,
-		"Un petit glissement déplace le dessin et la cible du gisement sans les reconstruire")
+	_expect(map.render_cache_stats()==first,"Le relief et les cibles restent retenus à l’image suivante")
 	map.show_overview()
-	await process_frame
-	await process_frame
-	_expect(map.render_cache_stats()["terrain_cells"] == 5419
-		and map._deposit_markers.size() == HexMap.essence_deposits().size(),
-		"La vue d’ensemble couvre les 5 419 cases et ne garde que les gisements d’essence")
+	_expect(map._flat_cells.size()==5419 and map._label_rects.size()==8,"Les 5 419 cases et les huit capitales figurent au panorama")
+	for d:Vector2i in HexMap.NEIGHBORS:
+		var id:=HexMap.key(d*42)
+		_expect(map._cell_at(map.screen_for_cell(id))==d*42,"Projection aller-retour du bord "+id)
+	var cell_events:=[]
+	map.location_selected.connect(func(id): cell_events.append(id))
+	var outside:=map._screen(map._position(Vector2i(0,49)))
+	map._pointer(outside,true)
+	map._pointer(outside,false)
+	_expect(cell_events.is_empty(),"Le décor extérieur ne répond pas au toucher")
+	map.show_region()
+	map.sync_wars({"guerre":{"marches":[{"position":"3:1","path":["3:1","4:1"],"seat":"1","status":"marching","strength":7,"fraction":.4}]}})
+	map.sync_caravans([{"origin":"0:0","destination":"-3:0"}])
+	for mask in 8:
+		map.set_filters(bool(mask&1),bool(mask&2),bool(mask&4))
+		_expect(map.secondary_count()<=6,"Budget partagé de six repères en région")
+		var seen:={}
+		for pin:Dictionary in map._secondary:
+			seen[pin.family]=true
+			_expect(bool(map.filters_state()[pin.family]),"Le repère visible appartient à un filtre actif")
+		if mask&1: _expect(seen.has("deposits"),"Résultat Gisements")
+		else: _expect(map._deposit_markers.is_empty(),"Cibles des gisements désactivées")
+		if mask&2: _expect(seen.has("armies"),"Résultat Armées")
+		if mask&4: _expect(seen.has("commerce"),"Résultat Commerce")
+	map.set_filters(false,false,false)
+	map.show_local()
+	_expect(map.secondary_count()<=4,"Budget automatique local")
+	var saved:=map.camera_state()
+	var touch:=Vector2(149,385)
+	var before:=map._world(touch)
+	map._zoom_at(touch,1.10)
+	_expect(before.distance_to(map._world(touch))<.001,"Le pincement conserve le point sous le doigt")
+	map.restore_camera(saved)
+	_expect(saved.is_equal_approx(map.camera_state()),"Retour exact du cadrage")
+	map.restore_camera(Vector3(0,0,map._for_width(43)))
+	_expect(map.zoom_band()=="local","Zone morte locale à 43 points")
+	map.restore_camera(Vector3(0,0,map._for_width(41)))
+	_expect(map.zoom_band()=="region","Retour à la région sous 42 points")
+	map.restore_camera(Vector3(0,0,map._for_width(45)))
+	_expect(map.zoom_band()=="region","Zone morte régionale à 45 points")
+	map.restore_camera(Vector3(0,0,map._for_width(47)))
+	_expect(map.zoom_band()=="local","Entrée locale au-dessus de 46 points")
+	var date:={"year":2026,"month":12,"day":12,"hour":6,"minute":45}
+	map.local_clock=func()->Dictionary: return date
+	map._set_light()
+	_expect(map._winter and float(map._mat.get_shader_parameter("mist"))>.98,"Brume matinale et neige en hiver")
+	var river:Image=map.Topography.river_mask.get_image()
+	var reach:=Vector2i(HexMap.river_column(-8),-8)
+	_expect(HexMap.is_river(reach) and river.get_pixel(reach.x+map.Topography.RADIUS,reach.y+map.Topography.RADIUS).r>.99 and river.get_pixel(map.Topography.RADIUS,map.Topography.RADIUS).r<.01,
+		"Le masque de brume suit la rivière réelle et laisse la capitale dégagée")
+	date.hour=13
+	map._set_light()
+	_expect(float(map._mat.get_shader_parameter("mist"))<.001,"La brume se lève à midi")
+	var recent:=Territory.new_map(1_800_000_000,true,HexMap.VALLEY_V2)
+	map.sync(recent,"2","")
+	map.show_region()
+	_expect(map.screen_for_cell(recent.seats["2"].capital).distance_to(map._anchor())<.05 and map._profile==HexMap.VALLEY_V2,"Profil récent et nouvelle capitale alliée")
+	_expect(map._essences==HexMap.essence_deposits(HexMap.VALLEY_V2) and map._deposit_cache.is_empty(),"Relecture des ressources du profil après reconnexion")
+	map.sync(data,"2","")
+	_expect(map._essences==HexMap.essence_deposits(HexMap.HISTORIC),"Retour à la géographie historique")
 	map.free()
+	root.size=original_size
+	root.content_scale_size=original_scale
 
 
 func _verify_render_power() -> void:
@@ -330,11 +400,10 @@ func _verify_bourg_sheet(folder: String, screenshot_dir: String) -> void:
 		advice = sheet.find_child("ConseilsBourg", true, false)
 		_expect(Territory.state(game.world)["supplies"].has("1:1")
 			and _find_button(advice, "Ravitailler") == null, "Le conseil envoie les vivres et se met à jour")
-		var before := map.camera_state()
 		_press(advice, "Voir sur la carte")
+		await create_timer(.30).timeout
 		_expect(not sheet.visible and game.shell.sheet.visible and game.map.selected_cell == "1:1"
-			and not map.camera_state().is_equal_approx(before)
-			and map.screen_for_cell("1:1").is_equal_approx(map.size * Vector2(0.50, 0.30)),
+			and map.screen_for_cell("1:1").is_equal_approx(map.size * Vector2(0.50, 0.42)),
 			"Le conseil de suivi centre la carte et ouvre la case du bourg")
 	else:
 		_expect(false, "La fiche affiche les actions des conseils")
@@ -538,7 +607,7 @@ func _verify_map(screenshot_dir: String) -> void:
 	_press(game, "Territoires")
 	var castle_ground: Vector2 = game.map.atlas.screen_for_cell("0:0")
 	var forest_ground: Vector2 = game.map.atlas.screen_for_cell("1:0")
-	_expect(forest_ground.y > castle_ground.y + 6.0, "Le château et la forêt d’une même rangée ont des hauteurs distinctes")
+	_expect(is_equal_approx(forest_ground.y,castle_ground.y), "Les cases d’une même rangée partagent le référentiel des frontières et du toucher")
 	await _capture(screenshot_dir, "mobile-monde")
 	if not screenshot_dir.is_empty():
 		var roof: Vector2 = game.map.atlas.get_global_transform_with_canvas() * (castle_ground + Vector2(16, -35))
@@ -547,7 +616,8 @@ func _verify_map(screenshot_dir: String) -> void:
 		_expect(game.map.selected_cell == "0:0", "Toucher le toit ouvre la capitale")
 		_press(game, "Fermer")
 	await process_frame
-	var map_point := Vector2(24, game.map._atlas_bar.get_global_rect().end.y + 40.0)
+	var free:Rect2=game.shell.stage_space.get_global_rect()
+	var map_point:=free.position+free.size*Vector2(.08,.59)
 	_double_tap_at(map_point)
 	_expect(game.map.atlas.is_camera_offset(), "La vue d’ensemble dézoome jusqu’à la carte entière")
 	_expect(_find_button(game, "Recentrer") == null, "L’Atlas n’affiche aucun bouton Recentrer")
@@ -558,6 +628,8 @@ func _verify_map(screenshot_dir: String) -> void:
 	_expect(game.map.selected_cell == "1:0", "Toucher une case hexagonale ouvre son panneau")
 	_expect(_find_button(game, "Rattacher à Pandagart") != null, "Un terrain voisin peut être rattaché à la capitale")
 	_press(game, "Fermer")
+	game.map.atlas.focus_cell(HexMap.kingdom_tile("cendres",HexMap.profile_of(game.territory_map())))
+	await process_frame
 	_press(game, "Cendrecime")
 	_expect(game.bot_city.selected_faction == "cendres", "Le joueur peut sélectionner une cité rivale")
 	_press(game, "Prêter allégeance")

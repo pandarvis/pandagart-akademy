@@ -1,5 +1,6 @@
 extends "res://scripts/screens/screen.gd"
 
+const DioramaData = preload("res://scripts/tile_diorama_data.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Route = preload("res://scripts/tutorial/route.gd")
@@ -22,6 +23,12 @@ func refresh(id: String) -> void:
 	var world: World = game_world
 	var atlas: Dictionary = context.territory_map()
 	var data = Territory.seat_view(atlas, context.territory_seat())
+	var display := DioramaData.read(context, id)
+	var city_info: Dictionary = display.city
+	if not city_info.is_empty():
+		context.shell.options.add_child(Fiche.words(city_info.rank_text, "caption", Fiche.SECONDARY))
+	for group: Dictionary in display.troops:
+		context.shell.options.add_child(Fiche.words(DioramaData.army_text(group), "body"))
 	var terrain := Map.terrain(Map.coordinates(id))
 	var desc: String = Map.TERRAINS[terrain]
 	var kingdom: Dictionary = data["kingdoms"].get(id, {})
@@ -147,11 +154,13 @@ func _choose_owner(id: String) -> void:
 
 func _show_ally(id: String, terrain: String, plot: Dictionary, owner: Dictionary, capital: String) -> void:
 	var is_city: bool = id == plot["city"]
-	var status := "Capitale alliée" if id == capital else ("Bourg allié" if is_city else "Terres de l’alliée · " + String(owner["name"]))
+	var capital_name: String = context.territory_map().cities[capital].name
+	var status := "Capitale" if id == capital else ("Bourg" if is_city else "Terres")
+	status += " · La cité de " + capital_name
 	context.shell.heading(owner["name"] if is_city else Map.title(id), "", "%s · %s" % [terrain, status], Ui.NAV_EMBLEMS["territoires"])
 	context.shell.options.add_child(Fiche.words("Lecture seule", "caption", Fiche.SECONDARY))
 	if Influence.is_unstable(plot):
-		context.shell.options.add_child(Fiche.words("Instable : l’alliée manque d’habitants pour tenir cette case.",
+		context.shell.options.add_child(Fiche.words("La cité de %s manque d’habitants pour tenir cette case." % capital_name,
 			"caption", Fiche.RED))
 	if is_city:
 		if id != capital and context._remote_play and session.state == "connected":
@@ -177,7 +186,7 @@ func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
 				continue
 			var city_name: String = data["cities"][settlement]["name"]
 			if seat != data["seat"]:
-				context.shell.options.add_child(Fiche.words("L’alliée rattache cette case à " + city_name + ".", "caption", Fiche.SECONDARY))
+				context.shell.options.add_child(Fiche.words("La cité de %s rattache cette case à %s." % [data.cities[seats[seat].capital].name, city_name], "caption", Fiche.SECONDARY))
 				return
 			var progress := Ui.progress_bar()
 			Fiche.style_progress(progress)
