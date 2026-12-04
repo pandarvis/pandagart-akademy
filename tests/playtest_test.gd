@@ -8,6 +8,7 @@ const Territory = preload("res://scripts/territory.gd")
 const TerritoryMap = preload("res://scripts/territory_map.gd")
 const Simulation = preload("res://tools/playtest/simulation.gd")
 const Robot = preload("res://tools/playtest/robot.gd")
+const CampaignReport = preload("res://tools/playtest/campaign_report.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 const START := 1_800_000_000
 
@@ -48,6 +49,7 @@ func _run() -> void:
 	_check_valley_restart()
 	_check_profiles()
 	_check_territory_preparation()
+	_check_map_protocol()
 	if failures == 0:
 		print("OK — horloge ×1000, garde-fou iPhone et règles des robots")
 	quit(failures)
@@ -215,6 +217,43 @@ func _check_territory_preparation() -> void:
 	order = robot.candidate("preparation", city, atlas, {})
 	_expect(order.get("args", []).slice(0, 1) == ["claim"] and Territory.perform(city, order["args"])["ok"],
 		"La capitale ouvre un nouveau chantier si elle a épuisé ses améliorations.")
+
+
+## Carte v2 · lot 6 : la géographie choisie, une absence sans visite avec son bilan de retour,
+## la relecture du serveur depuis sa sauvegarde et les relevés du protocole.
+func _check_map_protocol() -> void:
+	var folder := "res://build/playtest/test-carte-%s" % Time.get_ticks_usec()
+	var options := {"geography": TerritoryMap.VALLEY_V2, "absences": {"2": [Robot.DAY, 2 * Robot.DAY]},
+		"reload_at": 2 * Robot.DAY, "checkpoints": [1, 2, 3], "label": "protocole"}
+	var journal := Simulation.simulate("couple", 3, 1000, folder, 8.0, options)
+	_expect(not journal.is_empty(), "Le protocole carte v2 produit un journal.")
+	if journal.is_empty():
+		return
+	var campaign: Dictionary = journal["campaign"]
+	_expect(journal["geography"] == TerritoryMap.VALLEY_V2 and campaign["geography"] == TerritoryMap.VALLEY_V2,
+		"La vallée de simulation reçoit la géographie demandée.")
+	_expect(TerritoryMap.new_games == TerritoryMap.HISTORIC, "Le choix de géographie ne modifie pas le réglage des nouvelles parties.")
+	_expect(journal["violations"].is_empty(), "Le protocole respecte les stocks, plafonds et l’horloge, reprise comprise.")
+	var visits: Array = journal["cities"]["2"]["visits"]
+	_expect(not visits.is_empty() and visits.all(func(at: int) -> bool: return at < Robot.DAY or at >= 2 * Robot.DAY),
+		"Le siège absent ne joue aucune visite pendant son absence.")
+	var absences: Array = campaign["absences"]
+	_expect(absences.size() == 1 and absences[0]["seat"] == "2" and not absences[0]["sections"].is_empty(),
+		"Le retour d’absence relève le bilan construit par le jeu.")
+	var reloads: Array = campaign["reloads"]
+	_expect(reloads.size() == 1 and reloads[0]["differences"].is_empty() and reloads[0]["geography"] == TerritoryMap.VALLEY_V2,
+		"Le serveur relu depuis sa sauvegarde reprend le même état et la même géographie.")
+	_expect(campaign["checkpoints"].keys() == ["1", "2", "3"], "Les relevés tombent aux jours demandés.")
+	var seat: Dictionary = campaign["checkpoints"]["3"]["seats"]["1"]
+	_expect(seat["stocks"].has("foudre_de_veine") and seat["production"].has("fer") and seat["lands"] >= 2,
+		"Chaque relevé donne stocks et production par matière et les terres tenues.")
+	_expect(campaign["firsts"]["1"].has("rattachement") and campaign["checkpoints"]["3"]["bots"].size() == 6,
+		"Le protocole date les premières étapes et suit les six cités du jeu.")
+	_expect(CampaignReport.runs(45).size() == 8 and CampaignReport.runs(45)[1]["options"]["absences"] == {"1": [7 * Robot.DAY, 30 * Robot.DAY]},
+		"Le protocole complet joue huit parties, absences de J7 à J30.")
+	var base := folder.path_join("protocole")
+	_remove_files(base, ["journal.json", "resume.md"])
+	DirAccess.remove_absolute(folder)
 
 
 func _expect(condition: bool, message: String) -> void:

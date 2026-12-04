@@ -28,6 +28,11 @@ func _run() -> void:
 		await _verify_render_cache()
 		await _finish("atlas · cadrage, filtres, masques et climat",[])
 		return
+	if "--portrait-only" in OS.get_cmdline_user_args():
+		for portrait: Vector2i in [Vector2i(430, 932), Vector2i(390, 844)]:
+			await _verify_portrait_recipe(portrait, _test_folder.path_join("portrait-%d" % portrait.x))
+		await _finish("recette portrait de la carte v2", ["portrait-430", "portrait-390"])
+		return
 	var screenshot_dir := _screenshot_dir()
 	await _verify_map(screenshot_dir)
 	await _verify_render_cache()
@@ -37,7 +42,203 @@ func _run() -> void:
 	await _verify_bourg_sheet(_test_folder.path_join("bourg"), screenshot_dir)
 	await _verify_bot_cities(_test_folder.path_join("bots"), screenshot_dir)
 	await _verify_unstable_tile(_test_folder.path_join("influence"))
-	_finish("ui_map", ["territoires", "bourg", "bots", "influence"])
+	for portrait: Vector2i in [Vector2i(430, 932), Vector2i(390, 844)]:
+		await _verify_portrait_recipe(portrait, _test_folder.path_join("portrait-%d" % portrait.x))
+	root.size = Vector2i(390, 844)
+	root.content_scale_size = root.size
+	_finish("ui_map", ["territoires", "bourg", "bots", "influence", "portrait-430", "portrait-390"])
+
+
+## Carte v2 · lot 6 — recette portrait d’une nouvelle partie (vallée v2) sur 430 × 932 et 390 × 844 :
+## cibles de 44 pt, noms longs, trois bascules sur une ligne, fiche compacte au-dessus du dock,
+## retour au point touché et focus, contrôle sans pince, niveaux de gris et mouvement réduit
+## demandé pendant la transition.
+func _verify_portrait_recipe(portrait: Vector2i, folder: String) -> void:
+	root.size = portrait
+	root.content_scale_size = portrait
+	var pinned := HexMap.new_games
+	HexMap.new_games = HexMap.VALLEY_V2
+	var former_reader := Ui.Motion.Transition._reduce_motion_reader
+	var reduce := [false]
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return reduce[0])
+	var tag := "%d × %d" % [portrait.x, portrait.y]
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	game.tutorial.skip()
+	HexMap.new_games = pinned
+	var atlas_data: Dictionary = game.territory_map()
+	_expect(HexMap.profile_of(atlas_data) == HexMap.VALLEY_V2, "%s · la nouvelle partie reçoit la vallée v2" % tag)
+	# Noms longs : la capitale et un bourg reçoivent des noms de 26 et 30 caractères.
+	var long_capital := "Pandagart-sur-Brume-Ardente"
+	atlas_data["cities"]["0:0"]["name"] = long_capital
+	atlas_data["tiles"]["-1:1"] = {"city": "-1:1", "building": "prevot", "level": 2}
+	atlas_data["cities"]["-1:1"] = {"name": "Les Jardins du Pont-aux-Lanternes", "seat": "1", "population": 4,
+		"food": 30.0, "specialty": "vivres", "hungry": false}
+	game.navigate("territoires")
+	for frame in 4:
+		await process_frame
+	var map = game.map
+	var atlas = map.atlas
+	var screen: Rect2 = game.get_viewport_rect()
+	var dock := game.find_child("NavigationRail", true, false) as Control
+	# 1. Cibles de 44 pt : bandeau de la carte, trois bascules, échelle, lieux et dock.
+	var controls: Array[Control] = [map._atlas_valley, map._places, map._scale]
+	controls.append_array(map._filter_toggles)
+	if dock != null:
+		for button: Button in dock.find_children("*", "Button", true, false):
+			if button.is_visible_in_tree():
+				controls.append(button)
+	for control: Control in controls:
+		if not control.is_visible_in_tree():
+			continue
+		var target := root.get_final_transform() * control.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, control.size)
+		_expect(target.size.x >= 44.0 and target.size.y >= 44.0 and screen.encloses(control.get_global_rect()),
+			"%s · cible de 44 pt · %s (%s)" % [tag, control.accessibility_name if not control.accessibility_name.is_empty() else str(control.get("text")), target.size])
+	# 2. Trois bascules sur une seule ligne, libellés entiers.
+	var toggles: Array[Button] = map._filter_toggles
+	var row_y := toggles[0].get_global_rect().position.y
+	var row_end := 0.0
+	for toggle: Button in toggles:
+		var rect := toggle.get_global_rect()
+		var font := toggle.get_theme_font("font")
+		var text_width := font.get_string_size(toggle.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			toggle.get_theme_font_size("font_size")).x
+		_expect(is_equal_approx(rect.position.y, row_y) and text_width <= rect.size.x - 8.0,
+			"%s · bascule « %s » sur la ligne commune et lisible en entier (%.0f / %.0f)" % [tag, toggle.text, text_width, rect.size.x])
+		row_end = maxf(row_end, rect.end.x)
+	_expect(row_end <= screen.size.x, "%s · les trois bascules tiennent dans la largeur" % tag)
+	# 3. Noms longs : cartouche borné et rattaché à sa ville, entrée Lieux complète.
+	var capital_rect: Rect2 = atlas._label_rects.get("0:0", Rect2())
+	_expect(capital_rect.size.x > 0.0 and capital_rect.size.x <= 139.0 * atlas.size.x / screen.size.x + 0.5
+		and Rect2(Vector2.ZERO, atlas.size).encloses(capital_rect),
+		"%s · le cartouche du nom long reste borné à l’écran (%s)" % [tag, capital_rect])
+	map._list_places()
+	var menu: PopupMenu = map._places.get_popup()
+	var listed := []
+	for index in menu.item_count:
+		listed.append(menu.get_item_text(index))
+	_expect(long_capital in listed and "Les Jardins du Pont-aux-Lanternes" in listed,
+		"%s · la liste des lieux donne les noms longs complets" % tag)
+	# 4. Contrôle sans pince : le sélecteur parcourt les trois échelles, Lieux recentre.
+	var bands := []
+	for step in 3:
+		map._scale.pressed.emit()
+		bands.append(atlas.zoom_band())
+	_expect(bands == ["local", "vallee", "region"], "%s · le sélecteur d’échelle donne les trois vues sans pince : %s" % [tag, bands])
+	atlas.restore_camera(atlas.camera_state() + Vector3(600, -400, 0))
+	map._choose_place(0)
+	_expect(atlas.screen_for_cell("0:0").distance_to(atlas._anchor()) < 0.5 and atlas.zoom_band() == "region",
+		"%s · « Revenir à ma capitale » recentre sans geste" % tag)
+	# 5. Niveaux de gris : chaque capitale garde un signe propre, pas seulement sa teinte.
+	var symbols := {}
+	for id: String in atlas._city_info:
+		var info: Dictionary = atlas._city_info[id]
+		if info.get("kind") == "capital":
+			symbols[id] = str(info.get("symbol", ""))
+	_expect(symbols.get("0:0", "") != "" and symbols.values().count(symbols["0:0"]) == 1,
+		"%s · la capitale du joueur garde un socle unique en niveaux de gris : %s" % [tag, symbols])
+	var gray := func(color: Color) -> float: return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
+	_expect(absf(gray.call(HexAtlas.PAPER) - gray.call(HexAtlas.INK)) > 0.5,
+		"%s · les cartouches restent lisibles en niveaux de gris" % tag)
+	# Cartouche (20 pt) et repère de filtre (23 pt) : un toucher à 8 pt de leur dessin les atteint.
+	var unit: float = 1.0 / atlas._points()
+	var picked := []
+	var record := func(id: String) -> void: picked.append(id)
+	atlas.location_selected.disconnect(map.select_cell)
+	atlas.location_selected.connect(record)
+	var plate: Rect2 = atlas._label_rects.get("0:0", Rect2())
+	var near_plate := Vector2(plate.get_center().x, plate.position.y - 8.0 * unit)
+	var boxed := false
+	for box: Rect2 in atlas._city_boxes.values():
+		boxed = boxed or box.has_point(near_plate)
+	atlas._pointer(near_plate, true)
+	atlas._pointer(near_plate, false)
+	_expect(not boxed and not plate.has_point(near_plate) and picked == ["0:0"],
+		"%s · le cartouche répond dans sa cible de 44 pt : %s" % [tag, picked])
+	map._filter_toggles[0].button_pressed = true
+	await process_frame
+	# Un repère isolé ouvre sa case ; un groupe rapproche la vue sur ses membres.
+	var chosen := {}
+	var near_marker := Vector2.ZERO
+	for item: Dictionary in atlas._secondary:
+		var drawn: Rect2 = item.rect
+		var point := Vector2(drawn.end.x + 8.0 * unit, drawn.get_center().y)
+		var taken := false
+		for rect: Rect2 in atlas._label_rects.values() + atlas._city_boxes.values():
+			taken = taken or rect.has_point(point)
+		for other: Dictionary in atlas._secondary:
+			taken = taken or (other != item and atlas.touch_rect(other.rect).has_point(point))
+		if not taken:
+			chosen = item
+			near_marker = point
+			break
+	if chosen.is_empty():
+		_expect(false, "%s · Gisements affiche un repère dégagé : %s" % [tag, atlas._secondary.size()])
+	else:
+		var drawn: Rect2 = chosen.rect
+		_expect(atlas.touch_rect(drawn).size.x >= 44.0 * unit - 0.01 and atlas.touch_rect(drawn).size.y >= 44.0 * unit - 0.01
+			and not drawn.has_point(near_marker), "%s · la cible du repère fait 44 pt" % tag)
+		picked.clear()
+		var framing: Vector3 = atlas.camera_state()
+		atlas._pointer(near_marker, true)
+		atlas._pointer(near_marker, false)
+		var grouped: bool = chosen.members.size() > 1
+		_expect(picked == [chosen.id] if not grouped else (picked.is_empty() and not atlas.camera_state().is_equal_approx(framing)),
+			"%s · le repère répond à 8 pt de son dessin (%s) : %s" % [tag, "groupe" if grouped else "case", picked])
+		map._choose_place(0)
+	map._filter_toggles[0].button_pressed = false
+	atlas.location_selected.disconnect(record)
+	atlas.location_selected.connect(map.select_cell)
+	await process_frame
+	# 6. Toucher une case, fiche compacte au-dessus du dock, retour au point touché et focus.
+	await process_frame
+	var before: Vector3 = atlas.camera_state()
+	var touched: Vector2 = atlas.get_global_transform_with_canvas() * atlas.screen_for_cell("1:0")
+	atlas.grab_focus()
+	_atlas_finger(0, true, touched)
+	_atlas_finger(0, false, touched)
+	# Laisser la plongée (360 ms) et la montée du papier se terminer avant de mesurer.
+	await create_timer(0.6).timeout
+	await process_frame
+	_expect(map.selected_cell == "1:0", "%s · le toucher ouvre la case sous le doigt" % tag)
+	var sheet: Control = game.shell.sheet.surface
+	var sheet_rect := sheet.get_global_rect()
+	_expect(sheet.is_visible_in_tree() and dock != null and sheet_rect.end.y <= dock.get_global_rect().position.y + 0.5
+		and screen.encloses(sheet_rect), "%s · fiche compacte au-dessus du dock (%s)" % [tag, sheet_rect])
+	var free_rect: Rect2 = game.shell.stage_view_rect(true)
+	_expect(free_rect.size.y >= 160.0, "%s · la maquette garde %.0f pt au-dessus de la fiche" % [tag, free_rect.size.y])
+	# Mesure de recette : 285 pt sur les deux tailles (cible de la proposition 220–254 pt), consignée
+	# dans docs/equilibrage.md. La fiche ne dépasse jamais la moitié de l’écran.
+	_expect(sheet_rect.size.y <= screen.size.y * 0.5, "%s · fiche compacte de %.0f pt, sous la moitié de l’écran" % [tag, sheet_rect.size.y])
+	game.dismiss_details()
+	var deadline := Time.get_ticks_msec() + 2000
+	while is_instance_valid(map._inspection) and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_expect(atlas.camera_state().is_equal_approx(before), "%s · retour exact au cadrage touché" % tag)
+	_expect(root.gui_get_focus_owner() == atlas, "%s · le focus revient à la carte" % tag)
+	# 7. « Réduire les animations » demandé pendant la plongée : pose finale, retour exact.
+	map.select_cell("1:-1")
+	await process_frame
+	reduce[0] = true
+	game.shell.refresh_motion_preference()
+	game.dismiss_details()
+	deadline = Time.get_ticks_msec() + 2000
+	while is_instance_valid(map._inspection) and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_expect(not is_instance_valid(map._inspection) and map._camera_flight == null,
+		"%s · le mode réduit en cours de transition termine la scène" % tag)
+	_expect(atlas.camera_state().is_equal_approx(before), "%s · le mode réduit restitue le cadrage d’un coup" % tag)
+	map.select_cell("1:-1")
+	_expect(map._camera_flight == null, "%s · en mode réduit, l’ouverture saute directement à la pose finale" % tag)
+	game.dismiss_details()
+	deadline = Time.get_ticks_msec() + 2000
+	while is_instance_valid(map._inspection) and Time.get_ticks_msec() < deadline:
+		await process_frame
+	game.free()
+	await process_frame
+	Ui.Motion.set_reduce_motion_reader(former_reader)
 
 
 ## Cité établie (12 habitants, Académie 1 : capacité 8) qui tient neuf cases : la plus

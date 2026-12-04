@@ -325,8 +325,8 @@ func _check_ally_raid_and_expiration() -> void:
 	var result := Report.build({"now": START}, after, RETURN - START, [invitation, expired])
 	var threats := _rows(result, "menaces")
 	_expect(threats.size() == 1 and threats[0]["title"] ==
-		"Une armée marche vers Col d’Aube de votre alliée. Arrivée dans 2 h."
-		and result["recommendation"]["target"] == "raid", "La marche chez l’alliée arrive en tête du bilan")
+		"Une armée marche vers Col d’Aube, chez l’autre cité. Arrivée dans 2 h."
+		and result["recommendation"]["target"] == "raid", "La marche chez l’autre cité arrive en tête du bilan")
 	var ally := _rows(result, "alliee")
 	_expect(ally.size() == 1 and ally[0]["title"] == "L'invitation a expiré. Les troupes ont retrouvé leur cité."
 		and ally[0]["action"]["label"] != "Voir l’invitation", "Une invitation expirée explique le retour des troupes")

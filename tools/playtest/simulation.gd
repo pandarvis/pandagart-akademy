@@ -8,6 +8,8 @@ const Territory = preload("res://scripts/territory.gd")
 const GoalClock = preload("res://scripts/academy_goal_clock.gd")
 const Robot = preload("res://tools/playtest/robot.gd")
 const Report = preload("res://tools/playtest/report.gd")
+const Campaign = preload("res://tools/playtest/campaign.gd")
+const Map = preload("res://scripts/territory_map.gd")
 const START := 1_800_000_000
 const PROBE := 15 * 60
 
@@ -15,9 +17,11 @@ const PROBE := 15 * 60
 class Host extends "res://scripts/game_valley.gd":
 	var replay_msec := 0
 	var sequence := 0
+	## Horloge murale du serveur : avancée au rechargement pour reprendre à l’heure enregistrée.
+	var wall_msec := START * 1000
 
 	func _wall_msec() -> int:
-		return START * 1000
+		return wall_msec
 
 	func _monotonic_msec() -> int:
 		return replay_msec
@@ -30,10 +34,20 @@ class Host extends "res://scripts/game_valley.gd":
 		return _commit_order(seat, command, parameters, id, _order_requests[str(seat)])
 
 
-static func simulate(profile: String, days: int, factor: int, output: String, blocked_hours := 8.0) -> Dictionary:
+## Options du protocole carte v2 (toutes facultatives) :
+## - geography : géographie de la nouvelle partie, en solo comme en vallée ;
+## - absences : siège → [début, fin] en secondes, sans aucune visite pendant l’intervalle ;
+## - reload_at : seconde à laquelle le serveur de la vallée est libéré puis relu depuis sa sauvegarde ;
+## - checkpoints : jours des relevés complets (Campaign) ;
+## - label : nom du dossier de sortie à la place du profil.
+static func simulate(profile: String, days: int, factor: int, output: String, blocked_hours := 8.0,
+		options := {}) -> Dictionary:
 	if not Robot.PROFILES.has(profile) or days < 1 or factor < 1 or factor > Clock.MAX_FACTOR or blocked_hours <= 0:
 		return {}
-	var folder := output.path_join(profile)
+	var geography: String = options.get("geography", "")
+	if not geography.is_empty() and not Map.known(geography):
+		return {}
+	var folder := output.path_join(str(options.get("label", profile)))
 	if DirAccess.make_dir_recursive_absolute(folder) != OK:
 		return {}
 	var clock := Clock.new(factor)
@@ -46,7 +60,11 @@ static func simulate(profile: String, days: int, factor: int, output: String, bl
 		host = Host.new()
 		host._host_clock = Clock.new(factor)
 		Engine.get_main_loop().root.add_child(host)
+		var pinned := Map.new_games
+		if not geography.is_empty():
+			Map.new_games = geography
 		var error := host.serve("127.0.0.1", 0, host_folder, ["robot-un", "robot-deux"])
+		Map.new_games = pinned
 		if error != OK:
 			printerr("Impossible de démarrer la vallée de simulation · ", error_string(error))
 			host.free()
@@ -57,33 +75,50 @@ static func simulate(profile: String, days: int, factor: int, output: String, bl
 		var city := World.new(START)
 		Strategy.ensure(city)
 		worlds["1"] = city
-		atlas = Territory.map_state(city)
+		atlas = Territory.map_state(city, -1, Map.HISTORIC if geography.is_empty() else geography)
+		Map.use_map(atlas)
 	var robots := {}
 	var journal := {"profile": profile, "name": Robot.PROFILES[profile]["name"], "factor": factor,
 		"days": days, "seconds": days * Robot.DAY, "real_msec": 0, "probe_seconds": PROBE,
-		"blocked_hours": blocked_hours, "cities": {}, "violations": []}
+		"blocked_hours": blocked_hours, "cities": {}, "violations": [], "geography": Map.profile_of(atlas),
+		"absences": options.get("absences", {}), "reload_at": int(options.get("reload_at", -1))}
 	for seat: String in worlds:
 		robots[seat] = Robot.new(profile, seat)
 		journal["cities"][seat] = Report.new_city()
-	var ok := _run(clock, journal, robots, worlds, atlas, host)
+	var run := {"host": host, "worlds": worlds, "atlas": atlas, "folder": host_folder, "factor": factor,
+		"checkpoints": options.get("checkpoints", []), "away": {}, "last_target": 0}
+	if not run["checkpoints"].is_empty() or not journal["absences"].is_empty() or journal["reload_at"] >= 0:
+		journal["campaign"] = Campaign.create(atlas, worlds.keys())
+	var ok := _run(clock, journal, robots, run)
+	host = run["host"]
 	if host != null:
 		host.free()
-		for file: String in [Host.SAVE_FILE, Host.PREVIOUS_SAVE]:
-			DirAccess.remove_absolute(host_folder.path_join(file))
-		DirAccess.remove_absolute(host_folder)
+	for file: String in [Host.SAVE_FILE, Host.PREVIOUS_SAVE]:
+		DirAccess.remove_absolute(host_folder.path_join(file))
+	DirAccess.remove_absolute(host_folder)
 	return journal if ok and Report.write_profile(folder, journal) else {}
 
 
-static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, worlds: Dictionary, atlas: Dictionary,
-		host: Host) -> bool:
+static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, run: Dictionary) -> bool:
 	var horizon: int = journal["seconds"]
 	var target := 0
 	var probe := 0
 	var opening_follow_ups := {}
+	var campaign: Dictionary = journal.get("campaign", {})
+	var reload_at: int = journal["reload_at"]
+	var host: Host = run["host"]
+	var worlds: Dictionary = run["worlds"]
+	var atlas: Dictionary = run["atlas"]
 	while true:
 		# Replay real elapsed milliseconds through exactly the same conversion as the game.
 		var real_msec := clock.elapsed_msec_at(START + target)
 		var now := clock.timestamp(real_msec)
+		if host != null and reload_at >= 0 and target >= reload_at and campaign["reloads"].is_empty():
+			if not _reload(run, campaign, real_msec, target):
+				return false
+			host = run["host"]
+			worlds = run["worlds"]
+			atlas = run["atlas"]
 		var reports: Dictionary
 		if host == null:
 			reports = GoalClock.advance(atlas, worlds, now, now)
@@ -93,10 +128,18 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, worlds: 
 			if reports.is_empty():
 				return false
 		var seconds := now - START
+		if not campaign.is_empty():
+			@warning_ignore("integer_division")
+			var day := target / Robot.DAY
+			Campaign.observe(campaign, worlds, atlas, seconds, target == probe or target % Robot.DAY == 0)
+			if target % Robot.DAY == 0 and day in run["checkpoints"]:
+				Campaign.checkpoint(campaign, worlds, atlas, day)
 		for seat: String in worlds:
 			var city: World = worlds[seat]
 			var notes: Dictionary = journal["cities"][seat]
-			Report.events(notes, reports[seat if host == null else int(seat)]["finished"], START)
+			var finished: Array = reports[seat if host == null else int(seat)]["finished"]
+			Report.events(notes, finished, START)
+			var absent := _absent(journal, run, campaign, seat, city, atlas, target, finished)
 			Report.titles(notes, city, atlas, seat, seconds)
 			Report.check_limits(journal, city, seat, seconds, now)
 			if target % Robot.DAY == 0:
@@ -105,8 +148,14 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, worlds: 
 			var ally: Robot = robots.get("2" if seat == "1" else "1")
 			var acted := false
 			var regular_visit := target == robot.next_visit
-			var visited := (regular_visit or target == int(opening_follow_ups.get(seat, -1))) and target < horizon
+			var visited := (regular_visit or target == int(opening_follow_ups.get(seat, -1))) and target < horizon \
+				and not absent
 			var reasons := PackedStringArray()
+			if absent:
+				# Les visites manquées et les relances de fondation ne bloquent pas l’horloge.
+				opening_follow_ups.erase(seat)
+				if regular_visit:
+					robot.schedule_next_visit()
 			if visited:
 				acted = _visit(robot, journal, city, atlas, ally, host, seconds, reasons)
 				if regular_visit:
@@ -116,8 +165,11 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, worlds: 
 				var site: String = work.get("id", "")
 				if site in World.FIRST_BUILDINGS and city.building_level(site) == 0:
 					opening_follow_ups[seat] = int(work["end"]) - START
+			# Une absence voulue n’est pas un blocage : la sonde ne la compte pas.
 			if visited:
 				Report.observe(notes, seconds, acted, reasons, journal["blocked_hours"] * Robot.HOUR, false)
+			elif absent:
+				continue
 			elif robot.profile == "24h" and target == horizon:
 				Report.observe(notes, seconds, false, [], journal["blocked_hours"] * Robot.HOUR, true)
 			elif target == probe or target == horizon:
@@ -128,12 +180,95 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, worlds: 
 			return true
 		if target == probe:
 			probe += PROBE
+		var previous := target
 		target = mini(probe, horizon)
 		for robot: Robot in robots.values():
 			target = mini(target, robot.next_visit)
 		for due: int in opening_follow_ups.values():
 			target = mini(target, due)
+		# Les bornes d’absence et le rechargement tombent sur un pas exact de la simulation.
+		if reload_at > previous and campaign["reloads"].is_empty():
+			target = mini(target, reload_at)
+		for window: Array in journal["absences"].values():
+			for edge: int in window:
+				if edge > previous:
+					target = mini(target, edge)
 	return false
+
+
+## Vrai pendant l’absence du siège : aucune visite. Le bilan d’absence est relevé au retour.
+static func _absent(journal: Dictionary, run: Dictionary, campaign: Dictionary, seat: String, city: World,
+		atlas: Dictionary, target: int, finished: Array) -> bool:
+	var window: Array = journal["absences"].get(seat, [])
+	if window.size() != 2:
+		return false
+	var away: Dictionary = run["away"]
+	if target >= int(window[0]) and target < int(window[1]):
+		if not away.has(seat):
+			away[seat] = {"before": Campaign.absence_start(city, atlas, seat), "finished": []}
+		else:
+			away[seat]["finished"].append_array(finished)
+		return true
+	if away.has(seat) and not away[seat].has("done"):
+		Campaign.absence_end(campaign, city, atlas, seat, away[seat]["before"], away[seat]["finished"],
+			int(window[0]), target)
+		away[seat]["done"] = true
+	return false
+
+
+## Reprise du serveur : la vallée est relue depuis sa sauvegarde, à la même heure de jeu.
+static func _reload(run: Dictionary, campaign: Dictionary, real_msec: int, target: int) -> bool:
+	var host: Host = run["host"]
+	var before := _fingerprint(host)
+	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(str(run["folder"]).path_join(Host.SAVE_FILE)))
+	if not saved is Dictionary:
+		return false
+	host.free()
+	# Le serveur relancé reprend à l’heure de sa dernière sauvegarde, puis la simulation
+	# rejoue les millisecondes écoulées depuis ce point jusqu’au pas courant.
+	var saved_wall := int(saved.get("clock_wall_msec", START * 1000))
+	var next := Host.new()
+	next._host_clock = Clock.new(run["factor"])
+	next.replay_msec = mini(real_msec, saved_wall - START * 1000)
+	next.wall_msec = saved_wall
+	Engine.get_main_loop().root.add_child(next)
+	if next.serve("127.0.0.1", 0, run["folder"], ["robot-un", "robot-deux"]) != OK:
+		next.free()
+		run["host"] = null
+		return false
+	run["host"] = next
+	run["worlds"] = next._war_worlds()
+	run["atlas"] = next.territory_map
+	var after := _fingerprint(next)
+	var differences := []
+	for key: String in before:
+		if before[key] != after[key]:
+			differences.append(key)
+	campaign["reloads"].append({"day": float(target) / Robot.DAY, "differences": differences,
+		"geography": Map.profile_of(next.territory_map), "caravans": after["caravans"]})
+	return true
+
+
+## Empreinte comparable avant et après relecture : le JSON enregistré rend les entiers
+## en flottants, d’où la normalisation par un aller-retour JSON.
+static func _fingerprint(host: Host) -> Dictionary:
+	var result := {"now": [host._worlds[1].now, host._worlds[2].now], "caravans": host._caravans.size(),
+		"geography": Map.profile_of(host.territory_map)}
+	for key: String in ["tiles", "cities", "kingdoms", "bot_tiles"]:
+		result[key] = _normalized(host.territory_map.get(key, {}))
+	for seat in [1, 2]:
+		var world: World = host._worlds[seat]
+		var stocks := {}
+		for good: String in world.resources:
+			stocks[good] = snappedf(world.resources[good], 0.001)
+		result["stocks_%d" % seat] = stocks
+		result["levels_%d" % seat] = _normalized(world.levels)
+		result["workers_%d" % seat] = _normalized(world.worker_assignments())
+	return result
+
+
+static func _normalized(value: Variant) -> String:
+	return JSON.stringify(JSON.parse_string(JSON.stringify(value)), "", true)
 
 
 static func _visit(robot: Robot, journal: Dictionary, city: World, atlas: Dictionary, ally: Robot,

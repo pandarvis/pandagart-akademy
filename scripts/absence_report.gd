@@ -21,7 +21,7 @@ const SECTIONS := {
 	"formations": "Formations terminées",
 	"population": "Population",
 	"caravanes": "Caravanes",
-	"alliee": "Votre alliée",
+	"alliee": "L’autre cité",
 	"ressources": "Variation des réserves",
 	"territoire": "Territoires",
 }
@@ -176,12 +176,12 @@ static func ally_threats(wars: Dictionary, places: Dictionary, seat: String, now
 			var place: String = places.get(war["target"], war["target"])
 			if status == "besieging":
 				rows.append({"title": "Le siège a commencé. Envoyer des renforts.",
-					"detail": place + " · Chez votre alliée", "action": _action("campaign", "Voir le siège", id)})
+					"detail": place + " · Chez l’autre cité", "action": _action("campaign", "Voir le siège", id)})
 			else:
 				var arrival := 0
 				for trip: Dictionary in war.get("marches", []):
 					arrival = maxi(arrival, int(trip.get("arrival_at", 0)))
-				var title := "Une armée marche vers %s de votre alliée." % place
+				var title := "Une armée marche vers %s, chez l’autre cité." % place
 				if arrival > 0:
 					title += " Arrivée dans %s." % Format.duration(arrival - now)
 				rows.append({"title": title, "detail": "", "action": _action("campaign", "Voir la marche", id)})
@@ -331,7 +331,7 @@ static func _add_war_event(groups: Dictionary, after: Dictionary, event: Diction
 	var campaign: Dictionary = wars.get(id, {})
 	if title == "Invitation à une expédition commune":
 		if after.get("valley", false) and _invitation_active(campaign, seat, int(after["now"])):
-			_add(groups, "alliee", "Votre alliée a proposé une expédition", detail, _action("campaign", "Voir l’invitation", id))
+			_add(groups, "alliee", "L’autre cité propose une expédition", detail, _action("campaign", "Voir l’invitation", id))
 		return
 	if title == "Invitation expirée" and after.get("valley", false):
 		_add(groups, "alliee", EXPIRED_INVITATION, detail, _action("campaign", "Voir la campagne", id))
@@ -339,7 +339,7 @@ static func _add_war_event(groups: Dictionary, after: Dictionary, event: Diction
 	if title == "Renforts arrivés" and after.get("valley", false):
 		for trip: Dictionary in campaign.get("reinforcements", []):
 			if trip.get("seat") != seat and trip.get("status") == "joined":
-				_add(groups, "alliee", "Renforts de votre alliée", detail, _action("campaign", "Voir la campagne", id))
+				_add(groups, "alliee", "Renforts de l’autre cité", detail, _action("campaign", "Voir la campagne", id))
 				return
 	if (campaign.get("status") in ["marching", "besieging"]
 			and (campaign.get("defender") == seat or (after.get("valley", false) and campaign.get("defender") in ["1", "2"]))
@@ -384,10 +384,10 @@ static func _add_valley_routes(groups: Dictionary, before: Dictionary, after: Di
 			continue
 		var destination: String = route["destination"]
 		var city: Dictionary = after.get("cities", {}).get(destination, {})
-		_add(groups, "alliee", "Votre alliée a envoyé une caravane", city.get("name", destination),
+		_add(groups, "alliee", "L’autre cité a envoyé une caravane", city.get("name", destination),
 			_action("caravan", "Ouvrir la caravane", destination))
 	# Une route disparaît de la liste à la livraison. Le journal peut avoir
-	# déjà défilé si l’alliée a continué à jouer pendant l’absence.
+	# déjà défilé si l’autre cité a continué à jouer pendant l’absence.
 	var arrivals := {}
 	var delivered := {}
 	for event: Dictionary in events:

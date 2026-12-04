@@ -177,3 +177,48 @@ Avec les nouveaux filons, l’audit à quatre visites forge le Prisme d’ambre 
 godot --headless --path . --script res://tools/economy_audit.gd
 godot --headless --path . --script res://tests/balance_test.gd
 ```
+
+## Carte v2 — écarts entre les deux géographies
+
+Lot 6 de la carte v2. Aucun coefficient n’a changé : cette section liste les écarts mesurés entre la géographie historique et la vallée v2 (`vallee-2`) avec des propositions chiffrées. **Kévin tranche** ; un ticket séparé appliquera les réglages retenus. Les tableaux complets (chemins, cités du jeu, relevés J1/J7/J14/J30/J45 par siège et par matière, premières dates, absences) sont dans [Carte v2 — équilibre comparé](playtest/carte-v2.md).
+
+```text
+Godot --headless --audio-driver Dummy --path . --script res://tools/playtest/carte_v2.gd
+Godot … --script res://tools/playtest/carte_v2.gd -- --only=vallee-2:miroir   # une seule partie
+Godot … --script res://tools/playtest/carte_v2.gd -- --report                 # relit les journaux
+```
+
+**Protocole.** Huit parties de 45 jours à ×1000, mêmes robots, mêmes heures de visite et même pas de simulation sur les deux géographies : *miroir* (les deux sièges jouent, profil Couple), *absent-1* et *absent-2* (un siège sans aucune visite de J7 à J30, puis le serveur de la vallée est relu depuis sa sauvegarde au retour) et *solo* (Prudent, sites du second bassin libres). Relevés complets à J1, J7, J14, J30 (bilan explicite) et J45. Médiane et extrêmes sur les trois parties à deux. Les chemins, délais d’envoi et efforts sont calculés par `tools/playtest/geography_audit.gd` avec les fonctions du jeu.
+
+### Ce qui ne bouge pas
+
+- **Règles et sauvegarde.** 0 écart de règles sur les huit parties (stocks, plafonds, population, horloge). La reprise du serveur à J30 restitue un état identique (cases, villes, royaumes, terres des bots, stocks, niveaux, affectations) sur les deux géographies, et la géographie reste `vallee-2` après relecture.
+- **Calendrier de la capitale.** Académie 5 à J12,6 (siège 1) et J12,7 (siège 2) dans les deux géographies ; J35,6–35,7 pour un siège absent de J7 à J30. Premier rattachement J0,00 / J0,04, premier bourg J1,0 / J1,5–1,6, quatre bourgs dans toutes les parties.
+- **Influence.** Aucune case instable à aucun relevé, dans aucune partie. En v2 les sièges tiennent moins de cases (33 et 24 à J30 contre 51 et 50) parce que les filons sont proches ; la marge d’influence passe de 41–71 à 118–140 cases. Un siège absent garde ses 11–12 cases.
+- **Absence.** Le bilan de retour après 23 jours d’absence se limite à « Variation des réserves » dans les deux géographies : rien ne se perd, les stocks plafonnent.
+- **Pillards des premières minutes.** Même case pour Pandagart (Bois des Lanternes `1:0`). Lunargent : `3:2` colline → `-7:-3` plaine, effort de rattachement après victoire 48 → 58. Les robots ne chassent pas les pillards (politique des robots, identique sur les deux cartes).
+- **Raids.** Aucun raid de cité du jeu en 45 jours, dans aucune partie (menace sous 0,30).
+
+### Écarts à arbitrer
+
+| # | Sujet | Historique → Vallée v2 | Proposition chiffrée | Effet attendu |
+|---:|---|---|---|---|
+| 1 | **Lunargent sans bois, pierre ni fer proches** | Forêt la plus proche 1 → 4 pas, colline 1 → 4, montagne à fer 3 → 5, cristaux 1 → 9 ; gisements de bois à ≤ 3 pas 13 → 0, de pierre 11 → 0. Mesuré : première scierie J0,6 → **J6,5**, premier fer J1,5 → **J7,5** (retard systématique, trois parties sur trois), production J30 de pierre −25 % (332 → 250 /h), de fer −60 % (10 → 4 /h). Absent dès J7, Lunargent revient à J30 **sans aucun fer** (410 en historique). Pandagart est inchangé. | **A (géographie, recommandée)** : trois exceptions de terrain dans le profil `vallee-2`, comme celles du relief historique : `-9:-3` lande → forêt q2, `-7:-4` lande → colline q2 (premier anneau), `-8:-5` lande → montagne q2 (fer, deuxième anneau). Les sites du plan 14, la ferme `-8:-2` et le camp `-7:-3` ne bougent pas. **B** : aucune modification, assumer un départ « plaines et herbes » (24 gisements d’herbes à ≤ 3 pas contre 2). | A : même accès que Pandagart (forêt et colline à 1 pas, fer à 2) ; scierie et fer attendus vers J0,6 et J1,5. A change le terrain des parties v2 déjà créées : à faire avant diffusion ou sous un nouvel identifiant de profil. |
+| 2 | **Effort de rattachement calculé depuis l’origine `0:0`** | Premier anneau de Lunargent : effort 46 → **60** (+30 %), 45 s → 62 s ; repaire 42 → 64. Pandagart : 40 dans les deux cartes. | Mesurer la distance de `claim_effort` depuis la capitale du siège (ou la ville qui rattache) au lieu de l’origine : effort du premier anneau de Lunargent 60 → 40 (−33 %). | Égalité stricte des deux sièges. Effet absolu faible (≈ 20 s par case) : la capacité d’influence borne l’expansion bien avant l’effort. Priorité basse. |
+| 3 | **Caravanes entre joueurs** | Aller 104 s → **167 s** (+61 %) dans les deux sens. Le surplus refusé revient sans délai ; l’envoi suivant n’attend pas. Première caravane J0,17 / J0,04 dans les deux cartes. | Garder 68 + 9 × distance. Option : 9 → 6 s par case ramène l’aller à 134 s (+29 %). | Aucun objectif ni stock mesuré n’en dépend. Recommandation : garder. |
+| 4 | **Marches entre les deux sièges** | 5 h → **12 h 30** (Pandagart → Lunargent) et **13 h 30** (retour) ; avec fortin autour de la cible 14 h → 18 h 30 et **23 h 30**. Asymétrie due aux collines de Pandagart (entrée 2 h, ×4 défendue). | Aucun coefficient. Signaler dans l’aide qu’un renfort de l’autre cité met une demi-journée. Option : un guet ou un fortin ne s’applique pas aux armées de l’autre siège (passage libre déjà permis par `_allows_passage`) : 23 h 30 → 13 h 30. | Les marches restent des calculs de chemin : aucune guerre entre sièges n’a eu lieu dans le protocole. |
+| 5 | **Cités du jeu loin des joueurs** | Cité la plus proche par marche : Cendrecime 3 h → Brumelac **26 h** (Pandagart), Cendrecime 6 h 30 → Haut-Regain **29 h** (Lunargent). Premier contact de frontière J0,0 (Cendrecime) → **aucun avant J45**, en solo comme à deux. | **A (recommandée)** : garder ce début paisible, cohérent avec des civilisations libres. **B** : si un premier voisinage est voulu avant J30, porter `MAX_LAND` de 18 à 30 et `ESSENCE_RADIUS` de 8 à 12 pour les cités du jeu, puis rejouer `--only=vallee-2:miroir` avant de décider. | A : aucune frontière conflictuelle ni grief avant J45. B : à mesurer ; les capitales du jeu étant à 22–35 cases, un rayon de 12 seul ne suffit pas à toucher les terres des joueurs. |
+| 6 | **Essences rapprochées : progression plus rapide** | Les deux sièges exploitent ambre, givre et foudre entre J7 et J10 (historique : ambre jamais, foudre de Lunargent dans 1 partie sur 3, givre de Lunargent J18). Recherches à J30 : 10 / 8 → **12 / 13** ; titre de Maître J18,7 / jamais → **J11,8 / J10,4** ; une forge légendaire avant J45 (aucune en historique). Cités du jeu : chacune tient 3 essences dès J14–J30 (historique : 0 à 5, 11 au total). | **A** : garder la qualité 2 des 24 filons (équité d’accès obtenue). **B** : pour retrouver un Maître vers J18, passer les 8 filons d’ambre en qualité 1 (0,08 → 0,04 /h par poste) et garder givre et foudre en qualité 2. | A : l’Académie 5 et la cible « capitale inachevée à J30 » ne bougent pas ; seule la branche de recherche avance de 7 à 8 jours. B : à mesurer avec le même protocole. |
+
+### Recette portrait (affichage)
+
+Recette jouée sur une nouvelle partie en vallée v2, en 430 × 932 et 390 × 844 (`tests/ui_map_test.gd`, `_verify_portrait_recipe`) :
+
+- cibles d’au moins 44 × 44 pt pour « Jouer à deux », Lieux, les trois bascules, le sélecteur d’échelle et le dock. **Corrigé** : les cartouches de ville (20 pt) et les repères des filtres (23 pt) n’acceptaient que le toucher sur leur dessin ; ils répondent maintenant dans un carré de 44 pt autour de leur dessin (cible la plus proche) ;
+- les trois bascules partagent une ligne et leurs libellés tiennent en entier ; un nom de capitale de 27 caractères garde un cartouche borné à l’écran et la liste Lieux donne les noms longs complets ;
+- le sélecteur d’échelle donne les trois vues sans pince et « Revenir à ma capitale » recentre ;
+- le toucher d’une case ouvre sa fiche au-dessus du dock et le retour restitue exactement le cadrage et le focus de la carte, y compris quand « Réduire les animations » est activé pendant la plongée ; en mode réduit, l’ouverture saute directement à la pose finale ;
+- en niveaux de gris, la capitale du joueur garde un socle unique (anneau, double anneau pour le siège 2, losange pour les cités du jeu) et les cartouches restent lisibles ;
+- **écart non corrigé** : la fiche compacte d’une case mesure 285 pt sur les deux tailles (la proposition visait 220–254 pt). Sa hauteur suit le contenu (poignée, nom, terrain, faits, action) ; elle reste sous la moitié de l’écran et laisse 440 pt (430) et 352 pt (390) à la maquette. Réduire le contenu du cran compact relève d’un choix de présentation.
+
+Les textes du jeu ne nomment plus l’autre joueur « votre alliée » : bilan d’absence, objectif de caravane, aide, messages de caravane et d’expédition commune parlent de « l’autre cité ».

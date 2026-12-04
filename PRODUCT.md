@@ -4,7 +4,7 @@ Pandagart est un jeu de gestion fantasy en français, conçu pour des visites co
 
 Les recherches et la forge exploitent les essences rares. Les héros mènent les troupes en expédition et dans les campagnes de marches et de sièges. Les objectifs du jour et les quêtes accompagnent la progression vers le titre de **Grand Maître de l’Académie**. En solo, la partie est sauvegardée sur l’appareil et rattrape le temps écoulé au retour. Après plus de quinze minutes réelles, **Pendant votre absence** présente les changements et propose une action. Le dernier bilan reste dans la **Chronique**.
 
-La vallée privée héberge deux cités alliées sur le réseau local. Chaque joueur gère sa cité sur la carte commune. Les alliées s’envoient des caravanes, se prêtent main-forte en campagne et peuvent contribuer au **Projet de la semaine** à des moments différents. Le serveur conserve la vallée et les clients reprennent leur connexion au lancement et au retour au premier plan.
+La vallée privée héberge deux civilisations libres sur le réseau local. Chaque joueur gère sa cité sur la carte commune, sans alliance imposée. Les deux cités peuvent s’envoyer des caravanes, se prêter main-forte en campagne et peuvent contribuer au **Projet de la semaine** à des moments différents. Le serveur conserve la vallée et les clients reprennent leur connexion au lancement et au retour au premier plan.
 
 ## Première partie actuelle
 
