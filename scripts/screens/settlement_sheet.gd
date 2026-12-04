@@ -5,6 +5,9 @@ const Format = preload("res://scripts/ui_format.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 
 
+const DioramaData = preload("res://scripts/tile_diorama_data.gd")
+
+var diorama_slot: Control
 var _settlement_view: PanelContainer
 var _settlement_scroll: ScrollContainer
 var _settlement_body: VBoxContainer
@@ -44,6 +47,12 @@ func mount() -> void:
 	_settlement_kind.show()
 	_settlement_close = header.get_node("Fermer")
 	layout.add_child(Fiche.rule())
+	diorama_slot = Control.new()
+	diorama_slot.name = "CadreDioramaBourg"
+	diorama_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layout.add_child(diorama_slot)
+	_settlement_view.resized.connect(_fit_diorama)
+	_fit_diorama()
 	var navigation := Ui.row(8)
 	layout.add_child(navigation)
 	_settlement_cell = Fiche.button("Voir la case")
@@ -90,6 +99,10 @@ func mount() -> void:
 	layout.add_child(rename_footer)
 	_rename_submit = Fiche.footer_button(rename_footer, "Valider", func() -> void: _submit_rename(_rename_input.text))
 	rename_footer.hide()
+
+
+func _fit_diorama() -> void:
+	diorama_slot.custom_minimum_size.y = clampf(_settlement_view.size.y * 0.30, 100, 286)
 
 
 func is_open() -> bool:
@@ -140,7 +153,15 @@ func present(id: String, keep_scroll: bool) -> void:
 	if not mine and _rename_row.visible:
 		_reset_rename()
 	var capital: bool = id == context.territory_map()["seats"][city["seat"]]["capital"]
-	_settlement_kind.text = ("Capitale" if mine else "Capitale alliée") if capital else ("Bourg" if mine else "Bourg allié")
+	var display := DioramaData.read(context, id)
+	var city_info: Dictionary = display.city
+	_settlement_kind.text = "Capitale" if capital else "Bourg"
+	if not mine:
+		var capital_id: String = context.territory_map().seats[city.seat].capital
+		_settlement_kind.text += " · La cité de " + String(data.cities[capital_id].name)
+	if not city_info.is_empty():
+		_settlement_kind.text += " · " + String(city_info.rank_text)
+	diorama_slot.visible = not _rename_row.visible
 	_settlement_title.text = city["name"]
 	_settlement_close.accessibility_name = "Fermer la fiche " + _settlement_title.text
 	_settlement_cell.visible = mine
@@ -165,6 +186,8 @@ func present(id: String, keep_scroll: bool) -> void:
 	_settlement_action = Ui.stack(4)
 	_settlement_action.hide()
 	_settlement_footer.add_child(_settlement_action)
+	for group: Dictionary in display.troops:
+		_settlement_body.add_child(Fiche.words(DioramaData.army_text(group), "caption"))
 	context.campaigns.add_war_actions(_settlement_body, id)
 	if not mine:
 		if capital:
@@ -193,6 +216,7 @@ func present(id: String, keep_scroll: bool) -> void:
 
 
 func _begin_rename() -> void:
+	diorama_slot.hide()
 	_settlement_feedback.hide()
 	_rename_input.text = _settlement_title.text
 	_rename.hide()
@@ -235,6 +259,7 @@ func _reset_rename() -> void:
 	if _rename_input.has_focus():
 		_rename_input.release_focus()
 	_rename_row.hide()
+	diorama_slot.show()
 	_settlement_footer.show()
 	(_rename_submit.get_parent() as Control).hide()
 	_rename_waiting = false
@@ -361,7 +386,7 @@ func _show_zone_report(report: Dictionary, data: Dictionary) -> void:
 	if has_ally_border and context._remote_play:
 		_settlement_body.add_child(Fiche.words("Territoire voisin", "body", Fiche.GREEN))
 		var ally: String = context.caravan.city_name(context.caravan.ally_capital())
-		_settlement_body.add_child(Fiche.words("Frontière avec %s, votre alliée" % ally, "caption"))
+		_settlement_body.add_child(Fiche.words("Frontière avec la cité de %s" % ally, "caption"))
 	if not has_hostile:
 		threats.add_child(Fiche.words("Aucune menace repérée.", "caption", Fiche.SECONDARY))
 
@@ -404,7 +429,7 @@ func _report_deposit(parent: VBoxContainer, id: String, site: Dictionary, data: 
 	details.add_child(Fiche.words("%s · Richesse %s par habitant et par heure" % [name, Format.decimal(site["richness"])], "caption", Fiche.GREEN if essence else Fiche.SECONDARY))
 	var owner: Dictionary = data["cities"].get(site["city"], {})
 	if not owner.is_empty() and owner["seat"] != data["seat"]:
-		details.add_child(Fiche.words("Terres alliées · production privée", "caption", Fiche.SECONDARY))
+		details.add_child(Fiche.words("Terres de la cité de %s · production privée" % owner.name, "caption", Fiche.SECONDARY))
 	else:
 		details.add_child(Fiche.words("%s / %s postes · Production %s par heure" % [site["workers"], site["slots"],
 			Format.decimal(site["production"])], "caption", Fiche.GREEN))

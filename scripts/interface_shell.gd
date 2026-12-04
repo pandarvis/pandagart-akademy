@@ -222,6 +222,7 @@ func mount() -> void:
 	clear_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	shell.add_child(clear_space)
 	stage_space = clear_space
+	context.map.mount_legend(shell)
 
 	_build_activity(shell)
 
@@ -1566,6 +1567,7 @@ func refresh_live(passive := false) -> void:
 			context.render(true)
 			return
 	if is_instance_valid(context.map.atlas):
+		context.map.atlas.set_city_context(game_world.building_level("academie"), game_world.allegiance, context._ally_summary)
 		context.map.atlas.sync(context.territory_map(), context.territory_seat(), context.map.selected_cell)
 		context.map.atlas.sync_caravans(context.caravan.routes)
 		var wars: Dictionary = context.campaigns.wars
@@ -1574,6 +1576,7 @@ func refresh_live(passive := false) -> void:
 			# La bande des premières minutes porte la marque de combat des sièges sur sa case.
 			wars = wars.merged({"pillards": {"attacked_tiles": [camp["tile"]]}})
 		context.map.atlas.sync_wars(wars)
+		context.map.sync_inspection()
 	context.resource.update_rates()
 	_sync_counters(passive)
 	if _update_reserve.is_valid():

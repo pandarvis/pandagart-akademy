@@ -160,18 +160,20 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 		return
 	var gold: Color = atlas_view._owner_color("0:0")
 	var jade: Color = atlas_view._owner_color("2:2")
-	_expect(gold != jade and atlas_view._owner_color("-1:1") == gold and atlas_view._owner_color("1:1") == jade,
+	_expect(gold == HexAtlas.SEAT_TINTS["1"] and jade == HexAtlas.SEAT_TINTS["2"]
+		and _nearer_pigment(atlas_view._owner_color("-1:1"), gold, jade)
+		and _nearer_pigment(atlas_view._owner_color("1:1"), jade, gold),
 		"Les capitales et les bourgs héritent de la couleur fixe de leur siège")
 	var mine := _find_label(game, "Mes terres")
-	var ally := _find_label(game, "Terres de l’alliée")
+	var ally := _find_label(game, "La cité de " + String(atlas["cities"][atlas["seats"]["1"]["capital"]]["name"]))
 	var bots := _find_label(game, "Cités du jeu")
-	_expect(mine != null and mine.get_theme_color("font_color") == jade and ally != null
-		and ally.get_theme_color("font_color") == gold and bots != null,
+	_expect(mine != null and game.map._own_mark.color == jade and ally != null
+		and game.map._other_mark.color == gold and bots != null,
 		"La légende présente les deux sièges du point de vue du siège 2 et les cités bots")
-	var features: Dictionary = atlas_view._features()
+	var features: Dictionary = atlas_view._city_info
 	for id in HexMap.KINGDOMS:
 		_expect(features.has(id), "Cité bot sur la carte commune · " + HexMap.KINGDOMS[id][1])
-	_expect(features.get("2:2") == "academie" and features.get("1:1") == "bourg", "La deuxième capitale et son bourg sont visibles")
+	_expect(features.get("2:2", {}).get("kind") == "capital" and features.get("1:1", {}).get("kind") == "bourg", "La deuxième capitale et son bourg sont visibles")
 	await _capture(screenshot_dir, "mobile-vallee-a-deux")
 	if not screenshot_dir.is_empty():
 		_map_gestures(game)
@@ -272,7 +274,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	game.map.select_cell("1:1")
 	var advice := game.find_child("ConseilsBourg", true, false)
 	if advice != null:
-		_expect(_find_label(game, "Frontière avec Pandagart, votre alliée") != null
+		_expect(_find_label(game, "Frontière avec la cité de Pandagart") != null
 			and _find_label(game, "Territoire voisin") != null,
 			"Le rapport du siège 2 voit la frontière avec les terres de l’alliée")
 		_press(advice, "Ravitailler")
@@ -625,12 +627,12 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		"La visite résume l’arrivée avant renommage et les propositions de l’alliée, y compris après acceptation")
 	_press(game, "Chronique")
 	_press(game, "Territoires")
-	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de votre alliée.") != null,
+	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de l’autre cité.") != null,
 		"Le retour par la barre de navigation commence une nouvelle visite")
 	_press(game, "Retour aux territoires")
 	game.valley_screen.reset()
 	_press(game, "Votre vallée")
-	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de votre alliée.") != null,
+	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de l’autre cité.") != null,
 		"La visite suivante retrouve les nouvelles déjà lues dans le profil")
 	city.now += 1
 	atlas["cities"]["0:1"] = atlas["cities"]["0:0"].duplicate()
@@ -696,7 +698,7 @@ func _verify_activity_pages(game: Control, valley: RecordingValley, city: World,
 	_expect(_find_label(game.shell.options, fifth) != null, "Toute l’activité publiée reste accessible, y compris les nouvelles lues")
 	_press(game, "Cité")
 	_press(game, "Territoires")
-	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de votre alliée.") != null,
+	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de l’autre cité.") != null,
 		"Le retour par la cité ouvre une nouvelle visite après avoir lu l’activité")
 
 
@@ -715,7 +717,7 @@ func _verify_invitation_controls(game: Control, valley: RecordingValley, city: W
 		and _find_label(game.shell.options, "En cas de victoire, Cendrecime rejoint Lunargent. Les deux cités participent au combat.") != null,
 		"L’invitée peut décliner et connaît la bénéficiaire avant de s’engager")
 	game.campaigns._compose_war("envoyer", "2:-2")
-	_expect(_find_label(game.shell.options, "Votre alliée a 24 h pour répondre. Votre héros et vos unités restent en réserve pour cette expédition.") != null,
+	_expect(_find_label(game.shell.options, "L’autre cité a 24 h pour répondre. Votre héros et vos unités restent en réserve pour cette expédition.") != null,
 		"La composition annonce l’engagement des réserves avant l’envoi")
 	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
 	game.navigate("territoires")
@@ -739,3 +741,7 @@ func _verify_valley_form(game: Control) -> void:
 		and fields[0].accessibility_name == "Adresse IP du Mac mini"
 		and fields[1].secret and fields[1].accessibility_name == "Code de votre cité",
 		"L’exemple d’adresse est visible et la saisie du code est masquée")
+
+func _nearer_pigment(tint: Color, own: Color, other: Color) -> bool:
+	var sample := Vector3(tint.r, tint.g, tint.b)
+	return sample.distance_squared_to(Vector3(own.r, own.g, own.b)) < sample.distance_squared_to(Vector3(other.r, other.g, other.b))

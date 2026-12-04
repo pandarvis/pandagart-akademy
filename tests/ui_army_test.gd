@@ -354,7 +354,7 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 	_expect(raid_notice.is_visible_in_tree() and raid_notice.text.contains("Cités rivales")
 		and raid_notice.text.contains("Arrive dans") and raid_notice.text.contains("renforts"),
 		"Une marche d’une cité rivale déclenche une alerte avec le temps restant et un conseil")
-	_expect(invitation_notice.is_visible_in_tree() and invitation_notice.text.begins_with("Invitation de l’alliée"),
+	_expect(invitation_notice.is_visible_in_tree() and invitation_notice.text.begins_with("Invitation de l’autre cité"),
 		"L’invitation déclenche une notification visible")
 	_press(game, "Territoires")
 	game.map.select_cell("-3:1")

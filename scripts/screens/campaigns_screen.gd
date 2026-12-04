@@ -220,9 +220,9 @@ func update_notices() -> void:
 	_war_invitation.get_parent().visible = not invitation_id.is_empty() and selected_campaign != invitation_id
 	if _war_invitation.get_parent().visible:
 		var target := war_place(wars[invitation_id]["target"])
-		_war_invitation_text.text = "Invitation de l’alliée · %s" % target
+		_war_invitation_text.text = "Invitation de l’autre cité · %s" % target
 		_war_invitation_link.set_meta("campaign", invitation_id)
-		_war_invitation_link.accessibility_name = "Voir l’invitation de l’alliée"
+		_war_invitation_link.accessibility_name = "Voir l’invitation de l’autre cité"
 	notice.visible = _war_raid.get_parent().visible or _war_invitation.get_parent().visible
 
 
@@ -339,7 +339,7 @@ func show_army_composition() -> void:
 	if action == "rejoindre":
 		_show_conquest_recipient(parent, target, war.get("conquest_recipient", {}))
 	if invite != null:
-		parent.add_child(Fiche.words("Votre alliée a 24 h pour répondre. Votre héros et vos unités restent en réserve pour cette expédition.", "caption", Fiche.SECONDARY))
+		parent.add_child(Fiche.words("L’autre cité a 24 h pour répondre. Votre héros et vos unités restent en réserve pour cette expédition.", "caption", Fiche.SECONDARY))
 		_show_conquest_recipient(parent, target, WarMap.conquest_recipient(context.territory_map(), target, context.territory_seat()))
 		parent.add_child(invite)
 		invite.pressed.connect(func() -> void:

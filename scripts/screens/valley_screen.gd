@@ -62,7 +62,7 @@ func refresh() -> void:
 	if context._remote_play:
 		action_button(context.shell.options, "Revenir en solo", context._leave_valley, false, true)
 	if context._remote_play and connected:
-		var presence := "Alliée en ligne" if context._ally_summary.get("online", false) else "Alliée hors ligne"
+		var presence := "En ligne" if context._ally_summary.get("online", false) else "Hors ligne"
 		var capital = context.caravan.ally_capital()
 		context.shell.entry(context.caravan.city_name(capital), "%s · Académie niveau %s" % [presence, context._ally_summary.get("level", 1)], "academie")
 	if context._remote_play:
@@ -344,7 +344,7 @@ func _show_project() -> void:
 			content.add_child(Fiche.words("%s · %02d/%02d à %02d h %02d" % [city, stamp["day"], stamp["month"], stamp["hour"], stamp["minute"]], "caption", Fiche.GREEN))
 			content.add_child(Fiche.words(contribution["text"], "caption"))
 	if contributions.size() < 2:
-		content.add_child(Fiche.words("Chaque cité peut livrer au moins %s vivres à un bourg allié ou mener une expédition commune à la victoire."
+		content.add_child(Fiche.words("Chaque cité peut livrer au moins %s vivres à un bourg de l’autre cité ou mener une expédition commune à la victoire."
 			% Project.SUPPLY_MIN, "caption", Fiche.SECONDARY))
 
 
@@ -375,7 +375,7 @@ func _track_activity_visit(control: Control) -> void:
 
 func _update_ally_activity(summary: Label, links: VBoxContainer, targets: Array) -> void:
 	if session.state != "connected":
-		summary.text = "Les nouvelles de votre alliée seront actualisées à la reconnexion."
+		summary.text = "Les nouvelles de l’autre cité seront actualisées à la reconnexion."
 		return
 	_load_seen_activity()
 	var activity := _ally_activity()
@@ -391,7 +391,7 @@ func _update_ally_activity(summary: Label, links: VBoxContainer, targets: Array)
 	var more := unread.size() - preview.size()
 	if more > 0:
 		lines.append("… et %s de plus." % more)
-	summary.text = "Aucune nouvelle activité de votre alliée." if lines.is_empty() else "\n".join(lines)
+	summary.text = "Aucune nouvelle activité de l’autre cité." if lines.is_empty() else "\n".join(lines)
 	if targets != bourgs:
 		for child in links.get_children():
 			child.free()
@@ -418,7 +418,7 @@ func _show_activity_page() -> void:
 	var start := _activity_page * ACTIVITY_LIMIT
 	var page := activity.slice(start, start + ACTIVITY_LIMIT)
 	if page.is_empty():
-		parent.add_child(Fiche.words("Aucune activité de votre alliée.", "caption", Fiche.SECONDARY))
+		parent.add_child(Fiche.words("Aucune activité de l’autre cité.", "caption", Fiche.SECONDARY))
 	for row: Dictionary in page:
 		parent.add_child(Fiche.words(row["text"]))
 		var bourg: String = row.get("bourg", "")
