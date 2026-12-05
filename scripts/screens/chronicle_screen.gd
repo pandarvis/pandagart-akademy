@@ -73,6 +73,8 @@ func refresh() -> void:
 		_add_report_card(latest)
 		context.shell.options.add_child(Fiche.rule())
 	context.goals.add_chronicle_links(context.shell.options)
+	# Quêtes scénarisées en cours : étape actuelle et ce qu’il faut faire (quests_screen.gd).
+	context.quests.chronicle_section(context.shell.options)
 	# Objectif des premières minutes, pour qui veut le lire : rien ne s’ouvre de lui-même.
 	var lesson: String = context.tutorial.resume_action_label()
 	if latest.is_empty() and not lesson.is_empty():

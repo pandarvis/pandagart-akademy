@@ -5,6 +5,7 @@ const RelicCatalog = preload("res://scripts/relic_catalog.gd")
 const TerritoryMap = preload("res://scripts/territory_map.gd")
 const DailyGoals = preload("res://scripts/daily_goals.gd")
 const ArmyCatalog = preload("res://scripts/army_catalog.gd")
+const QuestEffects = preload("res://scripts/quest_effects.gd")
 
 const BUILDINGS := {
 	"futaie": {"name": "Futaie", "description": "Des arbres enchantés fournissent le bois de la cité.", "resource": "bois", "rate": 78, "cost": {"bois": 30, "herbes": 12}, "duration": 45},
@@ -200,7 +201,20 @@ func production_multipliers() -> Dictionary:
 			research_bonus[resource] = research_bonus.get(resource, 0.0) + effect["percent"]
 	for resource in research_bonus:
 		bonuses[resource] = float(bonuses.get(resource, 1.0)) * (1.0 + float(research_bonus[resource]) / 100.0)
+	# Bonus temporaire d’une quête (quest_effects.gd), à la seconde courante : toutes les productions sauf
+	# les vivres. _produce_until s’arrête à son début et à sa fin.
+	var quest := QuestEffects.production_factor(self, now)
+	if not is_equal_approx(quest, 1.0):
+		for resource in RESOURCE_STOCK.keys() + TechCatalog.ESSENCES.keys():
+			if resource not in QuestEffects.UNBOOSTED:
+				bonuses[resource] = float(bonuses.get(resource, 1.0)) * quest
 	return bonuses
+
+
+## Délai d’arrivée d’un habitant quand la cité grandit : une heure, plus long pendant un malus de
+## croissance d’une quête (quest_effects.gd).
+func growth_period() -> int:
+	return maxi(1, roundi(POPULATION_STEP / QuestEffects.growth_factor(self, now)))
 
 
 func resource_name(id: String) -> String:
@@ -1126,9 +1140,16 @@ func _produce_until(timestamp: int) -> void:
 
 		if _population_progress * trend <= 0:
 			_population_progress = 0
-		var period := POPULATION_STEP if trend > 0 else SHORTAGE_STEP
+		var period := growth_period() if trend > 0 else SHORTAGE_STEP
 		if trend != 0:
+			if absi(_population_progress) >= period:
+				# Fin d’un malus de croissance : l’attente déjà faite suffit au délai normal.
+				_change_population(trend)
+				_population_progress = 0
+				continue
 			seconds = mini(seconds, period - absi(_population_progress))
+		# Effets temporaires d’une quête : production et croissance changent à l’heure exacte.
+		seconds = mini(seconds, QuestEffects.next_boundary(self, now, timestamp) - now)
 		var hours := float(seconds) / SECONDS_PER_HOUR
 		for resource in rates:
 			if resource != "vivres":

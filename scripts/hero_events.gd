@@ -53,7 +53,9 @@ const FEVER_RETRY_DELAY := [3 * 86_400, 2 * 86_400]
 const FEVER_PENALTY_SECONDS := 24 * 3600
 const FEVER_PRODUCTION := 0.75
 ## Formations lancées avant la décision du 2026-12-05 : remboursées si l’exploit arrive avant leur fin.
-const LEGACY_TRAINING_COST := {"izel": {"herbes": 540, "cristaux": 90}, "ysee": {"herbes": 315, "cristaux": 48}}
+## Agathe (quête « Le cachot oublié », story_quests.gd) suit la même règle.
+const LEGACY_TRAINING_COST := {"izel": {"herbes": 540, "cristaux": 90}, "ysee": {"herbes": 315, "cristaux": 48},
+	"agathe": {"herbes": 270, "cristaux": 54}}
 
 
 static func is_event_hero(hero: String) -> bool:

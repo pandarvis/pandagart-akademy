@@ -15,6 +15,7 @@ const SECTIONS := {
 	"combats": "Combats et expéditions",
 	"objectifs": "Objectifs du jour",
 	"conseil": "Conseil de l’Académie",
+	"quetes": "Quêtes",
 	"projet": "Projet de la semaine",
 	"chantiers": "Chantiers terminés",
 	"recherches": "Recherches terminées",
@@ -194,6 +195,10 @@ static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary
 	match event.get("type"):
 		"council":
 			_add(groups, "conseil", title, detail, _action("objective", "Ouvrir le Conseil"))
+			return
+		"quest":
+			# Quête scénarisée (story_quests.gd) : sa carte est dans la fiche de l’Académie.
+			_add(groups, "quetes", title, detail, _action("construction", "Voir l’Académie", "academie"))
 			return
 		"valley_project":
 			_add(groups, "projet", title, detail, _action("caravan", "Voir le projet"))

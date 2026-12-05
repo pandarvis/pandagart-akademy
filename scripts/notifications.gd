@@ -3,7 +3,7 @@ extends RefCounted
 ##
 ## Le jeu calcule ici les échéances (chantiers et améliorations, formations de mages, de héros et de troupes,
 ## recherche, retour d’expédition, caravanes envoyées par le joueur, entrepôt plein prévisible, passage de rang
-## d’un héros à l’étude) et les écrit
+## d’un héros à l’étude, quête scénarisée qui commence ou dont une étape longue se termine) et les écrit
 ## dans user://notifications.json (= Documents/notifications.json sur iOS). Le plugin natif
 ## ios/plugins/pandagart_notifications lit ce fichier quand l’app passe en arrière-plan et programme les
 ## notifications sur l’appareil ; aucune notification n’est envoyée par un serveur (compte Apple gratuit).
@@ -17,6 +17,7 @@ const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
+const StoryQuests = preload("res://scripts/story_quests.gd")
 const Format = preload("res://scripts/ui_format.gd")
 ## Rappel d’une fièvre sans herbes envoyées, avant sa fin.
 const FEVER_REMINDER := 3 * 3600
@@ -92,6 +93,7 @@ static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, val
 				events.append(training)
 	events.append_array(_study_ranks(world, at))
 	events.append_array(_fever(world, at))
+	events.append_array(_quests(world, at))
 	if valley.is_empty():
 		for job: Variant in data.get("shipments", []):
 			if job is Dictionary and Strategy.CITIES.has(job.get("city")):
@@ -365,4 +367,24 @@ static func _fever(world: World, at: Callable) -> Array[Dictionary]:
 		events.append(_event("fievre", "fievre.%d.rappel" % int(fever["at"]), at.call(reminder),
 			"La fièvre gagne " + HeroEvents.the_place(fever["name"]),
 			"Plus que %s pour y envoyer %d herbes depuis la capitale." % [Format.duration(FEVER_REMINDER), HeroEvents.FEVER_HERBS]))
+	return events
+
+
+## Quêtes scénarisées (story_quests.gd) : la quête qui commencera à la fin du chantier de l’Académie
+## (« Trois élèves manquent à l’appel du soir. »), puis la fin de chaque action longue (enquête, fouille).
+static func _quests(world: World, at: Callable) -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	for coming: Dictionary in StoryQuests.upcoming(world):
+		var quest := StoryQuests.spec(coming["quest"])
+		var first := StoryQuests.step_spec(coming["quest"], quest["first"])
+		events.append(_event("quete", "quete.%s.debut" % coming["quest"], at.call(int(coming["at"])),
+			String(first.get("notice", quest["title"])), "%s · %s" % [quest["title"], first.get("todo", "")]))
+	for row: Dictionary in StoryQuests.journal(world):
+		if not row.has("job"):
+			continue
+		var step := StoryQuests.step_spec(row["id"], row["step"])
+		var act: Dictionary = step["action"]
+		var next := StoryQuests.step_spec(row["id"], step.get("next", ""))
+		events.append(_event("quete", "quete.%s.%s" % [row["id"], row["step"]], at.call(int(row["job"]["due_at"])),
+			String(act.get("done", row["title"])), String(act.get("notice", next.get("text", "")))))
 	return events

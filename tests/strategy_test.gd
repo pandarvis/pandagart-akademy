@@ -11,6 +11,7 @@ const ArmyStats = preload("res://scripts/army_stats.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Gallery = preload("res://scripts/hero_gallery.gd")
+const StoryQuestCases = preload("res://tests/support/story_quest_cases.gd")
 const START := 1_800_000_000
 var failures := 0
 
@@ -35,8 +36,15 @@ func _initialize() -> void:
 	_test_ysee_caravans()
 	_test_bastien_and_constance()
 	_test_event_heroes_old_save()
+	# Quêtes scénarisées et quête pilote d’Agathe : après l’initialisation, car le serveur de vallée de
+	# test a besoin de l’arbre de scène prêt (tests/support/story_quest_cases.gd).
+	_finish.call_deferred()
+
+
+func _finish() -> void:
+	failures += StoryQuestCases.new().run(self)
 	if failures == 0:
-		print("OK — académie, prix locaux, stocks, caravanes persistantes, niveaux et étude des héros")
+		print("OK — académie, prix locaux, stocks, caravanes persistantes, niveaux et étude des héros, quêtes")
 	quit(failures)
 
 
@@ -355,8 +363,13 @@ func _test_event_heroes_gate() -> void:
 	var states := Gallery.states_for(city)
 	for id: String in Catalog.HEROES:
 		var event := id in ["izel", "bastien", "ysee", "constance"]
-		_expect(Strategy.HEROES.has(id) and Strategy.joins_by_event(id) == event and HeroEvents.is_event_hero(id) == event,
-			"Exploit · %s %s" % [id, "rejoint l’Académie sur un exploit" if event else "se forme à l’Académie"])
+		# Agathe se mérite par une quête (story_quests.gd) : elle ne se forme pas non plus.
+		var quest := id == "agathe"
+		_expect(Strategy.HEROES.has(id) and Strategy.joins_by_event(id) == (event or quest) and HeroEvents.is_event_hero(id) == event
+			and Strategy.joins_by_quest(id) == quest,
+			"Exploit · %s %s" % [id, "rejoint l’Académie sur un exploit" if event else "au terme d’une quête" if quest else "se forme à l’Académie"])
+		if quest:
+			_expect(not Strategy.train_hero(city, id)["ok"] and states[id]["state"] == "event", "Quête · Agathe ne se forme pas")
 		if event:
 			var status := Strategy.hero_status(city, id)
 			_expect(not status["can_train"] and not Strategy.train_hero(city, id)["ok"] and status["message"] == "Rejoint l’Académie sur un exploit."

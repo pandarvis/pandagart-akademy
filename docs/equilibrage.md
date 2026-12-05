@@ -91,6 +91,31 @@ Décision de Kévin du 2026-12-05. Une partie des héros se forme à l’Académ
 - **Anciennes sauvegardes.** Un héros d’événement déjà formé le reste, sans seconde arrivée ; Izel déjà formée dispense de la fièvre. Une formation d’Izel ou d’Ysée lancée avant la décision se termine ; si l’exploit arrive avant, elle est remboursée (540 herbes et 90 cristaux pour Izel, 315 herbes et 48 cristaux pour Ysée).
 - **Constance retouchée.** Jamais accessible jusqu’ici, Constance ne tenait pas le repère des niveaux (80 gardes menés au niveau 20 battent au moins 8 gardes de plus qu’au niveau 1) : les gardes comptaient comme sa troupe de prédilection, qui progresse peu. « Rangs serrés » vise désormais les unités de ligne des Royaumes humains, et « Ordre du fanion » passe à +10 % d’attaque et +10 % de vie (au lieu de +8 % et +8 %). Mesures avec 80 combattants : gardes 96 au niveau 1 (+20 %), 112 au niveau 20 (+40 %) ; fusiliers 99 (+24 %) puis 107 (+34 %). Bastien tient les repères sans retouche (gardes 97 puis 113, servants de batterie 106 puis 109).
 
+## Quêtes
+
+Décision de Kévin du 2026-12-05 : certains héros se méritent par une **quête scénarisée**, plus dure qu’un exploit, en plusieurs étapes et avec un choix moral. Moteur piloté par des données dans `scripts/story_quests.gd` (table `QUESTS`) ; effets temporaires dans `scripts/quest_effects.gd`. Contrôles dans `tests/support/story_quest_cases.gd` (joués par `tests/strategy_test.gd`, ou seuls par `tests/quest_test.gd`) et `tests/ui_heroes_test.gd`. Les valeurs ci-dessous sont des **repères modestes, à ajuster en jouant** : chacune est une seule valeur dans `QUESTS`.
+
+**Quête pilote : « Le cachot oublié » (Agathe Cléclose).** Agathe ne se forme plus (elle coûtait 270 herbes et 54 cristaux, 8 h, au niveau III) : elle ne s’obtient que par cette quête.
+
+| Étape | Déclenchement ou action | Coût | Durée |
+|---|---|---|---|
+| 1. L’appel du soir | Académie niveau III atteinte (Chronique + notification « Trois élèves manquent à l’appel du soir. ») | — | — |
+| 2. Enquête | « Ouvrir l’enquête » (fiche de l’Académie ou écran de récit) | — | 30 min |
+| 3. Indice | « Fouiller la loge » (lanternes) | 40 herbes | 1 h |
+| 4. Découverte | « Décider de son sort » : la sonnette murée, le cachot, Agathe et sa citation | — | immédiat |
+| 5. Choix | « La dénoncer » ou « L’engager » | — | immédiat |
+
+| Choix | Conséquences |
+|---|---|
+| La dénoncer | Agathe quitte l’Académie : jamais obtenable dans cette partie (galerie : « A quitté l’Académie »). +2 habitants tout de suite (dans la limite des logements libres). Production de la cité +10 % pendant 24 h (toutes les ressources sauf les vivres, pour ne pas toucher à la croissance). |
+| L’engager | Agathe rejoint l’Académie, héroïne niveau 1, avec sa scène d’arrivée. Croissance de la population −10 % pendant 24 h : un habitant toutes les 66 min 40 s au lieu de 60 min (le départ par pénurie n’est pas touché). |
+
+- **Durée totale.** 1 h 30 min d’actions, plus le temps de lecture ; 40 herbes en tout.
+- **Effets temporaires.** Ils s’appliquent à la seconde près, même pendant un long rattrapage hors ligne (le calcul s’arrête à leur début et à leur fin), puis disparaissent de la sauvegarde. Plusieurs effets du même type s’additionnent.
+- **Vallée.** Chaque joueur a sa quête, calculée par le serveur ; l’autre siège n’en voit rien.
+- **Anciennes sauvegardes.** Sans état de quête, la quête démarre au retour si l’Académie est déjà au niveau III. Agathe déjà formée reste dans la troupe et la quête ne se déclenche pas ; une formation d’Agathe en cours se termine, sans quête.
+- **Pistes de réglage.** Pour une quête plus dure : allonger la fouille (`seconds`), monter son coût (`cost`), ou demander une ressource plus rare. Pour un choix plus net : porter le bonus de production à +15 % ou le malus de croissance à −20 %, ou prolonger la durée (`seconds` des effets, 24 h aujourd’hui).
+
 ## Courbe des chantiers
 
 Un seul chantier urbain avance à la fois. Les bâtiments emploient leurs durées de base et une durée plus longue à chaque palier. La bibliothèque peut accélérer les travaux de l’académie. Les 11 constructions et 60 améliorations obligatoires prennent au moins 36 j 5 h 58 min 07 s de temps de jeu, même avec des ressources illimitées. [Audit du joueur parfait](audit-joueur-parfait.md)

@@ -8,11 +8,12 @@ const WarMap = preload("res://scripts/war_map.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const FirstSteps = preload("res://scripts/first_steps.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
+const StoryQuests = preload("res://scripts/story_quests.gd")
 const ARITY := {"upgrade": 1, "build": 2, "train_mage": 0, "pledge": 1, "patrol": 1,
 	"train_hero": 1, "select_hero": 1, "study_hero": 1, "recall_hero": 1, "train_unit": 1, "trade": 4,
 	"start_battle": 1, "battle_reinforce": 2, "end_battle": 0, "assign_worker": 1, "release_worker": 1,
 	"research": 1, "forge": 1, "equip_artifact": 2, "equip_weapon": 2,
-	"goal_claim": 2, "academy_quest": 1, "academy_ceremony": 0}
+	"goal_claim": 2, "academy_quest": 1, "academy_ceremony": 0, "story_quest": 2}
 
 
 static func advance(world: World, timestamp: int, atlas := {}, seat := "1") -> Dictionary:
@@ -76,6 +77,8 @@ static func _advance_seat(world: World, timestamp: int, atlas: Dictionary, seat:
 	report["finished"].append_array(Strategy.advance(world, since))
 	report["finished"].append_array(FirstSteps.advance(world, atlas, seat))
 	report["finished"].append_array(HeroEvents.advance(world, atlas, seat))
+	# Quêtes scénarisées : déclenchement et fin des actions longues, même hors ligne (story_quests.gd).
+	report["finished"].append_array(StoryQuests.advance(world))
 	if not events.is_empty():
 		for event in events:
 			report["finished"].append(world.record(event["category"], event["title"], event["detail"], event["at"]))
@@ -131,6 +134,7 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 		"goal_claim", "academy_quest", "academy_ceremony":
 			return Goals.perform(world, command, args)
 		"equip_artifact": return Strategy.equip_artifact(world, args[0], args[1])
+		"story_quest": return StoryQuests.perform(world, args[0], args[1])
 		"equip_weapon": return Strategy.equip_weapon(world, args[0], args[1])
 		"release_worker":
 			if world.release_workers(args[0], 1):

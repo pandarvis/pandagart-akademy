@@ -11,6 +11,7 @@ const DailyGoals = preload("res://scripts/daily_goals.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
+const StoryQuests = preload("res://scripts/story_quests.gd")
 
 ## Expérience des héros formés : {héros: {xp, level, rank}}. Le niveau et le rang se déduisent de l’XP
 ## (hero_progress.gd) ; ils sont enregistrés pour être lisibles dans la sauvegarde et la vallée.
@@ -45,6 +46,9 @@ const FIRST_STEPS_KEY := "first_steps"
 ## du joueur, une fois par partie. Leur fiche n’a ni niveau requis, ni durée, ni prix de formation.
 ## Les autres héros se forment au niveau d’Académie requis ; Maëlys est aussi offerte (first_steps.gd).
 const JOIN_EVENT := "event"
+## Héros de quête (story_quests.gd) : ils ne se forment pas non plus et rejoignent l’Académie au terme
+## d’une quête scénarisée, selon le choix du joueur. Agathe est la première (décision du 2026-12-05).
+const JOIN_QUEST := "quest"
 
 ## Formation d’un héros selon son niveau d’académie requis (indice 1 à 4), avant
 ## l’accélération de la bibliothèque. Un héros vaut 20 à 40 % d’effectifs en plus
@@ -63,8 +67,7 @@ const HEROES := {
 	"ombre": {"name": "Sélène Pasdombre", "role": "Précision", "description": "Exploite les brèches dans les défenses adverses.",
 		"level": 3, "seconds": HERO_TRAINING_SECONDS[3], "cost": {"bois": 72, "cristaux": 18}},
 	"agathe": {"name": Catalog.HEROES["agathe"]["name"], "role": Catalog.HEROES["agathe"]["role"],
-		"description": Catalog.HEROES["agathe"]["active"]["description"],
-		"level": 3, "seconds": HERO_TRAINING_SECONDS[3], "cost": {"herbes": 270, "cristaux": 54}},
+		"description": Catalog.HEROES["agathe"]["active"]["description"], "join": JOIN_QUEST},
 	"silve": {"name": Catalog.HEROES["silve"]["name"], "role": Catalog.HEROES["silve"]["role"],
 		"description": Catalog.HEROES["silve"]["active"]["description"],
 		"level": 4, "seconds": HERO_TRAINING_SECONDS[4], "cost": {"herbes": 420, "cristaux": 72}},
@@ -545,6 +548,8 @@ static func hero_status(world, id: String) -> Dictionary:
 	status["due_at"] = int(job["due_at"]) if status["training"] else 0
 	status["seconds"] = _faster(int(spec.get("seconds", 0)), world.building_level("bibliotheque"), 0.12)
 	status["event"] = joins_by_event(id)
+	status["quest"] = joins_by_quest(id)
+	status["lost"] = status["quest"] and not status["trained"] and StoryQuests.is_lost(world, id)
 	if status["selected"]:
 		status["message"] = "En bataille." if deployed else "À la tête de la troupe"
 	elif status["studying"]:
@@ -553,6 +558,11 @@ static func hero_status(world, id: String) -> Dictionary:
 		status["message"] = "Votre héros combat déjà." if deployed else "Prêt à partir."
 	elif status["training"]:
 		status["message"] = "Formation en cours."
+	elif status["lost"]:
+		status["message"] = "A quitté l’Académie."
+	elif status["quest"]:
+		# Pas de formation : le héros rejoint l’Académie au terme d’une quête (story_quests.gd).
+		status["message"] = "Rejoint l’Académie au terme d’une quête."
 	elif status["event"]:
 		# Pas de formation : le héros rejoint l’Académie sur un exploit (hero_events.gd).
 		status["message"] = "Rejoint l’Académie sur un exploit."
@@ -564,9 +574,15 @@ static func hero_status(world, id: String) -> Dictionary:
 	return status
 
 
-## Vrai pour un héros qui ne se forme pas et rejoint l’Académie sur un exploit (hero_events.gd).
+## Vrai pour un héros qui ne se forme pas : il rejoint l’Académie sur un exploit (hero_events.gd) ou au
+## terme d’une quête (story_quests.gd).
 static func joins_by_event(id: String) -> bool:
-	return HEROES.get(id, {}).get("join", "") == JOIN_EVENT
+	return HEROES.get(id, {}).get("join", "") in [JOIN_EVENT, JOIN_QUEST]
+
+
+## Vrai pour un héros qui rejoint l’Académie au terme d’une quête scénarisée (story_quests.gd).
+static func joins_by_quest(id: String) -> bool:
+	return HEROES.get(id, {}).get("join", "") == JOIN_QUEST
 
 
 static func unit_status(world, id: String) -> Dictionary:

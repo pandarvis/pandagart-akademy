@@ -15,16 +15,18 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
+const StoryQuests = preload("res://scripts/story_quests.gd")
 const STAT_ICONS := {"attack": preload("res://assets/interface/stat-attaque.svg"),
 	"defense": preload("res://assets/interface/stat-defense.svg")}
 const LOCK_ICON: Texture2D = preload("res://assets/interface/cadenas.svg")
 ## États d’un héros dans la galerie, d’après Strategy.hero_status et le niveau de l’Académie.
 ## trained : formé ; training : en formation ; available : niveau atteint, à former ;
 ## locked : niveau d’Académie insuffisant ; event : héros qui rejoint l’Académie sur un exploit
-## (hero_events.gd), sans formation ; reserved : héros d’une autre armée.
-const STATE_ORDER := ["trained", "training", "available", "locked", "event", "reserved"]
+## (hero_events.gd) ou au terme d’une quête (story_quests.gd), sans formation ; lost : héros de quête
+## perdu pour la partie ; reserved : héros d’une autre armée.
+const STATE_ORDER := ["trained", "training", "available", "locked", "event", "lost", "reserved"]
 ## États grisés : portrait et illustration en niveaux de gris, pas de formation.
-const GREYED := ["locked", "event", "reserved"]
+const GREYED := ["locked", "event", "lost", "reserved"]
 ## Opacité des statistiques et de la capacité d’un héros grisé : visibles, en plus discret.
 const MUTED_ALPHA := 0.6
 ## Passage du gris aux couleurs d’un héros débloqué pendant la session, en secondes.
@@ -122,13 +124,16 @@ static func states_for(world) -> Dictionary:
 			state = "trained"
 		elif status["training"]:
 			state = "training"
+		elif status.get("lost", false):
+			state = "lost"
 		elif status["event"]:
 			state = "event"
 		elif academy < level:
 			state = "locked"
 		result[id] = {"state": state, "level": level, "seconds": int(status["seconds"])}
-		if state == "event":
-			result[id]["event"] = HeroEvents.progress(world, id)
+		if state in ["event", "lost"]:
+			result[id]["event"] = StoryQuests.hero_progress(world, id) if status.get("quest", false) \
+				else HeroEvents.progress(world, id)
 		if status["trained"]:
 			# Progression (niveau, rang, barre d’XP, étude) : hero_progress.gd via Strategy.
 			result[id]["progress"] = Strategy.hero_progress(world, id).merged({"now": int(world.now),
@@ -234,6 +239,7 @@ func state_caption(id: String) -> String:
 	match info.get("state", ""):
 		"locked": return "Académie niveau %s requise" % info["level"]
 		"event": return "Rejoint l’Académie : " + str(event_of(id).get("short", "un exploit"))
+		"lost": return "A quitté l’Académie"
 		"reserved": return "Réservé aux %s" % Catalog.FACTIONS[Catalog.HEROES[id]["faction"]]["name"]
 		"available": return "Disponible · formation %s" % Format.duration(int(info.get("seconds", 0)))
 		"training": return "Formation en cours"
@@ -755,8 +761,12 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 		lock.add_child(_lock_icon(20.0))
 		var condition := state_caption(id)
 		if state_of(id) == "event":
-			# Indice complet de l’exploit ; pas de formation pour ce héros.
+			# Indice complet de l’exploit ou de la quête ; pas de formation pour ce héros.
 			condition = "Rejoint l’Académie : " + str(event_of(id).get("hint", "un exploit."))
+		elif state_of(id) == "lost":
+			var quest := StoryQuests.spec(str(event_of(id).get("quest", "")))
+			condition = "A quitté l’Académie au terme de la quête « %s » et ne la rejoindra plus dans cette partie." % \
+				quest.get("title", "")
 		var requirement := Fiche.words(condition, "section", Fiche.SECONDARY)
 		requirement.name = "Condition"
 		requirement.size_flags_horizontal = Control.SIZE_EXPAND_FILL
