@@ -37,6 +37,9 @@ func _initialize() -> void:
 	_check_v2_new_solo()
 	_check_v2_rules()
 	_check_historic_untouched()
+	_check_claim_effort_from_seat_capitals(Map.HISTORIC)
+	_check_claim_effort_from_seat_capitals(V2)
+	_check_claim_effort_from_bourg()
 	if failures == 0:
 		print("OK — cases, influence locale, chantier, fortin, bourgs, recherche hors ligne, capacité d’influence et géographies")
 	quit(failures)
@@ -83,6 +86,8 @@ func _check_old_hex_save() -> void:
 	var atlas: Dictionary = restored.strategy_data.get("territoires_hexagones", {})
 	_expect(Territory.valid_map(atlas, ["1"]), "Le chargement solo convertit la carte au format partagé")
 	_expect(restored.resources["bois"] == 123.5, "La migration conserve le stock solo")
+	_expect(Territory.state(restored)["claims"].get("0:0", {}).get("remaining") == 500.0,
+		"Une revendication en cours garde son effort restant au chargement")
 	_expect(not restored.strategy_data.has("frontier") and not restored.strategy_data.has("frontier_harvest"),
 		"Le chargement retire les anciennes données du registre solo")
 	var occupied: Dictionary = Territory.tile(restored, "1:0")
@@ -663,6 +668,87 @@ func _check_historic_untouched() -> void:
 				differing += 1
 	# 24 filons v2, 14 anciens filons (dont l’Éboulis du Givre, commun) et Lunargent.
 	_expect(differing > 0 and differing <= 24 + 14 + 2, "Seuls les lieux du plan changent de gisement (%d cases)" % differing)
+
+
+# --- Effort de rattachement mesuré depuis la ville qui rattache -----------------------
+
+## Décision du 2026-12-05 : l’effort se mesure depuis la ville qui rattache, plus depuis
+## l’origine 0:0. Le premier anneau coûte 40 (52 en montagne) autour des deux capitales.
+func _check_claim_effort_from_seat_capitals(geography: String) -> void:
+	var atlas: Dictionary = Territory.new_map(START, true, geography)
+	Map.use_map(atlas)
+	var efforts := {}
+	for seat: String in ["1", "2"]:
+		var capital: String = atlas["seats"][seat]["capital"]
+		var view: Dictionary = Territory.seat_view(atlas, seat)
+		var target := _plain_ring_tile(view, capital)
+		_expect(not target.is_empty(), "%s · siège %s : une case de plaine borde la capitale" % [geography, seat])
+		if target.is_empty():
+			continue
+		_expect(Territory.claim_effort(target, capital) == 40.0 and Territory.estimated_claim_effort(view, target) == 40.0,
+			"%s · siège %s : le premier anneau coûte 40 depuis sa capitale" % [geography, seat])
+		var world := World.new(START)
+		_expect(Territory.perform_on_map(world, atlas, seat, ["claim", target, capital])["ok"],
+			"%s · siège %s : la capitale lance le rattachement" % [geography, seat])
+		efforts[seat] = atlas["seats"][seat]["claims"].get(capital, {}).get("remaining", -1.0)
+		for step: Vector2i in Map.NEIGHBORS:
+			var id := Map.key(Map.coordinates(capital) + step)
+			if Map.valid(id) and Map.terrain(Map.coordinates(id)) != "eau":
+				var expected := 52.0 if Map.terrain(Map.coordinates(id)) == "montagne" else 40.0
+				_expect(Territory.claim_effort(id, capital) == expected,
+					"%s · %s : effort %s depuis la capitale voisine" % [geography, id, expected])
+	_expect(efforts.get("1") == 40.0 and efforts.get("2") == 40.0,
+		"%s · les deux sièges paient le même effort pour leur premier anneau (%s)" % [geography, efforts])
+	Map.use(Map.HISTORIC)
+
+
+## Un bourg loin de l’origine rattache ses voisines au prix du premier anneau ;
+## l’estimation sans ville choisie retient la ville du joueur la plus proche.
+func _check_claim_effort_from_bourg() -> void:
+	var world := _fixture()
+	var atlas: Dictionary = Territory.map_state(world)
+	var bourg := ""
+	var target := ""
+	for q in range(9, Map.RADIUS):
+		var candidate := Map.key(Vector2i(q, -4))
+		if not Map.valid(candidate) or atlas["tiles"].has(candidate) or atlas["kingdoms"].has(candidate) \
+				or atlas.get("bot_tiles", {}).has(candidate) or Map.terrain(Map.coordinates(candidate)) == "eau":
+			continue
+		atlas["cities"][candidate] = Territory._settlement("Bourg lointain", 6, 40.0, "1")
+		atlas["tiles"][candidate] = {"city": candidate, "building": "prevot", "level": 1}
+		target = _plain_ring_tile(Territory.seat_view(atlas, "1"), candidate)
+		if not target.is_empty():
+			bourg = candidate
+			break
+		atlas["cities"].erase(candidate)
+		atlas["tiles"].erase(candidate)
+	_expect(not bourg.is_empty(), "Le test trouve un bourg lointain bordé d’une plaine libre")
+	if bourg.is_empty():
+		return
+	var origin_steps := Map.distance(Map.coordinates(target))
+	_expect(origin_steps >= 8, "La case visée est loin du centre (%d pas)" % origin_steps)
+	var view: Dictionary = Territory.seat_view(atlas, "1")
+	_expect(Territory.nearest_claim_city(view, target) == bourg and Territory.estimated_claim_effort(view, target) == 40.0,
+		"L’estimation sans ville choisie part du bourg le plus proche")
+	_expect(Territory.perform(world, ["claim", target, bourg])["ok"], "Le bourg lointain lance le rattachement")
+	var claim: Dictionary = Territory.state(world)["claims"].get(bourg, {})
+	_expect(claim.get("remaining") == 40.0,
+		"Une case à %d pas du centre mais voisine du bourg coûte 40, pas %s" % [origin_steps, 38.0 + origin_steps * 2.0])
+	_expect(Territory.claim_effort(target, "0:0") > Territory.claim_effort(target, bourg),
+		"La même case rattachée par la capitale lointaine coûterait davantage")
+	var restored := World.new(world.now)
+	_expect(restored.restore(JSON.parse_string(JSON.stringify(world.snapshot()))), "La partie avec le bourg lointain se recharge")
+	_expect(Territory.state(restored)["claims"].get(bourg, {}).get("remaining") == 40.0,
+		"La revendication du bourg garde son effort au chargement")
+
+
+## Première case de plaine libre et rattachable autour de `city_id`, ou "".
+func _plain_ring_tile(view: Dictionary, city_id: String) -> String:
+	for step: Vector2i in Map.NEIGHBORS:
+		var id := Map.key(Map.coordinates(city_id) + step)
+		if city_id in Territory.claim_sources_in(view, id) and Map.terrain(Map.coordinates(id)) == "plaine":
+			return id
+	return ""
 
 
 func _claim(world: World, id: String) -> void:

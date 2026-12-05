@@ -190,7 +190,8 @@ func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
 				return
 			var progress := Ui.progress_bar()
 			Fiche.style_progress(progress)
-			progress.max_value = Territory.claim_effort(id)
+			# Une revendication lancée avant la règle actuelle garde son reste : la barre l’englobe.
+			progress.max_value = maxf(Territory.claim_effort(id, settlement), float(claim["remaining"]))
 			var caption := Fiche.words("", "caption", Fiche.GREEN)
 			var guided: bool = context.tutorial.step_id() == "deposit" and context.tutorial.state.get("claimed") == id
 			if guided:
@@ -217,7 +218,9 @@ func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
 		context.shell.options.add_child(Fiche.words("Étendez d’abord la frontière d’une ville jusqu’à cette case.", "body", Fiche.SECONDARY))
 		return
 	if _selected_owner not in choices:
-		_selected_owner = data["capital"] if data["capital"] in choices else choices[0]
+		# Ville proposée d’office : la plus proche de la case (la capitale à égalité),
+		# celle dont l’effort de rattachement est le plus faible.
+		_selected_owner = Territory.nearest_claim_city(data, id)
 	if choices.size() > 1:
 		context.shell.options.add_child(Fiche.words("Ville de rattachement", "section"))
 		for settlement: String in choices:
@@ -232,7 +235,7 @@ func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
 			[Influence.label(summary), missing, "s" if missing > 1 else ""], "caption", Fiche.RED)
 		warning.name = "AlerteInfluence"
 		context.shell.options.add_child(warning)
-	var seconds := ceili(Territory.claim_effort(id) / Territory.pressure(world, settlement, id, 0, data))
+	var seconds := ceili(Territory.claim_effort(id, settlement) / Territory.pressure(world, settlement, id, 0, data))
 	var order := ["territoire", "claim", id, settlement]
 	context.shell.folio_action(context.shell.options, context.shell.footer,
 		"Rattacher à " + String(data["cities"][settlement]["name"]), {}, seconds, order,

@@ -473,6 +473,14 @@ func _check_hex_map() -> void:
 	await _hex_order(first, ["claim", "-1:0", "2:2"], false)
 	await _hex_order(first, ["claim", "1:0", "0:0"], true)
 	await _hex_order(second, ["claim", "2:1", "2:2"], true)
+	# L’effort se mesure depuis la ville qui rattache : 40 pour le premier anneau des deux capitales
+	# (Lunargent payait 44 quand la distance partait de 0:0), dans les deux instantanés.
+	for view: Dictionary in [second.territory_map, host.territory_map]:
+		var pending: Dictionary = view["seats"]
+		_expect(pending["1"]["claims"].get("0:0", {}).get("remaining") == 40.0
+			and pending["2"]["claims"].get("2:2", {}).get("remaining") == 40.0,
+			"Les deux sièges paient 40 pour une case collée à leur capitale (%s, %s)" %
+			[pending["1"]["claims"].get("0:0"), pending["2"]["claims"].get("2:2")])
 	host.clock += 60
 	second.refresh()
 	await _wait(func() -> bool: return second.snapshot["now"] == host.clock)
@@ -784,7 +792,8 @@ func _check_legacy_save(source: String) -> void:
 			saved["strategy"]["frontier"] = {"epoch": now, "claims": {}}
 			worlds[seat] = saved
 		atlas["tiles"]["1:0"] = occupied
-		atlas["seats"]["1"]["claims"]["0:0"] = {"tile": "1:-1", "start": now, "remaining": 40.0}
+		# Reste lancé sous une ancienne règle (la règle actuelle donnerait 40) : il ne doit pas sauter.
+		atlas["seats"]["1"]["claims"]["0:0"] = {"tile": "1:-1", "start": now, "remaining": 58.0}
 		var old_save := {"version": 1, "map": atlas, "worlds": worlds}
 		if source == "embedded":
 			old_save["frontier"] = legacy
@@ -810,6 +819,8 @@ func _check_legacy_save(source: String) -> void:
 		_expect(_tile_seat(migrated, "1:0") == "2" and plot.get("building") == "scierie" and plot.get("level") == 1,
 			"Le bâtiment déjà présent reste au siège 2")
 		_expect(not migrated.get("tiles", {}).has("1:-1"), "Une case en cours de rattachement reste réservée")
+		_expect(migrated.get("seats", {}).get("1", {}).get("claims", {}).get("0:0", {}).get("remaining") == 58.0,
+			"La revendication en cours garde son effort restant au chargement")
 	var strategy: Dictionary = client.snapshot.get("strategy", {})
 	_expect(client.get("frontier") == null and not strategy.has("frontier") and not strategy.has("frontier_harvest"),
 		"Le client reçoit la carte et une sauvegarde débarrassée de l’ancien registre")
