@@ -11,6 +11,8 @@ const Relics = preload("res://scripts/relic_catalog.gd")
 const BONUSES = preload("res://scripts/screens/workshop_controls.gd").BONUSES
 const Format = preload("res://scripts/ui_format.gd")
 const Arrival = preload("res://scripts/screens/hero_arrival.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
+const Rewards = preload("res://scripts/reward_presentation.gd")
 
 
 var _hero_gallery: HeroGallery
@@ -32,6 +34,15 @@ var _locked_heroes := {}
 var _locked_world := 0
 ## Héros débloqués pendant la session dont la carte n’a pas encore joué son passage aux couleurs.
 var _fresh_unlocks: Array[String] = []
+## Niveau de chaque héros formé à la dernière observation de la partie (passages de niveau et de rang).
+var _known_levels := {}
+var _levels_world := 0
+## Passages de rang à saluer par la scène d’arrivée : [héros, rang].
+var _rank_ups: Array[Array] = []
+## Bandeau du dernier passage de niveau, s’il est encore affiché.
+var level_ribbon: Rewards.Ribbon
+## Texte du dernier bandeau de passage de niveau (accessibilité et tests).
+var last_level_announce := ""
 
 
 ## Suit les héros débloqués par une montée de niveau de l’Académie. Comme pour les arrivées, la
@@ -59,6 +70,7 @@ func watch_unlocks() -> Dictionary:
 ## fin d’une formation vue en cours pendant la session, une seule fois par héros.
 func watch_arrivals() -> void:
 	watch_unlocks()
+	watch_progress()
 	var trained := {}
 	var data: Dictionary = game_world.strategy_data
 	var roster: Variant = data.get("heroes")
@@ -90,10 +102,90 @@ func watch_arrivals() -> void:
 	_present_next_arrival()
 
 
-func _present_next_arrival() -> void:
-	if is_instance_valid(arrival) or _arrivals.is_empty():
+## Passages de niveau observés pendant la session (bataille, campagne, défense ou étude) : un bandeau
+## pour un niveau, la scène d’arrivée avec l’insigne pour un rang. La première observation d’une partie
+## mémorise les niveaux sans rien montrer.
+func watch_progress() -> void:
+	var levels := {}
+	var roster: Variant = game_world.strategy_data.get("heroes")
+	if roster is Dictionary:
+		for id: String in Strategy.HEROES:
+			if roster.get(id) == true:
+				levels[id] = Strategy.hero_level(game_world, id)
+	var world_id := game_world.get_instance_id()
+	if world_id != _levels_world:
+		_levels_world = world_id
+		_known_levels = levels
+		_rank_ups.clear()
 		return
-	arrival = Arrival.new(_arrivals.pop_front())
+	var risen: Array[String] = []
+	for id: String in levels:
+		if _known_levels.has(id) and int(levels[id]) > int(_known_levels[id]):
+			risen.append(id)
+	var before := _known_levels
+	_known_levels = levels
+	for id: String in risen:
+		var reached := Progress.rank_for(int(levels[id]))
+		if reached > Progress.rank_for(int(before[id])):
+			_rank_ups.append([id, reached])
+		else:
+			_announce_level(id, int(levels[id]))
+
+
+## Petit bandeau « Niveau N » : il se fond seul, en fondu simple si « Réduire les animations ».
+func _announce_level(id: String, level: int) -> void:
+	if not context.shell.frame.is_visible_in_tree():
+		return
+	if is_instance_valid(level_ribbon):
+		level_ribbon.hide()
+		level_ribbon.queue_free()
+	level_ribbon = Rewards.Ribbon.new()
+	var hero_name: String = Strategy.HEROES[id]["name"]
+	# Galerie ouverte : elle couvre l’écran, le bandeau passe au-dessus, sous son en-tête.
+	var layer: Control = context.shell._gain_layer
+	var bounds: Callable = context.goals._reward_bounds
+	if is_instance_valid(_hero_gallery):
+		layer = _gallery_ribbon_layer()
+		bounds = _gallery_ribbon_bounds.bind(layer)
+	level_ribbon.show_reward(layer, "Niveau %d" % level, hero_name + " gagne en expérience",
+		Portraits.texture_for(id), bounds, Rewards.GOLD)
+	level_ribbon.name = "PassageNiveau"
+	last_level_announce = level_ribbon.accessibility_name
+
+
+## Calque transparent au premier plan, au-dessus de la galerie plein écran.
+func _gallery_ribbon_layer() -> Control:
+	var layer := context.get_node_or_null("CalqueBandeauHeros") as Control
+	if layer == null:
+		layer = Control.new()
+		layer.name = "CalqueBandeauHeros"
+		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		context.add_child(layer)
+		layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	context.move_child(layer, -1)
+	return layer
+
+
+## Bande sous l’en-tête de la galerie, dans le repère du calque.
+func _gallery_ribbon_bounds(layer: Control) -> Rect2:
+	if not is_instance_valid(_hero_gallery):
+		return Rect2(Vector2.ZERO, layer.size)
+	var area := _hero_gallery.get_global_rect()
+	var points := Ui.point_scale(layer)
+	var band := Rect2(area.position + Vector2(0, (context.safe_insets.y + 86.0) / points), Vector2(area.size.x, 60.0 / points))
+	return layer.get_global_transform().affine_inverse() * band
+
+
+func _present_next_arrival() -> void:
+	if is_instance_valid(arrival):
+		return
+	if _arrivals.is_empty():
+		if _rank_ups.is_empty():
+			return
+		var rank_up: Array = _rank_ups.pop_front()
+		arrival = Arrival.new(rank_up[0], rank_up[1])
+	else:
+		arrival = Arrival.new(_arrivals.pop_front())
 	Ui.Motion.reward_pulse()
 	arrival.fit_safe_area(context.safe_insets)
 	arrival.closed.connect(_arrival_closed)
@@ -128,6 +220,10 @@ func add_hero_choice(parent: Container, caption: String, choosing: bool) -> void
 	if not choosing and not id.is_empty():
 		var message: String = Strategy.hero_status(game_world, id)["message"]
 		words.add_child(Fiche.words(message, "caption", Fiche.GREEN) if paper else Ui.label(message, 14, Ui.MOSS, false, true))
+		var level := HeroGallery.level_caption(Strategy.hero_progress(game_world, id))
+		var level_line := Fiche.words(level, "caption", Fiche.SECONDARY) if paper else Ui.label(level, 14, Ui.MUTED, false, true)
+		level_line.name = "NiveauChef"
+		words.add_child(level_line)
 	var open := Fiche.button(caption) if paper else Ui.button(caption)
 	open.pressed.connect(_open_hero_gallery.bind(choosing))
 	words.add_child(open)
@@ -239,6 +335,10 @@ func _hero_actions(footer: VBoxContainer, id: String) -> void:
 	var state := Strategy.hero_status(game_world, id)
 	var spec: Dictionary = Strategy.HEROES[id]
 	var first_name := String(spec["name"]).get_slice(" ", 0)
+	if state["studying"]:
+		footer.add_child(Fiche.words(state["message"], "body", Fiche.GREEN))
+		_order_button(footer, "Rappeler " + first_name, ["recall_hero", id], func() -> String: return "", true)
+		return
 	if state["selected"]:
 		footer.add_child(Fiche.words(state["message"], "body", Fiche.GREEN))
 		if _choosing_hero:
@@ -277,6 +377,27 @@ func _hero_actions(footer: VBoxContainer, id: String) -> void:
 	else:
 		context.shell.folio_action(_hero_gallery.body(), footer, "Former " + first_name, spec["cost"], state["seconds"],
 			["train_hero", id], _hero_blocker.bind(id), "La formation du héros commence.")
+	# Étude à l’Académie : très lente, réservée à un héros qui ne mène pas la troupe.
+	if state["trained"] and not _choosing_hero:
+		_order_button(footer, "Mettre à l’étude", ["study_hero", id], Strategy.study_blocker.bind(game_world, id), false)
+
+
+## Bouton d’ordre de la fiche (étude, rappel) : grisé avec sa raison quand l’ordre est impossible.
+func _order_button(footer: VBoxContainer, caption: String, order: Array, blocker: Callable, primary: bool) -> Button:
+	var button := Fiche.button(caption, primary)
+	button.name = "Ordre_" + String(order[0])
+	button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	button.set_meta("guide_order", order)
+	var reason: String = context.shell.action_reason(order, blocker)
+	Fiche.availability(button, reason)
+	if reason == "Envoi en cours":
+		button.text = reason
+		button.accessibility_name = reason
+	footer.add_child(button)
+	if not reason.is_empty() and reason != "Envoi en cours":
+		footer.add_child(Fiche.words(reason, "caption", Fiche.SECONDARY))
+	button.pressed.connect(func() -> void: context.submit_order(order))
+	return button
 
 
 func _hero_blocker(id: String) -> String:

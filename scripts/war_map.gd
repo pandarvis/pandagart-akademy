@@ -291,6 +291,7 @@ static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String,
 	if not had_result and not state["result"].is_empty():
 		_settle_battle(atlas, worlds, id, campaign, at)
 		var outcome: String = state["result"]["outcome"]
+		_award_heroes(worlds, campaign, at, events)
 		var lair_victory := _lair_victory(state)
 		if not lair_victory:
 			var reserved: Dictionary = campaign.get("reward_reservations", {})
@@ -323,6 +324,32 @@ static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String,
 			and state["retreats"].all(func(trip: Dictionary) -> bool: return trip["status"] == "arrived")):
 		state["status"] = "finished"
 		campaign["finished_at"] = at
+
+
+## Expérience des héros des joueurs après une bataille de campagne : chaque contingent assaillant mené
+## par un héros (expédition sur la carte, seule ou commune) et le héros qui défendait la case. Une
+## armée rappelée sans combat ne gagne rien ; une défaite rapporte un peu et ne retire rien.
+static func _award_heroes(worlds: Dictionary, campaign: Dictionary, at: int, events: Dictionary) -> void:
+	var state: Dictionary = campaign["state"]
+	var report := Siege.battle_report(state)
+	if report.is_empty():
+		return
+	var outcome: String = state["result"]["outcome"]
+	var sides := {"victory": ["victory", "defeat"], "rout": ["defeat", "victory"], "draw": ["draw", "draw"]}
+	if not sides.has(outcome):
+		return
+	var fighters := []
+	for army: Dictionary in state.get("contingents", []):
+		fighters.append([army["owner"], army.get("hero", ""), sides[outcome][0], Strategy.engaged(report, "defender")])
+	var defense: Dictionary = state.get("defender", {})
+	fighters.append([campaign["enemy"], defense.get("hero", ""), sides[outcome][1], Strategy.engaged(report, "attacker")])
+	for fighter: Array in fighters:
+		var seat: String = fighter[0]
+		if fighter[1].is_empty() or not worlds.has(seat):
+			continue
+		var gain := Strategy.award_battle_xp(worlds[seat], fighter[1], fighter[2], fighter[3], at)
+		if not gain.is_empty() and events.has(seat):
+			events[seat].append_array(gain["events"])
 
 
 static func _lair_victory(state: Dictionary) -> bool:

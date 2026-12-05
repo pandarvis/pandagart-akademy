@@ -15,6 +15,7 @@ const Activity = preload("res://scripts/valley_activity.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Actions = preload("res://scripts/city_actions.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
 
 class TestHost extends Session:
 	var clock := 1_800_000_000
@@ -87,6 +88,13 @@ func _run() -> void:
 	await _city_order(first, "equip_weapon", ["arcaniste", "prisme_ambre"], true)
 	await _city_order(second, "forge", ["sceau_des_lanternes"], false)
 	await _city_order(second, "equip_artifact", ["runes", "sceau_des_lanternes"], false)
+	# Héros : l’étude à l’Académie est un ordre de cité comme un autre, enregistré par le serveur.
+	await _city_order(first, "study_hero", ["runes"], true)
+	await _city_order(second, "study_hero", ["runes"], false)
+	_expect(first.snapshot.get("strategy", {}).get(Strategy.STUDY_KEY, {}).has("runes")
+		and first.snapshot["strategy"].get(Strategy.PROGRESS_KEY, {}).get("runes") == {"xp": 0, "level": 1, "rank": 0}
+		and not second.snapshot.get("strategy", {}).has(Strategy.STUDY_KEY),
+		"Héros · Orren étudie dans la première cité seulement, au niveau 1")
 	_expect(first.snapshot.get("research", {}).get("id") == "sylviculture"
 		and first.snapshot.get("forged_items", []).size() == 2 and second.snapshot.get("forged_items", []).is_empty(),
 		"Les technologies et les objets appartiennent au siège qui a donné l’ordre")
@@ -127,6 +135,10 @@ func _run() -> void:
 	_expect(saved_strategy.get("hero_artifacts", {}).get("runes") == ["sceau_des_lanternes"]
 		and saved_strategy.get("equipped_weapons", {}).get("arcaniste") == "prisme_ambre",
 		"L’équipement du siège survit au redémarrage du serveur")
+	_expect(saved_strategy.get(Strategy.STUDY_KEY, {}).has("runes")
+		and saved_strategy.get(Strategy.PROGRESS_KEY, {}).get("runes", {}).get("level") == 1
+		and int(saved_strategy[Strategy.STUDY_KEY]["runes"]) <= int(first.snapshot["now"]),
+		"Héros · l’étude et la progression d’Orren survivent au redémarrage du serveur")
 	first.free()
 	reopened.free()
 	_remove_save(folder)
@@ -286,6 +298,9 @@ func _check_expedition_contribution(host: ProjectHost, start: int) -> void:
 	_expect(contributions.size() == 1 and contributions.has("2")
 		and String(contributions["2"]["text"]).begins_with("Expédition commune gagnée"),
 		"La victoire commune compte comme le geste de la cité de tête")
+	var gains := [Strategy.hero_xp(host._worlds[1], "runes"), Strategy.hero_xp(host._worlds[2], "runes")]
+	_expect(gains[0] > 0 and gains[0] == gains[1] and gains[0] >= Progress.battle_xp("victory", 1),
+		"Héros · les deux héros d’une expédition commune gagnent l’XP de la victoire (%s)" % [gains])
 
 
 func _project_rewards(world: World) -> int:

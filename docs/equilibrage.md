@@ -36,6 +36,45 @@ Un combat garde ses règles, son vainqueur et ses pertes ; seule la durée réel
 
 Les batailles enregistrées avant ce rythme gardent leur tour de 300 s jusqu’à leur fin. Les sièges des terres d’un joueur par un royaume bot gardent leur rythme de siège en heures : renforts, évacuation et guerre de zone s’y jouent sur la durée.
 
+## Héros : niveaux et rangs
+
+Règles validées par Kévin le 2026-12-05. Réglages dans `scripts/hero_progress.gd`, mesures par `tools/playtest/heros_niveaux.gd` (rythme) et `tools/hero_levels_audit.gd` (apport). Les contrôles sont dans `tests/strategy_test.gd`, `tests/balance_test.gd`, `tests/war_map_test.gd`, `tests/valley_session_test.gd`, `tests/notifications_test.gd` et `tests/ui_heroes_test.gd`.
+
+- **Expérience des batailles.** Le héros qui mène une bataille gagne de l’XP : expédition (Lanternes, tour, pillards), campagne sur la carte (seule ou commune : chaque héros gagne la sienne) et défense d’une case. Socle contre 6 combattants : victoire 24 XP, issue indécise 12, défaite 8. La taille de l’adversaire (initiaux et renforts) multiplie ce socle par √(effectif / 6), borné de 0,5 à 5 : 2 cerfs-lanternes 14 XP, une garnison de 6 gardes 24, un raid de 24 combattants 48, au plus 120. Une armée rappelée sans combat ne gagne rien.
+- **Aucune pénalité.** Une défaite rapporte un peu d’XP et n’en retire jamais ; le héros n’est ni blessé ni tué et reste disponible.
+- **Étude à l’Académie.** Un héros formé qui ne mène pas la troupe peut être mis à l’étude depuis sa fiche (« Mettre à l’étude », « Rappeler »). Une seule place : un héros à la fois. Le chef mis à l’étude laisse la troupe à un autre héros libre. 1 XP toutes les 10 670 s de partie, soit 8,1 XP par jour : le rang I en 21 jours. Un héros au repos sans étude ne gagne rien. Une notification annonce le passage de rang d’un héros à l’étude.
+- **Niveaux.** 20 niveaux ; chaque niveau coûte au moins autant que le précédent. XP cumulée : niveau 5 (rang I) 170, niveau 10 (rang II) 430, niveau 15 (rang III) 840, niveau 20 (rang IV) 1 290.
+- **Renfort des effets.** Avancement de 0 (niveau 1) à 1 (niveau 20) : chaque niveau compte 1, chaque rang 2,5 niveaux de plus (un rang vaut 3,5 niveaux). Les passives sont multipliées par 1 + 1,7 × avancement sur les troupes ordinaires, par 1 + 0,45 × avancement sur les troupes de prédilection (visées par une passive conditionnelle, déjà favorisées au niveau 1), l’active (part, points de moral, percée) par 1 + 0,2 × avancement. La recharge ne change pas ; une retenue de riposte et une percée restent sous 100 %. Le niveau 1 garde exactement les effets du catalogue : les anciennes batailles, les héros des bots et des repaires ne changent pas.
+
+| Niveau | Passives (troupes ordinaires) | Passives (prédilection) | Active | Apport mesuré, 20 et 80 combattants |
+|---:|---:|---:|---:|---:|
+| 1 | ×1,00 | ×1,00 | ×1,00 | +20 à +38 % |
+| 5 · rang I | ×1,38 | ×1,10 | ×1,04 | +25 à +40 % |
+| 10 · rang II | ×1,82 | ×1,22 | ×1,10 | +30 à +43 % |
+| 15 · rang III | ×2,26 | ×1,33 | ×1,15 | +34 à +46 % |
+| 20 · rang IV | ×2,70 | ×1,45 | ×1,20 | +35 à +50 % |
+
+L’apport est le plus grand effectif de la même troupe, sans héros, que N combattants menés battent, en attaque ou en défense, avec des gardes et avec la troupe de prédilection de chaque héros (hors terrain et équipement). Au niveau 20, 80 gardes menés battent en moyenne 114 gardes (+43 %, de +38 % pour Orren à +49 % pour Liora et Izel) ; aucun héros ne dépasse +50 %, même avec sa troupe de prédilection (Maëlys avec 80 arcanistes : +50 % tout juste). L’apport ne recule jamais d’un rang à l’autre.
+
+Une progression uniforme ne tenait pas les deux repères : multiplier toutes les passives et l’active par 1,6 au niveau 20 portait les troupes de prédilection, déjà à +35 à +38 % au niveau 1, à +65 %, et les gardes à +35 % seulement. D’où la progression plus faible des troupes de prédilection et de l’active.
+
+### Rythme mesuré
+
+Parties simulées de 75 jours (`tools/playtest/heros_niveaux.gd -- --days=75 --profiles=guerrier,prudent,occasionnel,couple`, horloge ×1000, géographie historique). Jour où le premier héros de la cité atteint le niveau ; XP du héros le plus avancé. « Étude seule » : un héros formé mis à l’étude le premier jour, sans aucune bataille, la cité avançant avec les règles du jeu.
+
+| Parcours | Combats | XP J7 | XP J14 | XP J21 | XP J45 | XP J75 | Niveau 2 | Niveau 5 (rang I) | Niveau 10 (rang II) | Niveau 15 (rang III) | Niveau 20 (rang IV) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Guerrier (joueur actif) | 61 | 176 | 372 | 540 | 1 110 | 1 290 | J2,3 | J6,6 | J16,6 | J33,9 | J53,0 |
+| Prudent | 21 | 28 | 70 | 140 | 252 | 280 | J7,0 | J31,5 | — | — | — |
+| Joueur occasionnel | 24 | 14 | 70 | 154 | 280 | 322 | J9,0 | J24,2 | — | — | — |
+| Couple coopératif, cité 1 | 12 | 42 | 70 | 98 | 126 | 154 | J6,0 | — | — | — | — |
+| Couple coopératif, cité 2 | 19 | 56 | 70 | 140 | 224 | 252 | J5,6 | J30,5 | — | — | — |
+| Étude seule | 0 | 56 | 113 | 170 | 364 | 607 | J4,4 | J21,0 | J53,1 | J103,8 | J159,4 |
+
+Repères tenus : rang I dans la première semaine de combats réguliers (J6,6), niveau 10 vers deux semaines et demie (J16,6), niveau 20 seulement en fin de longue campagne, après J45 (J53,0) ; par l’étude seule, rang I en trois semaines (J21,0). Les autres profils ne combattent que pour l’objectif du jour « victoire » : leur héros atteint le rang I vers J24–J31.
+
+**Écart au repère « étude environ 8 fois plus lente ».** Le joueur actif gagne 24,7 XP par jour jusqu’à J45 ; l’étude en donne 8,1, soit 3 fois moins. Les deux repères ne tiennent pas ensemble sur ce joueur : avec un rang I à J6,6 en combattant, une étude 8 fois plus lente donnerait le rang I vers J53, pas en trois semaines. Le réglage suit le repère chiffré (rang I en trois semaines d’étude). Pour une étude 8 fois plus lente, passer `STUDY_SECONDS_PER_XP` à environ 28 000 s (rang I vers J55). Le Guerrier ne combat presque plus après J60 (+20 XP de J60 à J90 avec la courbe précédente) : le niveau 20 est réglé pour tomber avant cet essoufflement.
+
 ## Courbe des chantiers
 
 Un seul chantier urbain avance à la fois. Les bâtiments emploient leurs durées de base et une durée plus longue à chaque palier. La bibliothèque peut accélérer les travaux de l’académie. Les 11 constructions et 60 améliorations obligatoires prennent au moins 36 j 5 h 58 min 07 s de temps de jeu, même avec des ressources illimitées. [Audit du joueur parfait](audit-joueur-parfait.md)
@@ -98,7 +137,7 @@ Le Prisme d’ambre demande 8 ambres. Le Sceau des Lanternes en demande 15 ainsi
 
 Un héros formé porte un artefact à la fois et garde son équipement en campagne. Un artefact retiré revient aussitôt dans la réserve. L’armurerie affecte chaque arme à un seul type compatible parmi les unités recrutables de la cité. Les affectations et les technologies acquises sont prises en compte au départ d’une armée. Dans une expédition commune, les deux contingents combattent avec le contexte de l’armée de tête.
 
-Un héros vaut 20 à 40 % d’effectifs en plus, quelle que soit la taille de l’armée : 5 gardes menés battent 6 gardes, 20 en battent 24 sans en battre 28, 80 en battent 96 sans en battre 112. Ses passives sont des pourcentages qui s’appliquent aux troupes de toutes les factions : une part générale (8 à 12 % d’attaque et de vie) et une part pour ses troupes de prédilection, affichée sur sa fiche sous « Brille avec ». Son pouvoir actif se mesure sur la troupe menée : dégâts bonus et percée en part de l’attaque totale, barrière et soin en part des PV debout (le soin relève aussi des blessés), ralliement en points de moral au-delà de 100, interruption en part de la frappe adverse retenue. `tests/balance_test.gd` vérifie ces repères pour chaque héros, avec des gardes et avec sa troupe de prédilection, en attaque comme en défense. Un héros se forme en 2 h au niveau I, 4 h au niveau II, 8 h au niveau III et 12 h au niveau IV, avant l’accélération de la bibliothèque. Une formation lancée avant ces durées garde son échéance.
+Au niveau 1, un héros vaut 20 à 40 % d’effectifs en plus, quelle que soit la taille de l’armée (ses niveaux portent cet apport jusqu’à +50 % au plus, voir [Héros : niveaux et rangs](#héros--niveaux-et-rangs)) : 5 gardes menés battent 6 gardes, 20 en battent 24 sans en battre 28, 80 en battent 96 sans en battre 112. Ses passives sont des pourcentages qui s’appliquent aux troupes de toutes les factions : une part générale (8 à 12 % d’attaque et de vie) et une part pour ses troupes de prédilection, affichée sur sa fiche sous « Brille avec ». Son pouvoir actif se mesure sur la troupe menée : dégâts bonus et percée en part de l’attaque totale, barrière et soin en part des PV debout (le soin relève aussi des blessés), ralliement en points de moral au-delà de 100, interruption en part de la frappe adverse retenue. `tests/balance_test.gd` vérifie ces repères pour chaque héros, avec des gardes et avec sa troupe de prédilection, en attaque comme en défense. Un héros se forme en 2 h au niveau I, 4 h au niveau II, 8 h au niveau III et 12 h au niveau IV, avant l’accélération de la bibliothèque. Une formation lancée avant ces durées garde son échéance.
 
 ## Joueur simulé
 

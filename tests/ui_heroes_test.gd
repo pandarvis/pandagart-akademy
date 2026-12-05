@@ -11,6 +11,7 @@ const CityFixture = preload("res://tests/support/city_fixture.gd")
 const Gallery = preload("res://scripts/hero_gallery.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const TouchScroll = preload("res://scripts/touch_scroll.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
 ## iPhone 430 × 932 : encoche (59) et barre d’accueil (34).
 const PHONE := Vector2i(430, 932)
 const NOTCH := 59
@@ -22,7 +23,8 @@ func _run() -> void:
 	await _verify_hero_gallery(_test_folder.path_join("heroes"), screenshot_dir)
 	await _verify_touch_scrolling(_test_folder.path_join("heroes-touch"), screenshot_dir)
 	await _verify_locked_heroes(_test_folder.path_join("heroes-locked"), screenshot_dir)
-	_finish("ui_heroes", ["heroes", "heroes-touch", "heroes-locked"])
+	await _verify_hero_levels(_test_folder.path_join("heroes-levels"), screenshot_dir)
+	_finish("ui_heroes", ["heroes", "heroes-touch", "heroes-locked", "heroes-levels"])
 
 
 ## Retour de Kévin : les héros ne sont pas tous accessibles dès le début. En début de partie (Académie I),
@@ -606,6 +608,163 @@ func _verify_touch_scrolling(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(gallery, "Maëlys Braisevive") != null and opened == ["flamme"],
 		"Fiche · les glissers n’ont déclenché aucune action")
 	await _capture(screenshot_dir, "3-fiche-heros-bas")
+	game.free()
+	root.content_scale_size = previous_canvas
+	root.size = previous_size
+
+
+## Règles du 2026-12-05 : niveau, barre d’XP et insigne de rang sur la carte et la fiche, apport actuel et
+## au prochain niveau, étude à l’Académie (mettre à l’étude, rappeler), bandeau au passage de niveau et
+## scène d’arrivée au passage de rang, en fondu seul avec « Réduire les animations ».
+func _verify_hero_levels(folder: String, screenshot_dir: String) -> void:
+	var now := int(Time.get_unix_time_from_system())
+	var city := CityFixture.established(now)
+	city.levels["academie"] = 2
+	Strategy.ensure(city)
+	city.strategy_data["heroes"] = {"flamme": true, "runes": true, "vie": true}
+	city.strategy_data["selected_hero"] = "flamme"
+	Strategy.ensure(city)
+	city.strategy_data[Strategy.PROGRESS_KEY]["flamme"]["xp"] = Progress.xp_for(7) + 21
+	city.strategy_data[Strategy.PROGRESS_KEY]["runes"]["xp"] = Progress.xp_for(4) + 30
+	city.strategy_data[Strategy.STUDY_KEY] = {"runes": now - 3600}
+	Strategy.ensure(city)
+	_expect(Store.new(folder).save(city), "Niveaux · sauvegarde avec un chef de niveau 7 et Orren à l’étude")
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = PHONE
+	root.content_scale_size = PHONE
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	game.simulated_safe_area = Rect2(Vector2(root.position) + Vector2(0, NOTCH),
+		Vector2(PHONE.x, PHONE.y - NOTCH - HOME_INDICATOR))
+	game._update_safe_area()
+	var safe := Rect2(0, NOTCH, PHONE.x, PHONE.y - NOTCH - HOME_INDICATOR)
+	_press_site(game, "academie")
+	_press(game, "Héros")
+	_press(game, "Ouvrir la galerie des héros")
+	var gallery := game.find_child("GalerieHeros", true, false) as Gallery
+	var scroll := game.find_child("DefilementHeros", true, false) as TouchScroll
+	_expect(gallery != null and scroll != null, "Niveaux · la galerie s’ouvre")
+	if gallery == null or scroll == null:
+		game.free()
+		root.content_scale_size = previous_canvas
+		root.size = previous_size
+		return
+	await _settle()
+	# Cartes : niveau, rang et barre d’XP des héros formés ; rien pour les héros à former.
+	var flamme := gallery.find_child("Heros_flamme", true, false) as Button
+	var runes := gallery.find_child("Heros_runes", true, false) as Button
+	var badge := flamme.find_child("InsigneRang", true, false) as Control if flamme != null else null
+	var bar := flamme.find_child("BarreXP", true, false) as ProgressBar if flamme != null else null
+	_expect(_find_label(flamme, "Niv. 7 · Dans la troupe") != null and badge != null and badge.is_visible_in_tree()
+		and _find_label(badge, "I") != null and bar != null and bar.is_visible_in_tree()
+		and absf(bar.value / bar.max_value - Strategy.hero_progress(game.world, "flamme")["ratio"]) < 0.002
+		and flamme.accessibility_name.contains("Niveau 7") and flamme.accessibility_name.contains("Rang I"),
+		"Niveaux · la carte de Maëlys montre son niveau, son rang I et sa barre d’XP")
+	_expect(runes != null and _find_label(runes, "Niv. 4 · À l’étude") != null
+		and not (runes.find_child("InsigneRang", true, false) as Control).visible
+		and runes.accessibility_name.contains("À l’étude"), "Niveaux · la carte d’Orren le montre à l’étude, sans rang")
+	_expect(gallery.find_child("Heros_ombre", true, false).find_child("BarreXP", true, false) == null,
+		"Niveaux · un héros à former n’a pas de barre d’XP")
+	_expect(flamme.get_global_rect().encloses(bar.get_global_rect()) and flamme.get_global_rect().encloses(badge.get_global_rect()),
+		"Niveaux · l’insigne et la barre tiennent dans la carte")
+	await _capture(screenshot_dir, "1-galerie-niveaux")
+
+	# Fiche : progression, renfort de la passive et de l’active, apport actuel et au prochain niveau.
+	flamme.pressed.emit()
+	await _settle()
+	var block := gallery.find_child("Progression", true, false) as Control
+	var detail := scroll.get_child(0) as Control
+	_expect(block != null and detail.get_child(1).name == "StatsPrincipales" and detail.get_child(2) == block,
+		"Niveaux · la progression suit les stats principales de la fiche")
+	if block != null:
+		var info := Strategy.hero_progress(game.world, "flamme")
+		_expect(_find_label(block, "Niveau 7 · Rang I") != null
+			and _find_label(block, "%d / %d XP vers le niveau 8" % [info["into"], info["needed"]]) != null
+			and _find_label(block, "Rang II au niveau 10") != null and _find_label_containing(block, "Passive +") != null,
+			"Niveaux · la fiche donne le niveau, le rang, l’XP restante et le renfort des effets")
+		var now_worth := Gallery.worth("flamme", "garde", Gallery.WORTH_TROOP, 7)
+		var next_worth := Gallery.worth("flamme", "garde", Gallery.WORTH_TROOP, 8)
+		_expect(_find_label_containing(gallery, "battent jusqu’à %d gardes" % now_worth) != null
+			and _find_label_containing(gallery, "Au niveau 8 : jusqu’à %d gardes" % next_worth) != null,
+			"Niveaux · la fiche chiffre l’apport actuel et celui du prochain niveau")
+		var active := _find_label_containing(gallery, "de l’attaque de la troupe en plus") as Label
+		_expect(active != null and active.text.contains("%d" % roundi(Progress.scaled_effect(
+			Catalog.HEROES["flamme"]["active"]["effect"], 7)["percent"])), "Niveaux · l’active affichée est celle du niveau 7")
+		scroll.ensure_control_visible(block)
+		await _settle()
+	var study_button := gallery.find_child("Ordre_study_hero", true, false) as Button
+	_expect(study_button != null and study_button.disabled and _find_label(gallery, "Orren occupe déjà la salle d’étude.") != null,
+		"Niveaux · la salle d’étude occupée par Orren empêche d’y envoyer Maëlys")
+	await _capture(screenshot_dir, "2-fiche-xp")
+
+	# Passage de niveau après une bataille : petit bandeau, sans scène.
+	Strategy.award_battle_xp(game.world, "flamme", "victory", 24,
+		game.world.now)
+	_expect(Strategy.hero_level(game.world, "flamme") == 8, "Niveaux · la bataille fait passer Maëlys au niveau 8")
+	game.render(true)
+	await process_frame
+	var ribbon := game.find_child("PassageNiveau", true, false) as Control
+	_expect(game.heroes.last_level_announce == "Niveau 8. Maëlys Braisevive gagne en expérience"
+		and (ribbon == null or ribbon.accessibility_name == game.heroes.last_level_announce) and not is_instance_valid(game.heroes.arrival),
+		"Niveaux · un passage de niveau s’annonce par un petit bandeau")
+	await _capture(screenshot_dir, "3-passage-niveau")
+
+	# Passage de rang : la scène d’arrivée revient avec l’insigne du rang.
+	Strategy.gain_xp(game.world, "flamme", Progress.xp_for(10) - Strategy.hero_xp(game.world, "flamme"), game.world.now)
+	game.render(true)
+	await process_frame
+	var scene = game.heroes.arrival
+	_expect(scene != null and scene.rank == 2 and scene.name == "PassageRang"
+		and _find_label(scene, "Rang II atteint · niveau 10") != null and scene.find_child("InsigneRang", true, false) != null
+		and scene.root.accessibility_name.contains("rang II"), "Niveaux · le rang II est salué par la scène d’arrivée")
+	if not screenshot_dir.is_empty():
+		await create_timer(1.2).timeout
+	await _capture(screenshot_dir, "4-passage-rang")
+	if scene != null:
+		scene.close()
+		await create_timer(0.4).timeout
+	# « Réduire les animations » : la scène de rang apparaît en fondu, sans zoom.
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return true)
+	Strategy.gain_xp(game.world, "flamme", Progress.xp_for(15) - Strategy.hero_xp(game.world, "flamme"), game.world.now)
+	game.render(true)
+	await process_frame
+	scene = game.heroes.arrival
+	_expect(scene != null and scene.rank == 3 and is_equal_approx(scene.picture.zoom, 1.0),
+		"Niveaux · avec « Réduire les animations », la scène de rang reste immobile")
+	if scene != null:
+		scene.close()
+		await create_timer(0.4).timeout
+	Ui.Motion.set_reduce_motion_reader(Callable())
+
+	# Héros à l’étude : rappel depuis la fiche, puis remise à l’étude.
+	gallery.back_requested.emit()
+	await _settle()
+	(gallery.find_child("Heros_runes", true, false) as Button).pressed.emit()
+	await _settle()
+	var study_block := gallery.find_child("Progression", true, false) as Control
+	if study_block != null:
+		scroll.ensure_control_visible(study_block)
+		await _settle()
+	var note := gallery.find_child("Etude", true, false) as Label
+	_expect(note != null and note.text.begins_with("À l’étude à l’Académie") and note.text.contains("rang I dans"),
+		"Niveaux · la fiche d’Orren donne l’échéance de son prochain niveau et de son rang")
+	var recall := gallery.find_child("Ordre_recall_hero", true, false) as Button
+	_expect(recall != null and not recall.disabled and recall.text == "Rappeler Orren" and safe.encloses(recall.get_global_rect()),
+		"Niveaux · le bouton Rappeler est accessible dans la fiche")
+	await _capture(screenshot_dir, "5-heros-etude")
+	if recall != null:
+		recall.pressed.emit()
+		await _settle()
+	_expect(not Strategy.is_studying(game.world, "runes"), "Niveaux · Rappeler sort Orren de la salle d’étude")
+	var again := gallery.find_child("Ordre_study_hero", true, false) as Button
+	_expect(again != null and not again.disabled, "Niveaux · Orren rappelé peut retourner à l’étude")
+	if again != null:
+		again.pressed.emit()
+		await _settle()
+	_expect(Strategy.is_studying(game.world, "runes"), "Niveaux · Mettre à l’étude renvoie Orren à l’Académie")
 	game.free()
 	root.content_scale_size = previous_canvas
 	root.size = previous_size

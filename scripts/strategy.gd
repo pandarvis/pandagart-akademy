@@ -9,6 +9,15 @@ const Bots = preload("res://scripts/bot_cities.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const DailyGoals = preload("res://scripts/daily_goals.gd")
 const Map = preload("res://scripts/territory_map.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
+
+## Expérience des héros formés : {héros: {xp, level, rank}}. Le niveau et le rang se déduisent de l’XP
+## (hero_progress.gd) ; ils sont enregistrés pour être lisibles dans la sauvegarde et la vallée.
+## Une ancienne sauvegarde démarre chaque héros formé au niveau 1 avec 0 XP.
+const PROGRESS_KEY := "hero_progress"
+## Héros à l’étude à l’Académie : {héros: seconde de partie depuis laquelle l’étude n’a pas encore
+## produit de point d’expérience}. Un héros à l’étude ne mène aucune troupe.
+const STUDY_KEY := "hero_study"
 
 ## Plafond d’un combat d’expédition, en temps moteur (72 tours de référence) : le
 ## rythme selon la taille des armées change sa durée réelle, jamais son issue.
@@ -114,6 +123,7 @@ static func ensure(world) -> void:
 	var active: Variant = data.get("selected_hero", "")
 	if not active is String or not HEROES.has(active) or data["heroes"].get(active) != true:
 		data["selected_hero"] = ""
+	_ensure_progress(world)
 	data["training"] = data["training"].filter(_valid_training)
 	data["shipments"] = data["shipments"].filter(_valid_shipment)
 	for queue in ["training", "shipments"]:
@@ -192,6 +202,8 @@ static func battle_blocker(world, site: String) -> String:
 	if site == PILLAGERS and pillagers(world).get("status") != "threat":
 		return "Aucun pillard en vue."
 	if selected_hero(world).is_empty():
+		if not studying(world).is_empty():
+			return "Votre héros étudie à l’Académie : rappelez-le ou choisissez-en un autre."
 		return "Formez un héros à l’académie."
 	if hero_in_war(world, selected_hero(world)):
 		return "Ce héros est déjà engagé sur la carte."
@@ -242,7 +254,7 @@ static func close_battle(world) -> bool:
 	if not encounter.has("report"):
 		return false
 	var summary := {}
-	for key in ["site", "report", "reward", "wounded_return", "finished_at", "legacy"]:
+	for key in ["site", "report", "reward", "wounded_return", "finished_at", "legacy", "hero_xp"]:
 		if encounter.has(key):
 			summary[key] = encounter[key]
 	world.strategy_data["last_battle_result"] = summary.duplicate(true)
@@ -282,11 +294,21 @@ static func advance_battle(world, timestamp: int) -> int:
 	return -1
 
 
-static func settle_battle(world) -> Dictionary:
+## Clôt la bataille d’expédition. Le héros qui la menait gagne de l’expérience selon l’issue et la
+## taille de l’adversaire, sans rien perdre en cas de défaite ; ses passages de niveau sont ajoutés
+## à level_events (entrées de chronique).
+static func settle_battle(world, level_events: Array = []) -> Dictionary:
 	var encounter := battle(world)
 	var report := Battle.report(encounter["state"])
 	var player: Dictionary = report["forces"]["attacker"]
 	encounter["wounded_return"] = return_troops(world, player["sources"][player["owner"]])
+	var hero: String = encounter["state"]["forces"]["attacker"]["context"].get("hero", "")
+	var outcome := {"attacker": "victory", "defender": "defeat"}.get(report["winner"], "draw") as String
+	var gain := award_battle_xp(world, hero, outcome, engaged(report, "defender"), world.now)
+	if not gain.is_empty():
+		level_events.append_array(gain["events"])
+		encounter["hero_xp"] = gain.duplicate()
+		encounter["hero_xp"].erase("events")
 	var result := "Bataille indécise"
 	match report["winner"]:
 		"attacker":
@@ -311,6 +333,8 @@ static func settle_battle(world) -> Dictionary:
 	var detail := "%s survivants · %s blessés rentrés · %s morts" % [player["survivors"], player["wounded"], player["dead"]]
 	if site == PILLAGERS and report["winner"] == "attacker":
 		detail += " · La case est libre : vous pouvez la rattacher."
+	# L’XP gagnée reste hors du détail, que le bilan d’absence relit (pertes) : le résultat du combat
+	# l’affiche (hero_xp) et chaque niveau atteint a sa propre entrée de chronique.
 	return world.record("combat", result + " · " + world.EXPEDITIONS[site]["name"], detail)
 
 
@@ -344,8 +368,11 @@ static func combat_context(world, hero: String) -> Dictionary:
 	var artifacts: Variant = data.get("hero_artifacts", {})
 	artifacts = artifacts.get(hero, []) if artifacts is Dictionary else []
 	var weapons: Variant = data.get("equipped_weapons", {})
+	var base := {"hero": hero}
+	if not hero.is_empty():
+		base["hero_level"] = hero_level(world, hero)
 	return ArmyLoadout.context_for(world.military_technologies(), artifacts if artifacts is Array else [],
-		weapons if weapons is Dictionary else {}, {"hero": hero})
+		weapons if weapons is Dictionary else {}, base)
 
 
 static func hero_artifact(world, hero: String) -> String:
@@ -502,13 +529,16 @@ static func hero_status(world, id: String) -> Dictionary:
 	var job := _training_job(world, "hero")
 	status["trained"] = world.strategy_data["heroes"].get(id) == true
 	status["selected"] = selected_hero(world) == id
+	status["studying"] = is_studying(world, id)
 	var deployed := battle_active(world) or hero_in_war(world, id)
-	status["can_select"] = status["trained"] and not deployed
+	status["can_select"] = status["trained"] and not deployed and not status["studying"]
 	status["training"] = job.get("id") == id
 	status["due_at"] = int(job["due_at"]) if status["training"] else 0
 	status["seconds"] = _faster(int(spec["seconds"]), world.building_level("bibliotheque"), 0.12)
 	if status["selected"]:
 		status["message"] = "En bataille." if deployed else "À la tête de la troupe"
+	elif status["studying"]:
+		status["message"] = "À l’étude à l’Académie."
 	elif status["trained"]:
 		status["message"] = "Votre héros combat déjà." if deployed else "Prêt à partir."
 	elif status["training"]:
@@ -563,6 +593,8 @@ static func select_hero(world, id: String) -> Dictionary:
 		return _failure("Votre héros combat déjà.")
 	if hero_in_war(world, id):
 		return _failure("Ce héros est déjà engagé sur la carte.")
+	if is_studying(world, id):
+		return _failure("Ce héros étudie à l’Académie : rappelez-le d’abord.")
 	world.strategy_data["selected_hero"] = id
 	return {"ok": true, "message": "%s dirige votre troupe." % HEROES[id]["name"]}
 
@@ -672,6 +704,7 @@ static func advance(world, _since: int) -> Array:
 			"hero":
 				var id: String = job["id"]
 				data["heroes"][id] = true
+				_ensure_progress(world)
 				if selected_hero(world).is_empty():
 					data["selected_hero"] = id
 				events.append(world.record("académie", "%s termine sa formation" % HEROES[id]["name"], "Le héros est prêt pour les expéditions.", due_at))
@@ -690,7 +723,226 @@ static func advance(world, _since: int) -> Array:
 					world.resources["ecus"] = float(world.resources["ecus"]) + total
 					detail = "Vente de %s × %s pour %s écus." % [quantity, good, total]
 				events.append(world.record("commerce", "Retour de %s" % CITIES[job["city"]]["name"], detail, due_at))
+	events.append_array(_accrue_study(world))
 	sync_markets(world, world._deposit_map(), world.now)
+	return events
+
+
+# --- Progression des héros : expérience, niveaux, rangs et étude à l’Académie -----------------
+
+static func _progress_book(world) -> Dictionary:
+	var book: Variant = world.strategy_data.get(PROGRESS_KEY)
+	return book if book is Dictionary else {}
+
+
+static func hero_xp(world, id: String) -> int:
+	var entry: Variant = _progress_book(world).get(id)
+	return int(entry.get("xp", 0)) if entry is Dictionary and _number(entry.get("xp")) else 0
+
+
+static func hero_level(world, id: String) -> int:
+	return Progress.level_for(hero_xp(world, id))
+
+
+static func hero_rank(world, id: String) -> int:
+	return Progress.rank_for(hero_level(world, id))
+
+
+## Fiche de progression : Progress.describe (niveau, rang, barre d’XP), plus l’étude en cours et, pour un
+## héros à l’étude, la seconde de partie où il atteindra le prochain niveau (level_at) et le prochain
+## rang (next_rank, rank_at).
+static func hero_progress(world, id: String) -> Dictionary:
+	var xp := hero_xp(world, id)
+	var info := Progress.describe(xp)
+	info["studying"] = is_studying(world, id)
+	if info["studying"] and info["level"] < Progress.MAX_LEVEL:
+		var mark := int(_study_book(world)[id])
+		info["level_at"] = Progress.study_eta(xp, mark, int(info["next"]))
+		var next_rank: int = mini(int(info["rank"]) + 1, Progress.MAX_RANK)
+		info["next_rank"] = next_rank
+		info["rank_at"] = Progress.study_eta(xp, mark, Progress.xp_for(next_rank * Progress.RANK_EVERY))
+	return info
+
+
+## Combattants engagés par un camp d’une bataille (effectifs initiaux et renforts).
+static func engaged(report: Dictionary, role: String) -> int:
+	var force: Dictionary = report.get("forces", {}).get(role, {})
+	return int(force.get("initial", 0)) + int(force.get("reinforcements", 0))
+
+
+## Expérience d’une bataille menée par un héros du joueur (expédition, campagne ou défense d’une case).
+## outcome : victory, draw ou defeat vu de son camp ; une défaite rapporte un peu et ne retire rien.
+static func award_battle_xp(world, hero: String, outcome: String, enemies: int, at: int) -> Dictionary:
+	return gain_xp(world, hero, Progress.battle_xp(outcome, enemies), at)
+
+
+## Ajoute de l’expérience à un héros formé. Renvoie {} si rien n’est gagné, sinon {hero, xp, from_level,
+## to_level, from_rank, to_rank, events} ; events contient une entrée de chronique par niveau atteint.
+static func gain_xp(world, hero: String, amount: int, at: int) -> Dictionary:
+	var roster: Variant = world.strategy_data.get("heroes")
+	if amount <= 0 or not HEROES.has(hero) or not roster is Dictionary or roster.get(hero) != true:
+		return {}
+	var before := hero_xp(world, hero)
+	var after := mini(before + amount, Progress.xp_for(Progress.MAX_LEVEL))
+	if after == before:
+		return {}
+	_write_progress(world, hero, after)
+	var from_level := Progress.level_for(before)
+	var to_level := Progress.level_for(after)
+	var events: Array = []
+	for level in range(from_level + 1, to_level + 1):
+		events.append(_level_record(world, hero, level, at))
+	return {"hero": hero, "xp": after - before, "from_level": from_level, "to_level": to_level,
+		"from_rank": Progress.rank_for(from_level), "to_rank": Progress.rank_for(to_level), "events": events}
+
+
+## « Maëlys +14 XP », suivi du nouveau niveau et du rang s’il change.
+static func xp_caption(gain: Dictionary) -> String:
+	var first_name := String(HEROES[gain["hero"]]["name"]).get_slice(" ", 0)
+	var caption := "%s +%d XP" % [first_name, int(gain["xp"])]
+	if int(gain["to_level"]) > int(gain["from_level"]):
+		caption += " · niveau %d" % int(gain["to_level"])
+		if int(gain["to_rank"]) > int(gain["from_rank"]):
+			caption += " · rang " + Progress.rank_name(int(gain["to_rank"]))
+	return caption
+
+
+static func _level_record(world, hero: String, level: int, at: int) -> Dictionary:
+	var name: String = HEROES[hero]["name"]
+	if level % Progress.RANK_EVERY == 0:
+		return world.record("académie", "%s atteint le rang %s" % [name, Progress.rank_name(Progress.rank_for(level))],
+			"Niveau %d : sa passive et son active se renforcent." % level, at)
+	return world.record("académie", "%s passe au niveau %d" % [name, level], "Son apport à l’armée grandit un peu.", at)
+
+
+static func _write_progress(world, hero: String, xp: int) -> void:
+	if not world.strategy_data.get(PROGRESS_KEY) is Dictionary:
+		world.strategy_data[PROGRESS_KEY] = {}
+	var level := Progress.level_for(xp)
+	world.strategy_data[PROGRESS_KEY][hero] = {"xp": xp, "level": level, "rank": Progress.rank_for(level)}
+
+
+## Migration douce : chaque héros formé a une entrée (niveau 1 et 0 XP pour une ancienne sauvegarde) ;
+## le niveau et le rang enregistrés suivent toujours l’XP. L’étude ne garde que des héros formés, libres,
+## dans la limite des places ; une marque dans le futur (horloge reculée) repart de maintenant.
+static func _ensure_progress(world) -> void:
+	var data: Dictionary = world.strategy_data
+	var saved := _progress_book(world)
+	var book := {}
+	var cap := Progress.xp_for(Progress.MAX_LEVEL)
+	for id: String in HEROES:
+		if data["heroes"].get(id) != true:
+			continue
+		var entry: Variant = saved.get(id)
+		var xp := 0
+		if entry is Dictionary and _number(entry.get("xp")):
+			xp = clampi(int(entry["xp"]), 0, cap)
+		var level := Progress.level_for(xp)
+		book[id] = {"xp": xp, "level": level, "rank": Progress.rank_for(level)}
+	data[PROGRESS_KEY] = book
+	var study := {}
+	var stored: Variant = data.get(STUDY_KEY)
+	if stored is Dictionary:
+		var ids: Array = stored.keys()
+		ids.sort()
+		for id: Variant in ids:
+			var mark: Variant = stored[id]
+			if study.size() >= Progress.STUDY_SEATS or not id is String or not book.has(id) or not _number(mark) \
+					or data.get("selected_hero") == id or hero_in_war(world, id) or int(book[id]["xp"]) >= cap:
+				continue
+			study[id] = clampi(int(mark), 0, maxi(int(world.now), 0))
+	if study.is_empty():
+		data.erase(STUDY_KEY)
+	else:
+		data[STUDY_KEY] = study
+
+
+static func _study_book(world) -> Dictionary:
+	var study: Variant = world.strategy_data.get(STUDY_KEY)
+	return study if study is Dictionary else {}
+
+
+static func studying(world) -> Array:
+	return _study_book(world).keys()
+
+
+static func is_studying(world, id: String) -> bool:
+	return _study_book(world).has(id)
+
+
+## Raison qui empêche de mettre ce héros à l’étude, vide s’il le peut.
+static func study_blocker(world, id: String) -> String:
+	var roster: Variant = world.strategy_data.get("heroes")
+	if not HEROES.has(id) or not roster is Dictionary or roster.get(id) != true:
+		return "Ce héros doit terminer sa formation."
+	if is_studying(world, id):
+		return "Ce héros étudie déjà à l’Académie."
+	if hero_level(world, id) >= Progress.MAX_LEVEL:
+		return "Niveau maximal atteint."
+	if hero_in_war(world, id) or (battle_active(world) and selected_hero(world) == id):
+		return "Ce héros est déjà engagé."
+	var seated := studying(world)
+	if seated.size() >= Progress.STUDY_SEATS:
+		return "%s occupe déjà la salle d’étude." % String(HEROES[seated[0]]["name"]).get_slice(" ", 0)
+	return ""
+
+
+## Met un héros à l’étude : il quitte la tête de la troupe, qu’un autre héros libre reprend s’il y en a.
+static func start_study(world, id: String) -> Dictionary:
+	var blocker := study_blocker(world, id)
+	if not blocker.is_empty():
+		return _failure(blocker)
+	var data: Dictionary = world.strategy_data
+	var study := _study_book(world)
+	study[id] = int(world.now)
+	data[STUDY_KEY] = study
+	if selected_hero(world) == id:
+		data["selected_hero"] = ""
+		for other: String in HEROES:
+			if other != id and data["heroes"].get(other) == true and not hero_in_war(world, other):
+				data["selected_hero"] = other
+				break
+	return {"ok": true, "message": "%s étudie à l’Académie." % String(HEROES[id]["name"]).get_slice(" ", 0)}
+
+
+## Rappelle un héros de l’étude : l’expérience acquise reste ; s’il n’y a plus de chef, il le redevient.
+static func recall_study(world, id: String) -> Dictionary:
+	if not is_studying(world, id):
+		return _failure("Ce héros n’est pas à l’étude.")
+	_accrue_study(world)
+	var data: Dictionary = world.strategy_data
+	var study := _study_book(world)
+	study.erase(id)
+	if study.is_empty():
+		data.erase(STUDY_KEY)
+	if selected_hero(world).is_empty():
+		data["selected_hero"] = id
+	return {"ok": true, "message": "%s quitte la salle d’étude." % String(HEROES[id]["name"]).get_slice(" ", 0)}
+
+
+## Expérience de l’étude jusqu’à world.now, avec une entrée de chronique à la seconde exacte de chaque
+## niveau atteint. Au niveau 20, l’étude s’achève d’elle-même.
+static func _accrue_study(world) -> Array:
+	var events: Array = []
+	var study := _study_book(world)
+	var cap := Progress.xp_for(Progress.MAX_LEVEL)
+	for id: String in study.keys():
+		var mark := int(study[id])
+		var gain := Progress.study_gain(mark, int(world.now))
+		if gain.x <= 0:
+			continue
+		var xp := hero_xp(world, id)
+		var after := mini(xp + gain.x, cap)
+		_write_progress(world, id, after)
+		study[id] = gain.y
+		for level in range(Progress.level_for(xp) + 1, Progress.level_for(after) + 1):
+			events.append(_level_record(world, id, level, Progress.study_eta(xp, mark, Progress.xp_for(level))))
+		if after >= cap:
+			study.erase(id)
+			if selected_hero(world).is_empty():
+				world.strategy_data["selected_hero"] = id
+	if study.is_empty():
+		world.strategy_data.erase(STUDY_KEY)
 	return events
 
 
