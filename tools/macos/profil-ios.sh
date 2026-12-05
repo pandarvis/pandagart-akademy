@@ -2,12 +2,15 @@
 # Profil de provisionnement iOS d’une Personal Team (compte Apple gratuit).
 # Xcode fournit un profil valable 7 jours et le réutilise tant qu’il n’a pas expiré.
 # Avant la signature, deployer.sh décide s’il faut un profil neuf. Si oui, il déplace
-# les profils du bundle dans une archive, puis Xcode en crée un neuf.
-# La décision (ios_profile_needed) se teste sans macOS : tests/macos/profil_ios_test.sh.
+# les profils du bundle dans une archive, puis Xcode en crée un neuf. Si Xcode n’y arrive pas,
+# les profils reviennent et l’app est signée avec le profil actuel s’il reste valable 24 h.
+# La décision, le calendrier et le repli se testent sans macOS : tests/macos/profil_ios_test.sh.
 
-# Écart entre deux passages automatiques (LaunchAgent) et marge de sécurité.
+# Écart par défaut entre deux passages automatiques (LaunchAgent), marge de sécurité, et
+# validité minimale du profil actuel pour signer avec lui quand un profil neuf est impossible.
 ios_profile_cycle=518400
 ios_profile_margin=43200
+ios_profile_fallback_min=86400
 ios_profile_archive_keep=5
 ios_profile_archive="$HOME/Jeux/profils-ios-anciens"
 ios_profile_dirs=(
@@ -20,15 +23,57 @@ if ! declare -F PlistBuddy >/dev/null; then
     PlistBuddy() { /usr/libexec/PlistBuddy "$@"; }
 fi
 
-# Date limite qu’un profil doit dépasser : prochain passage de 6 jours + 12 h.
+# Date UTC (même forme que l’expiration lue dans un profil) d’un nombre de secondes.
+ios_utc_date() {
+    perl -MPOSIX=strftime -e 'print strftime("%Y-%m-%dT%H:%M:%SZ", gmtime($ARGV[0])), "\n"' "$1"
+}
+
+# Intervalle du LaunchAgent en secondes, ou 6 jours s’il est absent ou illisible.
+ios_profile_interval() {
+    if [[ "${1:-}" =~ ^[1-9][0-9]{0,8}$ ]]; then
+        printf '%s\n' "$1"
+    else
+        printf '%s\n' "$ios_profile_cycle"
+    fi
+}
+
+# Date du prochain passage automatique du LaunchAgent.
+#   $1 maintenant   $2 dernier passage automatique réussi (vide si inconnu)   $3 intervalle (vide : 6 jours)
+# Le calendrier part du dernier passage automatique, pas de maintenant : un déploiement manuel
+# ne le décale pas. Les passages manqués (Mac éteint) sont sautés. Sans date connue, ou avec
+# une date dans le futur, le prochain passage est compté à partir de maintenant.
+ios_profile_next_pass() {
+    local now=$1 last=${2:-} cycle
+    cycle=$(ios_profile_interval "${3:-}")
+    if [[ ! "$last" =~ ^[1-9][0-9]{0,11}$ ]] || (( last > now )); then
+        last=$now
+    fi
+    printf '%s\n' "$(( last + ((now - last) / cycle + 1) * cycle ))"
+}
+
+# Ce lancement du LaunchAgent est-il le passage automatique prévu ? Un kickstart à la main
+# avant l’échéance (1 h de tolérance) ne compte pas et ne décale donc pas le calendrier.
+#   $1 maintenant   $2 dernier passage automatique réussi (vide si inconnu)   $3 intervalle
+ios_profile_is_scheduled_pass() {
+    local now=$1 last=${2:-} cycle
+    cycle=$(ios_profile_interval "${3:-}")
+    if [[ ! "$last" =~ ^[1-9][0-9]{0,11}$ ]] || (( last > now )); then
+        return 0
+    fi
+    (( now >= last + cycle - 3600 ))
+}
+
+# Date limite qu’un profil doit dépasser : prochain passage automatique + 12 h.
+#   $1 maintenant   $2 dernier passage automatique réussi   $3 intervalle (voir ios_profile_next_pass)
 ios_profile_deadline() {
-    printf '%s\n' "$(( $1 + ios_profile_cycle + ios_profile_margin ))"
+    printf '%s\n' "$(( $(ios_profile_next_pass "$1" "${2:-}" "${3:-}") + ios_profile_margin ))"
 }
 
 # Afficher le motif d’un profil neuf (absent, version ou expiration), sinon « aucun ».
 # Code de retour : 0 s’il faut un profil neuf, 1 si le profil existant convient.
 #   $1 version du jeu   $2 dernière version signée (vide si inconnue)
 #   $3 expiration du profil existant (secondes, vide ou 0 s’il n’y en a pas)   $4 maintenant
+#   $5 dernier passage automatique réussi (vide si inconnu)   $6 intervalle du LaunchAgent
 ios_profile_needed() {
     local current=$1 signed=$2 expiry=${3:-0} now=$4
     [[ "$expiry" =~ ^[0-9]+$ ]] || expiry=0
@@ -36,12 +81,50 @@ ios_profile_needed() {
         printf 'absent\n'
     elif [[ "$current" != "$signed" ]]; then
         printf 'version\n'
-    elif (( expiry <= $(ios_profile_deadline "$now") )); then
+    elif (( expiry <= $(ios_profile_deadline "$now" "${5:-}" "${6:-}") )); then
         printf 'expiration\n'
     else
         printf 'aucun\n'
         return 1
     fi
+}
+
+# Le profil actuel peut-il servir de repli ? Il doit rester valable au moins 24 h.
+#   $1 expiration du profil actuel (secondes, 0 s’il n’y en a pas)   $2 maintenant
+ios_profile_fallback_ok() {
+    [[ "${1:-}" =~ ^[0-9]+$ ]] && (( $1 > 0 && $1 >= $2 + ios_profile_fallback_min ))
+}
+
+# Signer l’app, avec repli sur le profil actuel si le profil neuf ne peut pas être créé
+# (par exemple « No Accounts » quand le trousseau de la session est inaccessible).
+#   $1 commande de signature, appelée avec 1 (Xcode peut créer un profil neuf),
+#      puis avec 0 pour le repli (profils locaux seulement, sans le compte Apple)
+#   $2 profils déplacés par ios_profiles_archive (vide si aucun profil n’a été déplacé)
+#   $3 expiration du profil actuel (secondes)   $4 maintenant
+# Résultat dans ios_sign_outcome : signe, repli, echec (aucun profil n’avait été déplacé),
+# remise-impossible, sans-profil-valable (profil actuel valable moins de 24 h) ou repli-echec.
+ios_profile_sign() {
+    local sign=$1 moves=$2 expiry=$3 now=$4
+    ios_sign_outcome=signe
+    if "$sign" 1; then return 0; fi
+    if [[ ! -s "$moves" ]]; then
+        ios_sign_outcome=echec
+        return 1
+    fi
+    if ! ios_profiles_restore "$moves"; then
+        : > "$moves"
+        ios_sign_outcome=remise-impossible
+        return 1
+    fi
+    : > "$moves"
+    if ! ios_profile_fallback_ok "$expiry" "$now"; then
+        ios_sign_outcome=sans-profil-valable
+        return 1
+    fi
+    ios_sign_outcome=repli
+    if "$sign" 0; then return 0; fi
+    ios_sign_outcome=repli-echec
+    return 1
 }
 
 # Lire la date d’expiration d’un profil décodé : « <secondes> <date ISO UTC> ».

@@ -35,4 +35,7 @@ render_deployment_agent "$deploy_label" --agent 518400 "$staged_plist"
 render_deployment_agent "$retry_label" --reessai-ios 60 "$staged_retry"
 install_deployment_agent "$deploy_service" "$staged_plist" "$deploy_plist"
 install_deployment_agent "$retry_service" "$staged_retry" "$retry_plist"
+# launchd compte les 6 jours à partir du chargement : c’est le départ du calendrier des profils iOS.
+write_auto_pass "$(date +%s)" ||
+    printf 'Impossible de mémoriser le départ du calendrier iOS : le prochain déploiement le comptera depuis son lancement.\n' >&2
 printf 'Déploiement installé. Réinstallation iOS tous les 6 jours et réessais après 2 h.\nJournal : %s\n' "$deploy_log"

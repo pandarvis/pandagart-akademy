@@ -13,5 +13,5 @@ for service in "$retry_service" "$deploy_service"; do
         launchctl bootout "$service" || fail "Impossible de décharger $service."
     fi
 done
-rm -f -- "$deploy_plist" "$retry_plist" "$retry_file"
+rm -f -- "$deploy_plist" "$retry_plist" "$retry_file" "$deploy_auto_pass"
 printf 'Déploiement automatique désinstallé. Le journal et le dernier résumé sont toujours disponibles.\n'

@@ -44,10 +44,10 @@ source "$project_dir/tools/macos/profil-ios.sh"
 source "$project_dir/tools/version.sh"
 
 attendre() {
-    local attendu=$1 version=$2 signee=$3 expiration=$4 maintenant=$5 motif statut=0
-    motif=$(ios_profile_needed "$version" "$signee" "$expiration" "$maintenant") || statut=$?
+    local attendu=$1 version=$2 signee=$3 expiration=$4 maintenant=$5 dernier=${6:-} motif statut=0
+    motif=$(ios_profile_needed "$version" "$signee" "$expiration" "$maintenant" "$dernier") || statut=$?
     [[ "$motif" == "$attendu" ]] ||
-        echec "motif « $motif » au lieu de « $attendu » (version $version, signée $signee, expiration $expiration, maintenant $maintenant)"
+        echec "motif « $motif » au lieu de « $attendu » (version $version, signée $signee, expiration $expiration, maintenant $maintenant, dernier passage ${dernier:-inconnu})"
     if [[ "$attendu" == aucun ]]; then
         (( statut == 1 )) || echec "aucun profil neuf ne doit être demandé ($attendu)"
     else
@@ -80,18 +80,70 @@ limite=$(ios_profile_deadline "$deploiement")
 attendre expiration 0.10.0 0.10.0 "$limite" "$deploiement"
 attendre aucun 0.10.0 0.10.0 $((limite + 1)) "$deploiement"
 
+# Calendrier réel du LaunchAgent : le prochain passage suit le dernier passage automatique réussi.
+passage_auto=$((deploiement + 2 * 3600))
+(( $(ios_profile_next_pass "$deploiement") == deploiement + 6 * jour )) || echec "sans calendrier : maintenant + 6 jours"
+(( $(ios_profile_next_pass $((passage_auto + jour)) "$passage_auto") == passage_auto + 6 * jour )) ||
+    echec "un déploiement manuel ne doit pas décaler le passage automatique"
+(( $(ios_profile_next_pass $((passage_auto + 13 * jour)) "$passage_auto") == passage_auto + 18 * jour )) ||
+    echec "les passages manqués (Mac éteint) doivent être sautés"
+(( $(ios_profile_next_pass $((passage_auto + 6 * jour)) "$passage_auto") == passage_auto + 12 * jour )) ||
+    echec "à l’heure exacte du passage, le suivant est 6 jours plus tard"
+(( $(ios_profile_next_pass $((passage_auto + jour)) "$passage_auto" 172800) == passage_auto + 2 * jour )) ||
+    echec "l’intervalle du plist doit être utilisé"
+(( $(ios_profile_next_pass $((passage_auto + jour)) "$passage_auto" 'illisible') == passage_auto + 6 * jour )) ||
+    echec "un intervalle illisible vaut 6 jours"
+(( $(ios_profile_next_pass "$deploiement" $((deploiement + jour))) == deploiement + 6 * jour )) ||
+    echec "une date de passage dans le futur doit être ignorée"
+(( $(ios_profile_next_pass "$deploiement" 'abc') == deploiement + 6 * jour )) ||
+    echec "une date de passage illisible doit être ignorée"
+# Seul le lancement prévu du LaunchAgent (1 h de tolérance) est un passage automatique.
+ios_profile_is_scheduled_pass "$deploiement" '' || echec "sans calendrier, le LaunchAgent fait le passage automatique"
+ios_profile_is_scheduled_pass $((passage_auto + 6 * jour - 600)) "$passage_auto" ||
+    echec "le lancement prévu est un passage automatique"
+ios_profile_is_scheduled_pass $((passage_auto + 9 * jour)) "$passage_auto" ||
+    echec "un passage en retard (Mac éteint) reste automatique"
+if ios_profile_is_scheduled_pass $((passage_auto + jour)) "$passage_auto"; then
+    echec "un kickstart à la main ne doit pas décaler le calendrier"
+fi
+
+# Incident du 2026-12-04 : déploiement manuel 1 jour après le passage automatique, même version.
+# Le profil du passage automatique (7 jours) couvre le passage suivant + 12 h : il est conservé.
+profil_auto=$((passage_auto + 7 * jour - 600))
+attendre aucun 0.10.0 0.10.0 "$profil_auto" $((passage_auto + jour)) "$passage_auto"
+# L’ancienne règle (maintenant + 6 jours) aurait exigé un profil neuf.
+attendre expiration 0.10.0 0.10.0 "$profil_auto" $((passage_auto + jour))
+# Même chose 5 jours après le passage automatique : le profil couvre encore le passage suivant.
+attendre aucun 0.10.0 0.10.0 "$profil_auto" $((passage_auto + 5 * jour)) "$passage_auto"
+# Au passage automatique suivant, le profil expire avant le passage d’après : profil neuf.
+attendre expiration 0.10.0 0.10.0 "$profil_auto" $((passage_auto + 6 * jour)) $((passage_auto + 6 * jour))
+# La règle « profil neuf à chaque nouvelle version » reste valable avec le calendrier.
+attendre version 0.11.0 0.10.0 "$profil_auto" $((passage_auto + jour)) "$passage_auto"
+
+# Repli : le profil actuel doit rester valable au moins 24 h.
+ios_profile_fallback_ok $((deploiement + jour)) "$deploiement" || echec "24 h pile suffisent au repli"
+ios_profile_fallback_ok "$profil_auto" $((passage_auto + jour)) || echec "un profil valable 6 jours sert de repli"
+for invalide in $((deploiement + jour - 1)) 0 '' illisible; do
+    if ios_profile_fallback_ok "$invalide" "$deploiement"; then echec "repli refusé attendu ($invalide)"; fi
+done
+
 # Cycle de passages automatiques tous les 6 jours, sans nouvelle version : chaque passage
 # trouve le profil de la veille sur le point d’expirer, en demande un neuf, qui couvre le suivant.
+# Le lendemain de chaque passage, un déploiement manuel garde ce profil et ne décale pas le calendrier.
 signee=0.10.0
 expiration=$((cree_le_2 + 7 * jour))
 for passage in 0 1 2 3; do
     maintenant=$((deploiement + passage * 6 * jour))
-    if motif=$(ios_profile_needed 0.10.0 "$signee" "$expiration" "$maintenant"); then
+    # Le passage automatique prévu repart de son propre lancement.
+    if motif=$(ios_profile_needed 0.10.0 "$signee" "$expiration" "$maintenant" "$maintenant"); then
         expiration=$((maintenant + 7 * jour - 600))
     fi
-    (( expiration > $(ios_profile_deadline "$maintenant") )) ||
+    (( expiration > $(ios_profile_deadline "$maintenant" "$maintenant") )) ||
         echec "le profil du passage $passage n’atteint pas le passage suivant"
     (( expiration > maintenant + 6 * jour )) || echec "trou de signature au passage $passage"
+    if motif=$(ios_profile_needed 0.10.0 "$signee" "$expiration" $((maintenant + jour)) "$maintenant"); then
+        echec "le déploiement manuel du lendemain du passage $passage demande un profil neuf ($motif)"
+    fi
 done
 
 [[ $(read_marketing_version "$project_dir") =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
@@ -151,3 +203,69 @@ restants=$(ls -1 "$ios_profile_archive" | LC_ALL=C sort | tr '\n' ' ')
 [[ "$restants" == '1234-5678-manuel.mobileprovision 20261103-090000-FFFF.mobileprovision 20261104-090000-FFFF.mobileprovision 20261105-090000-FFFF.mobileprovision 20261106-090000-FFFF.mobileprovision 20261203-173200-AAAA-ancien.mobileprovision notes.txt ' ]] ||
     echec "archive mal élaguée : $restants"
 printf 'Rotation des profils iOS : tests réussis.\n'
+
+# Signature avec repli : si Xcode ne peut pas créer le profil neuf (compte Apple inaccessible),
+# les profils reviennent et l’app est signée avec le profil actuel s’il reste valable 24 h.
+rm -f -- "$ios_profile_archive"/*
+signatures="$fixture/signatures"
+signer() {
+    printf '%s\n' "$1" >> "$signatures"
+    case "${XCODE:-ok}" in
+        ok) return 0 ;;
+        sans-compte) (( $1 == 0 )) ;;   # « No Accounts » : seul le profil local fonctionne.
+        *) return 65 ;;
+    esac
+}
+preparer_signature() {
+    : > "$signatures"
+    : > "$deplaces"
+    ios_profiles_for_bundle AB12CDE345 com.exemple.pandagart "$fixture/decode.plist" > "$liste"
+    HORODATAGE=$1 ios_profiles_archive "$liste" "$deplaces"
+    [[ ! -e "$profils/AAAA-ancien.mobileprovision" ]] || echec "le profil actuel doit être déplacé"
+}
+signer_et_verifier() {
+    local attendu=$1 appels=$2 expiration=$3 statut=0
+    XCODE=$4 ios_profile_sign signer "$deplaces" "$expiration" "$deploiement" || statut=$?
+    [[ "$ios_sign_outcome" == "$attendu" ]] || echec "signature « $ios_sign_outcome » au lieu de « $attendu »"
+    [[ $(tr '\n' ' ' < "$signatures") == "$appels" ]] ||
+        echec "appels de signature « $(tr '\n' ' ' < "$signatures") » au lieu de « $appels » ($attendu)"
+    if [[ "$attendu" == signe ]]; then
+        [[ -s "$deplaces" ]] || echec "avec un profil neuf, les anciens profils restent archivés"
+    else
+        [[ ! -s "$deplaces" ]] || echec "les déplacements doivent être soldés ($attendu)"
+    fi
+    case "$attendu" in
+        signe|repli) (( statut == 0 )) || echec "la signature doit réussir ($attendu)" ;;
+        *) (( statut != 0 )) || echec "la signature doit échouer ($attendu)" ;;
+    esac
+}
+
+# Profil neuf en échec, profil actuel valable 6 jours : installation avec l’ancien profil.
+preparer_signature 20261204-090000
+signer_et_verifier repli '1 0 ' $((deploiement + 6 * jour)) sans-compte
+[[ -f "$profils/AAAA-ancien.mobileprovision" && -f "$anciens/BBBB-legacy.mobileprovision" ]] ||
+    echec "le profil actuel doit revenir à sa place pour le repli"
+
+# Aucun profil valable au moins 24 h : échec, sans nouvel essai, profils remis en place.
+preparer_signature 20261204-090100
+signer_et_verifier sans-profil-valable '1 ' $((deploiement + jour - 1)) sans-compte
+[[ -f "$profils/AAAA-ancien.mobileprovision" ]] || echec "le profil actuel doit revenir à sa place après l’échec"
+
+# Le repli lui-même échoue (trousseau verrouillé, par exemple) : échec.
+preparer_signature 20261204-090200
+signer_et_verifier repli-echec '1 0 ' $((deploiement + 6 * jour)) echec
+
+# Le profil neuf est créé : pas de repli. Sans profil déplacé, un échec n’a pas de repli.
+preparer_signature 20261204-090300
+signer_et_verifier signe '1 ' $((deploiement + 6 * jour)) ok
+[[ ! -e "$profils/AAAA-ancien.mobileprovision" ]] || echec "avec un profil neuf, l’ancien reste dans l’archive"
+ios_profiles_restore "$deplaces" || echec "remise en place après le profil neuf"
+: > "$deplaces"
+: > "$signatures"
+signer_et_verifier echec '1 ' $((deploiement + 6 * jour)) echec
+
+# Une remise en place impossible interdit le repli.
+preparer_signature 20261204-090400
+cp "$ios_profile_archive/20261204-090400-AAAA-ancien.mobileprovision" "$profils/AAAA-ancien.mobileprovision"
+signer_et_verifier remise-impossible '1 ' $((deploiement + 6 * jour)) sans-compte
+printf 'Signature iOS avec repli sur le profil actuel : tests réussis.\n'
