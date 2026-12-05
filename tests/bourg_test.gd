@@ -6,6 +6,9 @@ const World = preload("res://scripts/world.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Territory = preload("res://scripts/territory.gd")
+const Actions = preload("res://scripts/city_actions.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 const START := 1_800_000_000
 const BOURG := "1:1"
 
@@ -29,6 +32,9 @@ func _run() -> void:
 	_check_local_supply_overflow()
 	_check_bourg_farm()
 	_check_territory_refusals()
+	_check_fever_cured()
+	_check_fever_missed()
+	_check_fever_valley()
 	await _check_valley()
 	if failures == 0:
 		print("OK — nom, influence, rapport et conseils des bourgs par siège")
@@ -286,6 +292,154 @@ func _wait(done: Callable) -> void:
 	var deadline := Time.get_ticks_msec() + 20000  # Large : la vérification tourne parfois sur une machine chargée.
 	while not done.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
+
+
+## Izel (hero_events.gd) : une fièvre rare frappe un bourg après le niveau III ; des herbes livrées à
+## temps la soignent et Izel rejoint l’Académie, une seule fois.
+func _check_fever_cured() -> void:
+	var world := CityFixture.established(START)
+	var atlas := Territory.map_state(world)
+	_add_bourg(atlas, BOURG, "1")
+	world.levels["academie"] = 2
+	Actions.advance(world, START + 60)
+	_expect(HeroEvents.scheduled_fever(world).is_empty() and HeroEvents.fever_view(world).is_empty(),
+		"Fièvre · rien avant le niveau III de l’Académie")
+	world.levels["academie"] = 3
+	Actions.advance(world, START + 120)
+	var coming := HeroEvents.scheduled_fever(world)
+	var first_delay: Array = HeroEvents.FEVER_FIRST_DELAY
+	_expect(not coming.is_empty() and coming["city"] == BOURG and HeroEvents.fever_view(world).is_empty()
+		and int(coming["at"]) >= START + 120 + int(first_delay[0])
+		and int(coming["at"]) < START + 120 + int(first_delay[0]) + int(first_delay[1]),
+		"Fièvre · programmée quelques heures après le niveau III, sans être encore annoncée")
+	if coming.is_empty():
+		return
+	var start := int(coming["at"])
+	Actions.advance(world, start - 1)
+	_expect(HeroEvents.active_fever(world, BOURG).is_empty(), "Fièvre · rien avant son heure")
+	world.resources["herbes"] = 10.0
+	Actions.advance(world, start + 30)
+	var fever := HeroEvents.active_fever(world, BOURG)
+	_expect(not fever.is_empty() and int(fever["deadline"]) == start + HeroEvents.FEVER_SECONDS
+		and _titles(world, "Fièvre · Bourg d’essai " + BOURG) == 1, "Fièvre · déclarée à son heure, une entrée de Chronique")
+	var refused := Territory.perform(world, ["remedy", BOURG])
+	_expect(not refused["ok"] and "herbes" in refused["message"] and world.resources["herbes"] > 9.0,
+		"Fièvre · l’envoi exige %d herbes à la capitale" % HeroEvents.FEVER_HERBS)
+	_expect(not Territory.perform(world, ["remedy", "0:0"])["ok"], "Fièvre · la capitale ne reçoit pas d’herbes")
+	world.resources["herbes"] = 100.0
+	var sent := Territory.perform(world, ["remedy", BOURG])
+	fever = HeroEvents.active_fever(world, BOURG)
+	_expect(sent["ok"] and is_equal_approx(world.resources["herbes"], 100.0 - HeroEvents.FEVER_HERBS) and fever.has("remedy")
+		and int(fever["remedy"]["arrives_at"]) <= int(fever["deadline"]), "Fièvre · les herbes partent de la capitale")
+	_expect(not Territory.perform(world, ["remedy", BOURG])["ok"], "Fièvre · un seul envoi d’herbes")
+	if not fever.has("remedy"):
+		return
+	var arrival := int(fever["remedy"]["arrives_at"])
+	Actions.advance(world, arrival - 1)
+	_expect(not Strategy.hero_status(world, "izel")["trained"], "Fièvre · Izel attend l’arrivée des herbes")
+	var caravans_before := HeroEvents.caravans(world)
+	var report := Actions.advance(world, arrival + 5)
+	_expect(Strategy.hero_status(world, "izel")["trained"] and HeroEvents.has_joined(world, "izel")
+		and "izel" in HeroEvents.welcomed(world) and _titles(world, "Izel Lieverre rejoint l’Académie") == 1
+		and report["finished"].any(func(event: Dictionary) -> bool: return event.get("hero") == "izel"),
+		"Fièvre · les herbes arrivées à temps font venir Izel, annoncée dans la Chronique")
+	_expect(HeroEvents.caravans(world) == caravans_before + 1, "Fièvre · la caravane d’herbes compte pour les caravanes sans perte")
+	_expect(HeroEvents.food_factor(world, BOURG, arrival + 3600) == 1.0, "Fièvre · un bourg soigné ne perd rien")
+	Actions.advance(world, arrival + 12 * 86_400)
+	_expect(_titles(world, "Izel Lieverre rejoint l’Académie") == 1 and HeroEvents.scheduled_fever(world).is_empty()
+		and HeroEvents.fever_view(world).get("status") == "cured", "Fièvre · Izel ne vient qu’une fois, plus aucune fièvre ensuite")
+	var reopened := World.new(START)
+	_expect(reopened.restore(JSON.parse_string(JSON.stringify(world.snapshot()))) and HeroEvents.has_joined(reopened, "izel")
+		and Strategy.hero_status(reopened, "izel")["trained"], "Fièvre · l’arrivée d’Izel est sauvegardée")
+
+
+## Une fièvre manquée : petite baisse de production du bourg pendant un jour, puis une autre fièvre plus tard.
+func _check_fever_missed() -> void:
+	var world := CityFixture.established(START)
+	var atlas := Territory.map_state(world)
+	_add_bourg(atlas, BOURG, "1")
+	# Un bourg nourri garde ses habitants : sa production de vivres reste mesurable.
+	atlas["cities"][BOURG].merge({"specialty": "vivres", "food": 180.0}, true)
+	world.levels["academie"] = 3
+	Actions.advance(world, START + 60)
+	var coming := HeroEvents.scheduled_fever(world)
+	if coming.is_empty():
+		_expect(false, "Fièvre manquée · une fièvre est programmée")
+		return
+	var start := int(coming["at"])
+	var deadline := start + HeroEvents.FEVER_SECONDS
+	Actions.advance(world, deadline - 30)
+	var healthy := Territory.food(world, BOURG)
+	world.resources["herbes"] = 500.0
+	var late := Territory.perform(world, ["remedy", BOURG])
+	_expect(not late["ok"] and late["message"].begins_with("Trop tard"), "Fièvre manquée · une caravane qui arriverait trop tard est refusée")
+	Actions.advance(world, deadline + 3600)
+	var weakened := Territory.food(world, BOURG)
+	print("DEBUG ", _titles(world, "Fièvre passée · Bourg d’essai " + BOURG), " ", HeroEvents.penalty(world, BOURG), " ", HeroEvents.food_factor(world, BOURG, deadline + 3600), " ", healthy, " ", weakened, " ", world.now, " ", deadline)
+	_expect(_titles(world, "Fièvre passée · Bourg d’essai " + BOURG) == 1 and not HeroEvents.penalty(world, BOURG).is_empty()
+		and HeroEvents.food_factor(world, BOURG, deadline + 3600) == HeroEvents.FEVER_PRODUCTION
+		and not weakened.is_empty() and float(weakened["made"]) < float(healthy["made"]) * 0.9,
+		"Fièvre manquée · le bourg produit moins de vivres et la Chronique l’annonce")
+	_expect(not Strategy.hero_status(world, "izel")["trained"] and not HeroEvents.has_joined(world, "izel")
+		and world.population > 0 and atlas["cities"].has(BOURG), "Fièvre manquée · pas d’Izel, et le bourg reste à la cité")
+	var next := HeroEvents.scheduled_fever(world)
+	_expect(not next.is_empty() and int(next["at"]) >= deadline + int(HeroEvents.FEVER_RETRY_DELAY[0]),
+		"Fièvre manquée · une autre fièvre viendra des jours plus tard")
+	Actions.advance(world, deadline + HeroEvents.FEVER_PENALTY_SECONDS + 60)
+	_expect(HeroEvents.food_factor(world, BOURG, world.now) == 1.0 and HeroEvents.penalty(world, BOURG).is_empty(),
+		"Fièvre manquée · la production revient après un jour")
+	# Un long rattrapage hors ligne applique la baisse à l’heure : même bilan qu’heure par heure.
+	var stepped := CityFixture.established(START)
+	_add_bourg(Territory.map_state(stepped), BOURG, "1")
+	Territory.map_state(stepped)["cities"][BOURG].merge({"specialty": "vivres", "food": 180.0}, true)
+	stepped.levels["academie"] = 3
+	var offline := CityFixture.established(START)
+	_add_bourg(Territory.map_state(offline), BOURG, "1")
+	Territory.map_state(offline)["cities"][BOURG].merge({"specialty": "vivres", "food": 180.0}, true)
+	offline.levels["academie"] = 3
+	Actions.advance(stepped, START + 60)
+	Actions.advance(offline, START + 60)
+	for hour in range(1, 49):
+		Actions.advance(stepped, START + 60 + hour * 3600)
+	Actions.advance(offline, START + 60 + 48 * 3600)
+	var stepped_food := float(Territory.state(stepped)["cities"][BOURG]["food"])
+	_expect(stepped_food > 0.0 and is_equal_approx(stepped_food, float(Territory.state(offline)["cities"][BOURG]["food"]))
+		and _titles(offline, "Fièvre passée · Bourg d’essai " + BOURG) == 1,
+		"Fièvre manquée · le rattrapage hors ligne donne les mêmes vivres qu’heure par heure")
+
+
+## Vallée : chaque siège a sa fièvre, ses herbes et son Izel.
+func _check_fever_valley() -> void:
+	var atlas: Dictionary = Territory.new_map(START, true)
+	_add_bourg(atlas, BOURG, "1")
+	_add_bourg(atlas, "2:1", "2")
+	var first := CityFixture.established(START)
+	var second := CityFixture.established(START)
+	first.levels["academie"] = 3
+	second.levels["academie"] = 1
+	var worlds := {"1": first, "2": second}
+	for seat: String in worlds:
+		worlds[seat].bind_deposit_map(atlas, seat)
+	Actions.advance_map(worlds, START + 60, atlas)
+	var coming := HeroEvents.scheduled_fever(first)
+	_expect(not coming.is_empty() and coming["city"] == BOURG and HeroEvents.scheduled_fever(second).is_empty(),
+		"Fièvre en vallée · seul le siège à l’Académie III attend une fièvre, dans son propre bourg")
+	if coming.is_empty():
+		return
+	Actions.advance_map(worlds, int(coming["at"]) + 10, atlas)
+	first.resources["herbes"] = 100.0
+	second.resources["herbes"] = 100.0
+	_expect(not Territory.perform_on_map(second, atlas, "2", ["remedy", BOURG])["ok"]
+		and not Territory.perform_on_map(second, atlas, "2", ["remedy", "2:1"])["ok"],
+		"Fièvre en vallée · l’autre siège ne peut ni soigner ce bourg ni inventer une fièvre chez lui")
+	_expect(Territory.perform_on_map(first, atlas, "1", ["remedy", BOURG])["ok"], "Fièvre en vallée · le siège 1 envoie ses herbes")
+	Actions.advance_map(worlds, int(coming["at"]) + HeroEvents.FEVER_SECONDS, atlas)
+	_expect(HeroEvents.has_joined(first, "izel") and not HeroEvents.has_joined(second, "izel")
+		and not Strategy.hero_status(second, "izel")["trained"], "Fièvre en vallée · Izel rejoint le seul siège qui a soigné son bourg")
+
+
+func _titles(world: World, title: String) -> int:
+	return world.chronicle.filter(func(event: Dictionary) -> bool: return event["title"] == title).size()
 
 
 func _add_bourg(atlas: Dictionary, id: String, seat: String) -> void:

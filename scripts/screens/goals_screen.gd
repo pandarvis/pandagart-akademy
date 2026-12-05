@@ -4,6 +4,7 @@ extends "res://scripts/screens/screen.gd"
 const Goals = preload("res://scripts/academy_goals.gd")
 const GoalClock = preload("res://scripts/academy_goal_clock.gd")
 const Rewards = preload("res://scripts/reward_presentation.gd")
+const Portraits = preload("res://scripts/hero_portraits.gd")
 const VIEWS := ["daily", "progress", "ceremony"]
 const TITLE := "Grand Maître de l’Académie"
 
@@ -183,6 +184,8 @@ func _layout_state() -> Array:
 	if _page != "daily":
 		return [pending, Goals.progression(game_world, context.territory_map(), context.territory_seat())]
 	var layout := [saved.get("day", -1), Goals.quest(game_world)]
+	for deed: Dictionary in Goals.hero_rows(game_world):
+		layout.append([deed["hero"], deed.get("value", -1), deed.has("text")])
 	for row: Dictionary in Goals.daily_rows(game_world):
 		layout.append([row["id"], row["claimed"], row["ready"]])
 	return layout
@@ -232,6 +235,7 @@ func _daily(parent: VBoxContainer) -> void:
 	if rows.is_empty():
 		ledger.add_child(Fiche.words("Le conseil prépare vos objectifs.", "body", Fiche.SECONDARY))
 	_quest(parent)
+	_hero_deeds(parent)
 
 
 func _daily_row(parent: VBoxContainer, objective: Dictionary) -> VBoxContainer:
@@ -366,3 +370,33 @@ func _set_meter(meter: Dictionary, value: int, target: int) -> void:
 
 func _reward_text(spec: Dictionary) -> String:
 	return "+%d %s" % [spec["amount"], game_world.resource_name(spec["good"]).to_lower()]
+
+
+## Héros à mériter : chaque héros d’événement pas encore arrivé, son indice et sa progression mesurable.
+func _hero_deeds(parent: VBoxContainer) -> void:
+	var deeds := Goals.hero_rows(game_world)
+	if deeds.is_empty():
+		return
+	var section := _section(parent)
+	section.name = "HerosAMeriter"
+	section.add_child(Fiche.words("Héros à mériter", "section", Fiche.GREEN))
+	section.add_child(Fiche.words("Ils ne se forment pas : chacun rejoint l’Académie sur un exploit, une seule fois.",
+		"caption", Fiche.SECONDARY))
+	for deed: Dictionary in deeds:
+		var row := Ui.row(10)
+		row.name = "Exploit_" + String(deed["hero"])
+		section.add_child(row)
+		var portrait := Portraits.icon(deed["hero"], 44)
+		Portraits.set_grey(portrait, 1.0)
+		portrait.accessibility_name = deed["name"]
+		row.add_child(portrait)
+		var item := Ui.stack(2)
+		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(item)
+		item.add_child(Fiche.words(deed["name"]))
+		var hint := String(deed["hint"])
+		item.add_child(Fiche.words(hint.left(1).to_upper() + hint.substr(1), "caption", Fiche.SECONDARY))
+		if deed.has("target"):
+			_add_meter(item, int(deed["value"]), int(deed["target"]))
+		elif deed.has("text"):
+			item.add_child(Fiche.words(deed["text"], "caption", Fiche.RED))

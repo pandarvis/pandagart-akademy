@@ -16,6 +16,10 @@ const Strategy = preload("res://scripts/strategy.gd")
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
+const Format = preload("res://scripts/ui_format.gd")
+## Rappel d’une fièvre sans herbes envoyées, avant sa fin.
+const FEVER_REMINDER := 3 * 3600
 
 const FILE := "notifications.json"
 const SETTINGS_FILE := "notifications.cfg"
@@ -87,6 +91,7 @@ static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, val
 			if not training.is_empty():
 				events.append(training)
 	events.append_array(_study_ranks(world, at))
+	events.append_array(_fever(world, at))
 	if valley.is_empty():
 		for job: Variant in data.get("shipments", []):
 			if job is Dictionary and Strategy.CITIES.has(job.get("city")):
@@ -342,3 +347,22 @@ static func _merge(events: Array[Dictionary]) -> Dictionary:
 
 static func _earlier(a: Dictionary, b: Dictionary) -> bool:
 	return [int(a["date"]), String(a["id"])] < [int(b["date"]), String(b["id"])]
+
+
+## Fièvre d’un bourg (hero_events.gd) : l’alerte à son début, puis un rappel avant sa fin tant que les
+## herbes ne sont pas parties.
+static func _fever(world: World, at: Callable) -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	var coming := HeroEvents.scheduled_fever(world)
+	if not coming.is_empty():
+		events.append(_event("fievre", "fievre.%d" % int(coming["at"]), at.call(int(coming["at"])),
+			"Une fièvre frappe un de vos bourgs",
+			"Envoyez %d herbes depuis la capitale avant %s : une guérisseuse pourrait répondre à l’appel." % [
+				HeroEvents.FEVER_HERBS, Format.duration(HeroEvents.FEVER_SECONDS)]))
+	var fever := HeroEvents.fever_view(world)
+	if fever.get("status") == "active" and not fever.has("remedy"):
+		var reminder := int(fever["deadline"]) - FEVER_REMINDER
+		events.append(_event("fievre", "fievre.%d.rappel" % int(fever["at"]), at.call(reminder),
+			"La fièvre gagne " + HeroEvents.the_place(fever["name"]),
+			"Plus que %s pour y envoyer %d herbes depuis la capitale." % [Format.duration(FEVER_REMINDER), HeroEvents.FEVER_HERBS]))
+	return events

@@ -7,6 +7,7 @@ const Territory = preload("res://scripts/territory.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const FirstSteps = preload("res://scripts/first_steps.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 const ARITY := {"upgrade": 1, "build": 2, "train_mage": 0, "pledge": 1, "patrol": 1,
 	"train_hero": 1, "select_hero": 1, "study_hero": 1, "recall_hero": 1, "train_unit": 1, "trade": 4,
 	"start_battle": 1, "battle_reinforce": 2, "end_battle": 0, "assign_worker": 1, "release_worker": 1,
@@ -74,6 +75,7 @@ static func _advance_seat(world: World, timestamp: int, atlas: Dictionary, seat:
 		report["rivals"].append_array(rest["rivals"])
 	report["finished"].append_array(Strategy.advance(world, since))
 	report["finished"].append_array(FirstSteps.advance(world, atlas, seat))
+	report["finished"].append_array(HeroEvents.advance(world, atlas, seat))
 	if not events.is_empty():
 		for event in events:
 			report["finished"].append(world.record(event["category"], event["title"], event["detail"], event["at"]))

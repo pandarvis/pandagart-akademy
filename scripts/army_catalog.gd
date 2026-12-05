@@ -289,8 +289,8 @@ const HEROES := {
 			"effect": {"kind": "restore_morale", "target": "allies", "amount": 16},
 		},
 		"passives": [
-			{"name": "Ordre du fanion", "conditions": {}, "percent": {"attack": 8, "hp": 8}},
-			{"name": "Rangs serrés", "conditions": {"role": "ligne"}, "percent": {"defense": 15, "hp": 8}},
+			{"name": "Ordre du fanion", "conditions": {}, "percent": {"attack": 10, "hp": 10}},
+			{"name": "Rangs serrés", "conditions": {"role": "ligne", "faction": "humains"}, "percent": {"defense": 15, "hp": 8}},
 		],
 		"chara_design": {
 			"silhouette": "Buste carré, taille haute et pans de capote qui dessinent deux verticales. Le képi bas laisse dépasser une boucle de cheveux.",

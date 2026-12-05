@@ -12,6 +12,7 @@ const Daily = preload("res://scripts/daily_goals.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 const HOUR := 3600
 const START := 1_800_000_000
 const RAID_AT := START + 184 * Bots.DAY
@@ -42,6 +43,7 @@ func _run() -> void:
 	_test_preventive_reinforcement(true)
 	_test_invalid_march_rows()
 	_test_conquered_market()
+	_test_human_campaign()
 	_test_defeat_return()
 	_test_economic_deterrence()
 	_test_allied_crossing()
@@ -92,6 +94,8 @@ func _test_solo() -> void:
 	_expect(victory_xp > 0 and Strategy.hero_xp(world, "runes") == victory_xp
 		and Strategy.hero_xp(stepped, "runes") == victory_xp,
 		"Héros · la campagne victorieuse sur la carte rapporte l’XP d’une victoire, même après rattrapage")
+	_expect(not Strategy.hero_status(world, "bastien")["trained"] and not HeroEvents.has_joined(world, "bastien"),
+		"Bastien · une victoire contre un repaire ne le fait pas venir")
 	_expect(world.academy_goals["won"] and Goals.daily_rows(world)[0]["ready"]
 		and stepped.academy_goals["won"] and Goals.daily_rows(stepped)[0]["ready"],
 		"La victoire solo sur l’Atlas crédite le Conseil au règlement, y compris après rechargement")
@@ -280,6 +284,31 @@ func _test_conquered_market() -> void:
 		and restored.resources["bois"] == wood and not restored.strategy_data["markets"].has("aube"),
 		"La cotation et l’ordre refusent le comptoir conquis sans recréer de stock")
 	_expect(Strategy.trade_quote(restored, "cendres", "bois")["ok"], "Cendrecime reste une destination commerciale")
+
+
+## Bastien (hero_events.gd) : la première victoire d’une campagne contre une case des Royaumes humains
+## le fait venir, une fois.
+func _test_human_campaign() -> void:
+	var world := World.new(START)
+	_prepare_army(world, 40)
+	var atlas := Territory.map_state(world)
+	# Haut-Regain (humains) tient une case à quelques pas de la capitale.
+	atlas["bot_tiles"]["2:1"] = "-12:10"
+	_expect(atlas["kingdoms"]["-12:10"]["faction"] == "humains", "Bastien · Haut-Regain relève des Royaumes humains")
+	var order := Actions.perform(world, "guerre", ["envoyer", "2:1", {"garde": 40}])
+	_expect(order.get("ok", false), "Bastien · une armée part vers la case de Haut-Regain")
+	if not order.get("ok", false):
+		return
+	# La Chronique ne garde que les dernières entrées : on compte les annonces au fil des échéances.
+	var announced := 0
+	for hour in range(1, 31):
+		var report := Actions.advance(world, START + hour * HOUR)
+		announced += report["finished"].filter(func(event: Dictionary) -> bool:
+			return event["title"] == "Bastien Rivet rejoint l’Académie" and event.get("hero") == "bastien").size()
+	var war: Dictionary = Territory.state(world)["wars"].get(order["war_id"], {})
+	_expect(war.get("result", {}).get("outcome") == "victory" and Strategy.hero_status(world, "bastien")["trained"]
+		and announced == 1 and "bastien" in HeroEvents.welcomed(world),
+		"Bastien · la victoire sur une case humaine le fait venir, annoncé dans la Chronique")
 
 
 func _test_defeat_return() -> void:
@@ -619,6 +648,13 @@ func _test_bot_siege() -> void:
 		and first.territory_map["tiles"]["1:1"]["building"].is_empty(),
 		"L’évacuation rend les travailleurs et les résidents à la cité et détruit le bâtiment")
 	await _order(first, ["evacuer", id], false)
+	# Constance (hero_events.gd) : évacuer ses villageois sans perte la fait venir, chez ce siège seulement.
+	await _refresh_at(host, clients, host.clock + 1, func() -> bool:
+		return first.snapshot["strategy"].get("heroes", {}).get("constance") == true)
+	_expect(HeroEvents.has_joined(defender, "constance") and not HeroEvents.has_joined(host._worlds[2], "constance")
+		and second.snapshot["strategy"].get("heroes", {}).get("constance") != true
+		and first.snapshot["strategy"].get(HeroEvents.KEY, {}).get("joined", {}).has("constance"),
+		"Constance · l’évacuation sans perte la fait venir chez le défenseur seulement, et le client le reçoit")
 	var reinforcement_at := int(reinforcement.get("arrival_at", host.clock + HOUR))
 	await _refresh_at(host, clients, reinforcement_at, func() -> bool: return not _war(first, id).get("battle", {}).is_empty())
 	var battle: Dictionary = _war(first, id).get("battle", {})

@@ -13,6 +13,7 @@ const Format = preload("res://scripts/ui_format.gd")
 const Arrival = preload("res://scripts/screens/hero_arrival.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
 const Rewards = preload("res://scripts/reward_presentation.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 
 
 var _hero_gallery: HeroGallery
@@ -51,7 +52,8 @@ func watch_unlocks() -> Dictionary:
 	var states := HeroGallery.states_for(game_world)
 	var locked := {}
 	for id: String in states:
-		if states[id]["state"] == "locked":
+		# Verrouillé par le niveau d’Académie ou en attente d’un exploit : les deux passent aux couleurs.
+		if states[id]["state"] in ["locked", "event"]:
 			locked[id] = true
 	var world_id := game_world.get_instance_id()
 	if world_id != _locked_world:
@@ -91,11 +93,14 @@ func watch_arrivals() -> void:
 		_training_heroes = training
 		_arrivals.clear()
 		return
-	# Maëlys offerte au passage de l’Académie au niveau II arrive sans formation.
+	# Maëlys offerte au passage de l’Académie au niveau II et les héros d’un exploit (hero_events.gd)
+	# arrivent sans formation.
 	var gifted: Variant = data.get(Strategy.FIRST_STEPS_KEY, {})
-	var welcome: String = str(gifted.get("welcome_hero", "")) if gifted is Dictionary else ""
+	var welcome: Array[String] = HeroEvents.welcomed(game_world)
+	if gifted is Dictionary and not str(gifted.get("welcome_hero", "")).is_empty():
+		welcome.append(str(gifted["welcome_hero"]))
 	for id: String in trained:
-		if not _known_heroes.has(id) and (_training_heroes.has(id) or id == welcome) and id not in _arrivals:
+		if not _known_heroes.has(id) and (_training_heroes.has(id) or id in welcome) and id not in _arrivals:
 			_arrivals.append(id)
 	_known_heroes = trained
 	_training_heroes = training
@@ -374,6 +379,12 @@ func _hero_actions(footer: VBoxContainer, id: String) -> void:
 			"body", Fiche.SECONDARY)
 		lock.name = "FormationVerrouillee"
 		footer.add_child(lock)
+	elif _hero_gallery.state_of(id) == "event":
+		# Héros d’événement : jamais de bouton « Former », seulement l’exploit qui le fait venir.
+		var deed := Fiche.words("%s ne se forme pas à l’Académie : un exploit de votre part l’y fera venir." % first_name,
+			"body", Fiche.SECONDARY)
+		deed.name = "ExploitAttendu"
+		footer.add_child(deed)
 	else:
 		context.shell.folio_action(_hero_gallery.body(), footer, "Former " + first_name, spec["cost"], state["seconds"],
 			["train_hero", id], _hero_blocker.bind(id), "La formation du héros commence.")

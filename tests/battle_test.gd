@@ -217,16 +217,16 @@ func _test_hero_effects() -> void:
 	battle.advance(state, 150)
 	_expect(state["winner"] == "attacker" and battle.report(state)["forces"]["defender"]["survivors"] == 0,
 		"Le soin ne relève personne quand la troupe est entièrement tombée")
-	# Constance : 30 + 16 points de moral ; deux dragons à 15 × 0,46 × 1,08 contre 8 de défense.
+	# Constance : 30 + 16 points de moral ; deux dragons à 15 × 0,46 × 1,10 contre 8 de défense.
 	state = battle.begin(
 		_army("dragon_monte", 2, {"morale": 30, "hero": "constance"}), _army("artilleur", 10, {"morale": 100}))
 	battle.advance(state, 125)
-	_expect(_force(state, "defender")["damage_carry"] == 6904, "Ralliement ajoute 16 points de moral avant le calcul des dégâts")
+	_expect(_force(state, "defender")["damage_carry"] == 7180, "Ralliement ajoute 16 points de moral avant le calcul des dégâts")
 	# Sans moral fourni, la base de 90 passe à 106 : l’attaque garde 6 % de plus que le plafond de 100.
 	state = battle.begin(
 		_army("dragon_monte", 2, {"morale": null, "hero": "constance"}), _army("artilleur", 10, {"morale": 100}))
 	battle.advance(state, 125)
-	_expect(battle.report(state)["forces"]["defender"]["survivors"] == 9 and _force(state, "defender")["damage_carry"] == 1344,
+	_expect(battle.report(state)["forces"]["defender"]["survivors"] == 9 and _force(state, "defender")["damage_carry"] == 1980,
 		"Ralliement part du moral de base et le porte au-delà de 100")
 	# Sélène : 17 × 1,10 × 1,08 d’attaque, +50 % par la percée ; bouclier ignoré, défense 8 + 2 appliquée.
 	state = battle.begin(

@@ -9,6 +9,7 @@ const WarMap = preload("res://scripts/war_map.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 const KEY := Map.SOLO_KEY
 const POPULATION_STEP := 3600
 const RAID_DELAY := 12 * 3600
@@ -39,7 +40,7 @@ const BOURG_NAMES := {
 	"1:1": "Bourg du Gué", "0:1": "Bourg des Halles", "-1:1": "Bourg de la Source",
 	"2:1": "Bourg Lunaire", "-1:2": "Bourg des Granges",
 }
-const ORDER_ARITY := {"claim": 3, "build": 3, "upgrade": 2, "repair": 2, "specialty": 3, "supply": 2, "research": 1, "workers": 3, "rename": 3}
+const ORDER_ARITY := {"claim": 3, "build": 3, "upgrade": 2, "repair": 2, "specialty": 3, "supply": 2, "remedy": 2, "research": 1, "workers": 3, "rename": 3}
 const LEGACY_YIELDS := {"scierie": 34.0, "carriere": 23.0, "ferme": 18.0}
 
 
@@ -908,6 +909,15 @@ static func perform_on_map(world: World, atlas: Dictionary, seat: String, order:
 			var duration := _supply_duration(world, data, id)
 			data["supplies"][id] = {"tile": id, "start": world.now, "end": world.now + duration}
 			return _success("Une caravane de vivres a quitté %s." % data["cities"][capital]["name"])
+		"remedy":
+			# Herbes contre la fièvre d’un bourg (hero_events.gd) : même trajet qu’un ravitaillement.
+			if id == capital or not _owns_city(data, id):
+				return _failure("Seul un de vos bourgs peut recevoir des herbes.")
+			var arrives_at: int = world.now + _supply_duration(world, data, id)
+			var blocker := HeroEvents.remedy_blocker(world, id, arrives_at)
+			if not blocker.is_empty() or not HeroEvents.send_remedy(world, id, arrives_at):
+				return _failure(blocker)
+			return _success("Une caravane d’herbes a quitté %s." % data["cities"][capital]["name"])
 		"research":
 			if data["surveyed"] or not data["research"].is_empty():
 				return _failure("Cette étude est déjà engagée.")
@@ -1062,11 +1072,13 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 		var influence_due := Influence.next_deadline(atlas, seat, current)
 		if influence_due > 0:
 			next = mini(next, influence_due)
+		# Un bourg affaibli par une fièvre manquée retrouve sa production à l’heure dite.
+		next = mini(next, HeroEvents.next_boundary(world, current, timestamp))
 
 		next = clampi(next, current, timestamp)
 		var seconds := next - current
 		var hours := seconds / 3600.0
-		var economy := _economy(world, data)
+		var economy := _economy(world, data, current)
 		for city_id in economy:
 			var flow: Dictionary = economy[city_id]
 			var settlement: Dictionary = data["cities"][city_id]
@@ -1084,7 +1096,7 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 		if current >= int(data["population_at"]):
 			# L'influence lit la population de la cité aux mêmes échéances, même hors ligne.
 			capital["population"] = world.population
-			_change_population(data, _economy(world, data), current, events)
+			_change_population(data, _economy(world, data, current), current, events)
 			data["population_at"] = current + POPULATION_STEP
 		# La capacité d'influence suit la population à chaque échéance.
 		var influence := Influence.update(atlas, seat, world.population, world.building_level("academie"),
@@ -1138,6 +1150,7 @@ static func _finish_orders(world: World, data: Dictionary, current: int, events:
 		if int(data["supplies"][id]["end"]) <= current:
 			var detail := deliver_bourg_food(world, data, data["capital"], id, SUPPLY_AMOUNT)
 			events.append(_event("Caravane arrivée · " + String(data["cities"][id]["name"]), detail, current))
+			HeroEvents.note_caravan(world, current)
 			data["supplies"].erase(id)
 	for id in data["tiles"]:
 		var existing: Dictionary = data["tiles"][id]
@@ -1217,7 +1230,8 @@ static func _change_population(data: Dictionary, economy: Dictionary, current: i
 		settlement["hungry"] = hungry
 
 
-static func _economy(world: World, data: Dictionary) -> Dictionary:
+static func _economy(world: World, data: Dictionary, at := -1) -> Dictionary:
+	var moment: int = world.now if at < 0 else at
 	var economy := {}
 	var deposit_food := {}
 	for site: Dictionary in _worked_deposits(world, data).values():
@@ -1229,7 +1243,8 @@ static func _economy(world: World, data: Dictionary) -> Dictionary:
 		if id == data["capital"] or settlement["seat"] != data["seat"]:
 			continue
 		var rank := int(data["tiles"][id]["level"])
-		var flow := _bourg_food_flow(data, id, settlement["specialty"], deposit_food.get(id, 0.0))
+		var flow := _bourg_food_flow(data, id, settlement["specialty"], deposit_food.get(id, 0.0),
+			HeroEvents.food_factor(world, id, moment))
 		flow["housing"] = World.bourg_housing_capacity(rank)
 		flow["capacity"] = _food_capacity(rank)
 		economy[id] = flow
@@ -1274,15 +1289,17 @@ static func _forecast_bourg_food(world: World, data: Dictionary, id: String, spe
 	for site: Dictionary in _worked_deposits(world, data, id, specialty).values():
 		if site["resource"] == "vivres":
 			deposit_food += float(site["production"])
-	return _bourg_food_flow(data, id, specialty, deposit_food)
+	return _bourg_food_flow(data, id, specialty, deposit_food, HeroEvents.food_factor(world, id, world.now))
 
 
-static func _bourg_food_flow(data: Dictionary, id: String, specialty: String, deposit_food: float) -> Dictionary:
+## factor : baisse de production après une fièvre manquée (hero_events.gd), 1 sinon.
+static func _bourg_food_flow(data: Dictionary, id: String, specialty: String, deposit_food: float,
+		factor := 1.0) -> Dictionary:
 	var population := int(data["cities"][id]["population"])
 	var production := 3.2
 	if specialty == "vivres":
 		production += 5.0 + Map.quality(Map.coordinates(id), Map.profile_of(data)) * 3.0
-	var made := production * clampf(population / 12.0, 0.0, 1.45) * Map.production_multiplier(data, id) + deposit_food
+	var made := (production * clampf(population / 12.0, 0.0, 1.45) * Map.production_multiplier(data, id) + deposit_food) * factor
 	var used := population * 0.92
 	return {"made": made, "used": used, "balance": made - used}
 

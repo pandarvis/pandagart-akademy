@@ -82,6 +82,10 @@ func _check_exchange() -> void:
 	for client in [first, second]:
 		_expect(client.snapshot.get("caravans") == [] and _arrival_count(client, due) == 1,
 			"La livraison quitte la liste des trajets et figure une fois dans chaque chronique")
+	# Ysée (hero_events.gd) : la caravane arrivée compte pour son expéditeur seulement.
+	_expect(int(first.snapshot["strategy"].get("hero_events", {}).get("caravans", 0)) == 1
+		and int(second.snapshot["strategy"].get("hero_events", {}).get("caravans", 0)) == 0,
+		"La caravane arrivée compte pour les caravanes sans perte de l’expéditeur, pas du destinataire")
 	_expect(await _order(first, "caravane", ["2:2", {"fer": 5}, "premier-trajet"]) == accepted,
 		"L’identifiant déjà traité renvoie la réponse initiale même si le contenu change")
 	await _refresh(second)

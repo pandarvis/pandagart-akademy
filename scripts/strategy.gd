@@ -10,6 +10,7 @@ const Format = preload("res://scripts/ui_format.gd")
 const DailyGoals = preload("res://scripts/daily_goals.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 
 ## Expérience des héros formés : {héros: {xp, level, rank}}. Le niveau et le rang se déduisent de l’XP
 ## (hero_progress.gd) ; ils sont enregistrés pour être lisibles dans la sauvegarde et la vallée.
@@ -40,6 +41,11 @@ const PILLAGERS := "pillards"
 ## Clé de strategy_data tenue par first_steps.gd (cadeau de Maëlys et pillards).
 const FIRST_STEPS_KEY := "first_steps"
 
+## Héros d’événement (hero_events.gd) : ils ne se forment pas et rejoignent l’Académie sur un exploit
+## du joueur, une fois par partie. Leur fiche n’a ni niveau requis, ni durée, ni prix de formation.
+## Les autres héros se forment au niveau d’Académie requis ; Maëlys est aussi offerte (first_steps.gd).
+const JOIN_EVENT := "event"
+
 ## Formation d’un héros selon son niveau d’académie requis (indice 1 à 4), avant
 ## l’accélération de la bibliothèque. Un héros vaut 20 à 40 % d’effectifs en plus
 ## (army_catalog.gd) : il se forme en heures et coûte environ cinq gardes au niveau I.
@@ -63,14 +69,16 @@ const HEROES := {
 		"description": Catalog.HEROES["silve"]["active"]["description"],
 		"level": 4, "seconds": HERO_TRAINING_SECONDS[4], "cost": {"herbes": 420, "cristaux": 72}},
 	"izel": {"name": Catalog.HEROES["izel"]["name"], "role": Catalog.HEROES["izel"]["role"],
-		"description": Catalog.HEROES["izel"]["active"]["description"],
-		"level": 3, "seconds": HERO_TRAINING_SECONDS[3], "cost": {"herbes": 540, "cristaux": 90}},
+		"description": Catalog.HEROES["izel"]["active"]["description"], "join": JOIN_EVENT},
 	"aubin": {"name": Catalog.HEROES["aubin"]["name"], "role": Catalog.HEROES["aubin"]["role"],
 		"description": Catalog.HEROES["aubin"]["active"]["description"],
 		"level": 4, "seconds": HERO_TRAINING_SECONDS[4], "cost": {"herbes": 360, "cristaux": 60}},
 	"ysee": {"name": Catalog.HEROES["ysee"]["name"], "role": Catalog.HEROES["ysee"]["role"],
-		"description": Catalog.HEROES["ysee"]["active"]["description"],
-		"level": 3, "seconds": HERO_TRAINING_SECONDS[3], "cost": {"herbes": 315, "cristaux": 48}},
+		"description": Catalog.HEROES["ysee"]["active"]["description"], "join": JOIN_EVENT},
+	"constance": {"name": Catalog.HEROES["constance"]["name"], "role": Catalog.HEROES["constance"]["role"],
+		"description": Catalog.HEROES["constance"]["active"]["description"], "join": JOIN_EVENT},
+	"bastien": {"name": Catalog.HEROES["bastien"]["name"], "role": Catalog.HEROES["bastien"]["role"],
+		"description": Catalog.HEROES["bastien"]["active"]["description"], "join": JOIN_EVENT},
 }
 
 const UNITS := {
@@ -314,6 +322,7 @@ static func settle_battle(world, level_events: Array = []) -> Dictionary:
 		"attacker":
 			result = "Victoire"
 			DailyGoals.note(world.academy_goals, "victory", 1)
+			HeroEvents.note_expedition_victory(world, encounter["site"], world.now)
 			if encounter.get("reward_reserved", true):
 				encounter["reward"] = world.expedition_loot(encounter["site"])
 			for resource in encounter["reward"]:
@@ -534,7 +543,8 @@ static func hero_status(world, id: String) -> Dictionary:
 	status["can_select"] = status["trained"] and not deployed and not status["studying"]
 	status["training"] = job.get("id") == id
 	status["due_at"] = int(job["due_at"]) if status["training"] else 0
-	status["seconds"] = _faster(int(spec["seconds"]), world.building_level("bibliotheque"), 0.12)
+	status["seconds"] = _faster(int(spec.get("seconds", 0)), world.building_level("bibliotheque"), 0.12)
+	status["event"] = joins_by_event(id)
 	if status["selected"]:
 		status["message"] = "En bataille." if deployed else "À la tête de la troupe"
 	elif status["studying"]:
@@ -543,12 +553,20 @@ static func hero_status(world, id: String) -> Dictionary:
 		status["message"] = "Votre héros combat déjà." if deployed else "Prêt à partir."
 	elif status["training"]:
 		status["message"] = "Formation en cours."
+	elif status["event"]:
+		# Pas de formation : le héros rejoint l’Académie sur un exploit (hero_events.gd).
+		status["message"] = "Rejoint l’Académie sur un exploit."
 	else:
 		status["message"] = _training_requirement(world, "hero", spec, job)
 		if status["message"].is_empty() and not _can_afford(world, spec["cost"]):
 			status["message"] = "Ressources insuffisantes."
 		status["can_train"] = status["message"].is_empty()
 	return status
+
+
+## Vrai pour un héros qui ne se forme pas et rejoint l’Académie sur un exploit (hero_events.gd).
+static func joins_by_event(id: String) -> bool:
+	return HEROES.get(id, {}).get("join", "") == JOIN_EVENT
 
 
 static func unit_status(world, id: String) -> Dictionary:
@@ -713,6 +731,7 @@ static func advance(world, _since: int) -> Array:
 				data["units"][id] = int(data["units"][id]) + quantity
 				events.append(world.record("académie", "Une troupe rejoint l’armée", "%s × %s disponibles pour les expéditions." % [quantity, UNITS[id]["name"]], due_at))
 			"shipment":
+				HeroEvents.note_caravan(world, due_at)
 				var good: String = job["good"]
 				var total := int(job["total"])
 				var detail: String
