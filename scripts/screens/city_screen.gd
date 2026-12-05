@@ -288,6 +288,8 @@ func refresh() -> void:
 	if id == "academie":
 		academy_tabs()
 		_show_academy_training_access(body, level)
+		# Quête scénarisée en cours : récit, consigne et action de l’étape (quests_screen.gd).
+		context.quests.academy_card(body)
 	elif spec.has("resource"):
 		_show_yield(body, id, spec, level)
 	else:

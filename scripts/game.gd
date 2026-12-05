@@ -88,6 +88,7 @@ var tile := preload("res://scripts/screens/tile_sheet.gd").new()
 var deposit := preload("res://scripts/screens/deposit_sheet.gd").new()
 var research := preload("res://scripts/screens/research_screen.gd").new()
 var heroes := preload("res://scripts/screens/heroes_screen.gd").new()
+var quests := preload("res://scripts/screens/quests_screen.gd").new()
 var units := preload("res://scripts/screens/units_screen.gd").new()
 var market := preload("res://scripts/screens/market_screen.gd").new()
 var battle := preload("res://scripts/screens/battle_screen.gd").new()
@@ -130,7 +131,7 @@ func _ready() -> void:
 	Territory.Map.use_map(territory_map())
 	for component in [shell, city, map, resource, population, heroes, units, market, expedition, battle,
 			campaigns, valley_screen, caravan, chronicle, goals, research, forge, armory, workshop_controls,
-			settlement, tile, bot_city, deposit]:
+			settlement, tile, bot_city, deposit, quests]:
 		component.setup(self)
 	_catch_up(0 if demo_city else _wall_anchor - store._resume_at)
 	campaigns.sync_solo()
@@ -670,6 +671,7 @@ func _update_safe_area() -> void:
 	settlement.fit_safe_area()
 	valley_screen.fit_safe_area()
 	heroes.fit_safe_area()
+	quests.fit_safe_area()
 	tutorial.fit_safe_area()
 	SafeArea.apply(chronicle.report_view, insets)
 	if is_instance_valid(settings):
@@ -832,6 +834,8 @@ func render(keep_scroll: bool) -> void:
 	shell.sync_navigation()
 	heroes.refresh_hero_gallery()
 	heroes.watch_arrivals()
+	# Quêtes scénarisées : l’écran de récit s’ouvre à chaque nouvelle étape (story_quests.gd).
+	quests.watch()
 	goals.watch_rewards()
 	if _hero_counter_focus and not is_instance_valid(heroes._hero_gallery):
 		_hero_counter_focus = false

@@ -13,6 +13,7 @@ const Battle = preload("res://scripts/battle_engine.gd")
 const TouchScroll = preload("res://scripts/touch_scroll.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
+const StoryQuests = preload("res://scripts/story_quests.gd")
 const Map = preload("res://scripts/territory_map.gd")
 ## iPhone 430 × 932 : encoche (59) et barre d’accueil (34).
 const PHONE := Vector2i(430, 932)
@@ -28,7 +29,8 @@ func _run() -> void:
 	await _verify_locked_heroes(_test_folder.path_join("heroes-locked"), screenshot_dir)
 	await _verify_hero_levels(_test_folder.path_join("heroes-levels"), screenshot_dir)
 	await _verify_event_heroes(_test_folder.path_join("heroes-events"), screenshot_dir)
-	_finish("ui_heroes", ["heroes", "heroes-touch", "heroes-locked", "heroes-levels", "heroes-events"])
+	await _verify_agathe_quest(_test_folder.path_join("heroes-quest"), screenshot_dir)
+	_finish("ui_heroes", ["heroes", "heroes-touch", "heroes-locked", "heroes-levels", "heroes-events", "heroes-quest"])
 
 
 ## Retour de Kévin : les héros ne sont pas tous accessibles dès le début. En début de partie (Académie I),
@@ -166,13 +168,16 @@ func _verify_locked_heroes(folder: String, screenshot_dir: String) -> void:
 	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
 	Ui.Motion.set_system_preference_reader(func() -> int: return 0)
 	game.world.levels["academie"] = 3
+	# En jeu, le chantier de l’Académie III et le début de la quête d’Agathe arrivent au même rendu.
+	StoryQuests.advance(game.world)
 	game.render(true)
 	await process_frame
-	var fresh := ["vie", "givre", "ombre", "agathe"]
+	# Agathe se mérite par une quête (story_quests.gd) : elle reste grisée à l’Académie III.
+	var fresh := ["vie", "givre", "ombre"]
 	var unlocked: Array[String] = gallery.unlocked_now.duplicate()
 	unlocked.sort()
 	fresh.sort()
-	_expect(unlocked == fresh, "Académie III · les quatre héros débloqués passent aux couleurs, pas ceux d’un exploit (%s)" % ", ".join(unlocked))
+	_expect(unlocked == fresh, "Académie III · les trois héros débloqués passent aux couleurs, pas ceux d’un exploit ou d’une quête (%s)" % ", ".join(unlocked))
 	var liora_card := gallery.find_child("Heros_vie", true, false) as Button
 	var liora_portrait := liora_card.find_child("Portrait_vie", true, false) as Control
 	_expect(liora_card.get_meta(&"hero_unlock_motion") == true and Gallery.Portraits.grey_of(liora_portrait) > 0.0,
@@ -1038,3 +1043,240 @@ func _verify_event_heroes(folder: String, screenshot_dir: String) -> void:
 	Map.new_games = geography
 	root.content_scale_size = previous_canvas
 	root.size = previous_size
+
+
+## Quête pilote d’Agathe, « Le cachot oublié » (story_quests.gd) : galerie grisée avec l’indice, écran de
+## récit à l’Académie III, carte de la fiche de l’Académie, Chronique, fouille de la loge, découverte,
+## choix et les deux fins (Agathe partie ou engagée, avec sa scène d’arrivée). Captures 430 × 932
+## (quete_agathe_capture.gd).
+func _verify_agathe_quest(folder: String, screenshot_dir: String) -> void:
+	var now := int(Time.get_unix_time_from_system())
+	var city := CityFixture.established(now)
+	city.levels["academie"] = 2
+	Strategy.ensure(city)
+	city.strategy_data["heroes"] = {"flamme": true}
+	city.strategy_data["selected_hero"] = "flamme"
+	Strategy.ensure(city)
+	city.resources["herbes"] = 150.0
+	city.resources["vivres"] = 200.0
+	_expect(Store.new(folder).save(city), "Quête · sauvegarde à l’Académie II")
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = PHONE
+	root.content_scale_size = PHONE
+	var game = await _phone_game(folder)
+
+	# Galerie : Agathe grisée, avec l’indice de sa quête.
+	_press_site(game, "academie")
+	_press(game, "Héros")
+	_press(game, "Ouvrir la galerie des héros")
+	var gallery := game.find_child("GalerieHeros", true, false) as Gallery
+	await _settle()
+	var agathe := gallery.find_child("Heros_agathe", true, false) as Button if gallery != null else null
+	_expect(agathe != null and agathe.get_meta(&"hero_state") == "event"
+		and _find_label(agathe, "Rejoint l’Académie : une affaire troublante à l’Académie (niveau III)") != null
+		and agathe.find_child("Cadenas", true, false) != null and _buttons_from(agathe, "Former").is_empty(),
+		"Quête · Agathe grisée dans la galerie, avec l’indice « Une affaire troublante à l’Académie (niveau III) »")
+	if agathe != null:
+		(game.find_child("DefilementHeros", true, false) as ScrollContainer).ensure_control_visible(agathe)
+		await _settle()
+	await _capture(screenshot_dir, "1-galerie-indice")
+	game.heroes.close_hero_gallery()
+	game.render(true)
+
+	# Académie III pendant la session : l’écran de récit s’ouvre, avec du mouvement si permis.
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+	Ui.Motion.set_system_preference_reader(func() -> int: return 0)
+	game.world.levels["academie"] = 3
+	game._advance_world(game.world.now + 1)
+	game.render(true)
+	await _settle()
+	var story = game.quests.story
+	_expect(game.quests.story_open() and story.page.get("key") == "cachot/appel" and story.last_motion
+		and _find_label_containing(story, "Trois élèves manquent à l’appel du soir.") != null
+		and is_equal_approx(story.find_child("IllustrationRecit", true, false).grey, 1.0)
+		and _find_button(story, "Ouvrir l’enquête") != null and _find_button(story, "Plus tard") != null,
+		"Quête · l’Académie III ouvre le récit : trois élèves manquent à l’appel, Agathe encore dans l’ombre")
+	_expect(game.world.chronicle.any(func(entry: Dictionary) -> bool: return entry["title"] == "Quête · Le cachot oublié"),
+		"Quête · la Chronique note le début de la quête")
+	await create_timer(0.4).timeout
+	_expect(root.get_visible_rect().encloses(story.find_child("Parchemin", true, false).get_global_rect().grow(-0.5)),
+		"Quête · le parchemin du récit tient dans l’écran 430 × 932")
+	await _capture(screenshot_dir, "2-appel-du-soir")
+	_press(story, "Plus tard")
+	await _settle()
+	_expect(not game.quests.story_open() and StoryQuests.state("cachot", game.world)["read"] == "appel",
+		"Quête · « Plus tard » referme le récit, lu")
+
+	# Fiche de l’Académie : la carte de la quête, son bouton, sa durée.
+	game.city.select_site("academie", "bâtiment")
+	await _settle()
+	var card := game.find_child("Quete_cachot", true, false) as Control
+	var open := game.find_child("QueteAction", true, false) as Button
+	_expect(card != null and open != null and open.text == "Ouvrir l’enquête" and not open.disabled
+		and _find_label(card, "Ouvrez l’enquête depuis la fiche de l’Académie.") != null and _find_label(card, Gallery.Format.duration(1800)) != null,
+		"Quête · la fiche de l’Académie propose « Ouvrir l’enquête » (30 min)")
+	if card != null:
+		game.shell.scroll.ensure_control_visible(card)
+		await _settle()
+	await _capture(screenshot_dir, "3-fiche-academie")
+	if open == null:
+		await _close_phone_game(game, previous_size, previous_canvas)
+		return
+	open.pressed.emit()
+	await _settle()
+	var investigation := StoryQuests.job(game.world, "cachot")
+	card = game.find_child("Quete_cachot", true, false) as Control
+	_expect(not investigation.is_empty() and card != null and card.find_child("ProgressionQuete", true, false) != null
+		and not game.quests.story_open(), "Enquête · la fiche suit l’enquête en cours")
+	if card != null:
+		game.shell.scroll.ensure_control_visible(card)
+		await _settle()
+	await _capture(screenshot_dir, "4-enquete-en-cours")
+
+	# Chronique : quête en cours, étape et consigne.
+	_press(game, "Chronique")
+	await _settle()
+	var journal := game.find_child("QuetesEnCours", true, false) as Control
+	_expect(journal != null and _find_label(journal, "Le cachot oublié") != null
+		and _find_label(journal, "Étape · L’appel du soir") != null and _find_label_containing(journal, "Enquête en cours : encore") != null,
+		"Enquête · la Chronique montre la quête en cours et ce qu’il faut faire")
+	await _capture(screenshot_dir, "5-chronique")
+
+	# Fin de l’enquête : l’indice, avec « Réduire les animations » (simple fondu).
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return true)
+	game._advance_world(int(investigation.get("due_at", game.world.now)) + 1)
+	game.render(true)
+	await _settle()
+	story = game.quests.story
+	_expect(game.quests.story_open() and story.page.get("key") == "cachot/indice" and not story.last_motion
+		and _find_label_containing(story, "Des traces mènent à la loge de la concierge.") != null
+		and story.find_child("CoutRecit", true, false) != null and _find_button(story, "Fouiller la loge") != null,
+		"Indice · le récit s’ouvre en fondu simple, avec le coût en herbes et la durée de la fouille")
+	await _capture(screenshot_dir, "6-indice")
+	var herbs: float = game.world.resources["herbes"]
+	game.world.resources["herbes"] = 10.0
+	story.present(story.page)
+	var blocked := story.find_child("Recit_act", true, false) as Button
+	_expect(blocked != null and blocked.disabled and _find_label(story, "Ressources insuffisantes.") != null,
+		"Fouille · sans herbes, le bouton du récit est grisé avec sa raison")
+	game.world.resources["herbes"] = herbs
+	story.present(story.page)
+	await _settle()
+	_press(story, "Fouiller la loge")
+	await _settle()
+	var search := StoryQuests.job(game.world, "cachot")
+	_expect(not search.is_empty() and absf(game.world.resources["herbes"] - (herbs - 40.0)) < 1.0 and not game.quests.story_open(),
+		"Fouille · 40 herbes pour les lanternes, la fouille commence")
+	game.city.visit_site("academie", "bâtiment")
+	await _settle()
+	card = game.find_child("Quete_cachot", true, false) as Control
+	if card != null:
+		game.shell.scroll.ensure_control_visible(card)
+		await _settle()
+	_expect(card != null and _find_label(card, "Des traces dans la cour") != null and card.find_child("ProgressionQuete", true, false) != null,
+		"Fouille · la fiche suit la fouille de la loge")
+	await _capture(screenshot_dir, "7-fouille-en-cours")
+
+	# Découverte : la sonnette murée, le cachot, Agathe et sa citation ; puis le choix.
+	Ui.Motion.set_reduce_motion_reader(func() -> bool: return false)
+	game._advance_world(int(search.get("due_at", game.world.now)) + 1)
+	game.render(true)
+	await _settle()
+	story = game.quests.story
+	_expect(game.quests.story_open() and story.page.get("key") == "cachot/decouverte"
+		and _find_label(story, "« On vous entendait jusque dans la cour. Ici, vous pourrez crier. »") != null
+		and is_equal_approx(story.find_child("IllustrationRecit", true, false).grey, 0.0),
+		"Découverte · Agathe apparaît en couleurs, avec sa citation")
+	await create_timer(0.4).timeout
+	await _capture(screenshot_dir, "8-decouverte")
+	_press(story, "Décider de son sort")
+	await _settle()
+	_expect(game.quests.story_open() and game.quests.story == story and story.page.get("key") == "cachot/choix"
+		and _find_button(story, "La dénoncer") != null and _find_button(story, "L’engager") != null
+		and story.find_child("Consequences_denoncer", true, false) != null and story.find_child("Consequences_engager", true, false) != null,
+		"Choix · le même récit enchaîne sur les deux options et leurs conséquences")
+	await _capture(screenshot_dir, "9-choix")
+	var engage_folder := folder + "-engager"
+	_expect(Store.new(engage_folder).save(game.world), "Choix · sauvegarde au moment du choix")
+
+	# Fin 1 : la dénoncer.
+	var population: int = game.world.population
+	_press(story, "La dénoncer")
+	await _settle()
+	_expect(game.quests.story_open() and story.page.get("key") == "cachot/fin" and _find_label(story, "Agathe dénoncée") != null
+		and game.world.population == population + 2 and StoryQuests.is_lost(game.world, "agathe"),
+		"Dénoncer · récit de fin, deux habitants de plus, Agathe partie")
+	await _capture(screenshot_dir, "10-fin-denoncer")
+	_press(story, "Continuer")
+	await _settle()
+	_expect(not game.quests.story_open() and StoryQuests.story(game.world).is_empty() and not is_instance_valid(game.heroes.arrival),
+		"Dénoncer · le récit se referme, sans scène d’arrivée")
+	game.city.visit_site("academie", "héros")
+	await _settle()
+	_press(game, "Ouvrir la galerie des héros")
+	await _settle()
+	gallery = game.find_child("GalerieHeros", true, false) as Gallery
+	agathe = gallery.find_child("Heros_agathe", true, false) as Button if gallery != null else null
+	_expect(agathe != null and agathe.get_meta(&"hero_state") == "lost" and _find_label(agathe, "A quitté l’Académie") != null
+		and _buttons_from(agathe, "Former").is_empty(), "Dénoncer · la galerie montre Agathe partie, grisée")
+	if agathe != null:
+		(game.find_child("DefilementHeros", true, false) as ScrollContainer).ensure_control_visible(agathe)
+		await _settle()
+		agathe.pressed.emit()
+		await _settle()
+		_expect(gallery.find_child("HerosPerdu", true, false) != null, "Dénoncer · la fiche d’Agathe dit qu’elle ne reviendra pas")
+	await _capture(screenshot_dir, "11-galerie-agathe-partie")
+	await _close_phone_game(game, Vector2i.ZERO, Vector2i.ZERO)
+
+	# Fin 2 : l’engager (reprise de la sauvegarde au moment du choix).
+	game = await _phone_game(engage_folder)
+	_expect(not game.quests.story_open(), "Engager · au chargement, le récit en attente ne s’impose pas")
+	game.city.select_site("academie", "bâtiment")
+	await _settle()
+	var decide := game.find_child("QueteChoix", true, false) as Button
+	_expect(decide != null and _find_button(game, "Lire le récit") != null, "Engager · la fiche de l’Académie propose de décider et de lire le récit")
+	if decide == null:
+		await _close_phone_game(game, previous_size, previous_canvas)
+		return
+	decide.pressed.emit()
+	await _settle()
+	story = game.quests.story
+	_press(story, "L’engager")
+	await _settle()
+	_expect(game.quests.story_open() and story.page.get("key") == "cachot/fin" and _find_label(story, "Agathe engagée") != null
+		and Strategy.hero_status(game.world, "agathe")["trained"] and not is_instance_valid(game.heroes.arrival)
+		and game.world.growth_period() == 4000, "Engager · récit de fin d’abord, Agathe dans la troupe, croissance −10 %")
+	await create_timer(0.4).timeout
+	await _capture(screenshot_dir, "12-fin-engager")
+	_press(story, "Continuer")
+	await _settle()
+	var scene = game.heroes.arrival
+	_expect(scene != null and scene.hero_id == "agathe" and _find_label(scene, Catalog.HEROES["agathe"]["name"]) != null,
+		"Engager · la scène d’arrivée d’Agathe suit le récit")
+	await create_timer(1.4).timeout
+	await _capture(screenshot_dir, "13-arrivee-agathe")
+	Ui.Motion.set_reduce_motion_reader(Callable())
+	Ui.Motion.set_system_preference_reader(Callable())
+	await _close_phone_game(game, previous_size, previous_canvas)
+	_remove_saves(engage_folder)
+
+
+func _phone_game(folder: String) -> Control:
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	game.simulated_safe_area = Rect2(Vector2(root.position) + Vector2(0, NOTCH),
+		Vector2(PHONE.x, PHONE.y - NOTCH - HOME_INDICATOR))
+	game._update_safe_area()
+	await _settle()
+	return game
+
+
+func _close_phone_game(game: Control, previous_size: Vector2i, previous_canvas: Vector2i) -> void:
+	game.free()
+	await process_frame
+	if previous_size != Vector2i.ZERO:
+		root.content_scale_size = previous_canvas
+		root.size = previous_size

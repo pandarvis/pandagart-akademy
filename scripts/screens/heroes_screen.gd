@@ -53,7 +53,8 @@ func watch_unlocks() -> Dictionary:
 	var locked := {}
 	for id: String in states:
 		# Verrouillé par le niveau d’Académie ou en attente d’un exploit : les deux passent aux couleurs.
-		if states[id]["state"] in ["locked", "event"]:
+		# Un héros perdu (quête) reste grisé : il ne compte pas comme débloqué.
+		if states[id]["state"] in ["locked", "event", "lost"]:
 			locked[id] = true
 	var world_id := game_world.get_instance_id()
 	if world_id != _locked_world:
@@ -182,7 +183,8 @@ func _gallery_ribbon_bounds(layer: Control) -> Rect2:
 
 
 func _present_next_arrival() -> void:
-	if is_instance_valid(arrival):
+	# Un récit de quête ouvert passe d’abord (Agathe engagée : la fin du récit, puis son arrivée).
+	if is_instance_valid(arrival) or context.quests.story_open():
 		return
 	if _arrivals.is_empty():
 		if _rank_ups.is_empty():
@@ -200,6 +202,8 @@ func _present_next_arrival() -> void:
 func _arrival_closed(_id: String) -> void:
 	arrival = null
 	_present_next_arrival()
+	if not is_instance_valid(arrival):
+		context.quests.watch()
 
 
 func refresh() -> void:
@@ -379,6 +383,18 @@ func _hero_actions(footer: VBoxContainer, id: String) -> void:
 			"body", Fiche.SECONDARY)
 		lock.name = "FormationVerrouillee"
 		footer.add_child(lock)
+	elif _hero_gallery.state_of(id) == "lost":
+		# Héros de quête dénoncé : il ne reviendra pas dans cette partie.
+		var gone := Fiche.words("%s a quitté l’Académie et ne la rejoindra plus dans cette partie." % first_name,
+			"body", Fiche.SECONDARY)
+		gone.name = "HerosPerdu"
+		footer.add_child(gone)
+	elif _hero_gallery.state_of(id) == "event" and state.get("quest", false):
+		# Héros de quête : jamais de bouton « Former », une quête de l’Académie le fera venir… ou non.
+		var deed := Fiche.words("%s ne se forme pas à l’Académie : une quête décidera de sa venue." % first_name,
+			"body", Fiche.SECONDARY)
+		deed.name = "ExploitAttendu"
+		footer.add_child(deed)
 	elif _hero_gallery.state_of(id) == "event":
 		# Héros d’événement : jamais de bouton « Former », seulement l’exploit qui le fait venir.
 		var deed := Fiche.words("%s ne se forme pas à l’Académie : un exploit de votre part l’y fera venir." % first_name,

@@ -166,7 +166,11 @@ func _test_recruits() -> void:
 			_expect(Strategy.army(city)[id] == 1, "Élite livrée dans la réserve · " + id)
 	for id: String in ["agathe", "silve", "izel", "aubin", "ysee", "constance", "bastien"]:
 		var spec: Dictionary = Strategy.HEROES[id]
-		if Strategy.joins_by_event(id):
+		if Strategy.joins_by_quest(id):
+			# Héros de quête : jamais formé, il rejoint l’Académie au terme d’une quête (story_quests.gd).
+			_expect(not Actions.perform(city, "train_hero", [id])["ok"], "Aucune formation pour un héros de quête · " + id)
+			HeroEvents.grant(city, id, city.now, "quest")
+		elif Strategy.joins_by_event(id):
 			# Héros d’événement : jamais formé, il rejoint l’Académie sur un exploit (hero_events.gd).
 			_expect(not Actions.perform(city, "train_hero", [id])["ok"], "Aucune formation pour un héros d’exploit · " + id)
 			HeroEvents.earn(city, id, city.now)
