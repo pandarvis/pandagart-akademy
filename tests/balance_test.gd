@@ -17,6 +17,7 @@ const Quick = preload("res://tests/support/first_minutes.gd")
 const FirstSteps = preload("res://scripts/first_steps.gd")
 const GeographyAudit = preload("res://tools/playtest/geography_audit.gd")
 const Map = preload("res://scripts/territory_map.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
 const DAY := 86_400
 const HOUR := 3600
 var failures := 0
@@ -37,6 +38,7 @@ func _initialize() -> void:
 	_check_playthroughs()
 	_check_perfect_playthroughs()
 	_check_hero_worth()
+	_check_hero_levels_worth()
 	_check_hero_training()
 	_check_hero_saves()
 	_check_map_geographies()
@@ -413,8 +415,39 @@ func _check_hero_worth() -> void:
 					"80 combattants menés battent 96 combattants, pas 112 · " + place)
 
 
-func _led_wins(unit: String, count: int, hero: String, opponents: int, role: String) -> bool:
-	var led := {"units": {unit: count}, "context": {"hero": hero}}
+## Niveaux des héros (règles du 2026-12-05) : l’apport grandit à chaque rang, jusqu’à environ +45 %
+## d’effectifs au niveau 20, sans jamais dépasser +50 % (80 menés ne battent pas 121), avec les gardes
+## comme avec la troupe de prédilection, en attaque comme en défense.
+func _check_hero_levels_worth() -> void:
+	var total := 0.0
+	for id: String in Strategy.HEROES:
+		var troops := ["garde"]
+		var favorite := Gallery.favorite_unit(id)
+		if favorite != "garde":
+			troops.append(favorite)
+		for unit: String in troops:
+			for role: String in ["attacker", "defender"]:
+				var place := "%s · %s · %s" % [id, unit, role]
+				_expect(not _led_wins(unit, 20, id, 31, role, Progress.MAX_LEVEL)
+					and not _led_wins(unit, 80, id, 121, role, Progress.MAX_LEVEL),
+					"Niveau 20 · l’apport du héros reste sous +50 % d’effectifs · " + place)
+				_expect(_led_wins(unit, 80, id, 104, role, Progress.MAX_LEVEL),
+					"Niveau 20 · 80 combattants menés battent au moins 104 combattants (+30 %) · " + place)
+		var previous := 0
+		for level: int in [1, 5, 10, 15, 20]:
+			var beaten := Gallery.worth(id, "garde", 80, level)
+			_expect(beaten >= previous, "%s · l’apport ne recule jamais d’un rang à l’autre (niveau %d)" % [id, level])
+			previous = beaten
+		_expect(Gallery.worth(id, "garde", 80, Progress.MAX_LEVEL) >= Gallery.worth(id, "garde", 80, 1) + 8,
+			"%s · au niveau 20, 80 gardes menés battent au moins 8 gardes de plus qu’au niveau 1" % id)
+		total += Gallery.worth(id, "garde", 80, Progress.MAX_LEVEL)
+	var average := 100.0 * (total / Strategy.HEROES.size() - 80.0) / 80.0
+	_expect(average >= 40.0 and average <= 50.0,
+		"Niveau 20 · avec des gardes, l’apport moyen des héros est d’environ +45 %% (mesuré %+.0f %%)" % average)
+
+
+func _led_wins(unit: String, count: int, hero: String, opponents: int, role: String, level := 1) -> bool:
+	var led := {"units": {unit: count}, "context": {"hero": hero, "hero_level": level}}
 	var plain := {"units": {unit: opponents}}
 	var state: Dictionary = Battle.begin(led, plain) if role == "attacker" else Battle.begin(plain, led)
 	Battle.advance(state, DAY)

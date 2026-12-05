@@ -11,6 +11,7 @@ const WarMap = preload("res://scripts/war_map.gd")
 const Daily = preload("res://scripts/daily_goals.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const Map = preload("res://scripts/territory_map.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
 const HOUR := 3600
 const START := 1_800_000_000
 const RAID_AT := START + 184 * Bots.DAY
@@ -87,6 +88,10 @@ func _test_solo() -> void:
 		and Strategy.army(world)["garde"] > 8, "L’armée assiège le repaire puis rentre avec son bilan")
 	_expect(world.resources["cristaux"] == world.storage_capacity("cristaux"),
 		"La victoire partie sans crédit ne livre pas de butin même quand le seau s’est rechargé")
+	var victory_xp := Progress.battle_xp("victory", Strategy.engaged(finished["battle"], "defender"))
+	_expect(victory_xp > 0 and Strategy.hero_xp(world, "runes") == victory_xp
+		and Strategy.hero_xp(stepped, "runes") == victory_xp,
+		"Héros · la campagne victorieuse sur la carte rapporte l’XP d’une victoire, même après rattrapage")
 	_expect(world.academy_goals["won"] and Goals.daily_rows(world)[0]["ready"]
 		and stepped.academy_goals["won"] and Goals.daily_rows(stepped)[0]["ready"],
 		"La victoire solo sur l’Atlas crédite le Conseil au règlement, y compris après rechargement")
@@ -296,6 +301,12 @@ func _test_defeat_return() -> void:
 			break
 	_expect(war.get("result", {}).get("outcome") == "rout" and war["status"] == "retreating",
 		"Une défaite ramène les blessés sur le trajet du retour")
+	var defeat_xp := Progress.battle_xp("defeat", Strategy.engaged(war.get("battle", {}), "defender"))
+	_expect(defeat_xp > 0 and Strategy.hero_xp(world, "runes") == defeat_xp
+		and defeat_xp < Progress.battle_xp("victory", Strategy.engaged(war.get("battle", {}), "defender")),
+		"Héros · une campagne perdue rapporte un peu d’XP, moins qu’une victoire")
+	_expect(Strategy.hero_status(world, "runes")["trained"] and Strategy.hero_level(world, "runes") >= 1,
+		"Héros · la défaite ne blesse ni ne tue le héros et ne lui retire rien")
 	if war.get("status") != "retreating":
 		return
 	var returning: Dictionary = war["returns"][0]
@@ -625,6 +636,14 @@ func _test_bot_siege() -> void:
 	_expect(second.snapshot["strategy"]["units"]["garde"] == 8 + allied_survivors
 		and first.territory_map.get("war_effects", {}).is_empty(),
 		"Le retour crédite les survivants alliés et la fin du siège lève le malus")
+	# Défense de la case : Orren menait la garnison ; la vallée enregistre et transmet son XP.
+	var defense: Dictionary = _war(first, id).get("battle", {})
+	var outcome: String = {"defender": "victory", "attacker": "defeat"}.get(defense.get("winner"), "draw")
+	var expected_xp := Progress.battle_xp(outcome, Strategy.engaged(defense, "attacker"))
+	var progress: Dictionary = first.snapshot["strategy"].get(Strategy.PROGRESS_KEY, {}).get("runes", {})
+	_expect(Strategy.hero_xp(defender, "runes") == expected_xp and int(progress.get("xp", -1)) == expected_xp
+		and int(progress.get("level", 0)) == Progress.level_for(expected_xp),
+		"Héros · la défense d’une case en vallée rapporte de l’XP, enregistrée par le serveur et transmise au joueur")
 	_close(host, clients, folder)
 
 

@@ -101,7 +101,8 @@ const UNITS := {
 # Elles s’appliquent aux troupes de toutes les factions, en pourcentage : la
 # première sans condition (part générale), la suivante pour les troupes de
 # prédilection. Repère tenu par tests/balance_test.gd : à troupes égales, un
-# héros vaut 20 à 40 % d’effectifs en plus, à 5, 20 ou 80 combattants.
+# héros de niveau 1 vaut 20 à 40 % d’effectifs en plus, à 5, 20 ou 80 combattants ; ses niveaux
+# renforcent passives et active (hero_progress.gd) sans dépasser +50 %.
 const HEROES := {
 	"flamme": {
 		"faction": "aube", "name": "Maëlys Braisevive", "role": "Assaut",

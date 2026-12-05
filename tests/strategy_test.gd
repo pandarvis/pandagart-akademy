@@ -3,6 +3,12 @@ extends "res://tests/support/muted_scene_tree.gd"
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 
 const Actions = preload("res://scripts/city_actions.gd")
+const Strategy = preload("res://scripts/strategy.gd")
+const World = preload("res://scripts/world.gd")
+const Territory = preload("res://scripts/territory.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
+const ArmyStats = preload("res://scripts/army_stats.gd")
+const Catalog = preload("res://scripts/army_catalog.gd")
 const START := 1_800_000_000
 var failures := 0
 
@@ -19,8 +25,12 @@ func _initialize() -> void:
 	_test_market_building(strategy, world)
 	_test_legacy_market_purchase(strategy, world)
 	_test_order_refusals(world)
+	_test_hero_levels()
+	_test_hero_battle_xp()
+	_test_hero_study()
+	_test_hero_saves()
 	if failures == 0:
-		print("OK — académie, prix locaux, stocks et caravanes persistantes")
+		print("OK — académie, prix locaux, stocks, caravanes persistantes, niveaux et étude des héros")
 	quit(failures)
 
 
@@ -146,6 +156,187 @@ func _test_order_refusals(world_script: Script) -> void:
 		var result := Actions.perform(city, order[0], order.slice(1))
 		_expect(not result["ok"] and not str(result.get("message", "")).is_empty(),
 			"L’ordre refusé explique le motif · %s" % [order])
+
+
+# --- Héros : niveaux 1 à 20, rangs tous les cinq niveaux, XP des batailles et de l’étude -------------
+
+func _city_with_heroes(heroes: Array) -> World:
+	var city := CityFixture.established(START)
+	Strategy.ensure(city)
+	Territory.prepare(city, START)
+	for id: String in heroes:
+		city.strategy_data["heroes"][id] = true
+	Strategy.ensure(city)
+	Strategy.select_hero(city, heroes[0])
+	return city
+
+
+func _test_hero_levels() -> void:
+	_expect(Progress.LEVEL_XP.size() == Progress.MAX_LEVEL + 1 and Progress.xp_for(1) == 0,
+		"Héros · vingt niveaux, le premier sans XP")
+	for level in range(2, Progress.MAX_LEVEL + 1):
+		_expect(Progress.xp_for(level) > Progress.xp_for(level - 1)
+			and Progress.xp_for(level) - Progress.xp_for(level - 1) >= Progress.xp_for(level - 1) - Progress.xp_for(maxi(level - 2, 1)),
+			"Héros · chaque niveau coûte au moins autant que le précédent · %d" % level)
+		_expect(Progress.level_for(Progress.xp_for(level)) == level and Progress.level_for(Progress.xp_for(level) - 1) == level - 1,
+			"Héros · le seuil d’XP fait passer au niveau %d, pas un point avant" % level)
+	_expect(Progress.level_for(1_000_000) == Progress.MAX_LEVEL, "Héros · le niveau 20 est le dernier")
+	var ranks := {1: 0, 4: 0, 5: 1, 9: 1, 10: 2, 14: 2, 15: 3, 19: 3, 20: 4}
+	for level: int in ranks:
+		_expect(Progress.rank_for(level) == ranks[level], "Héros · rang %d au niveau %d" % [ranks[level], level])
+	_expect(Progress.rank_name(1) == "I" and Progress.rank_name(4) == "IV", "Héros · insignes de rang I à IV")
+	# Effets : identiques au niveau 1, plus forts à chaque niveau, avec un palier à chaque rang.
+	_expect(Progress.passive_factor(1) == 1.0 and Progress.passive_factor(1, true) == 1.0 and Progress.active_factor(1) == 1.0,
+		"Héros · le niveau 1 garde les effets du catalogue")
+	for level in range(2, Progress.MAX_LEVEL + 1):
+		var step := Progress.passive_factor(level) - Progress.passive_factor(level - 1)
+		var previous := Progress.passive_factor(level - 1) - Progress.passive_factor(maxi(level - 2, 1))
+		_expect(step > 0.0 and Progress.active_factor(level) > Progress.active_factor(level - 1)
+			and Progress.passive_factor(level, true) > Progress.passive_factor(level - 1, true),
+			"Héros · le niveau %d renforce un peu la passive et l’active" % level)
+		if level % Progress.RANK_EVERY == 0 and level > 2:
+			_expect(step > 2.0 * previous or level == 5 and step > 2.0 * (Progress.passive_factor(4) - Progress.passive_factor(3)),
+				"Héros · le rang du niveau %d renforce davantage qu’un niveau" % level)
+	var plain := ArmyStats.effective_unit("garde", {"hero": "flamme"})
+	var first := ArmyStats.effective_unit("garde", {"hero": "flamme", "hero_level": 1})
+	var fifth := ArmyStats.effective_unit("garde", {"hero": "flamme", "hero_level": 5})
+	var last := ArmyStats.effective_unit("garde", {"hero": "flamme", "hero_level": 20})
+	_expect(plain == first and fifth["attack"] > first["attack"] and last["attack"] > fifth["attack"]
+		and last["hp"] > fifth["hp"], "Héros · la passive de Maëlys grandit avec son niveau, sans changer de nature")
+	var brasier: Dictionary = Catalog.HEROES["flamme"]["active"]["effect"]
+	var strong := Progress.scaled_effect(brasier, 10)
+	_expect(strong["kind"] == brasier["kind"] and float(strong["percent"]) > float(brasier["percent"])
+		and Progress.scaled_effect(brasier, 1) == brasier, "Héros · l’active garde son identité et frappe plus fort au rang II")
+	var frost := Progress.scaled_effect({"kind": "interrupt_retaliation", "percent": 90}, 20)
+	var pierce := Progress.scaled_effect({"kind": "piercing_strike", "percent": 50, "shield_bypass_percent": 100}, 20)
+	_expect(frost["percent"] <= 100.0 and pierce["shield_bypass_percent"] <= 100.0,
+		"Héros · une retenue de riposte et une percée restent sous 100 %")
+	# Expérience des batailles : victoire > issue indécise > défaite > 0, selon la taille de l’adversaire.
+	for enemies: int in [2, 6, 24, 96]:
+		_expect(Progress.battle_xp("victory", enemies) > Progress.battle_xp("draw", enemies)
+			and Progress.battle_xp("draw", enemies) > Progress.battle_xp("defeat", enemies)
+			and Progress.battle_xp("defeat", enemies) > 0, "Héros · la victoire rapporte plus qu’une défaite · %d" % enemies)
+	_expect(Progress.battle_xp("victory", 24) > Progress.battle_xp("victory", 6)
+		and Progress.battle_xp("victory", 6) > Progress.battle_xp("victory", 2),
+		"Héros · un adversaire plus nombreux rapporte plus d’XP")
+	_expect(Progress.battle_xp("victory", 1_000_000) == roundi(Progress.BATTLE_XP["victory"] * Progress.MAX_SIZE_FACTOR),
+		"Héros · l’XP d’une bataille reste bornée")
+
+
+func _test_hero_battle_xp() -> void:
+	var city := _city_with_heroes(["flamme", "runes"])
+	city.strategy_data["units"]["eclaireur"] = 6
+	var context := Strategy.combat_context(city, "flamme")
+	_expect(context.get("hero_level") == 1, "Héros · le contexte de combat porte le niveau du héros")
+	_expect(Actions.perform(city, "start_battle", ["foret"])["ok"], "Héros · Maëlys mène une expédition")
+	Actions.advance(city, START + 6 * 3600)
+	var expected := Progress.battle_xp("victory", 2)
+	_expect(Strategy.battle(city).get("report", {}).get("winner") == "attacker" and Strategy.hero_xp(city, "flamme") == expected,
+		"Héros · une expédition victorieuse rapporte l’XP d’une victoire contre deux cerfs")
+	_expect(Strategy.hero_xp(city, "runes") == 0, "Héros · un héros au repos sans étude ne gagne rien")
+	_expect(Strategy.xp_caption(Strategy.battle(city).get("hero_xp", {"hero": "flamme", "xp": 0, "from_level": 1, "to_level": 1,
+		"from_rank": 0, "to_rank": 0})) == "Maëlys +%d XP" % expected, "Héros · le bilan de la bataille annonce l’XP gagnée")
+	_expect(Actions.perform(city, "end_battle", [])["ok"]
+		and Strategy.last_battle_result(city).get("hero_xp", {}).get("xp") == expected,
+		"Héros · le dernier bilan garde l’XP gagnée")
+	# Défaite : un peu d’XP, rien de perdu, ni blessure ni mort du héros.
+	var beaten := _city_with_heroes(["flamme"])
+	beaten.strategy_data[Strategy.PROGRESS_KEY]["flamme"]["xp"] = Progress.xp_for(5) - 1
+	Strategy.ensure(beaten)
+	beaten.strategy_data["units"]["garde"] = 1
+	_expect(Actions.perform(beaten, "start_battle", ["foret"])["ok"], "Héros · un garde seul tente les Lanternes")
+	Actions.advance(beaten, START + 6 * 3600)
+	_expect(Strategy.battle(beaten).get("report", {}).get("winner") == "defender", "Héros · un garde seul perd aux Lanternes")
+	_expect(Strategy.hero_xp(beaten, "flamme") == Progress.xp_for(5) - 1 + Progress.battle_xp("defeat", 2),
+		"Héros · une défaite rapporte un peu d’XP et n’en retire aucune")
+	_expect(Strategy.hero_level(beaten, "flamme") == 5 and beaten.chronicle.any(func(event: Dictionary) -> bool:
+		return event["title"] == "Maëlys Braisevive atteint le rang I"), "Héros · même une défaite peut faire passer un rang")
+	Actions.perform(beaten, "end_battle", [])
+	_expect(Strategy.hero_status(beaten, "flamme")["trained"] and Strategy.selected_hero(beaten) == "flamme"
+		and Strategy.hero_status(beaten, "flamme")["can_select"], "Héros · après la défaite, Maëlys reste formée et disponible")
+	_expect(Strategy.combat_context(beaten, "flamme")["hero_level"] == 5, "Héros · la prochaine bataille part au niveau atteint")
+
+
+func _test_hero_study() -> void:
+	var city := _city_with_heroes(["flamme", "runes", "vie"])
+	_expect(not Strategy.is_studying(city, "runes") and Strategy.studying(city).is_empty(), "Héros · personne n’étudie au départ")
+	_expect(Actions.perform(city, "study_hero", ["runes"])["ok"] and Strategy.is_studying(city, "runes"),
+		"Héros · Orren est mis à l’étude")
+	_expect(not Strategy.hero_status(city, "runes")["can_select"] and not Actions.perform(city, "select_hero", ["runes"])["ok"],
+		"Héros · un héros à l’étude ne mène pas de troupe")
+	_expect(not Actions.perform(city, "study_hero", ["vie"])["ok"]
+		and Strategy.study_blocker(city, "vie") == "Orren occupe déjà la salle d’étude.",
+		"Héros · un seul héros à la fois dans la salle d’étude")
+	Actions.advance(city, START + 7 * 86_400)
+	var week := floori(7.0 * 86_400 / Progress.STUDY_SECONDS_PER_XP)
+	_expect(Strategy.hero_xp(city, "runes") == week and Strategy.hero_xp(city, "vie") == 0 and Strategy.hero_xp(city, "flamme") == 0,
+		"Héros · l’étude rapporte lentement, à rythme fixe ; les autres héros au repos ne gagnent rien")
+	# La sauvegarde garde l’étude ; la reprendre après rechargement donne la même XP.
+	var reopened := World.new(START)
+	_expect(reopened.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "Héros · la partie à l’étude se recharge")
+	Strategy.ensure(reopened)
+	Actions.advance(city, START + 30 * 86_400)
+	Actions.advance(reopened, START + 30 * 86_400)
+	_expect(Strategy.hero_xp(reopened, "runes") == Strategy.hero_xp(city, "runes") and Strategy.is_studying(reopened, "runes"),
+		"Héros · l’étude continue à l’identique après rechargement")
+	var rank_one := Progress.study_eta(0, START, Progress.xp_for(5))
+	_expect(city.chronicle.any(func(event: Dictionary) -> bool:
+		return event["title"] == "Orren Scriptorune atteint le rang I" and event["at"] == rank_one),
+		"Héros · le passage de rang par l’étude est daté à la seconde près")
+	_expect(rank_one - START >= 18 * 86_400 and rank_one - START <= 24 * 86_400,
+		"Héros · par l’étude seule, le premier rang demande environ trois semaines")
+	var info := Strategy.hero_progress(city, "runes")
+	_expect(info["studying"] and info["rank_at"] > city.now and info["level_at"] > city.now,
+		"Héros · la fiche connaît la date du prochain niveau et du prochain rang")
+	var xp := Strategy.hero_xp(city, "runes")
+	_expect(Actions.perform(city, "recall_hero", ["runes"])["ok"] and not Strategy.is_studying(city, "runes")
+		and Strategy.hero_xp(city, "runes") == xp, "Héros · le rappel garde toute l’XP acquise")
+	Actions.advance(city, START + 40 * 86_400)
+	_expect(Strategy.hero_xp(city, "runes") == xp and Actions.perform(city, "select_hero", ["runes"])["ok"],
+		"Héros · rappelé, Orren ne gagne plus rien au repos et peut de nouveau mener la troupe")
+	# Le chef mis à l’étude laisse la troupe à un autre héros libre.
+	_expect(Actions.perform(city, "study_hero", ["runes"])["ok"] and Strategy.selected_hero(city) == "flamme",
+		"Héros · le chef qui part étudier laisse la troupe à un autre héros")
+	_expect(not Actions.perform(city, "recall_hero", ["vie"])["ok"], "Héros · on ne rappelle qu’un héros à l’étude")
+	# Un héros engagé (bataille en cours) ne peut pas partir à l’étude.
+	var busy := _city_with_heroes(["flamme"])
+	busy.strategy_data["units"]["eclaireur"] = 6
+	Actions.perform(busy, "start_battle", ["foret"])
+	_expect(not Actions.perform(busy, "study_hero", ["flamme"])["ok"], "Héros · un héros en bataille ne peut pas étudier")
+
+
+func _test_hero_saves() -> void:
+	# Ancienne sauvegarde : héros formés sans progression → niveau 1, XP 0, sans étude.
+	var city := _city_with_heroes(["flamme", "runes"])
+	var legacy := city.snapshot()
+	legacy["strategy"].erase(Strategy.PROGRESS_KEY)
+	legacy["strategy"].erase(Strategy.STUDY_KEY)
+	var restored := World.new(START)
+	_expect(restored.restore(JSON.parse_string(JSON.stringify(legacy))), "Héros · l’ancienne sauvegarde se recharge")
+	Strategy.ensure(restored)
+	_expect(restored.strategy_data[Strategy.PROGRESS_KEY] == {"flamme": {"xp": 0, "level": 1, "rank": 0},
+		"runes": {"xp": 0, "level": 1, "rank": 0}} and Strategy.studying(restored).is_empty(),
+		"Héros · les héros d’une ancienne sauvegarde démarrent au niveau 1 avec 0 XP")
+	# Sauvegarde abîmée : XP négative, texte, au-delà du maximum, étude d’un héros inconnu ou du chef.
+	var damaged := city.snapshot()
+	damaged["strategy"][Strategy.PROGRESS_KEY] = {"flamme": {"xp": 999_999, "level": 2}, "runes": {"xp": "beaucoup"},
+		"inconnu": {"xp": 50}}
+	damaged["strategy"][Strategy.STUDY_KEY] = {"inconnu": START, "flamme": START}
+	var repaired := World.new(START)
+	repaired.restore(JSON.parse_string(JSON.stringify(damaged)))
+	Strategy.ensure(repaired)
+	_expect(Strategy.hero_level(repaired, "flamme") == Progress.MAX_LEVEL
+		and repaired.strategy_data[Strategy.PROGRESS_KEY]["flamme"]["rank"] == Progress.MAX_RANK
+		and Strategy.hero_xp(repaired, "runes") == 0 and not repaired.strategy_data[Strategy.PROGRESS_KEY].has("inconnu")
+		and Strategy.studying(repaired).is_empty(), "Héros · une progression invalide est réparée au chargement")
+	# Une formation qui s’achève crée la progression du nouveau héros.
+	var fresh := CityFixture.established(START)
+	Strategy.ensure(fresh)
+	var training := Strategy.train_hero(fresh, "flamme")
+	fresh.advance_to(int(training["due_at"]))
+	Strategy.advance(fresh, START)
+	_expect(fresh.strategy_data[Strategy.PROGRESS_KEY].get("flamme") == {"xp": 0, "level": 1, "rank": 0},
+		"Héros · un héros fraîchement formé commence au niveau 1")
 
 
 func _expect(condition: bool, message: String) -> void:

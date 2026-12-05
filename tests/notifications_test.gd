@@ -4,6 +4,7 @@ extends "res://tests/support/muted_scene_tree.gd"
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 const Notifications = preload("res://scripts/notifications.gd")
 const Strategy = preload("res://scripts/strategy.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
 const World = preload("res://scripts/world.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const Game = preload("res://main.tscn")
@@ -24,6 +25,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(_folder)
 	_check_construction()
 	_check_training_research_expedition()
+	_check_study_rank()
 	_check_caravans_and_stock()
 	_check_valley_owner()
 	_check_quiet_hours()
@@ -93,6 +95,25 @@ func _check_training_research_expedition() -> void:
 	_expect(String(events[4]["texte"]).contains("Manœuvres de la place"), "La recherche est nommée")
 	_expect(String(events[3]["texte"]).begins_with("Bois des Lanternes"), "L’expédition nomme son lieu")
 	_expect(int(events[1]["date"]) == NOON + 900 and int(events[4]["date"]) == NOON + 3600, "Chaque échéance garde sa date")
+
+
+## Un héros à l’étude : son passage de rang est annoncé à sa date exacte (l’étude avance à rythme fixe).
+func _check_study_rank() -> void:
+	var city := _city()
+	city.strategy_data["heroes"]["runes"] = true
+	Strategy.ensure(city)
+	var almost := Progress.xp_for(5) - 3
+	city.strategy_data[Strategy.PROGRESS_KEY]["runes"]["xp"] = almost
+	Strategy.ensure(city)
+	_expect(Strategy.start_study(city, "runes")["ok"], "Étude · Orren entre dans la salle d’étude")
+	var events := Notifications.deadlines(city, city.now, NOON)
+	var rank := events.filter(func(event: Dictionary) -> bool: return event["kind"] == "etude")
+	_expect(rank.size() == 1 and rank[0]["titre"] == "Orren atteint le rang I"
+		and int(rank[0]["date"]) == NOON + 3 * Progress.STUDY_SECONDS_PER_XP and rank[0]["id"] == "etude.runes.rang1",
+		"Étude · le passage au rang I est annoncé à son échéance : %s" % [rank])
+	Strategy.recall_study(city, "runes")
+	_expect(Notifications.deadlines(city, city.now, NOON).all(func(event: Dictionary) -> bool: return event["kind"] != "etude"),
+		"Étude · un héros rappelé n’annonce plus de rang")
 
 
 func _check_caravans_and_stock() -> void:

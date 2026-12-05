@@ -13,6 +13,7 @@ const Battle = preload("res://scripts/battle_engine.gd")
 const TouchScroll = preload("res://scripts/touch_scroll.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
 const STAT_ICONS := {"attack": preload("res://assets/interface/stat-attaque.svg"),
 	"defense": preload("res://assets/interface/stat-defense.svg")}
 const LOCK_ICON: Texture2D = preload("res://assets/interface/cadenas.svg")
@@ -118,7 +119,57 @@ static func states_for(world) -> Dictionary:
 		elif academy < level:
 			state = "locked"
 		result[id] = {"state": state, "level": level, "seconds": int(status["seconds"])}
+		if status["trained"]:
+			# Progression (niveau, rang, barre d’XP, étude) : hero_progress.gd via Strategy.
+			result[id]["progress"] = Strategy.hero_progress(world, id).merged({"now": int(world.now),
+				"selected": status["selected"]})
 	return result
+
+
+## Progression enregistrée au dernier affichage, vide pour un héros non formé.
+func progress_of(id: String) -> Dictionary:
+	return states.get(id, {}).get("progress", {})
+
+
+## Insigne de rang : chiffre romain doré dans un écu rond ; vide (sans enfant visible) au rang 0.
+static func rank_badge(rank: int, size_points: float) -> PanelContainer:
+	var badge := PanelContainer.new()
+	badge.name = "InsigneRang"
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.visible = rank > 0
+	badge.accessibility_name = Progress.RANK_TITLES[clampi(rank, 0, Progress.MAX_RANK)]
+	var style := Ui.box(Color("#2c2a22"), Color("#d9b46a"), int(size_points), 0, 0, 2)
+	badge.add_theme_stylebox_override("panel", style)
+	var numeral := Label.new()
+	numeral.name = "Chiffre"
+	numeral.text = Progress.rank_name(rank)
+	numeral.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	numeral.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	numeral.add_theme_color_override("font_color", Color("#f1d595"))
+	numeral.add_theme_font_override("font", Fiche.face("title"))
+	badge.add_child(numeral)
+	Ui.point_layout(badge, func(points: float) -> void:
+		badge.custom_minimum_size = Vector2(size_points, size_points) / points
+		numeral.add_theme_font_size_override("font_size", maxi(1, roundi(size_points * 0.5 / points))))
+	return badge
+
+
+## Barre d’expérience fine, dorée ; ratio de 0 à 1 dans le niveau atteint.
+static func xp_bar(ratio: float, caption: String) -> ProgressBar:
+	var bar := Ui.progress_bar()
+	bar.name = "BarreXP"
+	bar.accessibility_name = caption
+	Fiche.style_progress(bar, Color("#b8862f"))
+	bar.max_value = 1000
+	bar.value = roundf(clampf(ratio, 0.0, 1.0) * 1000.0)
+	return bar
+
+
+static func level_caption(progress: Dictionary) -> String:
+	var caption := "Niv. %d" % int(progress.get("level", 1))
+	if int(progress.get("rank", 0)) > 0:
+		caption += " · Rang " + Progress.rank_name(int(progress["rank"]))
+	return caption
 
 
 ## Ordre de la galerie : formés (le chef en tête), en formation, disponibles, puis verrouillés par
@@ -231,7 +282,7 @@ func _card(id: String, selected: bool) -> Button:
 	var card := Fiche.button("")
 	card.name = "Heros_" + id
 	card.set_meta(&"hero_state", state)
-	var stats := troop_stats(id)
+	var stats := troop_stats(id, true, int(progress_of(id).get("level", 1)))
 	card.accessibility_name = "%s · %s · %s · Attaque %s · Défense %s" % [hero["name"], Catalog.FACTIONS[faction]["name"],
 		hero["active"]["name"], short_number(stats["attack"]), short_number(stats["defense"])]
 	if not caption.is_empty():
@@ -256,9 +307,21 @@ func _card(id: String, selected: bool) -> Button:
 	margin.add_theme_constant_override("margin_right", 12)
 	var row := Ui.row(12)
 	margin.add_child(row)
-	var portrait := _portrait(id, 74)
+	var portrait := _portrait(id, 74 if progress_of(id).is_empty() else 68)
 	Portraits.set_grey(portrait, 1.0 if greyed else 0.0)
-	row.add_child(portrait)
+	var progress := progress_of(id)
+	if progress.is_empty():
+		row.add_child(portrait)
+	else:
+		# Héros formé : la barre d’expérience court sous la vignette.
+		var picture := Ui.stack(3)
+		picture.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(picture)
+		picture.add_child(portrait)
+		picture.add_child(xp_bar(progress["ratio"], "Expérience · %d sur %d" % [progress["into"], progress["needed"]]))
+		card.accessibility_name += " · Niveau %d" % progress["level"]
+		if int(progress["rank"]) > 0:
+			card.accessibility_name += " · Rang " + Progress.rank_name(progress["rank"])
 	var text := Ui.stack(1)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -270,9 +333,16 @@ func _card(id: String, selected: bool) -> Button:
 	var name_label := Fiche.words(hero["name"], "section", Fiche.SECONDARY if greyed else Fiche.INK)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_child(name_label)
+	if not progress.is_empty():
+		title.add_child(rank_badge(int(progress["rank"]), 22.0))
 	text.add_child(Fiche.words(Catalog.FACTIONS[faction]["name"], "caption", Fiche.SECONDARY if greyed else tint))
 	var ability := Fiche.words(hero["active"]["name"], "caption", Fiche.SECONDARY)
 	text.add_child(ability)
+	if not progress.is_empty():
+		var status := "À l’étude" if progress["studying"] else caption
+		caption = "Niv. %d · %s" % [progress["level"], status]
+		if progress["studying"]:
+			card.accessibility_name = card.accessibility_name.replace(" · Dans la troupe", " · À l’étude")
 	if not caption.is_empty():
 		text.add_child(_state_line(state, caption))
 	var figures := Ui.stack(2)
@@ -345,13 +415,13 @@ func _play_unlock(card: Button, id: String) -> void:
 ## Moyennes par combattant de la troupe type de la faction du héros : un combattant de chaque type,
 ## hors terrain et équipement. Valeurs effectives du calcul de combat (army_stats), avec ou sans
 ## les passives du héros : affichage seulement, aucune règle n’en dépend.
-static func troop_stats(id: String, led := true) -> Dictionary:
+static func troop_stats(id: String, led := true, level := 1) -> Dictionary:
 	var faction: String = Catalog.HEROES[id]["faction"]
 	var army := {}
 	for unit_id: String in Catalog.UNITS:
 		if Catalog.UNITS[unit_id]["faction"] == faction:
 			army[unit_id] = 1
-	var groups := Stats.effective_army(army, {"hero": id} if led else {})
+	var groups := Stats.effective_army(army, {"hero": id, "hero_level": level} if led else {})
 	var totals := {}
 	for key: String in Catalog.STAT_KEYS:
 		totals[key] = 0.0
@@ -395,9 +465,74 @@ func _figure(text: String, size_points: float, color := Fiche.INK) -> Label:
 	return label
 
 
+## Progression d’un héros formé : insigne de rang, niveau, barre d’XP, renfort de la passive et de
+## l’active, puis l’étude à l’Académie (en cours, avec ses échéances, ou ce qu’elle apporte).
+func _progression(content: VBoxContainer, id: String) -> void:
+	var progress := progress_of(id)
+	if progress.is_empty():
+		return
+	var first_name := String(Catalog.HEROES[id]["name"]).get_slice(" ", 0)
+	var level := int(progress["level"])
+	var rank := int(progress["rank"])
+	var block := Ui.panel(Ui.box(Fiche.PAPER, Color("#c9a55e"), 7, 12, 9))
+	block.name = "Progression"
+	content.add_child(block)
+	var lines := Ui.stack(5)
+	block.add_child(lines)
+	var top := Ui.row(10)
+	lines.add_child(top)
+	var badge := rank_badge(rank, 40.0)
+	top.add_child(badge)
+	var heading := Ui.stack(0)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(heading)
+	var title := Fiche.words("Niveau %d" % level + (" · Rang %s" % Progress.rank_name(rank) if rank > 0 else ""), "section")
+	title.name = "Niveau"
+	heading.add_child(title)
+	var milestone := "Niveau maximal · rang IV"
+	if level < Progress.MAX_LEVEL:
+		var next_rank := mini(rank + 1, Progress.MAX_RANK)
+		milestone = "Rang %s au niveau %d" % [Progress.rank_name(next_rank), next_rank * Progress.RANK_EVERY]
+	heading.add_child(Fiche.words(milestone, "caption", Fiche.SECONDARY))
+	var experience := "%d XP · niveau maximal" % progress["xp"] if level >= Progress.MAX_LEVEL \
+		else "%d / %d XP vers le niveau %d" % [progress["into"], progress["needed"], level + 1]
+	var bar := xp_bar(progress["ratio"], experience)
+	bar.custom_minimum_size.y = 8
+	lines.add_child(bar)
+	var count := Fiche.words(experience, "caption", Fiche.INK)
+	count.name = "Experience"
+	lines.add_child(count)
+	var passive := roundi(100.0 * (Progress.passive_factor(level) - 1.0))
+	var active := roundi(100.0 * (Progress.active_factor(level) - 1.0))
+	var effects := Fiche.words("Passive +%d %% (troupes de prédilection +%d %%) · active +%d %% par rapport au niveau 1." % [
+		passive, roundi(100.0 * (Progress.passive_factor(level, true) - 1.0)), active] if level > 1
+		else "Chaque niveau renforce un peu sa passive et son active ; chaque rang, tous les cinq niveaux, davantage.",
+		"caption", Fiche.GREEN if level > 1 else Fiche.SECONDARY)
+	effects.name = "Renfort"
+	lines.add_child(effects)
+	var study := ""
+	if progress["studying"]:
+		study = "À l’étude à l’Académie : %s ne mène aucune troupe." % first_name
+		if progress.has("level_at"):
+			var level_in := Format.duration(maxi(0, int(progress["level_at"]) - int(progress["now"])))
+			var rank_in := Format.duration(maxi(0, int(progress["rank_at"]) - int(progress["now"])))
+			var next_rank := Progress.rank_name(progress["next_rank"])
+			if int(progress["rank_at"]) == int(progress["level_at"]):
+				study += " Niveau %d et rang %s dans %s." % [level + 1, next_rank, level_in]
+			else:
+				study += " Niveau %d dans %s, rang %s dans %s." % [level + 1, level_in, next_rank, rank_in]
+	elif level < Progress.MAX_LEVEL:
+		study = "Gagne de l’expérience en menant des batailles, même perdues : aucune défaite ne lui coûte rien." \
+			+ (" Au repos, l’étude à l’Académie le fait progresser, très lentement." if not progress.get("selected", false) else "")
+	if not study.is_empty():
+		var note := Fiche.words(study, "caption", Fiche.SECONDARY)
+		note.name = "Etude"
+		lines.add_child(note)
+
+
 ## Ligne de tête de la fiche : Attaque et Défense en gros chiffres, les autres statistiques en petit.
 func _headline(content: VBoxContainer, id: String) -> void:
-	var led := troop_stats(id)
+	var led := troop_stats(id, true, int(progress_of(id).get("level", 1)))
 	var plain := troop_stats(id, false)
 	var first_name := String(Catalog.HEROES[id]["name"]).get_slice(" ", 0)
 	var block := Ui.stack(6)
@@ -446,31 +581,46 @@ func _worth(content: VBoxContainer, id: String) -> void:
 	var favorite := favorite_unit(id)
 	if not favorite.is_empty() and favorite != "garde":
 		troops.append(favorite)
+	# Apport au niveau atteint (niveau 1 pour un héros pas encore formé), puis au niveau suivant.
+	var progress := progress_of(id)
+	var level := int(progress.get("level", 1))
 	for unit: String in troops:
-		var beaten := worth(id, unit)
+		var beaten := worth(id, unit, WORTH_TROOP, level)
 		var line := Fiche.words("%d %s menés par %s battent jusqu’à %d %s, soit %s %% d’effectifs." % [
 			WORTH_TROOP, _plural(unit), first_name, beaten, _plural(unit),
-			_signed(roundf(100.0 * (beaten - WORTH_TROOP) / WORTH_TROOP))], "caption", Fiche.GREEN)
+			_signed(worth_percent(beaten))], "caption", Fiche.GREEN)
 		line.name = "Apport_" + unit
 		block.add_child(line)
+		if not progress.is_empty() and level < Progress.MAX_LEVEL:
+			var next := worth(id, unit, WORTH_TROOP, level + 1)
+			var ahead := Fiche.words("Au niveau %d : jusqu’à %d %s (%s %%)." % [level + 1, next, _plural(unit),
+				_signed(worth_percent(next))], "caption", Fiche.SECONDARY)
+			ahead.name = "ApportSuivant_" + unit
+			block.add_child(ahead)
 
 
-## Plus grand effectif de la même troupe, sans héros, que WORTH_TROOP combattants
-## menés par le héros battent en attaquant (moteur de combat, hors terrain et équipement).
-static func worth(id: String, unit: String, count := WORTH_TROOP) -> int:
-	var key := "%s/%s/%d" % [id, unit, count]
+## Part d’effectifs en plus que représente l’apport mesuré par worth().
+static func worth_percent(beaten: int, count := WORTH_TROOP) -> float:
+	return roundf(100.0 * (beaten - count) / count)
+
+
+## Plus grand effectif de la même troupe, sans héros, que WORTH_TROOP combattants menés par le héros
+## au niveau donné battent en attaquant (moteur de combat, hors terrain et équipement).
+static func worth(id: String, unit: String, count := WORTH_TROOP, level := 1) -> int:
+	var key := "%s/%s/%d/%d" % [id, unit, count, level]
 	if not _worth_cache.has(key):
 		# La recherche part de l’égalité d’effectifs : quelques combats suffisent à l’ouverture de la fiche.
 		var opponents := count
-		var step := 1 if _led_wins(id, unit, count, count) else -1
-		while opponents >= 1 and opponents <= 3 * count and _led_wins(id, unit, count, opponents) == (step > 0):
+		var step := 1 if _led_wins(id, unit, count, count, level) else -1
+		while opponents >= 1 and opponents <= 3 * count and _led_wins(id, unit, count, opponents, level) == (step > 0):
 			opponents += step
 		_worth_cache[key] = opponents - 1 if step > 0 else opponents
 	return _worth_cache[key]
 
 
-static func _led_wins(id: String, unit: String, count: int, opponents: int) -> bool:
-	var state := Battle.begin({"units": {unit: count}, "context": {"hero": id}}, {"units": {unit: opponents}})
+static func _led_wins(id: String, unit: String, count: int, opponents: int, level := 1) -> bool:
+	var state := Battle.begin({"units": {unit: count}, "context": {"hero": id, "hero_level": level}},
+		{"units": {unit: opponents}})
 	Battle.advance(state, 24 * 3600)
 	return state["winner"] == "attacker"
 
@@ -571,6 +721,7 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 		lock.add_child(requirement)
 	_headline(content, id)
 	muted.append(content.get_child(content.get_child_count() - 1))
+	_progression(content, id)
 	_worth(content, id)
 	muted.append(content.get_child(content.get_child_count() - 1))
 
@@ -593,9 +744,19 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 	muted.append(ability)
 	ability.add_child(Fiche.words(active["name"], "section"))
 	ability.add_child(Fiche.words(active["description"]))
-	var effect := _active_effect(active["effect"])
+	# Effet au niveau atteint (hero_progress.gd), arrondi pour la lecture.
+	var level := int(progress_of(id).get("level", 1))
+	var shown := Progress.scaled_effect(active["effect"], level).duplicate()
+	for key: String in ["percent", "amount", "shield_bypass_percent"]:
+		if shown.has(key):
+			shown[key] = roundi(float(shown[key]))
+	var effect := _active_effect(shown)
 	if not effect.is_empty():
-		ability.add_child(Fiche.words(effect))
+		var line := Fiche.words(effect)
+		line.name = "EffetActif"
+		ability.add_child(line)
+	if level > 1:
+		ability.add_child(Fiche.words("Renforcée au niveau %d." % level, "caption", Fiche.GREEN))
 	var charge: Dictionary = active["recharge"]
 	# Un tour dure de quelques secondes à quelques heures selon la taille des armées.
 	var turns := float(charge["max"]) / float(charge["per_turn"])
@@ -675,7 +836,7 @@ func _show_army_example(content: VBoxContainer, id: String, faction: String) -> 
 	section.add_child(Fiche.words(" · ".join(names)))
 	section.add_child(Fiche.words("Statistiques modifiées par combattant · sans puis avec le héros", "caption", Fiche.SECONDARY))
 	var baseline := Stats.effective_army(army)
-	var led := Stats.effective_army(army, {"hero": id})
+	var led := Stats.effective_army(army, {"hero": id, "hero_level": int(progress_of(id).get("level", 1))})
 	for unit_id in led:
 		var changes: PackedStringArray = []
 		for key in Catalog.STAT_KEYS:

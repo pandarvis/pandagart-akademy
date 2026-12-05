@@ -8,7 +8,7 @@ const WarMap = preload("res://scripts/war_map.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const FirstSteps = preload("res://scripts/first_steps.gd")
 const ARITY := {"upgrade": 1, "build": 2, "train_mage": 0, "pledge": 1, "patrol": 1,
-	"train_hero": 1, "select_hero": 1, "train_unit": 1, "trade": 4,
+	"train_hero": 1, "select_hero": 1, "study_hero": 1, "recall_hero": 1, "train_unit": 1, "trade": 4,
 	"start_battle": 1, "battle_reinforce": 2, "end_battle": 0, "assign_worker": 1, "release_worker": 1,
 	"research": 1, "forge": 1, "equip_artifact": 2, "equip_weapon": 2,
 	"goal_claim": 2, "academy_quest": 1, "academy_ceremony": 0}
@@ -65,7 +65,9 @@ static func _advance_seat(world: World, timestamp: int, atlas: Dictionary, seat:
 	var battle_end := Strategy.advance_battle(world, timestamp)
 	var report := Territory.advance_city(world, atlas, seat, battle_end if battle_end >= 0 else timestamp, events)
 	if battle_end >= 0:
-		report["finished"].append(Strategy.settle_battle(world))
+		var level_events: Array = []
+		report["finished"].append(Strategy.settle_battle(world, level_events))
+		report["finished"].append_array(level_events)
 		var rest := Territory.advance_city(world, atlas, seat, timestamp, events)
 		report["seconds"] += rest["seconds"]
 		report["finished"].append_array(rest["finished"])
@@ -114,6 +116,8 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 			return _failure("Cette faction est inconnue." if not World.FACTIONS.has(args[0]) else "Vous avez déjà prêté allégeance.")
 		"train_hero": return Strategy.train_hero(world, args[0])
 		"select_hero": return Strategy.select_hero(world, args[0])
+		"study_hero": return Strategy.start_study(world, args[0])
+		"recall_hero": return Strategy.recall_study(world, args[0])
 		"train_unit": return Strategy.train_units(world, args[0], 1)
 		"trade": return Strategy.dispatch_trade(world, args[0], args[1], args[2], args[3])
 		"start_battle", "patrol":

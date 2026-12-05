@@ -278,6 +278,12 @@ func _show_battle_report(parent: Container, site: String, battle: Dictionary, ar
 		_add_loss_total(summary, rival, forces["defender"])
 	summary.add_child(Fiche.words("Butin livré · " + Format.cost(battle["reward"]) if not battle["reward"].is_empty()
 		else "Aucun butin"))
+	# Expérience du héros : gagnée même en cas de défaite, sans rien perdre.
+	var gain: Variant = battle.get("hero_xp")
+	if gain is Dictionary and Strategy.HEROES.has(gain.get("hero")):
+		var experience := Fiche.words("Expérience · " + Strategy.xp_caption(gain), "body", Fiche.GREEN)
+		experience.name = "ExperienceHeros"
+		summary.add_child(experience)
 	_show_wounded_return(summary, parent, player, battle.get("wounded_return", {}))
 	var retry: bool = site == "foret" and report["winner"] == "defender"
 	var check := func() -> String: return "" if archived else context.campaigns.order_blocker()

@@ -1,5 +1,6 @@
 extends CanvasLayer
 ## Scène d’arrivée : l’illustration plein écran du héros qui vient de rejoindre l’Académie.
+## La même scène, avec l’insigne du rang, salue un passage de rang (niveaux 5, 10, 15, 20).
 ## Un toucher (ou Échap, Entrée, Espace) la ferme. Elle ne garde aucun état : c’est
 ## heroes_screen.gd qui décide quand la montrer, une seule fois par héros et par partie ouverte.
 
@@ -9,6 +10,8 @@ const Ui = preload("res://scripts/ui.gd")
 const Fiche = preload("res://scripts/ui_fiche.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const Portraits = preload("res://scripts/hero_portraits.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
+const Gallery = preload("res://scripts/hero_gallery.gd")
 
 const LAYER := 9
 const APPEAR := 1.05
@@ -17,6 +20,8 @@ const START_ZOOM := 1.06
 const NIGHT := Color("#0b0d1c")
 
 var hero_id := ""
+## Rang atteint (1 à 4) pour un passage de rang ; 0 pour une arrivée à l’Académie.
+var rank := 0
 var root: Control
 var picture: Portraits.Illustration
 var words: VBoxContainer
@@ -28,10 +33,11 @@ var _ink := 1.0
 var _faction_tint := Ui.GOLD
 
 
-func _init(id: String) -> void:
+func _init(id: String, reached_rank := 0) -> void:
 	hero_id = id
+	rank = clampi(reached_rank, 0, Progress.MAX_RANK)
 	layer = LAYER
-	name = "ArriveeHeros"
+	name = "ArriveeHeros" if rank == 0 else "PassageRang"
 
 
 func _ready() -> void:
@@ -41,6 +47,9 @@ func _ready() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.focus_mode = Control.FOCUS_ALL
 	root.accessibility_name = "%s rejoint l’Académie. Touchez pour continuer." % hero["name"]
+	if rank > 0:
+		root.accessibility_name = "%s atteint le rang %s. Passive et active renforcées. Touchez pour continuer." % [
+			hero["name"], Progress.rank_name(rank)]
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.gui_input.connect(_on_input)
@@ -97,7 +106,11 @@ func _ready() -> void:
 	var heraldry := Ui.row(9)
 	words.add_child(heraldry)
 	heraldry.add_child(Ui.texture_icon(Ui.BOT_FACTIONS[hero["faction"]]["crest"], 35))
-	var welcome := Fiche.words("Rejoint l’Académie", "caption", Ui.GOLD)
+	if rank > 0:
+		var badge := Gallery.rank_badge(rank, 56.0)
+		heraldry.add_child(badge)
+	var welcome := Fiche.words("Rejoint l’Académie" if rank == 0 else "Rang %s atteint · niveau %d" % [
+		Progress.rank_name(rank), rank * Progress.RANK_EVERY], "caption", Ui.GOLD)
 	welcome.name = "Accueil"
 	welcome.autowrap_mode = TextServer.AUTOWRAP_OFF
 	welcome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -112,6 +125,11 @@ func _ready() -> void:
 	var quote := Fiche.words("« %s »" % hero["chara_design"]["quote"], "body", Ui.TEXT)
 	quote.name = "Citation"
 	words.add_child(quote)
+	if rank > 0:
+		var gain := Fiche.words("%s et %s se renforcent : son apport à l’armée grandit." % [
+			hero["passives"][0]["name"], hero["active"]["name"]], "body", Ui.GOLD.lerp(Ui.TEXT, 0.35))
+		gain.name = "Renfort"
+		words.add_child(gain)
 	var hint := Fiche.words("Touchez pour continuer", "caption", Ui.SOFT)
 	hint.name = "Invite"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -150,14 +168,15 @@ func _draw_gilding() -> void:
 	var margin := 11.0 / points
 	var top := Vector2(insets.x, insets.y) + Vector2.ONE * margin
 	var end := _gilding.size - Vector2(insets.z, insets.w) - Vector2.ONE * margin
-	var reach := 36.0 / points * _ink
-	var color := Ui.GOLD.lerp(_faction_tint, 0.28)
+	var reach := (72.0 if rank > 0 else 36.0) / points * _ink
+	var color := Ui.GOLD.lerp(_faction_tint, 0.12 if rank > 0 else 0.28)
+	var width := (2.0 if rank > 0 else 1.2) / points
 	for direction: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 		var corner := Vector2(top.x if direction.x > 0 else end.x, top.y if direction.y > 0 else end.y)
 		var x := Vector2(direction.x, 0)
 		var y := Vector2(0, direction.y)
-		_gilding.draw_line(corner + x * 7.0 / points, corner + x * (7.0 / points + reach), color, 1.2 / points, true)
-		_gilding.draw_line(corner + y * 7.0 / points, corner + y * (7.0 / points + reach), color, 1.2 / points, true)
+		_gilding.draw_line(corner + x * 7.0 / points, corner + x * (7.0 / points + reach), color, width, true)
+		_gilding.draw_line(corner + y * 7.0 / points, corner + y * (7.0 / points + reach), color, width, true)
 		var gem := corner + direction * 3.0 / points
 		var r := 2.8 / points
 		_gilding.draw_colored_polygon(PackedVector2Array([gem - Vector2(0,r), gem + Vector2(r,0),

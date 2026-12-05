@@ -35,6 +35,13 @@ static func events(notes: Dictionary, completed: Array, start: int) -> void:
 			key = "academie_" + String(event["detail"]).get_slice(" ", 1)
 		elif title.begins_with("Bourg fondé · ") or title.begins_with("Recherche achevée · "):
 			key = title
+		elif event["category"] == "académie" and (" passe au niveau " in title or " atteint le rang " in title):
+			# Progression des héros : premier héros de la cité à atteindre chaque niveau.
+			var level := int(String(event["detail"]).get_slice(" ", 1).trim_suffix(":")) if " atteint le rang " in title \
+				else title.get_slice(" passe au niveau ", 1).to_int()
+			if level > 1 and not notes["milestones"].has("hero_level_%d" % level):
+				key = "hero_level_%d" % level
+				title = "Héros niveau %d · %s" % [level, title]
 		if not key.is_empty():
 			notes["milestones"][key] = {"seconds": seconds, "day": float(seconds) / DAY, "title": title}
 		var outcome := ""
@@ -136,9 +143,18 @@ static func sample(notes: Dictionary, city: World, atlas: Dictionary, seat: Stri
 		"stocks": city.resources.duplicate(), "capacity": capacity, "reward_ceiling": notes["reward_ceiling"].duplicate(),
 		"production_per_hour": city.production_rates(true),
 		"food_balance_per_hour": city.food_balance_per_hour(), "research": city.acquired_technologies(),
-		"max_buildings": maximum})
+		"max_buildings": maximum, "heroes": _hero_xp(city)})
 	if city.resources["vivres"] <= 0.000001:
 		shortage(notes, seconds, "vivres", ["Capitale sans vivres"])
+
+
+## Expérience de chaque héros formé : {héros: xp}.
+static func _hero_xp(city: World) -> Dictionary:
+	var result := {}
+	for id: String in Strategy.HEROES:
+		if city.strategy_data.get("heroes", {}).get(id) == true:
+			result[id] = Strategy.hero_xp(city, id)
+	return result
 
 
 static func write_profile(folder: String, journal: Dictionary) -> bool:

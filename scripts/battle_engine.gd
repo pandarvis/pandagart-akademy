@@ -3,6 +3,7 @@ extends RefCounted
 
 const Catalog = preload("res://scripts/army_catalog.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
 
 const BASE_TURN_SECONDS := 300
 const REFERENCE_INITIATIVE := 10
@@ -229,6 +230,9 @@ static func _valid_saved_counts(source: Variant) -> bool:
 static func _valid_context(context: Variant) -> bool:
 	if not context is Dictionary or not context.get("terrain", "") is String or not context.get("hero", "") is String:
 		return false
+	if context.has("hero_level") and (not _whole(context["hero_level"]) or context["hero_level"] < 1
+			or context["hero_level"] > Progress.MAX_LEVEL):
+		return false
 	for key in ["technologies", "artifacts", "weapons"]:
 		var modifiers: Variant = context.get(key, [])
 		if not modifiers is Array:
@@ -371,6 +375,15 @@ static func _active(force: Dictionary) -> Dictionary:
 	return Catalog.HEROES.get(force["context"].get("hero", ""), {}).get("active", {})
 
 
+## Effet de l’active renforcé selon le niveau du héros (hero_level du contexte, 1 par défaut) ;
+## la recharge reste celle du catalogue.
+static func _effect(force: Dictionary) -> Dictionary:
+	var effect: Dictionary = _active(force).get("effect", {})
+	if effect.is_empty():
+		return effect
+	return Progress.scaled_effect(effect, Progress.context_level(force["context"]))
+
+
 # Les effets se mesurent sur la force menée au moment de l’activation : les
 # dégâts bonus et la percée ajoutent une part de l’attaque totale à la frappe
 # suivante, la barrière et le soin une part des PV totaux encore debout, le
@@ -382,7 +395,7 @@ static func _activate_hero(force: Dictionary, enemy: Dictionary) -> Dictionary:
 		return {}
 	force["hero_charge"] = 0
 	force["hero_activations"] = int(force["hero_activations"]) + 1
-	var effect: Dictionary = active["effect"].duplicate()
+	var effect: Dictionary = _effect(force).duplicate()
 	var share := float(effect.get("percent", 0.0)) / 100.0
 	match effect["kind"]:
 		"bonus_damage":
@@ -466,7 +479,7 @@ static func _strike(force: Dictionary, target: Dictionary, attack: Dictionary, d
 	var held := 0.0
 	if force["interrupt_next_strike"]:
 		force["interrupt_next_strike"] = false
-		held = clampf(float(_active(target).get("effect", {}).get("percent", 100.0)), 0.0, 100.0) / 100.0
+		held = clampf(float(_effect(target).get("percent", 100.0)), 0.0, 100.0) / 100.0
 		if held >= 1.0:
 			return
 	force["strikes"] = int(force["strikes"]) + 1

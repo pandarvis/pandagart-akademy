@@ -2,7 +2,8 @@ extends RefCounted
 ## Notifications locales iOS : prochaines échéances de la partie du joueur.
 ##
 ## Le jeu calcule ici les échéances (chantiers et améliorations, formations de mages, de héros et de troupes,
-## recherche, retour d’expédition, caravanes envoyées par le joueur, entrepôt plein prévisible) et les écrit
+## recherche, retour d’expédition, caravanes envoyées par le joueur, entrepôt plein prévisible, passage de rang
+## d’un héros à l’étude) et les écrit
 ## dans user://notifications.json (= Documents/notifications.json sur iOS). Le plugin natif
 ## ios/plugins/pandagart_notifications lit ce fichier quand l’app passe en arrière-plan et programme les
 ## notifications sur l’appareil ; aucune notification n’est envoyée par un serveur (compte Apple gratuit).
@@ -14,6 +15,7 @@ const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const Store = preload("res://scripts/world_store.gd")
+const Progress = preload("res://scripts/hero_progress.gd")
 
 const FILE := "notifications.json"
 const SETTINGS_FILE := "notifications.cfg"
@@ -84,6 +86,7 @@ static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, val
 			var training := _training(job, at.call(int(job.get("due_at", 0))))
 			if not training.is_empty():
 				events.append(training)
+	events.append_array(_study_ranks(world, at))
 	if valley.is_empty():
 		for job: Variant in data.get("shipments", []):
 			if job is Dictionary and Strategy.CITIES.has(job.get("city")):
@@ -297,6 +300,21 @@ static func _stock_full(world: World, wall_at_world: int, speed: int) -> Diction
 	return _event("entrepot", "entrepot." + resource, wall_at_world + int(best["seconds"]), "Entrepôt plein",
 		"%s %s la limite de vos réserves : dépensez-%s avant de perdre la production." % [words,
 			"atteignent" if article == "les" else "atteint", article])
+
+
+## Héros à l’étude : l’échéance de son prochain rang (l’étude avance à rythme fixe, la date est sûre).
+static func _study_ranks(world: World, at: Callable) -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	for id: String in Strategy.studying(world):
+		var info := Strategy.hero_progress(world, id)
+		if not info.has("rank_at") or int(info["next_rank"]) <= int(info["rank"]):
+			continue
+		var first_name := String(Strategy.HEROES[id]["name"]).get_slice(" ", 0)
+		var roman := Progress.rank_name(int(info["next_rank"]))
+		events.append(_event("etude", "etude.%s.rang%d" % [id, int(info["next_rank"])], at.call(int(info["rank_at"])),
+			"%s atteint le rang %s" % [first_name, roman],
+			"Son étude à l’Académie porte ses fruits : passive et active renforcées."))
+	return events
 
 
 static func _event(kind: String, id: String, date: int, title: String, text: String) -> Dictionary:
