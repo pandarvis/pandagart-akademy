@@ -38,6 +38,8 @@ func _initialize() -> void:
 	_check_v2_rules()
 	_check_v2_lunargent_terrain()
 	_check_v2_terrain_in_existing_game()
+	_check_v2_essence_quality()
+	_check_v2_amber_in_existing_game()
 	_check_historic_untouched()
 	_check_claim_effort_from_seat_capitals(Map.HISTORIC)
 	_check_claim_effort_from_seat_capitals(V2)
@@ -466,6 +468,8 @@ func _check_influence_old_save() -> void:
 const V2 := Map.VALLEY_V2
 const ESSENCE_TERRAINS := {"ambre_de_lisiere": "foret", "givre_de_scories": "montagne", "foudre_de_veine": "colline"}
 const LAND_STEPS := {"repaire": 3, "ambre_de_lisiere": 5, "givre_de_scories": 7, "foudre_de_veine": 6}
+## Carte v2, écart n° 6, option B (Kévin, 2026-12-05) : ambre en qualité 1, givre et foudre en 2.
+const V2_ESSENCE_QUALITY := {"ambre_de_lisiere": 1, "givre_de_scories": 2, "foudre_de_veine": 2}
 
 
 ## Les huit capitales dans l’ordre du plan 14 : les deux sièges, puis les six royaumes.
@@ -521,8 +525,9 @@ func _check_v2_layout() -> void:
 			var cell := Map.coordinates(id)
 			var site := Map.deposit(id, V2)
 			_expect(Map.terrain(cell) == ESSENCE_TERRAINS[essence], "v2 · %s repose sur son terrain naturel (%s)" % [id, essence])
-			_expect(Map.quality(cell, V2) == Map.V2_ESSENCE_GRADE and site["resource"] == essence
-				and is_equal_approx(site["richness"], 2 * Map.ESSENCE_RATE), "v2 · %s est un filon de qualité 2" % id)
+			var grade: int = V2_ESSENCE_QUALITY[essence]
+			_expect(Map.quality(cell, V2) == grade and site["resource"] == essence
+				and is_equal_approx(site["richness"], grade * Map.ESSENCE_RATE), "v2 · %s est un filon de qualité %d" % [id, grade])
 			_expect(Map.distance(cell) <= 37, "v2 · le filon %s reste à 37 cases au plus du centre" % id)
 	_expect(Map.raid_sites(V2).size() == 8, "v2 · huit repaires")
 	var names := {}
@@ -758,6 +763,79 @@ func _check_v2_terrain_in_existing_game() -> void:
 	_expect(Map.deposit_output("-7:-4", loaded["tiles"]["-7:-4"], "equilibre", 2, V2).keys() == ["pierre"],
 		"v2 · l’habitant de l’ancienne lande extrait désormais de la pierre")
 	_expect(Territory.build_options(reloaded, "-9:-3").has("scierie"), "v2 · la case libre de l’ancienne lande accepte une scierie")
+	Map.use(Map.HISTORIC)
+	_remove_solo_save(folder)
+	DirAccess.remove_absolute(folder)
+
+
+## Écart n° 6, option B : les huit filons d’ambre de la vallée v2 en qualité 1,
+## les seize de givre et de foudre en qualité 2 ; l’historique ne bouge pas.
+func _check_v2_essence_quality() -> void:
+	_expect(Map.V2_ESSENCE_GRADE == V2_ESSENCE_QUALITY, "v2 · ambre en qualité 1, givre et foudre en qualité 2")
+	var rare := Map.essence_deposits(V2)
+	_expect(rare.size() == 24, "v2 · 24 filons d’essence (%d)" % rare.size())
+	var counted := {1: 0, 2: 0}
+	var empty := {"city": "0:0", "building": "", "level": 0}
+	for essence: String in V2_ESSENCE_QUALITY:
+		var grade: int = V2_ESSENCE_QUALITY[essence]
+		for id: String in Map.essence_sites(V2)[essence]:
+			var cell := Map.coordinates(id)
+			counted[grade] = counted.get(grade, 0) + 1
+			_expect(rare.get(id, {}).get("resource") == essence
+				and is_equal_approx(float(rare[id]["richness"]), grade * Map.ESSENCE_RATE),
+				"v2 · %s (%s) rend %.2f /h par poste" % [id, essence, grade * Map.ESSENCE_RATE])
+			_expect(Map.quality(cell, V2) == grade and Map.landmarks(V2)[id][2] == grade,
+				"v2 · le lieu %s porte la qualité %d (trouvé %d)" % [id, grade, Map.quality(cell, V2)])
+			_expect(Map.deposit_slots(id, empty, V2) == grade,
+				"v2 · %s offre %d poste(s) sans bâtiment" % [id, grade])
+			_expect(Map.quality(cell, Map.HISTORIC) == Map._relief_quality(cell),
+				"Historique · %s garde la qualité du relief" % id)
+	_expect(counted == {1: 8, 2: 16}, "v2 · 8 filons de qualité 1 et 16 de qualité 2 (%s)" % counted)
+	var scierie := {"city": "0:0", "building": "scierie", "level": 1}
+	_expect(Map.deposit_slots("-5:1", scierie, V2) == 2
+		and is_equal_approx(Map.deposit_output("-5:1", scierie, "equilibre", 3, V2)["ambre_de_lisiere"], 0.08),
+		"v2 · ambre qualité 1 + scierie I : deux postes et 0,08 /h")
+	for id: String in Map.essence_sites(Map.HISTORIC)["ambre_de_lisiere"]:
+		_expect(Map.quality(Map.coordinates(id), Map.HISTORIC) == 2
+			and is_equal_approx(float(Map.deposit(id, Map.HISTORIC)["richness"]), 2 * Map.ESSENCE_RATE),
+			"Historique · l’ambre %s reste en qualité 2" % id)
+	# Les trois exceptions de terrain de Lunargent (écart n° 1) restent en place.
+	_expect(Map.terrain(Vector2i(-9, -3), V2) == "foret" and Map.terrain(Vector2i(-7, -4), V2) == "colline"
+		and Map.terrain(Vector2i(-8, -5), V2) == "montagne", "v2 · Lunargent garde forêt, colline et fer proches")
+
+
+## Une partie v2 créée avant l’option B : l’ambre passe en qualité 1 au chargement. Le
+## second habitant posté sur un filon sans bâtiment retourne parmi les habitants libres.
+func _check_v2_amber_in_existing_game() -> void:
+	var folder := "user://territory-v2-amber-%s" % Time.get_ticks_usec()
+	var store := Store.new(folder)
+	var world: World = store.load_world(START)
+	var atlas: Dictionary = Territory.map_state(world)
+	_expect(Map.profile_of(atlas) == V2, "v2 · la partie solo de test est en vallée v2")
+	atlas["tiles"]["-5:1"] = {"city": "0:0", "building": "", "level": 0}
+	for site: String in world.worker_assignments():
+		if world.free_workers() >= 2:
+			break
+		world.release_workers(site, mini(2 - world.free_workers(), int(world.worker_assignments()[site])))
+	var free_before := world.free_workers()
+	_expect(free_before >= 2, "v2 · deux habitants sont libres")
+	_expect(world.worker_slots("-5:1") == 1 and world.assign_workers("-5:1", 1) and not world.assign_workers("-5:1", 1),
+		"v2 · un filon d’ambre sans bâtiment n’offre qu’un poste")
+	_expect(store.save(world), "v2 · la partie avec un habitant sur l’ambre s’enregistre")
+	# Sauvegarde d’avant l’option B : deux habitants sur le filon (deux postes en qualité 2).
+	var path := folder.path_join("a.json")
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	saved["world"]["worker_assignments"]["-5:1"] = 2
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(saved, "", false, true))
+	file.close()
+	var reloaded: World = Store.new(folder).load_world(START + 600)
+	_expect(reloaded.worker_slots("-5:1") == 1 and reloaded.worker_assignments().get("-5:1") == 1,
+		"v2 · le filon d’ambre garde un seul habitant (%s)" % reloaded.worker_assignments().get("-5:1"))
+	_expect(reloaded.free_workers() == free_before - 1,
+		"v2 · l’habitant en trop redevient libre (%d libres, attendu %d)" % [reloaded.free_workers(), free_before - 1])
+	_expect(is_equal_approx(float(Territory.yield_rates(reloaded).get("ambre_de_lisiere", 0.0)), Map.ESSENCE_RATE),
+		"v2 · l’ambre de la partie existante rend 0,04 /h")
 	Map.use(Map.HISTORIC)
 	_remove_solo_save(folder)
 	DirAccess.remove_absolute(folder)
