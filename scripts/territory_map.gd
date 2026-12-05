@@ -1,7 +1,8 @@
 extends RefCounted
 ## Stable axial coordinates and terrain for the valley.
 ##
-## Deux géographies partagent le même relief (terrain, rivière, côte) :
+## Deux géographies partagent le même relief (terrain, rivière, côte), à quelques
+## exceptions de terrain près (V2_TERRAIN) :
 ## - la géographie historique, celle de toute carte sans identifiant de géographie ;
 ## - la vallée v2 (plan 14 de la carte v2), réservée aux parties créées depuis.
 ## La carte porte son identifiant sous GEOGRAPHY_KEY, en solo comme en vallée, et
@@ -111,6 +112,15 @@ const V2_PLACES := {
 	"4:26": ["Butte des Étincelles", 2], "-31:16": ["Mamelon de Foudre", 2],
 }
 const V2_BOURG_NAMES := {"-8:-2": "Bourg d’Argent"}
+# Exceptions de terrain de la vallée v2 : case → [terrain, qualité], par-dessus le
+# relief commun, comme les deux anciennes cases d’eau du catalogue historique.
+# Carte v2, écart n° 1, option A (Kévin, 2026-12-05) : Lunargent reçoit une forêt et
+# une colline au premier anneau et une montagne à fer au deuxième, comme Pandagart.
+# Trois landes sans lieu ni site : les guets et fortins qu’on pouvait y bâtir restent
+# permis sur ces terrains, donc une partie v2 déjà créée les reçoit telles quelles.
+const V2_TERRAIN := {
+	"-9:-3": ["foret", 2], "-7:-4": ["colline", 2], "-8:-5": ["montagne", 2],
+}
 
 # Une unité par jour et par poste sur un filon de qualité 1.
 const ESSENCE_RATE := 0.04
@@ -243,8 +253,8 @@ static func bourg_name(id: String, profile := "") -> String:
 
 
 ## Rencontre d’un repaire (Strategy.ENCOUNTERS) : les esprits en forêt, une garnison ailleurs.
-static func lair_site(id: String) -> String:
-	return "foret" if terrain(coordinates(id)) == "foret" else "tour"
+static func lair_site(id: String, profile := "") -> String:
+	return "foret" if terrain(coordinates(id), profile) == "foret" else "tour"
 
 
 static func _table(profile: String) -> Dictionary:
@@ -260,7 +270,7 @@ static func _build(profile: String) -> Dictionary:
 		for id: String in V2_PLACES:
 			var cell := coordinates(id)
 			var grade: int = V2_PLACES[id][1]
-			places[id] = [V2_PLACES[id][0], terrain(cell), grade if grade > 0 else _relief_quality(cell)]
+			places[id] = [V2_PLACES[id][0], terrain(cell, VALLEY_V2), grade if grade > 0 else _relief_quality(cell)]
 		places.make_read_only()
 		return _sealed({"capitals": V2_CAPITALS, "kingdoms": V2_KINGDOMS, "landmarks": places,
 			"raid_sites": V2_RAID_SITES, "essence_sites": V2_ESSENCE_SITES, "bourgs": V2_BOURG_NAMES})
@@ -299,8 +309,24 @@ static func is_river(cell: Vector2i) -> bool:
 		and not _offshore(cell)
 
 
+## Exception de terrain d’une géographie : [terrain, qualité], vide sinon.
+static func terrain_exception(cell: Vector2i, profile := "") -> Array:
+	if (active if profile.is_empty() else profile) != VALLEY_V2:
+		return []
+	return V2_TERRAIN.get(key(cell), [])
+
+
+## Terrain d’une case : le relief commun, sauf les exceptions de la géographie
+## (V2_TERRAIN). Sans profil, celui de l’affichage (use_map).
+static func terrain(cell: Vector2i, profile := "") -> String:
+	var exception := terrain_exception(cell, profile)
+	if not exception.is_empty():
+		return exception[0]
+	return relief(cell)
+
+
 ## Terrain du relief commun, identique dans toutes les géographies.
-static func terrain(cell: Vector2i) -> String:
+static func relief(cell: Vector2i) -> String:
 	var id := key(cell)
 	if HISTORIC_LANDMARKS.has(id):
 		return HISTORIC_LANDMARKS[id][1]
@@ -328,6 +354,9 @@ static func quality(cell: Vector2i, profile := "") -> int:
 	var landmark: Array = landmarks(profile).get(key(cell), [])
 	if not landmark.is_empty():
 		return landmark[2]
+	var exception := terrain_exception(cell, profile)
+	if not exception.is_empty():
+		return exception[1]
 	return _relief_quality(cell)
 
 
@@ -345,7 +374,7 @@ static func deposit(id: String, profile := "") -> Dictionary:
 	if not valid(id):
 		return {}
 	var cell := coordinates(id)
-	var ground := terrain(cell)
+	var ground := terrain(cell, profile)
 	if ground == "eau":
 		return {}
 	var grade := quality(cell, profile)
@@ -411,4 +440,4 @@ static func title(id: String, profile := "") -> String:
 		return table["kingdoms"][id][1]
 	if table["landmarks"].has(id):
 		return table["landmarks"][id][0]
-	return TERRAINS[terrain(coordinates(id))] + " · " + id.replace(":", ", ")
+	return TERRAINS[terrain(coordinates(id), profile)] + " · " + id.replace(":", ", ")

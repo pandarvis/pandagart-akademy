@@ -487,9 +487,12 @@ func _check_map_geographies() -> void:
 		"Effort du premier anneau : 40 pour les deux sièges dans les deux géographies (écart 2 appliqué) : %s" % [medians])
 	var wood: Dictionary = new["seats"]["2"]["ordinary"]["bois"]
 	var stone: Dictionary = new["seats"]["2"]["ordinary"]["pierre"]
-	_expect(wood["steps"] == 4 and stone["steps"] == 4 and old["seats"]["2"]["ordinary"]["bois"]["steps"] == 1
-		and new["seats"]["1"]["ordinary"]["bois"]["steps"] == 1,
-		"Lunargent v2 : forêt et colline à 4 pas contre 1 (écart 1)")
+	var iron: Dictionary = new["seats"]["2"]["ordinary"]["fer"]
+	# Écart 1, option A appliquée : trois exceptions de terrain autour de Lunargent.
+	_expect(wood["steps"] == 1 and stone["steps"] == 1 and iron["steps"] == 2
+		and old["seats"]["2"]["ordinary"]["bois"]["steps"] == 1 and new["seats"]["1"]["ordinary"]["bois"]["steps"] == 1
+		and new["seats"]["1"]["ordinary"]["fer"]["steps"] == 2,
+		"Lunargent v2 : forêt et colline à 1 pas, fer à 2, comme Pandagart (écart 1, option A)")
 	_expect(old["bots"]["first_contact"].has("Cendrecime") and new["bots"]["first_contact"].is_empty(),
 		"Les cités du jeu touchent un siège en historique, aucune avant J45 en vallée v2 (écart 5)")
 	var held := 0

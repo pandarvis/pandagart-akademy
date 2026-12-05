@@ -381,9 +381,9 @@ static func _pressure(data: Dictionary, world: World, city_id: String, id: Strin
 ## Effort d’un rattachement : 38, plus 2 par pas entre la case et la ville qui la
 ## rattache (capitale ou bourg, plafond 95), plus 12 en montagne. La même règle vaut
 ## pour les deux sièges : seule compte la ville qui porte la revendication.
-static func claim_effort(id: String, city_id: String) -> float:
+static func claim_effort(id: String, city_id: String, profile := "") -> float:
 	var target := Map.coordinates(id)
-	var grounds := Map.terrain(target)
+	var grounds := Map.terrain(target, profile)
 	var steps := Map.distance(target, Map.coordinates(city_id))
 	return 38.0 + minf(steps * 2.0, 95.0) + (12.0 if grounds == "montagne" else 0.0)
 
@@ -391,7 +391,7 @@ static func claim_effort(id: String, city_id: String) -> float:
 ## Effort affiché quand aucune ville n’est encore choisie : celui de la ville du siège
 ## la plus proche qui peut rattacher la case, sinon de sa ville la plus proche.
 static func estimated_claim_effort(data: Dictionary, id: String) -> float:
-	return claim_effort(id, nearest_claim_city(data, id))
+	return claim_effort(id, nearest_claim_city(data, id), Map.profile_of(data))
 
 
 static func nearest_claim_city(data: Dictionary, id: String) -> String:
@@ -422,14 +422,15 @@ static func has_watch(world: World, id: String, data := {}) -> bool:
 
 
 static func build_options(world: World, id: String, data := {}) -> Array[String]:
-	return _build_options((state(world) if data.is_empty() else data)["tiles"].get(id, {}), id)
+	var atlas: Dictionary = state(world) if data.is_empty() else data
+	return _build_options(atlas["tiles"].get(id, {}), id, Map.profile_of(atlas))
 
 
-static func _build_options(existing: Dictionary, id: String) -> Array[String]:
+static func _build_options(existing: Dictionary, id: String, profile := "") -> Array[String]:
 	var options: Array[String] = []
 	if existing.is_empty() or not String(existing["building"]).is_empty():
 		return options
-	var terrain := Map.terrain(Map.coordinates(id))
+	var terrain := Map.terrain(Map.coordinates(id), profile)
 	for building in BUILDINGS:
 		if terrain in BUILDINGS[building]["terrains"]:
 			options.append(building)
@@ -876,14 +877,14 @@ static func perform_on_map(world: World, atlas: Dictionary, seat: String, order:
 						[data["cities"][claiming_city]["name"], Map.title(id, Map.profile_of(data))])
 				return _failure("%s rattache déjà ce terrain. Choisissez une autre case marquée d'un point doré." %
 					data["cities"][claiming_city]["name"])
-			data["claims"][city_id] = {"tile": id, "start": world.now, "remaining": claim_effort(id, city_id)}
+			data["claims"][city_id] = {"tile": id, "start": world.now, "remaining": claim_effort(id, city_id, Map.profile_of(data))}
 			return _success("La ville étend son influence vers cette case.")
 		"build", "upgrade", "repair":
 			var blocker := _building_blocker(data, world, action, id)
 			if not blocker.is_empty():
 				return _failure(blocker)
 			var kind: String = order[2] if action == "build" else existing["building"]
-			if action == "build" and kind not in _build_options(existing, id):
+			if action == "build" and kind not in _build_options(existing, id, Map.profile_of(data)):
 				return _failure("Ce bâtiment a besoin d’un autre emplacement.")
 			if not BUILDINGS.has(kind) or (action == "repair" and not existing.get("damaged", false)):
 				return _failure("Aucun chantier possible ici.")
