@@ -17,8 +17,11 @@ const HOUR := 3600
 const START := 1_800_000_000
 const RAID_AT := START + 184 * Bots.DAY
 const CODES := ["forme-une", "forme-deux"]
+const HOST_ATTEMPTS := 12
 
 var failures := 0
+# Port réellement ouvert par le dernier _host() : les clients s’y connectent.
+var _port := 0
 
 
 class TestHost extends Session:
@@ -376,7 +379,7 @@ func _test_joint_and_restart() -> void:
 	_prepare_army(host._worlds[2], 40)
 	for city: World in host._worlds.values():
 		Daily.open_day(city.academy_goals, 200, 1, ["victory"])
-	var clients := await _clients(port)
+	var clients := await _clients(_port)
 	if clients.is_empty():
 		_close(host, clients, folder)
 		return
@@ -419,11 +422,11 @@ func _test_joint_and_restart() -> void:
 	var before := _war(first, id).duplicate(true)
 	_close(host, clients)
 
-	host = _host(port, folder, halfway)
+	host = _host(_port, folder, halfway)
 	if host == null:
 		_close(host, [], folder)
 		return
-	clients = await _clients(port)
+	clients = await _clients(_port)
 	if clients.is_empty():
 		_close(host, clients, folder)
 		return
@@ -444,9 +447,9 @@ func _test_joint_and_restart() -> void:
 	var chronicle: Array = first.snapshot["chronicle"].filter(func(entry: Dictionary) -> bool:
 		return entry["category"] == "guerre")
 	_close(host, clients)
-	host = _host(port, folder, finish + HOUR)
+	host = _host(_port, folder, finish + HOUR)
 	if host != null:
-		clients = await _clients(port)
+		clients = await _clients(_port)
 		if not clients.is_empty():
 			first = clients[0]
 			var after: Array = first.snapshot["chronicle"].filter(func(entry: Dictionary) -> bool:
@@ -552,7 +555,7 @@ func _test_invitation_closure() -> void:
 		return
 	for city: World in host._worlds.values():
 		_prepare_army(city, 40)
-	var clients := await _clients(port)
+	var clients := await _clients(_port)
 	if clients.is_empty():
 		_close(host, clients, folder)
 		return
@@ -593,7 +596,7 @@ func _test_bot_siege() -> void:
 	defender.strategy_data["units"]["veille_vitrail"] = 2
 	_prepare_army(host._worlds[2], 10)
 	_add_frontier(host.territory_map, defender)
-	var clients := await _clients(port)
+	var clients := await _clients(_port)
 	if clients.is_empty():
 		_close(host, clients, folder)
 		return
@@ -698,15 +701,33 @@ func _plot(city: String, kind := "") -> Dictionary:
 
 
 func _host(port: int, folder: String, at: int) -> TestHost:
-	var host := TestHost.new()
-	host.clock = at
-	root.add_child(host)
-	var error := host.serve("127.0.0.1", port, folder, PackedStringArray(CODES))
-	if error == OK:
-		return host
-	_expect(false, "Le serveur de test écoute à %s · %s" % [at, error_string(error)])
-	host.free()
+	# D’autres lanes lancent les mêmes tests en parallèle et Windows réserve des plages UDP
+	# (Hyper-V, ex. 50000-50059) : le port tiré peut être pris. On essaie le port demandé,
+	# puis d’autres ports libres ; le port retenu est gardé dans _port pour les clients.
+	var error := ERR_CANT_CREATE
+	for attempt in HOST_ATTEMPTS:
+		var candidate := port if attempt == 0 else randi_range(20_000, 44_999)
+		if not _udp_free(candidate):
+			continue
+		var host := TestHost.new()
+		host.clock = at
+		root.add_child(host)
+		error = host.serve("127.0.0.1", candidate, folder, PackedStringArray(CODES))
+		if error == OK:
+			_port = candidate
+			return host
+		host.free()
+		if error != ERR_CANT_CREATE:
+			break  # Erreur de sauvegarde ou de paramètres : changer de port n’y changerait rien.
+	_expect(false, "Le serveur de test écoute (port %s puis %s essais) · %s" % [port, HOST_ATTEMPTS - 1, error_string(error)])
 	return null
+
+
+func _udp_free(port: int) -> bool:
+	var probe := PacketPeerUDP.new()
+	var free := probe.bind(port, "127.0.0.1") == OK
+	probe.close()
+	return free
 
 
 func _clients(port: int) -> Array:
