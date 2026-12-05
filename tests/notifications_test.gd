@@ -5,6 +5,7 @@ const CityFixture = preload("res://tests/support/city_fixture.gd")
 const Notifications = preload("res://scripts/notifications.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 const World = preload("res://scripts/world.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const Game = preload("res://main.tscn")
@@ -26,6 +27,7 @@ func _run() -> void:
 	_check_construction()
 	_check_training_research_expedition()
 	_check_study_rank()
+	_check_fever()
 	_check_caravans_and_stock()
 	_check_valley_owner()
 	_check_quiet_hours()
@@ -303,3 +305,26 @@ func _expect(condition: bool, message: String) -> void:
 	if not condition:
 		failures += 1
 		printerr("ÉCHEC — ", message)
+
+
+## Fièvre d’un bourg (hero_events.gd) : annoncée à son début, puis rappelée trois heures avant sa fin tant
+## que les herbes ne sont pas parties.
+func _check_fever() -> void:
+	var city := _city()
+	Strategy.ensure(city)
+	city.strategy_data[HeroEvents.KEY] = {"caravans": 0, "earned": {}, "joined": {}, "fever": {"status": "scheduled",
+		"city": "1:1", "name": "", "at": NOON + 7200, "deadline": NOON + 7200 + HeroEvents.FEVER_SECONDS, "attempt": 0}}
+	var fever := Notifications.deadlines(city, city.now, NOON).filter(func(event: Dictionary) -> bool:
+		return event["kind"] == "fievre")
+	_expect(fever.size() == 1 and int(fever[0]["date"]) == NOON + 7200 and fever[0]["titre"] == "Une fièvre frappe un de vos bourgs",
+		"Fièvre · la notification prévient au début de la fièvre : %s" % [fever])
+	var saved: Dictionary = city.strategy_data[HeroEvents.KEY]["fever"]
+	saved.merge({"status": "active", "name": "Bourg du Gué", "at": NOON - 3600,
+		"deadline": NOON - 3600 + HeroEvents.FEVER_SECONDS}, true)
+	fever = Notifications.deadlines(city, city.now, NOON).filter(func(event: Dictionary) -> bool: return event["kind"] == "fievre")
+	_expect(fever.size() == 1 and fever[0]["titre"] == "La fièvre gagne le Bourg du Gué"
+		and int(fever[0]["date"]) == int(saved["deadline"]) - Notifications.FEVER_REMINDER,
+		"Fièvre · un rappel tombe trois heures avant la fin : %s" % [fever])
+	saved["remedy"] = {"sent_at": NOON, "arrives_at": NOON + 90}
+	_expect(Notifications.deadlines(city, city.now, NOON).all(func(event: Dictionary) -> bool: return event["kind"] != "fievre"),
+		"Fièvre · plus de rappel une fois les herbes parties")

@@ -9,6 +9,7 @@ const Daily = preload("res://scripts/daily_goals.gd")
 const World = preload("res://scripts/world.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 
 const INVITATION_SECONDS := 24 * 3600
 const SIEGE_LIMIT_SECONDS := 72 * 3600
@@ -217,6 +218,8 @@ static func _evacuate(atlas: Dictionary, worlds: Dictionary, seat: String,
 	_clear_work(atlas, seat, city, target)
 	atlas["tiles"][target] = {"city": city, "building": "", "level": 0}
 	_record(worlds, id, campaign, "Évacuation", world.now)
+	# Tous les villageois de la case (résidents et travailleurs) regagnent leur cité, sans perte.
+	HeroEvents.note_evacuation(world, residents + workers, world.now)
 	return _success(id, "Les habitants ont regagné leur cité.", {"evacuation": effect})
 
 
@@ -289,8 +292,14 @@ static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String,
 	if _joined_count(state) > previous_joins:
 		_record(worlds, id, campaign, "Renforts arrivés", at, events)
 	if not had_result and not state["result"].is_empty():
+		# Faction du royaume visé, lue avant une éventuelle prise de sa capitale.
+		var faction := _bot_faction(atlas, campaign)
 		_settle_battle(atlas, worlds, id, campaign, at)
 		var outcome: String = state["result"]["outcome"]
+		if outcome == "victory" and not faction.is_empty():
+			for army: Dictionary in state.get("contingents", []):
+				if worlds.has(army["owner"]):
+					HeroEvents.note_campaign_victory(worlds[army["owner"]], faction, at)
 		_award_heroes(worlds, campaign, at, events)
 		var lair_victory := _lair_victory(state)
 		if not lair_victory:
@@ -350,6 +359,14 @@ static func _award_heroes(worlds: Dictionary, campaign: Dictionary, at: int, eve
 		var gain := Strategy.award_battle_xp(worlds[seat], fighter[1], fighter[2], fighter[3], at)
 		if not gain.is_empty() and events.has(seat):
 			events[seat].append_array(gain["events"])
+
+
+## Faction du royaume dont la campagne attaque une cité ou une case (kind « bot »), sinon vide.
+static func _bot_faction(atlas: Dictionary, campaign: Dictionary) -> String:
+	if campaign["state"].get("tile", {}).get("kind") != "bot":
+		return ""
+	var faction: Variant = atlas.get("kingdoms", {}).get(campaign.get("enemy", ""), {}).get("faction", "")
+	return faction if faction is String else ""
 
 
 static func _lair_victory(state: Dictionary) -> bool:

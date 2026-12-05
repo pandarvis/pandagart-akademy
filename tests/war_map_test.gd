@@ -12,12 +12,16 @@ const Daily = preload("res://scripts/daily_goals.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 const HOUR := 3600
 const START := 1_800_000_000
 const RAID_AT := START + 184 * Bots.DAY
 const CODES := ["forme-une", "forme-deux"]
+const HOST_ATTEMPTS := 12
 
 var failures := 0
+# Port réellement ouvert par le dernier _host() : les clients s’y connectent.
+var _port := 0
 
 
 class TestHost extends Session:
@@ -42,6 +46,7 @@ func _run() -> void:
 	_test_preventive_reinforcement(true)
 	_test_invalid_march_rows()
 	_test_conquered_market()
+	_test_human_campaign()
 	_test_defeat_return()
 	_test_economic_deterrence()
 	_test_allied_crossing()
@@ -92,6 +97,8 @@ func _test_solo() -> void:
 	_expect(victory_xp > 0 and Strategy.hero_xp(world, "runes") == victory_xp
 		and Strategy.hero_xp(stepped, "runes") == victory_xp,
 		"Héros · la campagne victorieuse sur la carte rapporte l’XP d’une victoire, même après rattrapage")
+	_expect(not Strategy.hero_status(world, "bastien")["trained"] and not HeroEvents.has_joined(world, "bastien"),
+		"Bastien · une victoire contre un repaire ne le fait pas venir")
 	_expect(world.academy_goals["won"] and Goals.daily_rows(world)[0]["ready"]
 		and stepped.academy_goals["won"] and Goals.daily_rows(stepped)[0]["ready"],
 		"La victoire solo sur l’Atlas crédite le Conseil au règlement, y compris après rechargement")
@@ -282,6 +289,31 @@ func _test_conquered_market() -> void:
 	_expect(Strategy.trade_quote(restored, "cendres", "bois")["ok"], "Cendrecime reste une destination commerciale")
 
 
+## Bastien (hero_events.gd) : la première victoire d’une campagne contre une case des Royaumes humains
+## le fait venir, une fois.
+func _test_human_campaign() -> void:
+	var world := World.new(START)
+	_prepare_army(world, 40)
+	var atlas := Territory.map_state(world)
+	# Haut-Regain (humains) tient une case à quelques pas de la capitale.
+	atlas["bot_tiles"]["2:1"] = "-12:10"
+	_expect(atlas["kingdoms"]["-12:10"]["faction"] == "humains", "Bastien · Haut-Regain relève des Royaumes humains")
+	var order := Actions.perform(world, "guerre", ["envoyer", "2:1", {"garde": 40}])
+	_expect(order.get("ok", false), "Bastien · une armée part vers la case de Haut-Regain")
+	if not order.get("ok", false):
+		return
+	# La Chronique ne garde que les dernières entrées : on compte les annonces au fil des échéances.
+	var announced := 0
+	for hour in range(1, 31):
+		var report := Actions.advance(world, START + hour * HOUR)
+		announced += report["finished"].filter(func(event: Dictionary) -> bool:
+			return event["title"] == "Bastien Rivet rejoint l’Académie" and event.get("hero") == "bastien").size()
+	var war: Dictionary = Territory.state(world)["wars"].get(order["war_id"], {})
+	_expect(war.get("result", {}).get("outcome") == "victory" and Strategy.hero_status(world, "bastien")["trained"]
+		and announced == 1 and "bastien" in HeroEvents.welcomed(world),
+		"Bastien · la victoire sur une case humaine le fait venir, annoncé dans la Chronique")
+
+
 func _test_defeat_return() -> void:
 	var world := World.new(START)
 	_prepare_army(world, 3)
@@ -347,7 +379,7 @@ func _test_joint_and_restart() -> void:
 	_prepare_army(host._worlds[2], 40)
 	for city: World in host._worlds.values():
 		Daily.open_day(city.academy_goals, 200, 1, ["victory"])
-	var clients := await _clients(port)
+	var clients := await _clients(_port)
 	if clients.is_empty():
 		_close(host, clients, folder)
 		return
@@ -390,11 +422,11 @@ func _test_joint_and_restart() -> void:
 	var before := _war(first, id).duplicate(true)
 	_close(host, clients)
 
-	host = _host(port, folder, halfway)
+	host = _host(_port, folder, halfway)
 	if host == null:
 		_close(host, [], folder)
 		return
-	clients = await _clients(port)
+	clients = await _clients(_port)
 	if clients.is_empty():
 		_close(host, clients, folder)
 		return
@@ -415,9 +447,9 @@ func _test_joint_and_restart() -> void:
 	var chronicle: Array = first.snapshot["chronicle"].filter(func(entry: Dictionary) -> bool:
 		return entry["category"] == "guerre")
 	_close(host, clients)
-	host = _host(port, folder, finish + HOUR)
+	host = _host(_port, folder, finish + HOUR)
 	if host != null:
-		clients = await _clients(port)
+		clients = await _clients(_port)
 		if not clients.is_empty():
 			first = clients[0]
 			var after: Array = first.snapshot["chronicle"].filter(func(entry: Dictionary) -> bool:
@@ -523,7 +555,7 @@ func _test_invitation_closure() -> void:
 		return
 	for city: World in host._worlds.values():
 		_prepare_army(city, 40)
-	var clients := await _clients(port)
+	var clients := await _clients(_port)
 	if clients.is_empty():
 		_close(host, clients, folder)
 		return
@@ -564,7 +596,7 @@ func _test_bot_siege() -> void:
 	defender.strategy_data["units"]["veille_vitrail"] = 2
 	_prepare_army(host._worlds[2], 10)
 	_add_frontier(host.territory_map, defender)
-	var clients := await _clients(port)
+	var clients := await _clients(_port)
 	if clients.is_empty():
 		_close(host, clients, folder)
 		return
@@ -619,6 +651,13 @@ func _test_bot_siege() -> void:
 		and first.territory_map["tiles"]["1:1"]["building"].is_empty(),
 		"L’évacuation rend les travailleurs et les résidents à la cité et détruit le bâtiment")
 	await _order(first, ["evacuer", id], false)
+	# Constance (hero_events.gd) : évacuer ses villageois sans perte la fait venir, chez ce siège seulement.
+	await _refresh_at(host, clients, host.clock + 1, func() -> bool:
+		return first.snapshot["strategy"].get("heroes", {}).get("constance") == true)
+	_expect(HeroEvents.has_joined(defender, "constance") and not HeroEvents.has_joined(host._worlds[2], "constance")
+		and second.snapshot["strategy"].get("heroes", {}).get("constance") != true
+		and first.snapshot["strategy"].get(HeroEvents.KEY, {}).get("joined", {}).has("constance"),
+		"Constance · l’évacuation sans perte la fait venir chez le défenseur seulement, et le client le reçoit")
 	var reinforcement_at := int(reinforcement.get("arrival_at", host.clock + HOUR))
 	await _refresh_at(host, clients, reinforcement_at, func() -> bool: return not _war(first, id).get("battle", {}).is_empty())
 	var battle: Dictionary = _war(first, id).get("battle", {})
@@ -662,15 +701,33 @@ func _plot(city: String, kind := "") -> Dictionary:
 
 
 func _host(port: int, folder: String, at: int) -> TestHost:
-	var host := TestHost.new()
-	host.clock = at
-	root.add_child(host)
-	var error := host.serve("127.0.0.1", port, folder, PackedStringArray(CODES))
-	if error == OK:
-		return host
-	_expect(false, "Le serveur de test écoute à %s · %s" % [at, error_string(error)])
-	host.free()
+	# D’autres lanes lancent les mêmes tests en parallèle et Windows réserve des plages UDP
+	# (Hyper-V, ex. 50000-50059) : le port tiré peut être pris. On essaie le port demandé,
+	# puis d’autres ports libres ; le port retenu est gardé dans _port pour les clients.
+	var error := ERR_CANT_CREATE
+	for attempt in HOST_ATTEMPTS:
+		var candidate := port if attempt == 0 else randi_range(20_000, 44_999)
+		if not _udp_free(candidate):
+			continue
+		var host := TestHost.new()
+		host.clock = at
+		root.add_child(host)
+		error = host.serve("127.0.0.1", candidate, folder, PackedStringArray(CODES))
+		if error == OK:
+			_port = candidate
+			return host
+		host.free()
+		if error != ERR_CANT_CREATE:
+			break  # Erreur de sauvegarde ou de paramètres : changer de port n’y changerait rien.
+	_expect(false, "Le serveur de test écoute (port %s puis %s essais) · %s" % [port, HOST_ATTEMPTS - 1, error_string(error)])
 	return null
+
+
+func _udp_free(port: int) -> bool:
+	var probe := PacketPeerUDP.new()
+	var free := probe.bind(port, "127.0.0.1") == OK
+	probe.close()
+	return free
 
 
 func _clients(port: int) -> Array:

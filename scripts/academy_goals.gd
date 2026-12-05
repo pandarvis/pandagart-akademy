@@ -7,6 +7,7 @@ const Tech = preload("res://scripts/tech_catalog.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 const TITLES := ["Apprenti", "Compagnon", "Maître", "Grand Maître"]
 const BOURGS_REQUIRED := 4
 const QUESTS := [
@@ -219,3 +220,9 @@ static func _reward(world: World, spec: Dictionary) -> Dictionary:
 	var amount := mini(int(spec["amount"]), floori(World.MAX_SAVED_STOCK - float(world.resources[good])))
 	world.resources[good] += amount
 	return {"ok": true, "message": "+%d %s" % [amount, world.resource_name(good).to_lower()]}
+
+
+## Héros qui rejoignent l’Académie sur un exploit (hero_events.gd) et pas encore arrivés : nom, indice
+## et, quand elle est mesurable, progression. La Chronique les montre avec les objectifs et les quêtes.
+static func hero_rows(world: World) -> Array[Dictionary]:
+	return HeroEvents.rows(world)

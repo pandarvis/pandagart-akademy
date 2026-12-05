@@ -75,6 +75,22 @@ Repères tenus : rang I dans la première semaine de combats réguliers (J6,6), 
 
 **Écart au repère « étude environ 8 fois plus lente ».** Le joueur actif gagne 24,7 XP par jour jusqu’à J45 ; l’étude en donne 8,1, soit 3 fois moins. Les deux repères ne tiennent pas ensemble sur ce joueur : avec un rang I à J6,6 en combattant, une étude 8 fois plus lente donnerait le rang I vers J53, pas en trois semaines. Le réglage suit le repère chiffré (rang I en trois semaines d’étude). Pour une étude 8 fois plus lente, passer `STUDY_SECONDS_PER_XP` à environ 28 000 s (rang I vers J55). Le Guerrier ne combat presque plus après J60 (+20 XP de J60 à J90 avec la courbe précédente) : le niveau 20 est réglé pour tomber avant cet essoufflement.
 
+## Héros d’événement
+
+Décision de Kévin du 2026-12-05. Une partie des héros se forme à l’Académie au niveau requis ; Maëlys est offerte au niveau II ; Izel, Bastien, Ysée et Constance ne se forment plus et rejoignent l’Académie sur un exploit, une seule fois par partie (par joueur en vallée). Réglages et suivi dans `scripts/hero_events.gd`, contrôles dans `tests/strategy_test.gd`, `tests/bourg_test.gd`, `tests/war_map_test.gd`, `tests/exchange_test.gd`, `tests/battle_test.gd`, `tests/balance_test.gd`, `tests/notifications_test.gd`, `tests/goals_test.gd` et `tests/ui_heroes_test.gd`.
+
+| Héros | Exploit | Progression affichée |
+|---|---|---|
+| Izel Lieverre | Une fièvre frappe un bourg : 60 herbes livrées depuis la capitale avant la fin de la fièvre (12 h). | Fièvre en cours et délai restant. |
+| Bastien Rivet | Première victoire contre la Garnison du Voile (expédition de la tour) ou contre une case ou une cité d’un royaume humain (Haut-Regain, Silexbourg). Une victoire sur un repaire, les esprits des Lanternes ou les pillards ne compte pas. | — |
+| Ysée Courteplume | 10 caravanes du joueur arrivées sans perte, en cumul : retours du marché, ravitaillements de bourg, livraisons à l’autre cité (un surplus renvoyé n’est pas une perte), herbes contre la fièvre. | « Caravanes sans perte : 6 / 10 ». |
+| Constance Delorme | Évacuation d’une case attaquée (ordre `evacuer`) qui met au moins un villageois à l’abri : l’évacuation rend tous les résidents et travailleurs à leur cité. | — |
+
+- **Fièvre.** Rare : au plus tôt au niveau III de l’Académie, quand la cité a au moins un bourg. Elle frappe 8 à 24 h plus tard (tirage fixe par cité), le bourg le plus peuplé. La Chronique l’annonce et une notification prévient à son début, puis 3 h avant sa fin si les herbes ne sont pas parties. La caravane d’herbes suit le trajet d’un ravitaillement (environ une minute et demie pour un bourg voisin) : un envoi qui arriverait après la fin est refusé.
+- **Fièvre manquée.** Petite conséquence : le bourg produit 25 % de vivres en moins pendant 24 h, sans perte d’habitant ni de bourg. Une autre fièvre revient 3 à 5 jours plus tard, jusqu’à ce qu’Izel soit venue. La baisse s’applique à l’heure exacte, même pendant un rattrapage hors ligne.
+- **Anciennes sauvegardes.** Un héros d’événement déjà formé le reste, sans seconde arrivée ; Izel déjà formée dispense de la fièvre. Une formation d’Izel ou d’Ysée lancée avant la décision se termine ; si l’exploit arrive avant, elle est remboursée (540 herbes et 90 cristaux pour Izel, 315 herbes et 48 cristaux pour Ysée).
+- **Constance retouchée.** Jamais accessible jusqu’ici, Constance ne tenait pas le repère des niveaux (80 gardes menés au niveau 20 battent au moins 8 gardes de plus qu’au niveau 1) : les gardes comptaient comme sa troupe de prédilection, qui progresse peu. « Rangs serrés » vise désormais les unités de ligne des Royaumes humains, et « Ordre du fanion » passe à +10 % d’attaque et +10 % de vie (au lieu de +8 % et +8 %). Mesures avec 80 combattants : gardes 96 au niveau 1 (+20 %), 112 au niveau 20 (+40 %) ; fusiliers 99 (+24 %) puis 107 (+34 %). Bastien tient les repères sans retouche (gardes 97 puis 113, servants de batterie 106 puis 109).
+
 ## Courbe des chantiers
 
 Un seul chantier urbain avance à la fois. Les bâtiments emploient leurs durées de base et une durée plus longue à chaque palier. La bibliothèque peut accélérer les travaux de l’académie. Les 11 constructions et 60 améliorations obligatoires prennent au moins 36 j 5 h 58 min 07 s de temps de jeu, même avec des ressources illimitées. [Audit du joueur parfait](audit-joueur-parfait.md)

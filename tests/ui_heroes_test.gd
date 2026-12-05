@@ -12,10 +12,13 @@ const Gallery = preload("res://scripts/hero_gallery.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const TouchScroll = preload("res://scripts/touch_scroll.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
+const Map = preload("res://scripts/territory_map.gd")
 ## iPhone 430 × 932 : encoche (59) et barre d’accueil (34).
 const PHONE := Vector2i(430, 932)
 const NOTCH := 59
 const HOME_INDICATOR := 34
+const BOURG := "1:1"
 
 
 func _run() -> void:
@@ -24,7 +27,8 @@ func _run() -> void:
 	await _verify_touch_scrolling(_test_folder.path_join("heroes-touch"), screenshot_dir)
 	await _verify_locked_heroes(_test_folder.path_join("heroes-locked"), screenshot_dir)
 	await _verify_hero_levels(_test_folder.path_join("heroes-levels"), screenshot_dir)
-	_finish("ui_heroes", ["heroes", "heroes-touch", "heroes-locked", "heroes-levels"])
+	await _verify_event_heroes(_test_folder.path_join("heroes-events"), screenshot_dir)
+	_finish("ui_heroes", ["heroes", "heroes-touch", "heroes-locked", "heroes-levels", "heroes-events"])
 
 
 ## Retour de Kévin : les héros ne sont pas tous accessibles dès le début. En début de partie (Académie I),
@@ -76,14 +80,16 @@ func _verify_locked_heroes(folder: String, screenshot_dir: String) -> void:
 	_expect(maelys != null and _find_label(maelys, "Disponible · formation " + Gallery.Format.duration(Strategy.hero_status(game.world, "flamme")["seconds"])) != null
 		and maelys.find_child("Cadenas", true, false) == null, "Verrou · la carte disponible annonce la formation")
 	var constance := gallery.find_child("Heros_constance", true, false) as Button
-	_expect(constance != null and constance.get_meta(&"hero_state") == "reserved"
-		and _find_label(constance, "Réservé aux Royaumes humains") != null and cards.get_child(cards.get_child_count() - 1).name
-		in ["Heros_constance", "Heros_bastien"], "Verrou · les héros d’une autre armée ferment la galerie, grisés")
+	_expect(constance != null and constance.get_meta(&"hero_state") == "event"
+		and _find_label(constance, "Rejoint l’Académie : " + HeroEvents.EVENTS["constance"]["short"]) != null
+		and constance.find_child("Cadenas", true, false) != null
+		and cards.get_child(cards.get_child_count() - 1).name in ["Heros_izel", "Heros_bastien", "Heros_ysee", "Heros_constance"],
+		"Exploit · les héros d’événement ferment la galerie, grisés, avec leur indice")
 	await _capture(screenshot_dir, "1-galerie-academie-1")
 
 	# Fiche d’un héros verrouillé : grisée, citation et rôle, stats et capacité plus discrètes, sans formation.
 	for id: String in Strategy.HEROES:
-		if int(Strategy.HEROES[id]["level"]) <= 1:
+		if Strategy.joins_by_event(id) or int(Strategy.HEROES[id]["level"]) <= 1:
 			continue
 		var card := gallery.find_child("Heros_" + id, true, false) as Button
 		if card == null:
@@ -110,6 +116,37 @@ func _verify_locked_heroes(folder: String, screenshot_dir: String) -> void:
 		if id == "vie":
 			await _capture(screenshot_dir, "2-fiche-verrouillee-liora")
 		_press(gallery, "Retour")
+	# Héros d’événement : grisés, indice de l’exploit et progression mesurable, jamais de « Former ».
+	HeroEvents.note_caravan(game.world, game.world.now)
+	HeroEvents.note_caravan(game.world, game.world.now)
+	game.render(true)
+	await process_frame
+	for id: String in HeroEvents.EVENTS:
+		var card := gallery.find_child("Heros_" + id, true, false) as Button
+		if card == null:
+			_expect(false, "Exploit · carte présente · " + id)
+			continue
+		_expect(card.get_meta(&"hero_state") == "event" and card.find_child("Cadenas", true, false) != null
+			and is_equal_approx(Gallery.Portraits.grey_of(card.find_child("Portrait_" + id, true, false)), 1.0)
+			and _find_label(card, "Rejoint l’Académie : " + HeroEvents.EVENTS[id]["short"]) != null,
+			"Exploit · carte grisée avec l’indice · " + id)
+		if id == "ysee":
+			var line := card.find_child("ProgressionExploit", true, false) as Label
+			_expect(line != null and line.text == "Caravanes sans perte : 2 / 10" and card.accessibility_name.contains("2 / 10")
+				and card.size.y >= (Gallery.CARD_HEIGHT + 2 * Gallery.EVENT_LINE_HEIGHT) * 0.99 / Ui.point_scale(card),
+				"Exploit · la carte d’Ysée montre la progression des caravanes")
+		card.pressed.emit()
+		var first_name := String(Strategy.HEROES[id]["name"]).get_slice(" ", 0)
+		var page := scroll.get_child(0) as Control
+		_expect(_buttons_from(gallery, "Former").is_empty() and gallery.find_child("ExploitAttendu", true, false) != null
+			and _find_label(gallery, "Rejoint l’Académie : " + HeroEvents.EVENTS[id]["hint"]) != null
+			and page.find_child("Verrou", true, false) != null
+			and is_equal_approx(page.find_child("Illustration_" + id, true, false).get("grey"), 1.0),
+			"Exploit · fiche grisée, indice complet, sans formation · " + first_name)
+		if id == "ysee":
+			_expect(_find_label(gallery, "Caravanes sans perte : 2 / 10") != null, "Exploit · la fiche d’Ysée montre la progression")
+			await _capture(screenshot_dir, "2b-fiche-exploit-ysee")
+		_press(gallery, "Retour")
 	maelys = gallery.find_child("Heros_flamme", true, false) as Button
 	maelys.pressed.emit()
 	var detail := scroll.get_child(0) as Control
@@ -131,11 +168,11 @@ func _verify_locked_heroes(folder: String, screenshot_dir: String) -> void:
 	game.world.levels["academie"] = 3
 	game.render(true)
 	await process_frame
-	var fresh := ["vie", "givre", "ombre", "agathe", "izel", "ysee"]
+	var fresh := ["vie", "givre", "ombre", "agathe"]
 	var unlocked: Array[String] = gallery.unlocked_now.duplicate()
 	unlocked.sort()
 	fresh.sort()
-	_expect(unlocked == fresh, "Académie III · les six héros débloqués passent aux couleurs (%s)" % ", ".join(unlocked))
+	_expect(unlocked == fresh, "Académie III · les quatre héros débloqués passent aux couleurs, pas ceux d’un exploit (%s)" % ", ".join(unlocked))
 	var liora_card := gallery.find_child("Heros_vie", true, false) as Button
 	var liora_portrait := liora_card.find_child("Portrait_vie", true, false) as Control
 	_expect(liora_card.get_meta(&"hero_unlock_motion") == true and Gallery.Portraits.grey_of(liora_portrait) > 0.0,
@@ -176,7 +213,8 @@ func _expect_colours(gallery: Control, academy: int, step: String) -> void:
 	for id: String in Catalog.HEROES:
 		var card := gallery.find_child("Heros_" + id, true, false) as Button
 		var portrait := card.find_child("Portrait_" + id, true, false) if card != null else null
-		var unlocked := Strategy.HEROES.has(id) and int(Strategy.HEROES[id]["level"]) <= academy
+		var unlocked := Strategy.HEROES.has(id) and not Strategy.joins_by_event(id) \
+			and int(Strategy.HEROES[id]["level"]) <= academy
 		var grey := Gallery.Portraits.grey_of(portrait) if portrait != null else -1.0
 		var state: String = card.get_meta(&"hero_state", "") if card != null else ""
 		_expect(card != null and (is_equal_approx(grey, 0.0) if unlocked else is_equal_approx(grey, 1.0))
@@ -240,9 +278,10 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 		var constance_card := academy_gallery.find_child("Heros_constance", true, false) as Button
 		if constance_card != null:
 			constance_card.pressed.emit()
-			_expect(_find_label(academy_gallery, "Réservé aux Royaumes humains") != null
-				and _find_button(academy_gallery, "Choisir Constance") == null,
-				"Le catalogue présente aussi les héros réservés à une autre armée")
+			_expect(_find_label(academy_gallery, "Rejoint l’Académie : " + HeroEvents.EVENTS["constance"]["hint"]) != null
+				and _find_button(academy_gallery, "Choisir Constance") == null
+				and _buttons_from(academy_gallery, "Former").is_empty(),
+				"Le catalogue présente aussi les héros d’un exploit, sans formation")
 			_press(academy_gallery, "Retour")
 		var liora_card := academy_gallery.find_child("Heros_vie", true, false) as Button
 		if liora_card != null:
@@ -858,3 +897,144 @@ func _find_label_containing(node: Node, part: String) -> Label:
 		if result != null:
 			return result
 	return null
+
+
+## Héros d’événement (hero_events.gd) : galerie grisée avec indices et progression, fièvre d’un bourg avec
+## l’envoi d’herbes, puis la scène d’arrivée d’Izel. Captures 430 × 932 (heros_evenements_capture.gd).
+func _verify_event_heroes(folder: String, screenshot_dir: String) -> void:
+	var geography := Map.new_games
+	Map.new_games = Map.HISTORIC
+	var now := int(Time.get_unix_time_from_system())
+	var city := CityFixture.established(now)
+	city.levels["academie"] = 3
+	Strategy.ensure(city)
+	city.strategy_data["heroes"] = {"flamme": true}
+	city.strategy_data["selected_hero"] = "flamme"
+	Strategy.ensure(city)
+	city.resources["herbes"] = 150.0
+	city.resources["vivres"] = 100.0
+	var atlas := Territory.map_state(city)
+	atlas["cities"][BOURG] = {"name": "Bourg du Gué", "seat": "1", "population": 12, "food": 120.0,
+		"specialty": "vivres", "hungry": false}
+	atlas["tiles"][BOURG] = {"city": BOURG, "building": "prevot", "level": 1}
+	for i in 6:
+		HeroEvents.note_caravan(city, now)
+	# Fièvre déclarée il y a une heure dans le Bourg du Gué (programmée, puis annoncée par la Chronique).
+	city.strategy_data[HeroEvents.KEY]["fever"] = {"status": "scheduled", "city": BOURG, "name": "",
+		"at": now - 3600, "deadline": now - 3600 + HeroEvents.FEVER_SECONDS, "attempt": 0}
+	var events := HeroEvents.advance(city, atlas, "1")
+	_expect(events.size() == 1 and events[0]["title"] == "Fièvre · Bourg du Gué", "Exploit · la fièvre est déclarée dans la Chronique")
+	_expect(Store.new(folder).save(city), "Exploit · sauvegarde avec une fièvre et six caravanes")
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = PHONE
+	root.content_scale_size = PHONE
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	game.simulated_safe_area = Rect2(Vector2(root.position) + Vector2(0, NOTCH),
+		Vector2(PHONE.x, PHONE.y - NOTCH - HOME_INDICATOR))
+	game._update_safe_area()
+	_press_site(game, "academie")
+	_press(game, "Héros")
+	_press(game, "Ouvrir la galerie des héros")
+	var gallery := game.find_child("GalerieHeros", true, false) as Gallery
+	var scroll := game.find_child("DefilementHeros", true, false) as TouchScroll
+	_expect(gallery != null and scroll != null, "Exploit · la galerie s’ouvre")
+	if gallery == null or scroll == null:
+		game.free()
+		Map.new_games = geography
+		root.content_scale_size = previous_canvas
+		root.size = previous_size
+		return
+	await _settle()
+	var izel := gallery.find_child("Heros_izel", true, false) as Button
+	var ysee := gallery.find_child("Heros_ysee", true, false) as Button
+	var izel_line := izel.find_child("ProgressionExploit", true, false) as Label if izel != null else null
+	_expect(izel_line != null and izel_line.text.begins_with("Fièvre en cours · encore ")
+		and izel.get_global_rect().encloses(izel_line.get_global_rect().grow(-0.5))
+		and _find_label(ysee, "Caravanes sans perte : 6 / 10") != null,
+		"Exploit · la galerie montre la fièvre en cours pour Izel et les caravanes d’Ysée")
+	for id: String in HeroEvents.EVENTS:
+		var card := gallery.find_child("Heros_" + id, true, false) as Button
+		var state := card.find_child("Etat", true, false) as Label if card != null else null
+		_expect(state != null and state.text == "Rejoint l’Académie : " + HeroEvents.EVENTS[id]["short"]
+			and card.get_global_rect().encloses(state.get_global_rect().grow(-0.5)),
+			"Exploit · l’indice tient dans la carte · " + id)
+	scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+	await _settle()
+	await _capture(screenshot_dir, "1-galerie-indices")
+	ysee.pressed.emit()
+	await _settle()
+	_expect(_find_label(gallery, "Rejoint l’Académie : " + HeroEvents.EVENTS["ysee"]["hint"]) != null
+		and gallery.find_child("ExploitAttendu", true, false) != null and _buttons_from(gallery, "Former").is_empty(),
+		"Exploit · la fiche d’Ysée donne l’indice complet, sans bouton de formation")
+	await _capture(screenshot_dir, "2-fiche-ysee")
+	_press(gallery, "Retour")
+	_press(gallery, "Retour")
+	await _settle()
+
+	# Chronique · objectifs : les héros à mériter, avec la fièvre en cours et les caravanes d’Ysée.
+	_press(game, "Chronique")
+	_press(game, "Objectifs du jour")
+	await _settle()
+	var deeds := game.find_child("HerosAMeriter", true, false) as Control
+	_expect(deeds != null and _find_label_containing(deeds, "Fièvre au Bourg du Gué : %d herbes" % HeroEvents.FEVER_HERBS) != null
+		and _find_label(deeds, "6 / 10") != null, "Exploit · les objectifs listent les héros à mériter et leur progression")
+	if deeds != null:
+		var pages := deeds.get_parent()
+		while pages != null and not pages is ScrollContainer:
+			pages = pages.get_parent()
+		if pages != null:
+			(pages as ScrollContainer).ensure_control_visible(deeds)
+			await _settle()
+	await _capture(screenshot_dir, "3-heros-a-meriter")
+
+	# Fiche du bourg : l’alerte, le délai et l’envoi des herbes.
+	_press(game, "Territoires")
+	await _settle()
+	game.map.select_cell(BOURG)
+	await _settle()
+	var sheet := game.find_child("FicheBourg", true, false) as Control
+	var alert := sheet.find_child("Fievre", true, false) as Control if sheet != null else null
+	var send := game.find_child("EnvoyerHerbes", true, false) as Button
+	_expect(sheet != null and sheet.visible and alert != null and _find_label(alert, "Fièvre au Bourg du Gué") != null
+		and _find_label_containing(alert, "Fin de la fièvre dans") != null and send != null and not send.disabled,
+		"Fièvre · la fiche du bourg montre l’alerte, le délai et l’envoi des herbes")
+	var body := alert.get_parent() if alert != null else null
+	var scroller := body.get_parent() as ScrollContainer if body != null else null
+	if scroller != null:
+		scroller.ensure_control_visible(alert)
+		await _settle()
+	await _capture(screenshot_dir, "4-fievre-bourg")
+	if send == null or send.disabled:
+		game.free()
+		Map.new_games = geography
+		root.content_scale_size = previous_canvas
+		root.size = previous_size
+		return
+	send.pressed.emit()
+	await _settle()
+	var fever := HeroEvents.active_fever(game.world, BOURG)
+	_expect(fever.has("remedy") and absf(game.world.resources["herbes"] - (150.0 - HeroEvents.FEVER_HERBS)) < 2.0
+		and game.find_child("EnvoyerHerbes", true, false) == null, "Fièvre · les herbes partent de la capitale")
+	if not fever.has("remedy"):
+		game.free()
+		Map.new_games = geography
+		root.content_scale_size = previous_canvas
+		root.size = previous_size
+		return
+	game._advance_world(int(fever["remedy"]["arrives_at"]) + 1)
+	game.render(true)
+	var scene = game.heroes.arrival
+	_expect(scene != null and scene.hero_id == "izel" and Strategy.hero_status(game.world, "izel")["trained"]
+		and _find_label(scene, Catalog.HEROES["izel"]["name"]) != null,
+		"Fièvre · les herbes arrivées à temps ouvrent la scène d’arrivée d’Izel")
+	# La scène apparaît en fondu : la capture attend la fin de son entrée.
+	await create_timer(1.4).timeout
+	await _capture(screenshot_dir, "5-arrivee-izel")
+	game.free()
+	Map.new_games = geography
+	root.content_scale_size = previous_canvas
+	root.size = previous_size

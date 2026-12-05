@@ -4,6 +4,7 @@ const CityFixture = preload("res://tests/support/city_fixture.gd")
 
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
@@ -163,17 +164,23 @@ func _test_recruits() -> void:
 		if job["ok"]:
 			Actions.advance(city, job["due_at"])
 			_expect(Strategy.army(city)[id] == 1, "Élite livrée dans la réserve · " + id)
-	for id: String in ["agathe", "silve", "izel", "aubin", "ysee"]:
+	for id: String in ["agathe", "silve", "izel", "aubin", "ysee", "constance", "bastien"]:
 		var spec: Dictionary = Strategy.HEROES[id]
-		city.levels["academie"] = spec["level"]
-		for resource: String in spec["cost"]:
-			city.resources[resource] = spec["cost"][resource]
-		var job := Actions.perform(city, "train_hero", [id])
-		_expect(job["ok"], "Formation du héros · " + id)
-		if not job["ok"]:
-			continue
-		Actions.advance(city, job["due_at"])
-		_expect(Actions.perform(city, "select_hero", [id])["ok"], "Héros disponible après formation · " + id)
+		if Strategy.joins_by_event(id):
+			# Héros d’événement : jamais formé, il rejoint l’Académie sur un exploit (hero_events.gd).
+			_expect(not Actions.perform(city, "train_hero", [id])["ok"], "Aucune formation pour un héros d’exploit · " + id)
+			HeroEvents.earn(city, id, city.now)
+			Actions.advance(city, city.now + 1)
+		else:
+			city.levels["academie"] = spec["level"]
+			for resource: String in spec["cost"]:
+				city.resources[resource] = spec["cost"][resource]
+			var job := Actions.perform(city, "train_hero", [id])
+			_expect(job["ok"], "Formation du héros · " + id)
+			if not job["ok"]:
+				continue
+			Actions.advance(city, job["due_at"])
+		_expect(Actions.perform(city, "select_hero", [id])["ok"], "Héros disponible après formation ou exploit · " + id)
 		var elite: String = elites[catalog.HEROES[id]["faction"]]
 		var state := Battle.begin({"units": {elite: 4}, "context": Strategy.combat_context(city, id)},
 			{"units": {"garde": 2}})

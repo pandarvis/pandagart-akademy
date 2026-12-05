@@ -14,15 +14,17 @@ const TouchScroll = preload("res://scripts/touch_scroll.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 const STAT_ICONS := {"attack": preload("res://assets/interface/stat-attaque.svg"),
 	"defense": preload("res://assets/interface/stat-defense.svg")}
 const LOCK_ICON: Texture2D = preload("res://assets/interface/cadenas.svg")
 ## États d’un héros dans la galerie, d’après Strategy.hero_status et le niveau de l’Académie.
 ## trained : formé ; training : en formation ; available : niveau atteint, à former ;
-## locked : niveau d’Académie insuffisant ; reserved : héros d’une autre armée.
-const STATE_ORDER := ["trained", "training", "available", "locked", "reserved"]
+## locked : niveau d’Académie insuffisant ; event : héros qui rejoint l’Académie sur un exploit
+## (hero_events.gd), sans formation ; reserved : héros d’une autre armée.
+const STATE_ORDER := ["trained", "training", "available", "locked", "event", "reserved"]
 ## États grisés : portrait et illustration en niveaux de gris, pas de formation.
-const GREYED := ["locked", "reserved"]
+const GREYED := ["locked", "event", "reserved"]
 ## Opacité des statistiques et de la capacité d’un héros grisé : visibles, en plus discret.
 const MUTED_ALPHA := 0.6
 ## Passage du gris aux couleurs d’un héros débloqué pendant la session, en secondes.
@@ -44,6 +46,9 @@ const ROLES := {"ligne": "Unités de ligne", "mage": "Mages", "tireur": "Tireurs
 const BANNER_HEIGHT := 340.0
 ## Hauteur d’une carte de la galerie, en points : vignette de 74 et marges.
 const CARD_HEIGHT := 92.0
+## Ligne de plus sur la carte d’un héros d’événement, en points : son indice tient sur deux lignes, et
+## sa progression mesurable (« Caravanes sans perte : 6 / 10 ») en prend une autre.
+const EVENT_LINE_HEIGHT := 19.0
 ## Effectif de la troupe type qui sert à chiffrer l’apport d’un héros sur sa fiche.
 const WORTH_TROOP := 20
 const PLURALS := {"garde": "gardes", "arcaniste": "arcanistes", "eclaireur": "éclaireurs",
@@ -101,7 +106,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 ## État de chaque héros du catalogue pour la partie : affichage seulement, les règles restent celles
-## de Strategy (hero_status, niveau d’Académie requis).
+## de Strategy (hero_status, niveau d’Académie requis) et de hero_events.gd (exploits). Un héros
+## d’événement pas encore arrivé porte « event » : indice et, quand elle est mesurable, progression.
 static func states_for(world) -> Dictionary:
 	var academy := int(world.building_level("academie"))
 	var result := {}
@@ -110,15 +116,19 @@ static func states_for(world) -> Dictionary:
 			result[id] = {"state": "reserved", "level": 0, "seconds": 0}
 			continue
 		var status := Strategy.hero_status(world, id)
-		var level := int(Strategy.HEROES[id]["level"])
+		var level := int(Strategy.HEROES[id].get("level", 0))
 		var state := "available"
 		if status["trained"]:
 			state = "trained"
 		elif status["training"]:
 			state = "training"
+		elif status["event"]:
+			state = "event"
 		elif academy < level:
 			state = "locked"
 		result[id] = {"state": state, "level": level, "seconds": int(status["seconds"])}
+		if state == "event":
+			result[id]["event"] = HeroEvents.progress(world, id)
 		if status["trained"]:
 			# Progression (niveau, rang, barre d’XP, étude) : hero_progress.gd via Strategy.
 			result[id]["progress"] = Strategy.hero_progress(world, id).merged({"now": int(world.now),
@@ -197,16 +207,33 @@ func state_of(id: String) -> String:
 	return states.get(id, {}).get("state", "trained")
 
 
-## Le héros est grisé : niveau d’Académie insuffisant ou héros d’une autre armée.
+## Le héros est grisé : niveau d’Académie insuffisant, exploit à accomplir ou héros d’une autre armée.
 func is_greyed(id: String) -> bool:
 	return state_of(id) in GREYED
 
 
-## Ligne d’état sous le nom : niveau requis, réservé, disponible, formé ou en formation.
+## Indice et progression d’un héros d’événement au dernier affichage (HeroEvents.progress), sinon vide.
+func event_of(id: String) -> Dictionary:
+	return states.get(id, {}).get("event", {})
+
+
+## Ligne de progression d’un héros d’événement (« Caravanes sans perte : 6 / 10 »), vide si l’exploit
+## ne se mesure pas.
+func event_progress(id: String) -> String:
+	return str(event_of(id).get("text", ""))
+
+
+## Version courte de la progression, pour la carte de la galerie (« Fièvre en cours · encore 11 h »).
+func event_brief(id: String) -> String:
+	return str(event_of(id).get("brief", event_progress(id)))
+
+
+## Ligne d’état sous le nom : niveau requis, exploit, réservé, disponible, formé ou en formation.
 func state_caption(id: String) -> String:
 	var info: Dictionary = states.get(id, {})
 	match info.get("state", ""):
 		"locked": return "Académie niveau %s requise" % info["level"]
+		"event": return "Rejoint l’Académie : " + str(event_of(id).get("short", "un exploit"))
 		"reserved": return "Réservé aux %s" % Catalog.FACTIONS[Catalog.HEROES[id]["faction"]]["name"]
 		"available": return "Disponible · formation %s" % Format.duration(int(info.get("seconds", 0)))
 		"training": return "Formation en cours"
@@ -293,10 +320,13 @@ func _card(id: String, selected: bool) -> Button:
 	var paper := Fiche.PAPER.lerp(Fiche.SOFT, 0.55) if greyed else Fiche.PAPER
 	Ui.button_surfaces(card, Ui.box(paper, outline, 7),
 		Ui.box(Fiche.SOFT, Fiche.SECONDARY if greyed else tint, 7))
-	# Après le gabarit des boutons de fiche (44 pt) : la carte garde la hauteur de sa vignette.
+	# Après le gabarit des boutons de fiche (44 pt) : la carte garde la hauteur de sa vignette, plus deux
+	# lignes au plus pour l’indice d’un exploit et sa progression.
+	var height := CARD_HEIGHT + (EVENT_LINE_HEIGHT if state == "event" else 0.0) \
+		+ (EVENT_LINE_HEIGHT if not event_brief(id).is_empty() else 0.0)
 	Ui.point_layout(card, func(points: float) -> void:
-		card.custom_minimum_size = Vector2(0.0, CARD_HEIGHT / points)
-		(card as Ui.Motion.SoftButton).set_paint(CARD_HEIGHT, 0.0, points))
+		card.custom_minimum_size = Vector2(0.0, height / points)
+		(card as Ui.Motion.SoftButton).set_paint(height, 0.0, points))
 	card.pressed.connect(func() -> void: hero_opened.emit(id))
 
 	var margin := MarginContainer.new()
@@ -345,6 +375,13 @@ func _card(id: String, selected: bool) -> Button:
 			card.accessibility_name = card.accessibility_name.replace(" · Dans la troupe", " · À l’étude")
 	if not caption.is_empty():
 		text.add_child(_state_line(state, caption))
+	var advance := event_brief(id)
+	if not advance.is_empty():
+		# Exploit mesurable : une ligne de progression sous l’indice, sur une carte un peu plus haute.
+		var line := Fiche.words(advance, "caption", Fiche.INK)
+		line.name = "ProgressionExploit"
+		text.add_child(line)
+		card.accessibility_name += " · " + advance
 	var figures := Ui.stack(2)
 	figures.name = "Stats_" + id
 	figures.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -716,9 +753,19 @@ func _detail(content: VBoxContainer, id: String, equipment: Callable, familiar: 
 		lock.name = "Verrou"
 		content.add_child(lock)
 		lock.add_child(_lock_icon(20.0))
-		var requirement := Fiche.words(state_caption(id), "section", Fiche.SECONDARY)
+		var condition := state_caption(id)
+		if state_of(id) == "event":
+			# Indice complet de l’exploit ; pas de formation pour ce héros.
+			condition = "Rejoint l’Académie : " + str(event_of(id).get("hint", "un exploit."))
+		var requirement := Fiche.words(condition, "section", Fiche.SECONDARY)
+		requirement.name = "Condition"
 		requirement.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lock.add_child(requirement)
+		var advance := event_progress(id)
+		if not advance.is_empty():
+			var line := Fiche.words(advance, "body", Fiche.INK)
+			line.name = "ProgressionExploit"
+			content.add_child(line)
 	_headline(content, id)
 	muted.append(content.get_child(content.get_child_count() - 1))
 	_progression(content, id)

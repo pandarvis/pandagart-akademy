@@ -9,6 +9,8 @@ const Territory = preload("res://scripts/territory.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
+const Gallery = preload("res://scripts/hero_gallery.gd")
 const START := 1_800_000_000
 var failures := 0
 
@@ -29,6 +31,10 @@ func _initialize() -> void:
 	_test_hero_battle_xp()
 	_test_hero_study()
 	_test_hero_saves()
+	_test_event_heroes_gate()
+	_test_ysee_caravans()
+	_test_bastien_and_constance()
+	_test_event_heroes_old_save()
 	if failures == 0:
 		print("OK — académie, prix locaux, stocks, caravanes persistantes, niveaux et étude des héros")
 	quit(failures)
@@ -337,6 +343,143 @@ func _test_hero_saves() -> void:
 	Strategy.advance(fresh, START)
 	_expect(fresh.strategy_data[Strategy.PROGRESS_KEY].get("flamme") == {"xp": 0, "level": 1, "rank": 0},
 		"Héros · un héros fraîchement formé commence au niveau 1")
+
+
+## Décision du 2026-12-05 : Izel, Bastien, Ysée et Constance ne se forment plus ; les autres héros si.
+func _test_event_heroes_gate() -> void:
+	var city := CityFixture.established(START)
+	city.levels["academie"] = 4
+	for resource: String in ["bois", "herbes", "cristaux", "pierre"]:
+		city.resources[resource] = 2000.0
+	Strategy.ensure(city)
+	var states := Gallery.states_for(city)
+	for id: String in Catalog.HEROES:
+		var event := id in ["izel", "bastien", "ysee", "constance"]
+		_expect(Strategy.HEROES.has(id) and Strategy.joins_by_event(id) == event and HeroEvents.is_event_hero(id) == event,
+			"Exploit · %s %s" % [id, "rejoint l’Académie sur un exploit" if event else "se forme à l’Académie"])
+		if event:
+			var status := Strategy.hero_status(city, id)
+			_expect(not status["can_train"] and not Strategy.train_hero(city, id)["ok"] and status["message"] == "Rejoint l’Académie sur un exploit."
+				and states[id]["state"] == "event" and Gallery.GREYED.has("event"),
+				"Exploit · %s ne se forme pas et reste grisé dans la galerie" % id)
+	_expect(Strategy.train_hero(city, "silve")["ok"], "Exploit · les autres héros gardent la formation au niveau d’Académie")
+
+
+## Ysée : dix caravanes du joueur arrivées sans perte, cumulées (marché, ravitaillement, autres envois).
+func _test_ysee_caravans() -> void:
+	var city := CityFixture.established(START)
+	Strategy.ensure(city)
+	city.strategy_data["heroes"]["flamme"] = true
+	city.strategy_data["selected_hero"] = "flamme"
+	city.resources["bois"] = 500.0
+	var sale := Strategy.dispatch_trade(city, "aube", "bois", "sell")
+	_expect(sale["ok"], "Ysée · une caravane part au marché")
+	Actions.advance(city, int(sale.get("due_at", START + 60)))
+	_expect(HeroEvents.caravans(city) == 1, "Ysée · une caravane du marché arrivée compte")
+	var atlas := Territory.map_state(city)
+	atlas["cities"]["1:1"] = {"name": "Bourg du Gué", "seat": "1", "population": 12, "food": 30.0,
+		"specialty": "equilibre", "hungry": false}
+	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
+	city.resources["vivres"] = 100.0
+	_expect(Territory.perform(city, ["supply", "1:1"])["ok"], "Ysée · un ravitaillement part vers le bourg")
+	Actions.advance(city, city.now + 3600)
+	_expect(HeroEvents.caravans(city) == 2, "Ysée · le ravitaillement arrivé compte aussi")
+	for i in 4:
+		HeroEvents.note_caravan(city, city.now)
+	HeroEvents.note_caravan(city, city.now, true)
+	_expect(HeroEvents.caravans(city) == 6 and HeroEvents.progress(city, "ysee")["text"] == "Caravanes sans perte : 6 / 10",
+		"Ysée · une caravane perdue ne compte pas ; la progression se lit « 6 / 10 »")
+	var reopened := World.new(START)
+	_expect(reopened.restore(JSON.parse_string(JSON.stringify(city.snapshot()))) and HeroEvents.caravans(reopened) == 6
+		and Gallery.states_for(reopened)["ysee"]["event"]["value"] == 6, "Ysée · la progression est sauvegardée")
+	for i in 3:
+		HeroEvents.note_caravan(reopened, reopened.now)
+	Actions.advance(reopened, reopened.now + 1)
+	_expect(not Strategy.hero_status(reopened, "ysee")["trained"], "Ysée · neuf caravanes ne suffisent pas")
+	HeroEvents.note_caravan(reopened, reopened.now)
+	var report := Actions.advance(reopened, reopened.now + 2)
+	_expect(Strategy.hero_status(reopened, "ysee")["trained"] and Strategy.selected_hero(reopened) == "flamme"
+		and report["finished"].any(func(event: Dictionary) -> bool: return event.get("hero") == "ysee")
+		and _titles(reopened, "Ysée Courteplume rejoint l’Académie") == 1 and "ysee" in HeroEvents.welcomed(reopened),
+		"Ysée · la dixième caravane la fait venir, sans changer le chef de la troupe, avec une entrée de Chronique")
+	for i in 12:
+		HeroEvents.note_caravan(reopened, reopened.now)
+	Actions.advance(reopened, reopened.now + 60)
+	_expect(_titles(reopened, "Ysée Courteplume rejoint l’Académie") == 1 and HeroEvents.grant(reopened, "ysee", reopened.now, "event").is_empty()
+		and not HeroEvents.earn(reopened, "ysee", reopened.now), "Ysée · l’exploit ne se déclenche qu’une fois par partie")
+	_expect(HeroEvents.progress(reopened, "ysee")["text"] == "Caravanes sans perte : 10 / 10" and HeroEvents.rows(reopened).all(
+		func(row: Dictionary) -> bool: return row["hero"] != "ysee"), "Ysée · arrivée, elle quitte la liste des héros à mériter")
+
+
+## Bastien : première victoire contre une garnison ou une cité humaine. Constance : évacuation sans perte.
+func _test_bastien_and_constance() -> void:
+	var city := CityFixture.established(START)
+	city.levels["academie"] = 2
+	Strategy.ensure(city)
+	city.strategy_data["heroes"]["flamme"] = true
+	city.strategy_data["selected_hero"] = "flamme"
+	city.strategy_data["units"]["garde"] = 40
+	HeroEvents.note_expedition_victory(city, "foret", city.now)
+	HeroEvents.note_expedition_victory(city, Strategy.PILLAGERS, city.now)
+	HeroEvents.note_campaign_victory(city, "aube", city.now)
+	HeroEvents.note_evacuation(city, 0, city.now)
+	Actions.advance(city, city.now + 1)
+	_expect(not Strategy.hero_status(city, "bastien")["trained"] and not Strategy.hero_status(city, "constance")["trained"],
+		"Bastien et Constance · ni les esprits, ni les pillards, ni une case vide évacuée ne les font venir")
+	var order := Actions.perform(city, "start_battle", ["tour", {"garde": 40}])
+	_expect(order["ok"], "Bastien · l’assaut de la Garnison du Voile commence")
+	Actions.advance(city, START + 6 * 3600)
+	var won: bool = Strategy.battle(city).get("report", {}).get("winner") == "attacker"
+	_expect(won and Strategy.hero_status(city, "bastien")["trained"] and _titles(city, "Bastien Rivet rejoint l’Académie") == 1,
+		"Bastien · la victoire contre la garnison humaine du Voile le fait venir")
+	HeroEvents.note_campaign_victory(city, "humains", city.now)
+	Actions.advance(city, city.now + 60)
+	_expect(_titles(city, "Bastien Rivet rejoint l’Académie") == 1, "Bastien · une seconde victoire ne le fait pas revenir")
+	HeroEvents.note_evacuation(city, 3, city.now)
+	Actions.advance(city, city.now + 1)
+	HeroEvents.note_evacuation(city, 5, city.now)
+	Actions.advance(city, city.now + 1)
+	_expect(Strategy.hero_status(city, "constance")["trained"] and _titles(city, "Constance Delorme rejoint l’Académie") == 1,
+		"Constance · l’évacuation sans perte la fait venir, une seule fois")
+
+
+## Ancienne sauvegarde : un héros d’événement déjà formé le reste ; une formation lancée avant la décision
+## se termine ; si l’exploit arrive avant, elle est remboursée. Une sauvegarde sans suivi démarre à zéro.
+func _test_event_heroes_old_save() -> void:
+	var city := CityFixture.established(START)
+	city.levels["academie"] = 3
+	Strategy.ensure(city)
+	city.strategy_data["heroes"]["izel"] = true
+	city.strategy_data["selected_hero"] = "izel"
+	city.strategy_data["training"].append({"kind": "hero", "id": "ysee", "quantity": 1, "started_at": START, "due_at": START + 3600})
+	var legacy := city.snapshot()
+	legacy["strategy"].erase(HeroEvents.KEY)
+	var reopened := World.new(START)
+	_expect(reopened.restore(JSON.parse_string(JSON.stringify(legacy))), "Ancienne sauvegarde · elle se recharge")
+	Strategy.ensure(reopened)
+	_expect(Strategy.hero_status(reopened, "izel")["trained"] and Strategy.selected_hero(reopened) == "izel"
+		and Strategy.hero_status(reopened, "ysee")["training"] and HeroEvents.caravans(reopened) == 0
+		and Gallery.states_for(reopened)["constance"]["state"] == "event",
+		"Ancienne sauvegarde · Izel reste formée, la formation d’Ysée continue, le suivi démarre à zéro")
+	var herbs: float = reopened.resources["herbes"]
+	for i in 10:
+		HeroEvents.note_caravan(reopened, reopened.now)
+	Actions.advance(reopened, reopened.now + 1)
+	print("DEBUG ", herbs, " ", reopened.resources["herbes"], " ", reopened.storage_capacity("herbes"), " ", reopened.strategy_data["training"], " ", Strategy.hero_status(reopened, "ysee")["trained"])
+	_expect(Strategy.hero_status(reopened, "ysee")["trained"] and reopened.strategy_data["training"].is_empty()
+		and absf(reopened.resources["herbes"] - (herbs + 315.0)) < 1.0, "Ancienne sauvegarde · l’exploit d’Ysée rembourse sa formation en cours")
+	var izel_save := World.new(START)
+	_expect(izel_save.restore(JSON.parse_string(JSON.stringify(legacy))), "Ancienne sauvegarde · Izel formée se recharge")
+	Actions.advance(izel_save, START + 600)
+	_expect(not HeroEvents.has_joined(izel_save, "izel") and _titles(izel_save, "Izel Lieverre rejoint l’Académie") == 0,
+		"Ancienne sauvegarde · Izel déjà formée n’a pas de seconde arrivée")
+	Actions.advance(izel_save, START + 3600)
+	_expect(Strategy.hero_status(izel_save, "ysee")["trained"] and not HeroEvents.has_joined(izel_save, "ysee"),
+		"Ancienne sauvegarde · la formation d’Ysée lancée avant la décision se termine")
+
+
+func _titles(world, title: String) -> int:
+	return world.chronicle.filter(func(event: Dictionary) -> bool: return event["title"] == title).size()
 
 
 func _expect(condition: bool, message: String) -> void:

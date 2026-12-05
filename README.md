@@ -18,6 +18,8 @@ Pour identifier un export Windows, lancez `bash tools/version.sh` depuis Git Bas
 
    Aux Lanternes, une victoire rapporte du butin si un crédit a été réservé au départ. Elle compte pour le Conseil même sans butin. Au retour, les blessés entrent selon les places libres. Les autres attendent en convalescence.
 
+La plupart des héros se forment à l’Académie quand elle atteint le niveau requis. Izel, Bastien, Ysée et Constance ne se forment pas : chacun rejoint l’Académie une seule fois par partie (par joueur en vallée), sur un exploit dont la galerie donne l’indice et la progression. Une **fièvre** peut frapper un de vos bourgs après le niveau III : envoyez 60 herbes depuis la fiche du bourg avant la fin du délai. [Héros d’événement](docs/equilibrage.md#héros-dévénement)
+
 Faites glisser la Cité pour explorer la carte 3D et zoomez avec deux doigts ou la molette. **Recentrer** ramène au cadrage initial. Touchez un bâtiment pour voir son rôle et son amélioration. Les niveaux de l’académie étendent la ville sur la campagne qui l’entoure et ouvrent de nouvelles parcelles. Les compteurs de ressources ouvrent le détail des réserves et de leur production.
 
 En solo, les productions, les chantiers, les formations, les voyages et les batailles rattrapent le temps écoulé au retour. Après plus de 15 minutes réelles, **Pendant votre absence** s’ouvre automatiquement. Retrouvez ensuite ce bilan dans la **Chronique**. Les événements d’une absence courte rejoignent la Chronique comme les autres événements.

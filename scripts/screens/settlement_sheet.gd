@@ -3,6 +3,7 @@ extends "res://scripts/screens/screen.gd"
 const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 
 
 const DioramaData = preload("res://scripts/tile_diorama_data.gd")
@@ -207,6 +208,8 @@ func present(id: String, keep_scroll: bool) -> void:
 		Fiche.footer_button(_settlement_action, "Entrer dans la cité", context.navigate.bind("cité"))
 		context.research.show_territorial(_settlement_body, true)
 	else:
+		# Une fièvre en cours passe avant tout le reste de la fiche (hero_events.gd).
+		_fever_controls(id, data, _settlement_body)
 		_specialty_controls(id, city)
 		_supply_controls(id, data, _settlement_body)
 		_show_advice(id, data)
@@ -454,6 +457,59 @@ func _show_threat(parent: VBoxContainer, threat: Dictionary) -> void:
 	description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(description)
 	row.add_child(Fiche.words(level, "caption", color))
+
+
+## Fièvre du bourg (hero_events.gd) : l’alerte, le délai, les herbes à envoyer depuis la capitale ; puis
+## la caravane d’herbes en route, ou la baisse de production qui suit une fièvre manquée.
+func _fever_controls(id: String, data: Dictionary, parent: VBoxContainer) -> void:
+	var world: World = game_world
+	var fever := HeroEvents.active_fever(world, id)
+	var weakened := HeroEvents.penalty(world, id)
+	if fever.is_empty() and weakened.is_empty():
+		return
+	var box := Ui.panel(Ui.box(Color(Fiche.RED, 0.08), Fiche.RED, 7, 12, 9))
+	box.name = "Fievre"
+	parent.add_child(box)
+	var lines := Ui.stack(4)
+	box.add_child(lines)
+	if fever.is_empty():
+		lines.add_child(Fiche.words("Convalescence après la fièvre", "section", Fiche.RED))
+		var left := Format.duration(int(weakened["until"]) - world.now)
+		lines.add_child(Fiche.words("Les malades guérissent lentement : %d %% de vivres en moins encore %s." % [
+			roundi(100.0 * (1.0 - HeroEvents.FEVER_PRODUCTION)), left]))
+		return
+	lines.add_child(Fiche.words("Fièvre " + HeroEvents.at_place(fever["name"]), "section", Fiche.RED))
+	if fever.has("remedy"):
+		lines.add_child(Fiche.words("Les herbes sont en route. Une guérisseuse les accompagne peut-être…"))
+		context.shell.show_progress(_settlement_action, "Caravane d’herbes", fever["remedy"]["sent_at"],
+			fever["remedy"]["arrives_at"])
+		return
+	lines.add_child(Fiche.words("Les habitants tombent malades. Envoyez %d herbes avant la fin de la fièvre : une guérisseuse pourrait répondre à l’appel." % HeroEvents.FEVER_HERBS))
+	var countdown := Fiche.words("", "caption", Fiche.RED)
+	countdown.name = "FinFievre"
+	lines.add_child(countdown)
+	var home: Dictionary = data["cities"][data["capital"]]
+	lines.add_child(Fiche.words("Depuis la réserve de " + String(home["name"]), "caption", Fiche.SECONDARY))
+	var stock := Fiche.cost("herbes", world.resource_name("herbes"), world.resources["herbes"], HeroEvents.FEVER_HERBS)
+	lines.add_child(stock)
+	var order := ["territoire", "remedy", id]
+	var send := Fiche.footer_button(_settlement_action, "Envoyer %d herbes" % HeroEvents.FEVER_HERBS,
+		context.submit_order.bind(order))
+	send.name = "EnvoyerHerbes"
+	var hint := Fiche.words("", "caption", Fiche.RED)
+	_settlement_action.add_child(hint)
+	var refresh := func() -> void:
+		var left := int(fever["deadline"]) - game_world.now
+		countdown.text = "Fin de la fièvre dans %s" % Format.duration(left)
+		Fiche.update_cost(stock, "herbes", game_world.resources["herbes"], HeroEvents.FEVER_HERBS)
+		var arrival: int = game_world.now + Territory._supply_duration(game_world, territory_data(), id)
+		var reason: String = context.shell.action_reason(order,
+			func() -> String: return HeroEvents.remedy_blocker(game_world, id, arrival))
+		Fiche.availability(send, reason)
+		hint.text = reason
+		hint.visible = not reason.is_empty()
+	refresh.call()
+	context.live_updates.append(refresh)
 
 
 func _supply_controls(id: String, data: Dictionary, parent: VBoxContainer) -> void:

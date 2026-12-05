@@ -19,6 +19,7 @@ const Activity = preload("res://scripts/valley_activity.gd")
 const Project = preload("res://scripts/valley_project.gd")
 const FeedbackTransfer = preload("res://scripts/feedback_transfer.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
 const PORT := 24422
 const PROTOCOL := 9
 const HANDSHAKE_MS := 7500
@@ -931,6 +932,8 @@ func _deliver_caravan(caravan: Dictionary, reports: Dictionary) -> Dictionary:
 		waiting["cargo"] = returned
 		waiting["returning"] = true
 		_caravans.append(waiting)
+	# Arrivée sans perte (un surplus renvoyé n’est pas perdu) : elle compte pour Ysée (hero_events.gd).
+	HeroEvents.note_caravan(_worlds[from], int(caravan["due_at"]))
 	var departure: String = territory_map["cities"][caravan["origin"]]["name"]
 	var title := "Caravane arrivée · %s" % city["name"]
 	var delivery := {"request_id": caravan["request_id"], "from_seat": from, "to_seat": to,

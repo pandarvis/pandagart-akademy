@@ -345,6 +345,11 @@ func _test_screen(goals: GDScript) -> void:
 	_press(game, "Objectifs du jour")
 	await _expect_war_layout(game, "Les objectifs du jour")
 	await _capture(screenshot_dir, "mobile-objectifs")
+	# Héros à mériter (hero_events.gd) : les quatre héros d’un exploit, avec la progression d’Ysée.
+	var deeds := game.find_child("HerosAMeriter", true, false) as Control
+	_expect(deeds != null and deeds.is_visible_in_tree() and goals.hero_rows(city).size() == 4
+		and deeds.find_child("Exploit_ysee", true, false) != null and _find_label(deeds, "0 / 10") != null
+		and _find_label(deeds, "Constance Delorme") != null, "Les objectifs listent les héros à mériter et la progression d’Ysée")
 	_press(game, "Réclamer")
 	_expect(badge != null and not badge.visible and not goals.has_reward(city), "Réclamer efface la pastille")
 	_press(game, "Accueillir la relieuse")

@@ -235,6 +235,9 @@ static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary
 						and city.get("seat") == after.get("seat")):
 					return
 				_add(groups, "menaces", title, detail, _action("bourg", "Voir le bourg", city_id))
+			elif title.begins_with("Fièvre"):
+				# Fièvre d’un bourg (hero_events.gd) : la fiche du bourg envoie les herbes.
+				_add(groups, "menaces", title, detail, _action("bourg", "Voir le bourg", city_id))
 			elif title.begins_with("Caravane arrivée · "):
 				_add(groups, "caravanes", title, detail, _action("bourg", "Voir le bourg ravitaillé", city_id))
 			elif title.begins_with("Recherche achevée"):

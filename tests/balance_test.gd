@@ -461,6 +461,11 @@ func _check_hero_training() -> void:
 	Strategy.ensure(city)
 	for id: String in Strategy.HEROES:
 		var spec: Dictionary = Strategy.HEROES[id]
+		if Strategy.joins_by_event(id):
+			# Héros d’événement (2026-12-05) : ni formation ni prix, il rejoint l’Académie sur un exploit.
+			_expect(not spec.has("seconds") and not spec.has("cost") and not Strategy.hero_status(city, id)["can_train"],
+				"%s ne se forme pas : il rejoint l’Académie sur un exploit" % id)
+			continue
 		_expect(int(spec["seconds"]) == hours[int(spec["level"])] * HOUR,
 			"%s se forme en %d h au niveau %d" % [id, hours[int(spec["level"])], spec["level"]])
 		_expect(Strategy.hero_status(city, id)["seconds"] == spec["seconds"], "%s · durée sans bibliothèque" % id)
