@@ -378,9 +378,35 @@ static func _pressure(data: Dictionary, world: World, city_id: String, id: Strin
 	return value
 
 
-static func claim_effort(id: String, profile := "") -> float:
-	var grounds := Map.terrain(Map.coordinates(id), profile)
-	return 38.0 + minf(Map.distance(Map.coordinates(id)) * 2.0, 95.0) + (12.0 if grounds == "montagne" else 0.0)
+## Effort d’un rattachement : 38, plus 2 par pas entre la case et la ville qui la
+## rattache (capitale ou bourg, plafond 95), plus 12 en montagne. La même règle vaut
+## pour les deux sièges : seule compte la ville qui porte la revendication.
+static func claim_effort(id: String, city_id: String, profile := "") -> float:
+	var target := Map.coordinates(id)
+	var grounds := Map.terrain(target, profile)
+	var steps := Map.distance(target, Map.coordinates(city_id))
+	return 38.0 + minf(steps * 2.0, 95.0) + (12.0 if grounds == "montagne" else 0.0)
+
+
+## Effort affiché quand aucune ville n’est encore choisie : celui de la ville du siège
+## la plus proche qui peut rattacher la case, sinon de sa ville la plus proche.
+static func estimated_claim_effort(data: Dictionary, id: String) -> float:
+	return claim_effort(id, nearest_claim_city(data, id), Map.profile_of(data))
+
+
+static func nearest_claim_city(data: Dictionary, id: String) -> String:
+	var candidates: Array = claim_sources_in(data, id)
+	if candidates.is_empty():
+		candidates = data["cities"].keys().filter(func(city_id: String) -> bool: return _owns_city(data, city_id))
+	var target := Map.coordinates(id)
+	var best: String = data["capital"]
+	var best_steps := -1
+	for city_id: String in candidates:
+		var steps := Map.distance(target, Map.coordinates(city_id))
+		if best_steps < 0 or steps < best_steps or (steps == best_steps and city_id == data["capital"]):
+			best = city_id
+			best_steps = steps
+	return best
 
 
 static func is_protected(world: World, id: String, data := {}) -> bool:
@@ -851,7 +877,7 @@ static func perform_on_map(world: World, atlas: Dictionary, seat: String, order:
 						[data["cities"][claiming_city]["name"], Map.title(id, Map.profile_of(data))])
 				return _failure("%s rattache déjà ce terrain. Choisissez une autre case marquée d'un point doré." %
 					data["cities"][claiming_city]["name"])
-			data["claims"][city_id] = {"tile": id, "start": world.now, "remaining": claim_effort(id, Map.profile_of(data))}
+			data["claims"][city_id] = {"tile": id, "start": world.now, "remaining": claim_effort(id, city_id, Map.profile_of(data))}
 			return _success("La ville étend son influence vers cette case.")
 		"build", "upgrade", "repair":
 			var blocker := _building_blocker(data, world, action, id)

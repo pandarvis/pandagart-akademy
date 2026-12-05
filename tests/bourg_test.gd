@@ -215,7 +215,7 @@ func _check_territory_refusals() -> void:
 	var busy := Territory.perform(world, ["claim", "1:-1", BOURG])
 	_expect(busy["ok"], "Le bourg commence son rattachement")
 	var second := Territory.perform(world, ["claim", "2:1", BOURG])
-	_expect(not second["ok"] and second["message"] == "Bourg d’essai 1:1 rattache déjà Col des Veilleurs. Encore 28 s.",
+	_expect(not second["ok"] and second["message"] == "Bourg d’essai 1:1 rattache déjà Col des Veilleurs. Encore 29 s.",
 		"Le refus de rattachement cite la ville, le terrain en cours et le temps restant")
 	var reserved := Territory.perform(world, ["claim", "1:-1", "0:0"])
 	_expect(not reserved["ok"] and reserved["message"] ==

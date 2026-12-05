@@ -618,6 +618,8 @@ func _verify_bourg_sheet(folder: String, screenshot_dir: String) -> void:
 		_expect(false, "La fiche affiche les actions des conseils")
 
 	game.map.select_cell("2:1")
+	_expect(_find_button(game, "Rattacher à Les Prés d’Or") != null,
+		"La fiche propose d’office la ville la plus proche, au plus faible effort de rattachement")
 	if _find_button(game.shell.options, "Les Prés d’Or") != null:
 		_press(game.shell.options, "Les Prés d’Or")
 	_expect(_find_button(game, "Rattacher à Les Prés d’Or") != null, "La liste de rattachement reprend le nouveau nom")
