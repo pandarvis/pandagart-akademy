@@ -47,7 +47,12 @@ commands = [
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/absence_report_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/playtest_test.gd",
   "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/feedback_test.gd",
-  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/version_test.gd"
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/version_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/notifications_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/presentation_preferences_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/photo_share_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/map_city_test.gd",
+  "Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --script res://tests/tile_diorama_test.gd"
 ]
 
 # Modèle Codex du projet ; Astra pour les chantiers créatifs, repasser à gpt-6.2-sol pour le reste.
