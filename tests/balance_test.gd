@@ -478,9 +478,13 @@ func _check_map_geographies() -> void:
 		_expect(after["influence"]["capacity"] == before["influence"]["capacity"], "Même influence de départ (siège %s)" % seat)
 	_expect(new["seats"]["1"]["march_to_other"]["hours"] == 12.5 and new["seats"]["2"]["march_to_other"]["hours"] == 13.5,
 		"Marche v2 : 12 h 30 de Pandagart à Lunargent, 13 h 30 au retour (écart 4)")
-	_expect(new["seats"]["1"]["claims"]["effort"]["median"] == 40.0 and new["seats"]["2"]["claims"]["effort"]["median"] == 60.0
-		and old["seats"]["2"]["claims"]["effort"]["median"] == 46.0,
-		"Effort du premier anneau : 40 à Pandagart, 46 → 60 à Lunargent (écart 2)")
+	# Écart 2 appliqué : l’effort se mesure depuis la ville qui rattache, plus depuis 0:0.
+	var medians := []
+	for map: Dictionary in [old, new]:
+		for seat: String in ["1", "2"]:
+			medians.append(map["seats"][seat]["claims"]["effort"]["median"])
+	_expect(medians == [40.0, 40.0, 40.0, 40.0],
+		"Effort du premier anneau : 40 pour les deux sièges dans les deux géographies (écart 2 appliqué) : %s" % [medians])
 	var wood: Dictionary = new["seats"]["2"]["ordinary"]["bois"]
 	var stone: Dictionary = new["seats"]["2"]["ordinary"]["pierre"]
 	_expect(wood["steps"] == 4 and stone["steps"] == 4 and old["seats"]["2"]["ordinary"]["bois"]["steps"] == 1

@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_check_shared_essence_on_default_map()
 	_check_threat()
 	_check_valley()
+	_check_robot_claim_effort()
 	_check_legacy_save()
 	_check_influence_expansion()
 	_check_influence_loss()
@@ -187,6 +188,59 @@ func _check_valley() -> void:
 		_expect(false, "Le serveur relit sa sauvegarde avec les bots")
 	reopened.free()
 	session.free()
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(folder)
+
+
+## Les robots des deux sièges rattachent leur premier anneau au même effort : la distance
+## se mesure depuis la ville qui rattache, plus depuis 0:0. Le serveur relit l’effort restant.
+func _check_robot_claim_effort() -> void:
+	var Robot: GDScript = load("res://tools/playtest/robot.gd")
+	var session := Session.new()
+	session.territory_map = Territory.new_map(START, true, Map.VALLEY_V2)
+	var atlas: Dictionary = session.territory_map
+	Map.use_map(atlas)
+	session._worlds = {}
+	var claims := {}
+	for seat in [1, 2]:
+		var city := CityFixture.established(START)
+		Strategy.ensure(city)
+		session._worlds[seat] = city
+		var order: Dictionary = Robot.new("couple", str(seat)).candidate("territory", city, atlas, {})
+		var args: Array = order.get("args", [])
+		_expect(order.get("command") == "territoire" and args.size() == 3 and args[0] == "claim",
+			"Le robot du siège %d choisit un rattachement (%s)" % [seat, order])
+		if args.size() != 3 or args[0] != "claim":
+			continue
+		_expect(Territory.perform_on_map(city, atlas, str(seat), args)["ok"], "Le serveur accepte le rattachement du robot %d" % seat)
+		var owner: String = args[2]
+		var claim: Dictionary = atlas["seats"][str(seat)]["claims"].get(owner, {})
+		var steps := Map.distance(Map.coordinates(args[1]), Map.coordinates(owner))
+		var expected := 38.0 + steps * 2.0 + (12.0 if Map.terrain(Map.coordinates(args[1])) == "montagne" else 0.0)
+		_expect(claim.get("remaining") == expected and expected == Territory.claim_effort(args[1], owner),
+			"Siège %d : effort %s mesuré depuis %s à %d pas (%s)" % [seat, expected, owner, steps, claim.get("remaining")])
+		claims[seat] = claim.duplicate()
+		if steps == 1 and Map.terrain(Map.coordinates(args[1])) != "montagne":
+			_expect(claim.get("remaining") == 40.0, "Siège %d : le premier anneau coûte 40" % seat)
+	var folder := "res://.godot/bot-claims-%s" % Time.get_ticks_usec()
+	_expect(DirAccess.make_dir_recursive_absolute(folder) == OK, "Le dossier de sauvegarde du test est créé")
+	var path := folder.path_join(Session.SAVE_FILE)
+	session._save_path = path
+	_expect(session._save_state(START), "Le serveur enregistre les rattachements en cours")
+	var reopened := Session.new()
+	reopened._save_path = path
+	if reopened._load_state(folder, START):
+		for seat: int in claims:
+			var target: String = claims[seat]["tile"]
+			var restored: Dictionary = reopened.territory_map["seats"][str(seat)]["claims"]
+			_expect(restored.values().any(func(claim: Dictionary) -> bool:
+					return claim["tile"] == target and claim["remaining"] == claims[seat]["remaining"]),
+				"Siège %d : la revendication en cours garde son effort restant au chargement" % seat)
+	else:
+		_expect(false, "Le serveur relit la sauvegarde des rattachements")
+	reopened.free()
+	session.free()
+	Map.use(Map.HISTORIC)
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(folder)
 
