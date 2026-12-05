@@ -17,6 +17,9 @@ deploy_log="$deploy_log_dir/deploiement.log"
 deploy_state="$deploy_log_dir/deploiement-dernier.txt"
 # Version du jeu (config/version) de la dernière app iOS signée avec succès.
 deploy_signed_version="$deploy_log_dir/version-ios-signee.txt"
+# Date (secondes) du dernier passage automatique iOS réussi, ou du chargement du LaunchAgent :
+# point de départ du calendrier de 6 jours. Les déploiements manuels ne la modifient pas.
+deploy_auto_pass="$deploy_dir/passage-automatique-ios"
 deploy_config="$HOME/.config/pandagart/deploiement.conf"
 
 prepare_deploy_dirs() {
@@ -80,4 +83,31 @@ require_deployment_idle() {
     if deployment_running || deployment_request attente; then
         fail "Un déploiement est en cours ou en attente."
     fi
+}
+
+# Dernier passage automatique iOS réussi (secondes), rien s’il est inconnu.
+read_auto_pass() {
+    local value=
+    if [[ -r "$deploy_auto_pass" ]]; then
+        IFS= read -r value < "$deploy_auto_pass" || true
+    fi
+    if [[ "$value" =~ ^[1-9][0-9]{0,11}$ ]]; then printf '%s\n' "$value"; fi
+    return 0
+}
+
+# Mémoriser la date d’un passage automatique iOS (ou du chargement du LaunchAgent).
+write_auto_pass() {
+    local temporary
+    temporary=$(mktemp "$deploy_dir/.passage-automatique-ios.XXXXXX") || return 1
+    if printf '%s\n' "$1" > "$temporary" && mv -f -- "$temporary" "$deploy_auto_pass"; then
+        return 0
+    fi
+    rm -f -- "$temporary"
+    return 1
+}
+
+# Intervalle (secondes) du LaunchAgent de déploiement installé, rien s’il est illisible.
+read_deploy_interval() {
+    [[ -r "$deploy_plist" ]] || return 0
+    plutil -extract StartInterval raw -o - "$deploy_plist" 2>/dev/null || true
 }

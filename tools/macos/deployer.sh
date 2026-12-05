@@ -44,6 +44,42 @@ if (( agent )); then
     launch_app=0
 fi
 
+# Calendrier réel des passages automatiques : le prochain passage suit le dernier passage
+# automatique réussi (mémorisé dans $deploy_auto_pass) de l’intervalle du LaunchAgent.
+# Seul le passage automatique prévu repart de son propre lancement ($1).
+load_ios_schedule() {
+    local started=$1
+    ios_auto_last=$(read_auto_pass)
+    # Une date dans le futur (horloge corrigée) est ignorée.
+    if [[ -n "$ios_auto_last" ]] && (( ios_auto_last > started )); then ios_auto_last=; fi
+    ios_interval=$(ios_profile_interval "$(read_deploy_interval)")
+    ios_scheduled_pass=0
+    if (( agent && ! explicit && ! retry_ios )) &&
+        ios_profile_is_scheduled_pass "$started" "$ios_auto_last" "$ios_interval"; then
+        ios_scheduled_pass=1
+        ios_auto_last=$started
+    fi
+    ios_next_pass=$(ios_profile_next_pass "$started" "$ios_auto_last" "$ios_interval")
+}
+
+# D’où vient la date du prochain passage automatique, pour le résumé.
+ios_schedule_origin() {
+    local interval
+    if (( ios_interval % 86400 == 0 )); then
+        interval="$((ios_interval / 86400)) jours"
+    else
+        interval="$ios_interval s"
+    fi
+    if (( ios_scheduled_pass )); then
+        printf '%s après ce passage automatique' "$interval"
+    elif [[ -n "$ios_auto_last" ]]; then
+        printf 'calendrier de %s depuis le dernier passage automatique réussi du %s (UTC)' \
+            "$interval" "$(ios_utc_date "$ios_auto_last")"
+    else
+        printf '%s après maintenant, faute de dernier passage automatique connu' "$interval"
+    fi
+}
+
 if (( simulation )); then
     printf 'Simulation du déploiement de %s\n' "$project_dir"
     if (( pull )); then
@@ -67,10 +103,15 @@ if (( simulation )); then
         if [[ "$simulation_version" != "$simulation_signed" ]]; then
             printf 'Profil de signature : neuf, car la version a changé.\n'
         else
-            printf 'Profil de signature : neuf seulement si le profil actuel manque ou expire avant le prochain passage de 6 jours + 12 h.\n'
+            printf 'Profil de signature : neuf seulement si le profil actuel manque ou expire avant le prochain passage automatique + 12 h.\n'
         fi
-        printf 'Pour un profil neuf, déplacer les profils du bundle dans %s (5 gardés) ; les remettre en place si la signature échoue.\n' \
-            "$ios_profile_archive"
+        simulation_now=$(date +%s)
+        explicit=0
+        load_ios_schedule "$simulation_now"
+        printf 'Prochain passage automatique : %s (UTC), %s.\n' \
+            "$(ios_utc_date "$ios_next_pass")" "$(ios_schedule_origin)"
+        printf 'Pour un profil neuf, déplacer les profils du bundle dans %s (5 gardés).\n' "$ios_profile_archive"
+        printf 'Si Xcode ne peut pas créer le profil neuf, remettre les profils en place et signer avec le profil actuel s’il reste valable au moins 24 h ; sinon, ne mettre à jour aucun iPhone.\n'
         printf 'Signer l’app avec xcodebuild en Debug, puis lire l’expiration du profil utilisé.\n'
         printf 'Installer l’app sur chaque iPhone physique joignable.\n'
         if (( agent )); then
@@ -196,10 +237,12 @@ read_ios_bundle() {
 }
 
 # Avant la signature : demander un profil neuf à chaque nouvelle version du jeu, si le profil
-# existant expire avant le prochain passage de 6 jours + 12 h, ou s’il n’y en a pas.
+# existant expire avant le prochain passage automatique + 12 h, ou s’il n’y en a pas.
+# Le prochain passage suit le calendrier réel du LaunchAgent (load_ios_schedule), pas « maintenant
+# + 6 jours » : un déploiement manuel peu après un passage automatique garde le profil.
 # Les profils du bundle sont alors déplacés dans l’archive pour que Xcode en crée un neuf.
 prepare_ios_profile() {
-    local presets_file=$1 profiles="$work/profils-existants" signed= expiry=0 expiry_date= reason count
+    local presets_file=$1 profiles="$work/profils-existants" signed= reason count now
     signing_bundle=${bundle_id:-$(read_ios_bundle "$presets_file")}
     [[ -n "$signing_bundle" ]] || fail "Impossible de lire l’identifiant de bundle du préréglage iOS."
     if [[ -r "$deploy_signed_version" ]]; then
@@ -209,23 +252,28 @@ prepare_ios_profile() {
         fail "Impossible de lire les profils de provisionnement iOS."
     if [[ -s "$profiles" ]]; then
         # Xcode réutilise le profil valide qui expire le plus tard.
-        IFS=$'\t' read -r expiry expiry_date < <(awk -F '\t' '
+        IFS=$'\t' read -r current_profile_expiry current_profile_date < <(awk -F '\t' '
             $1 > best { best = $1; date = $2 }
             END { print best + 0 "\t" date }
         ' "$profiles")
     fi
-    if ! reason=$(ios_profile_needed "$version_marketing" "$signed" "$expiry" "$(date +%s)"); then
-        printf 'Profil iOS conservé : version %s déjà signée, profil valable jusqu’au %s (UTC).\n' \
-            "$version_marketing" "$expiry_date" >> "$summary"
+    now=$(date +%s)
+    load_ios_schedule "$run_started"
+    next_pass_label="prochain passage automatique du $(ios_utc_date "$ios_next_pass") (UTC)"
+    printf 'Calendrier iOS : %s, %s.\n' "$next_pass_label" "$(ios_schedule_origin)" >> "$summary"
+    if ! profile_reason=$(ios_profile_needed "$version_marketing" "$signed" "$current_profile_expiry" "$now" \
+        "$ios_auto_last" "$ios_interval"); then
+        printf 'Profil iOS conservé : version %s déjà signée, profil valable jusqu’au %s (UTC), après le %s + 12 h.\n' \
+            "$version_marketing" "$current_profile_date" "$next_pass_label" >> "$summary"
         return 0
     fi
-    case "$reason" in
+    case "$profile_reason" in
         version)
             printf 'Profil iOS neuf demandé : nouvelle version %s (dernière signée : %s).\n' \
                 "$version_marketing" "${signed:-aucune}" >> "$summary" ;;
         expiration)
-            printf 'Profil iOS neuf demandé : le profil actuel expire le %s (UTC), avant le prochain passage de 6 jours + 12 h.\n' \
-                "$expiry_date" >> "$summary" ;;
+            printf 'Profil iOS neuf demandé : le profil actuel expire le %s (UTC), avant le %s + 12 h.\n' \
+                "$current_profile_date" "$next_pass_label" >> "$summary" ;;
         *)
             if [[ -s "$profiles" ]]; then
                 printf 'Profil iOS neuf demandé : expiration du profil actuel illisible.\n' >> "$summary"
@@ -254,12 +302,25 @@ restore_ios_profiles() {
     : > "$profile_moves"
 }
 
-# Après une signature réussie : garder les profils archivés et mémoriser la version signée.
+# Après une signature réussie : garder les profils archivés, mémoriser la version signée et,
+# pour le passage automatique prévu, le départ du calendrier suivant.
+# Après un repli sur le profil actuel, la version n’est pas mémorisée : le prochain
+# déploiement redemandera le profil neuf de cette version.
 commit_ios_profile() {
     local temporary
     : > "$profile_moves"
     ios_profiles_prune_archive ||
         printf 'Impossible de limiter l’archive des profils iOS à %d fichiers.\n' "$ios_profile_archive_keep" >> "$summary"
+    if (( ios_scheduled_pass )) && ! write_auto_pass "$ios_auto_last"; then
+        printf 'Impossible de mémoriser la date de ce passage automatique.\n' >> "$summary"
+    fi
+    if (( ios_fallback )); then
+        if [[ "$profile_reason" != expiration ]]; then
+            printf 'Version %s non mémorisée comme signée : le prochain déploiement redemandera un profil neuf.\n' \
+                "$version_marketing" >> "$summary"
+        fi
+        return 0
+    fi
     if temporary=$(mktemp "$deploy_log_dir/.version-ios-signee.XXXXXX") &&
         printf '%s\n' "$version_marketing" > "$temporary" &&
         mv -f -- "$temporary" "$deploy_signed_version"; then
@@ -267,6 +328,21 @@ commit_ios_profile() {
     fi
     rm -f -- "${temporary:-}"
     printf 'Impossible de mémoriser la version signée : le prochain passage redemandera un profil neuf.\n' >> "$summary"
+}
+
+# Compiler et signer avec Xcode. $1 = 1 : Xcode peut créer un profil avec le compte Apple ;
+# $1 = 0 : repli, Xcode signe avec les profils déjà présents sur le Mac, sans le compte.
+sign_ios_app() {
+    local updates=
+    if (( $1 )); then
+        updates=-allowProvisioningUpdates
+    else
+        printf 'Nouvel essai de signature iOS avec le profil actuel…\n'
+    fi
+    run_ios xcodebuild -quiet -project "$xcode_project" -scheme Pandagart -configuration Debug \
+        -destination 'generic/platform=iOS' -derivedDataPath "$products" \
+        ${updates:+"$updates"} "DEVELOPMENT_TEAM=$team_id" CODE_SIGN_STYLE=Automatic \
+        PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE= build
 }
 
 build_ios() {
@@ -292,17 +368,30 @@ build_ios() {
     prepare_ios_profile "$ios_project/export_presets.cfg"
     printf 'Compilation et signature iOS avec Xcode…\n'
     products="$work/xcode"
-    if ! run_ios xcodebuild -quiet -project "$xcode_project" -scheme Pandagart -configuration Debug \
-        -destination 'generic/platform=iOS' -derivedDataPath "$products" \
-        -allowProvisioningUpdates "DEVELOPMENT_TEAM=$team_id" CODE_SIGN_STYLE=Automatic \
-        PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE= build; then
-        if [[ -s "$profile_moves" ]]; then
-            printf 'Échec de la signature iOS avec un profil neuf. Aucun iPhone n’a été mis à jour.\n' >> "$summary"
-            restore_ios_profiles
-        else
-            printf 'Échec de la compilation ou de la signature iOS. Aucun iPhone n’a été mis à jour.\n' >> "$summary"
-        fi
+    if ! ios_profile_sign sign_ios_app "$profile_moves" "$current_profile_expiry" "$(date +%s)"; then
+        case "$ios_sign_outcome" in
+            remise-impossible)
+                printf 'Échec de la signature iOS avec un profil neuf. Aucun iPhone n’a été mis à jour.\n' >> "$summary"
+                printf 'Impossible de remettre en place tous les anciens profils iOS. Ils restent dans %s.\n' \
+                    "$ios_profile_archive" >> "$summary" ;;
+            sans-profil-valable)
+                printf 'Ancien profil iOS remis en place.\n' >> "$summary"
+                printf 'Échec de la signature iOS avec un profil neuf, et aucun profil actuel valable au moins 24 h (compte Apple inaccessible : ouvrez Xcode sur le Mac). Aucun iPhone n’a été mis à jour.\n' \
+                    >> "$summary" ;;
+            repli-echec)
+                printf 'Ancien profil iOS remis en place.\n' >> "$summary"
+                printf 'Échec de la signature iOS avec un profil neuf, puis avec le profil actuel. Aucun iPhone n’a été mis à jour.\n' \
+                    >> "$summary" ;;
+            *)
+                printf 'Échec de la compilation ou de la signature iOS. Aucun iPhone n’a été mis à jour.\n' >> "$summary" ;;
+        esac
         fail "Xcode n’a pas pu compiler ou signer l’app iOS. Consulte le journal $deploy_log."
+    fi
+    if [[ "$ios_sign_outcome" == repli ]]; then
+        ios_fallback=1
+        printf 'Ancien profil iOS remis en place.\n' >> "$summary"
+        printf 'Profil neuf impossible (compte Apple inaccessible : ouvrez Xcode sur le Mac). Profil actuel utilisé jusqu’au %s (UTC).\n' \
+            "$current_profile_date" >> "$summary"
     fi
     app="$products/Build/Products/Debug-iphoneos/Pandagart.app"
     [[ -d "$app" && -f "$app/Info.plist" ]] || fail "Xcode n’a pas produit l’app iOS."
@@ -440,8 +529,21 @@ check_profile() {
     fi
     printf 'Expiration du profil iOS : %s (UTC).\n' "$expires" >> "$summary"
     profile_expiry=$expires_epoch
-    if (( expires_epoch <= $(ios_profile_deadline "$(date +%s)") )); then
-        printf 'Xcode a fourni un profil qui expire avant le prochain passage de 6 jours + 12 h de marge. Il faut relancer la signature dès que le profil peut être renouvelé.\n' >> "$summary"
+    if (( ios_fallback )); then
+        # Repli sur le profil actuel : l’installation compte, même si le profil n’atteint pas le passage suivant.
+        if ! ios_profile_fallback_ok "$expires_epoch" "$(date +%s)"; then
+            printf 'Le profil utilisé en repli expire dans moins de 24 h.\n' >> "$summary"
+            return 1
+        fi
+        if (( expires_epoch <= ios_next_pass + ios_profile_margin )); then
+            printf 'Ce profil expire avant le %s + 12 h : ouvrez Xcode sur le Mac, puis relancez le déploiement pour obtenir un profil neuf.\n' \
+                "$next_pass_label" >> "$summary"
+        fi
+        return 0
+    fi
+    if (( expires_epoch <= ios_next_pass + ios_profile_margin )); then
+        printf 'Xcode a fourni un profil qui expire avant le %s + 12 h de marge. Il faut relancer la signature dès que le profil peut être renouvelé.\n' \
+            "$next_pass_label" >> "$summary"
         return 1
     fi
 }
@@ -582,6 +684,18 @@ version_marketing=
 version_build=
 token=
 explicit=0
+# Profil iOS actuel, calendrier des passages automatiques et repli (voir prepare_ios_profile).
+current_profile_expiry=0
+current_profile_date=
+profile_reason=
+ios_fallback=0
+ios_sign_outcome=
+ios_auto_last=
+ios_interval=$ios_profile_cycle
+ios_scheduled_pass=0
+ios_next_pass=0
+next_pass_label=
+run_started=$(date +%s)
 trap finish_deployment EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
