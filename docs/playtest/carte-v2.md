@@ -4,7 +4,7 @@ Fichier produit par `tools/playtest/carte_v2.gd` (lot 6 de la carte v2). Les mes
 
 **Appliqué : écart n° 1, option A** (Kévin, 2026-12-05). Le profil `vallee-2` donne à Lunargent une forêt `-9:-3` et une colline `-7:-4` au premier anneau et une montagne à fer `-8:-5` au deuxième, toutes de qualité 2 (`V2_TERRAIN`, `scripts/territory_map.gd`). Tous les relevés de la vallée v2 ci-dessous les incluent ; la géographie historique ne change pas.
 
-**Appliqué : écart n° 6, option B** (Kévin, 2026-12-05). Dans le profil `vallee-2`, les huit filons d’ambre passent en qualité 1 (0,04 /h par poste au lieu de 0,08, un poste de base au lieu de deux) ; givre et foudre restent en qualité 2 (`V2_ESSENCE_GRADE`, `scripts/territory_map.gd`). Tous les relevés de la vallée v2 ci-dessous l’incluent.
+**Appliqué : écart n° 6, option B** (Kévin, 2026-12-05). Dans le profil `vallee-2`, les huit filons d’ambre passent en qualité 1 (0,04 /h par poste au lieu de 0,08, un poste de base au lieu de deux) ; givre et foudre restent en qualité 2 (`V2_ESSENCE_GRADE`, `scripts/territory_map.gd`). Tous les relevés de la vallée v2 ci-dessous l’incluent. Son effet sur le titre de Maître et la proposition suivante sont dans [Équilibrage · écart n° 6](../equilibrage.md#carte-v2--écarts-entre-les-deux-géographies).
 
 ## 1. Chemins, délais et efforts sur la carte neuve
 
