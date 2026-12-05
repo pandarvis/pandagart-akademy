@@ -23,7 +23,7 @@ static func read(context: Control, id: String) -> Dictionary:
 		var kingdom: Dictionary = atlas.kingdoms.get(atlas.bot_tiles[id], {})
 		pig = Cities.KINGDOMS.get(kingdom.get("id", ""), pig)
 	var date := Time.get_datetime_dict_from_system(false)
-	return {"id": id, "ground": Map.terrain(Map.coordinates(id)), "resource": Map.deposit(id, Map.profile_of(atlas)).get("resource", ""),
+	return {"id": id, "ground": Map.terrain(Map.coordinates(id), Map.profile_of(atlas)), "resource": Map.deposit(id, Map.profile_of(atlas)).get("resource", ""),
 		"building": plot.get("building", ""), "level": plot.get("level", 0), "damaged": plot.get("damaged", false),
 		"unstable": plot.has(Map.UNSTABLE_KEY), "city": city, "tint": pig,
 		"troops": troops(context.campaigns.wars, id, seat), "winter": Motion.preferences.weather and int(date.month) in [12, 1, 2],

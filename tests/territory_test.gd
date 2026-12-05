@@ -36,6 +36,8 @@ func _initialize() -> void:
 	_check_v2_maps()
 	_check_v2_new_solo()
 	_check_v2_rules()
+	_check_v2_lunargent_terrain()
+	_check_v2_terrain_in_existing_game()
 	_check_historic_untouched()
 	if failures == 0:
 		print("OK — cases, influence locale, chantier, fortin, bourgs, recherche hors ligne, capacité d’influence et géographies")
@@ -647,6 +649,115 @@ func _check_v2_rules() -> void:
 	_expect(Route.claim_cell(report) == Route.FIRST_CELL, "v2 · le tutoriel propose le Bois des Lanternes")
 
 
+## Carte v2, écart n° 1, option A : forêt, colline et fer proches de Lunargent.
+const LUNARGENT_TERRAIN := {
+	"-9:-3": {"terrain": "foret", "resource": "bois", "steps": 1},
+	"-7:-4": {"terrain": "colline", "resource": "pierre", "steps": 1},
+	"-8:-5": {"terrain": "montagne", "resource": "fer", "steps": 2},
+}
+
+
+func _check_v2_lunargent_terrain() -> void:
+	_expect(Map.active == Map.HISTORIC, "Le test garde le profil actif historique")
+	_expect(Map.V2_TERRAIN.keys().size() == LUNARGENT_TERRAIN.size()
+		and Map.V2_TERRAIN.keys().all(func(id: String) -> bool: return LUNARGENT_TERRAIN.has(id)),
+		"v2 · exactement trois exceptions de terrain, autour de Lunargent")
+	var lunargent := Map.coordinates(Map.capitals(V2)["2"][0])
+	var taken := {Map.capitals(V2)["2"][2]: "ferme de Lunargent", "-7:-3": "camp des pillards"}
+	for id in _v2_capitals():
+		taken[id] = "capitale"
+	taken[Map.capitals(V2)["1"][2]] = "ferme de Pandagart"
+	for id: String in Map.raid_sites(V2):
+		taken[id] = "repaire"
+	for ids: Array in Map.essence_sites(V2).values():
+		for id: String in ids:
+			taken[id] = "filon"
+	for id: String in Map.V2_PLACES:
+		taken[id] = taken.get(id, "lieu du plan 14")
+	for id: String in LUNARGENT_TERRAIN:
+		var cell := Map.coordinates(id)
+		var expected: Dictionary = LUNARGENT_TERRAIN[id]
+		_expect(not taken.has(id), "v2 · %s ne touche aucun site (%s)" % [id, taken.get(id, "")])
+		_expect(not Map.HISTORIC_LANDMARKS.has(id) and not Map.landmarks(V2).has(id) and not Map.is_river(cell),
+			"v2 · %s n’est ni un lieu nommé ni la rivière" % id)
+		_expect(Map.relief(cell) == "lande" and Map.terrain(cell, Map.HISTORIC) == "lande",
+			"v2 · %s était une lande du relief commun et le reste dans l’historique" % id)
+		_expect(Map.terrain(cell, V2) == expected["terrain"] and Map.quality(cell, V2) == 2,
+			"v2 · %s devient %s de qualité 2, trouvé %s q%d" % [id, expected["terrain"], Map.terrain(cell, V2), Map.quality(cell, V2)])
+		var site := Map.deposit(id, V2)
+		_expect(site.get("resource") == expected["resource"]
+			and is_equal_approx(site["richness"], Map.DEPOSIT_RICHNESS[expected["resource"]][1]),
+			"v2 · %s porte un gisement de %s de qualité 2" % [id, expected["resource"]])
+		_expect(Map.deposit(id, Map.HISTORIC).get("resource") == "herbes", "v2 · %s reste des herbes dans l’historique" % id)
+		_expect(Map.distance(cell, lunargent) == expected["steps"],
+			"v2 · %s à %d pas de Lunargent (%d)" % [id, expected["steps"], Map.distance(cell, lunargent)])
+		_expect(_land_steps(Map.ORIGIN).get(id, -1) > Map.distance(cell, lunargent),
+			"v2 · %s est plus proche de Lunargent que de Pandagart" % id)
+		_expect(Map.title(id, V2) == Map.TERRAINS[expected["terrain"]] + " · " + id.replace(":", ", "),
+			"v2 · %s porte le nom de son nouveau terrain (%s)" % [id, Map.title(id, V2)])
+	# Même accès que Pandagart : forêt et colline au premier anneau, fer au deuxième.
+	var nearest := {}
+	for q in range(-3, 4):
+		for r in range(maxi(-3, -q - 3), mini(3, 3 - q) + 1):
+			var id := Map.key(lunargent + Vector2i(q, r))
+			var resource: String = Map.deposit(id, V2).get("resource", "")
+			var steps := Map.distance(Vector2i(q, r))
+			if steps > 0 and not resource.is_empty():
+				nearest[resource] = mini(nearest.get(resource, 99), steps)
+	_expect(nearest.get("bois") == 1 and nearest.get("pierre") == 1 and nearest.get("fer") == 2,
+		"v2 · Lunargent a du bois et de la pierre à 1 pas, du fer à 2 (%s)" % nearest)
+	# Les règles lisent la géographie de la carte, l’affichage le profil actif.
+	_expect(Territory._build_options({"city": "-8:-3", "building": "", "level": 0}, "-9:-3", V2).has("scierie")
+		and Territory._build_options({"city": "-8:-3", "building": "", "level": 0}, "-7:-4", V2).has("carriere")
+		and Territory._build_options({"city": "-8:-3", "building": "", "level": 0}, "-8:-5", V2).has("carriere")
+		and not Territory._build_options({"city": "-8:-3", "building": "", "level": 0}, "-9:-3", Map.HISTORIC).has("scierie"),
+		"v2 · scierie et carrières se bâtissent sur les nouveaux terrains")
+	_expect(Territory.claim_effort("-8:-5", V2) == Territory.claim_effort("-8:-5", Map.HISTORIC) + 12.0,
+		"v2 · rattacher la montagne coûte l’effort de montagne")
+	var valley: Dictionary = Territory.new_map(START, true, V2)
+	var FirstSteps: GDScript = load("res://scripts/first_steps.gd")
+	_expect(FirstSteps.pillagers_tile(valley, "2") == "-7:-3", "v2 · les pillards de Lunargent campent toujours en -7:-3")
+	var WarMap: GDScript = load("res://scripts/war_map.gd")
+	valley["tiles"]["-7:-4"] = {"city": "-8:-3", "building": "", "level": 0}
+	_expect(WarMap._battlefield(valley)["-7:-4"]["terrain"] == "colline", "v2 · les marches lisent la colline de la carte")
+	Map.use(V2)
+	_expect(Map.terrain(Vector2i(-9, -3)) == "foret" and Map.quality(Vector2i(-8, -5)) == 2,
+		"v2 · l’affichage d’une partie v2 montre les nouveaux terrains")
+	Map.use(Map.HISTORIC)
+	_expect(Map.terrain(Vector2i(-9, -3)) == "lande", "L’affichage historique garde la lande")
+
+
+## Une partie v2 créée avant l’option A reçoit les trois cases telles quelles : sur une
+## lande, seuls un guet ou un fortin pouvaient être bâtis, et ils restent permis.
+func _check_v2_terrain_in_existing_game() -> void:
+	for id: String in LUNARGENT_TERRAIN:
+		var terrain: String = LUNARGENT_TERRAIN[id]["terrain"]
+		for building: String in Territory.BUILDINGS:
+			if "lande" in Territory.BUILDINGS[building]["terrains"]:
+				_expect(terrain in Territory.BUILDINGS[building]["terrains"],
+					"v2 · %s bâti sur la lande %s reste permis sur %s" % [building, id, terrain])
+	var folder := "user://territory-v2-terrain-%s" % Time.get_ticks_usec()
+	var store := Store.new(folder)
+	var world: World = store.load_world(START)
+	var atlas: Dictionary = Territory.map_state(world)
+	_expect(Map.profile_of(atlas) == V2, "v2 · la partie solo de test est en vallée v2")
+	# Une sauvegarde d’avant : un fortin et un habitant sur la lande devenue colline.
+	atlas["tiles"]["-7:-4"] = {"city": "0:0", "building": "fortin", "level": 1, "population": 2}
+	atlas["tiles"]["-9:-3"] = {"city": "0:0", "building": "", "level": 0}
+	_expect(store.save(world), "v2 · la partie avec des cases sur les anciennes landes s’enregistre")
+	var reloaded: World = Store.new(folder).load_world(START + 600)
+	var loaded: Dictionary = Territory.map_state(reloaded)
+	_expect(Territory.valid_map(loaded, ["1"]) and loaded["tiles"].get("-7:-4", {}).get("building") == "fortin"
+		and loaded["tiles"].get("-9:-3", {}).get("city") == "0:0",
+		"v2 · la partie existante se recharge avec ses cases et son fortin")
+	_expect(Map.deposit_output("-7:-4", loaded["tiles"]["-7:-4"], "equilibre", 2, V2).keys() == ["pierre"],
+		"v2 · l’habitant de l’ancienne lande extrait désormais de la pierre")
+	_expect(Territory.build_options(reloaded, "-9:-3").has("scierie"), "v2 · la case libre de l’ancienne lande accepte une scierie")
+	Map.use(Map.HISTORIC)
+	_remove_solo_save(folder)
+	DirAccess.remove_absolute(folder)
+
+
 func _check_historic_untouched() -> void:
 	var atlas: Dictionary = Territory.new_map(START, true)
 	_expect(not atlas.has(Map.GEOGRAPHY_KEY) and Map.profile_of(atlas) == Map.HISTORIC,
@@ -661,8 +772,8 @@ func _check_historic_untouched() -> void:
 			var id := Map.key(Vector2i(q, r))
 			if Map.deposit(id, Map.HISTORIC) != Map.deposit(id, V2):
 				differing += 1
-	# 24 filons v2, 14 anciens filons (dont l’Éboulis du Givre, commun) et Lunargent.
-	_expect(differing > 0 and differing <= 24 + 14 + 2, "Seuls les lieux du plan changent de gisement (%d cases)" % differing)
+	# 24 filons v2, 14 anciens filons (dont l’Éboulis du Givre, commun), Lunargent et ses trois exceptions de terrain.
+	_expect(differing > 0 and differing <= 24 + 14 + 2 + 3, "Seuls les lieux du plan changent de gisement (%d cases)" % differing)
 
 
 func _claim(world: World, id: String) -> void:

@@ -2,6 +2,8 @@
 
 Fichier produit par `tools/playtest/carte_v2.gd` (lot 6 de la carte v2). Les mesures lisent les règles actuelles sans en changer aucune. Les propositions chiffrées et les arbitrages attendus sont dans [Équilibrage · Carte v2](../equilibrage.md#carte-v2--écarts-entre-les-deux-géographies).
 
+**Appliqué : écart n° 1, option A** (Kévin, 2026-12-05). Le profil `vallee-2` donne à Lunargent une forêt `-9:-3` et une colline `-7:-4` au premier anneau et une montagne à fer `-8:-5` au deuxième, toutes de qualité 2 (`V2_TERRAIN`, `scripts/territory_map.gd`). Tous les relevés de la vallée v2 ci-dessous les incluent ; la géographie historique ne change pas.
+
 ## 1. Chemins, délais et efforts sur la carte neuve
 
 Carte neuve à deux sièges, sans défense ni possession hors capitale et ferme. Marches : coûts d’entrée de `war_march.gd` (1 h en plaine à 3 h en montagne, eau infranchissable, cités du jeu traversées seulement à l’arrivée). « Avec fortin » quadruple l’entrée de la cible et de ses six voisines. Rattachement : `claim_effort` et pression d’une capitale à l’Académie II avec la population de départ.
@@ -38,11 +40,11 @@ Carte neuve à deux sièges, sans défense ni possession hors capitale et ferme.
 | Foudre le plus proche · pas / marche / effort | 2 · Lunargent | 14 pas · 20 h 45 · 70 · partagé | 6 pas · 8 h 30 · 56 | -8 pas |
 | Givre le plus proche · pas / marche / effort | 2 · Lunargent | 8 pas · 13 h 45 · 74 · partagé | 7 pas · 11 h 15 · 66 | -1 pas |
 | Vivres ordinaire · pas du plus proche / gisements à ≤ 3 pas | 2 · Lunargent | 1 pas `2:1` · 3 | 1 pas `-7:-3` · 11 | +0 pas |
-| Bois ordinaire · pas du plus proche / gisements à ≤ 3 pas | 2 · Lunargent | 1 pas `1:3` · 13 | 4 pas `-9:1` · 0 | +3 pas |
-| Pierre ordinaire · pas du plus proche / gisements à ≤ 3 pas | 2 · Lunargent | 1 pas `3:2` · 11 | 4 pas `-4:-6` · 0 | +3 pas |
-| Fer ordinaire · pas du plus proche / gisements à ≤ 3 pas | 2 · Lunargent | 3 pas `4:-1` · 1 | 5 pas `-3:-8` · 0 | +2 pas |
+| Bois ordinaire · pas du plus proche / gisements à ≤ 3 pas | 2 · Lunargent | 1 pas `1:3` · 13 | 1 pas `-9:-3` · 1 | +0 pas |
+| Pierre ordinaire · pas du plus proche / gisements à ≤ 3 pas | 2 · Lunargent | 1 pas `3:2` · 11 | 1 pas `-7:-4` · 1 | +0 pas |
+| Fer ordinaire · pas du plus proche / gisements à ≤ 3 pas | 2 · Lunargent | 3 pas `4:-1` · 1 | 2 pas `-8:-5` · 1 | -1 pas |
 | Cristaux ordinaire · pas du plus proche / gisements à ≤ 3 pas | 2 · Lunargent | 1 pas `3:1` · 4 | 9 pas `-17:0` · 0 | +8 pas |
-| Herbes ordinaire · pas du plus proche / gisements à ≤ 3 pas | 2 · Lunargent | 2 pas `0:2` · 2 | 1 pas `-7:-4` · 24 | -1 pas |
+| Herbes ordinaire · pas du plus proche / gisements à ≤ 3 pas | 2 · Lunargent | 2 pas `0:2` · 2 | 1 pas `-8:-4` · 21 | -1 pas |
 | Marche vers l’autre capitale | 2 · Lunargent | 4 pas · 5 h 00 (fortin 14 h 00) | 11 pas · 13 h 30 (fortin 23 h 30) | +170 % |
 | Cité du jeu la plus proche par marche | 2 · Lunargent | Cendrecime · 5 pas · 6 h 30 | Haut-Regain · 25 pas · 29 h 00 | +346 % |
 | Influence de départ | 2 · Lunargent | 1 / 4 | 1 / 4 | — |
@@ -111,30 +113,30 @@ Stocks à la capitale puis production horaire (gisements compris), par siège et
 | Cristaux | 1 | 3933 [2458–3933] | 3933 [2458–3933] | +0 % |
 | Cristaux | 2 | 3933 [2458–3933] | 3933 [2458–3933] | +0 % |
 | Fer | 1 | 656 [410–656] | 656 [410–656] | +0 % |
-| Fer | 2 | 656 [410–656] | 656 [0–656] | +0 % |
+| Fer | 2 | 656 [410–656] | 656 [410–656] | +0 % |
 | Ambre | 1 | 0.00 [0.00–0.00] | 54 [0–54] | nouveau |
-| Ambre | 2 | 0.00 [0.00–0.00] | 54 [0–54] | nouveau |
+| Ambre | 2 | 0.00 [0.00–0.00] | 52 [0–52] | nouveau |
 | Givre | 1 | 88 [0–88] | 93 [0–93] | +6 % |
-| Givre | 2 | 105 [0–105] | 86 [0–86] | -18 % |
+| Givre | 2 | 105 [0–105] | 88 [0–88] | -16 % |
 | Foudre | 1 | 68 [0–68] | 92 [0–92] | +36 % |
-| Foudre | 2 | 0 [0–35] | 96 [0–96] | nouveau |
+| Foudre | 2 | 0 [0–35] | 99 [0–99] | nouveau |
 
 | Production J30 /h | Siège | Historique | Vallée v2 | Écart des médianes |
 |---|---|---|---|---:|
 | Vivres | 1 | 180 [120–180] | 204 [132–204] | +13 % |
-| Vivres | 2 | 252 [158–258] | 263 [188–263] | +4 % |
+| Vivres | 2 | 252 [158–258] | 212 [140–212] | -16 % |
 | Bois | 1 | 702 [442–702] | 732 [442–732] | +4 % |
-| Bois | 2 | 623 [399–657] | 670 [384–670] | +7 % |
+| Bois | 2 | 623 [399–657] | 710 [421–710] | +14 % |
 | Herbes | 1 | 532 [276–532] | 532 [276–532] | +0 % |
-| Herbes | 2 | 517 [276–532] | 582 [316–582] | +13 % |
+| Herbes | 2 | 517 [276–532] | 545 [286–545] | +5 % |
 | Pierre | 1 | 299 [223–299] | 269 [195–269] | -10 % |
-| Pierre | 2 | 332 [254–350] | 250 [159–250] | -25 % |
+| Pierre | 2 | 332 [254–350] | 324 [230–324] | -2 % |
 | Écus | 1 | 131 [77–131] | 131 [77–131] | +0 % |
 | Écus | 2 | 122 [77–131] | 131 [77–131] | +7 % |
 | Cristaux | 1 | 87 [39–87] | 87 [39–87] | +0 % |
-| Cristaux | 2 | 72 [39–82] | 78 [39–78] | +9 % |
+| Cristaux | 2 | 72 [39–82] | 82 [39–82] | +13 % |
 | Fer | 1 | 29 [20–29] | 10 [10–10] | -66 % |
-| Fer | 2 | 10 [10–10] | 4.00 [0.00–4.00] | -60 % |
+| Fer | 2 | 10 [10–10] | 10 [10–10] | +0 % |
 | Ambre | 1 | 0.00 [0.00–0.00] | 0.16 [0.00–0.16] | nouveau |
 | Ambre | 2 | 0.00 [0.00–0.00] | 0.16 [0.00–0.16] | nouveau |
 | Givre | 1 | 0.24 [0.00–0.24] | 0.24 [0.00–0.24] | +0 % |
@@ -151,15 +153,15 @@ Stocks à la capitale puis production horaire (gisements compris), par siège et
 | Habitants | 1 | 106 [68–106] | 106 [68–106] |
 | Habitants | 2 | 106 [68–106] | 106 [68–106] |
 | Cases tenues | 1 | 51 [12–55] | 33 [11–33] |
-| Cases tenues | 2 | 50 [12–59] | 24 [11–24] |
+| Cases tenues | 2 | 50 [12–59] | 28 [13–28] |
 | Capacité d’influence | 1 | 92 [71–92] | 151 [89–151] |
-| Capacité d’influence | 2 | 121 [89–127] | 164 [89–164] |
+| Capacité d’influence | 2 | 121 [89–127] | 107 [86–107] |
 | Cases instables | 1 | 0.00 [0.00–0.00] | 0.00 [0.00–0.00] |
 | Cases instables | 2 | 0.00 [0.00–0.00] | 0.00 [0.00–0.00] |
 | Bourgs | 1 | 4.00 [4.00–4.00] | 4.00 [4.00–4.00] |
 | Bourgs | 2 | 4.00 [4.00–4.00] | 4.00 [4.00–4.00] |
 | Habitants sur les gisements | 1 | 28 [22–28] | 28 [22–28] |
-| Habitants sur les gisements | 2 | 30 [22–33] | 31 [22–31] |
+| Habitants sur les gisements | 2 | 30 [22–33] | 30 [22–30] |
 
 ### Progression par scénario
 
@@ -172,12 +174,12 @@ Stocks à la capitale puis production horaire (gisements compris), par siège et
 | Historique | absent-2 | 1 | 10 / 10 | J12.6 | J18.7 | 0 | 2 |
 | Historique | absent-2 | 2 | 6 / 6 | J35.7 | — | 0 | 2 |
 | Historique | solo | 1 | 10 / 10 | J12.6 | J22.3 | 0 | 0 |
-| Vallée v2 | miroir | 1 | 12 / 13 | J12.6 | J11.8 | 1 | 4 |
-| Vallée v2 | miroir | 2 | 13 / 14 | J12.7 | J10.4 | 1 | 2 |
-| Vallée v2 | absent-1 | 1 | 6 / 11 | J35.6 | J34.8 | 1 | 4 |
-| Vallée v2 | absent-1 | 2 | 13 / 14 | J12.7 | J10.4 | 1 | 2 |
-| Vallée v2 | absent-2 | 1 | 12 / 13 | J12.6 | J11.8 | 1 | 4 |
-| Vallée v2 | absent-2 | 2 | 6 / 12 | J35.7 | J33.4 | 1 | 2 |
+| Vallée v2 | miroir | 1 | 12 / 13 | J12.6 | J11.8 | 1 | 3 |
+| Vallée v2 | miroir | 2 | 13 / 14 | J12.7 | J10.3 | 1 | 2 |
+| Vallée v2 | absent-1 | 1 | 6 / 11 | J35.6 | J34.8 | 1 | 3 |
+| Vallée v2 | absent-1 | 2 | 13 / 14 | J12.7 | J10.3 | 1 | 2 |
+| Vallée v2 | absent-2 | 1 | 12 / 13 | J12.6 | J11.8 | 1 | 3 |
+| Vallée v2 | absent-2 | 2 | 6 / 12 | J35.7 | J33.3 | 1 | 2 |
 | Vallée v2 | solo | 1 | 12 / 15 | J12.6 | J11.8 | 1 | 0 |
 
 ### Premières dates (jour simulé, médiane des trois parties à deux)
@@ -185,39 +187,39 @@ Stocks à la capitale puis production horaire (gisements compris), par siège et
 | Étape | Siège | Historique | Vallée v2 | Écart |
 |---|---|---|---|---:|
 | Premier rattachement | 1 | J0.00 | J0.00 | +0.00 j |
-| Premier rattachement | 2 | J0.04 | J0.04 | +0.00 j |
+| Premier rattachement | 2 | J0.04 | J0.05 | +0.01 j |
 | Première ferme construite | 1 | J10.43 | J6.01 | -4.42 j |
-| Première ferme construite | 2 | J6.26 | J0.05 | -6.21 j |
+| Première ferme construite | 2 | J6.26 | J8.26 | +2.00 j |
 | Première scierie | 1 | J0.43 | J0.43 | +0.00 j |
-| Première scierie | 2 | J0.64 | J6.47 | +5.83 j |
+| Première scierie | 2 | J0.64 | J0.64 | +0.00 j |
 | Première carrière | 1 | J0.01 | J0.01 | +0.00 j |
-| Première carrière | 2 | J0.47 | J1.05 | +0.58 j |
+| Première carrière | 2 | J0.47 | J0.47 | +0.00 j |
 | Pillards au camp | 1 | J0.59 | J0.59 | +0.00 j |
 | Pillards au camp | 2 | J1.26 | J1.26 | +0.00 j |
 | Pillards chassés | 1 | jamais | jamais | — |
 | Pillards chassés | 2 | jamais | jamais | — |
 | Premier bourg | 1 | J1.01 | J1.01 | +0.00 j |
-| Premier bourg | 2 | J1.64 | J1.47 | -0.17 j |
+| Premier bourg | 2 | J1.64 | J2.47 | +0.83 j |
 | Première caravane vers l’autre cité | 1 | J0.17 | J0.17 | +0.00 j |
 | Première caravane vers l’autre cité | 2 | J0.04 | J0.04 | +0.00 j |
 | Premier filon tenu | 1 | J12.43 | J6.59 | -5.83 j |
-| Premier filon tenu | 2 | J17.64 (2/3) | J7.47 | -10.17 j |
+| Premier filon tenu | 2 | J17.64 (2/3) | J7.05 | -10.58 j |
 | Premier filon exploité | 1 | J12.59 | J7.01 | -5.58 j |
-| Premier filon exploité | 2 | J18.05 (2/3) | J7.64 | -10.42 j |
+| Premier filon exploité | 2 | J18.05 (2/3) | J7.26 | -10.79 j |
 | Ambre exploité | 1 | jamais | J9.43 | atteint en v2 |
-| Ambre exploité | 2 | jamais | J9.26 | atteint en v2 |
+| Ambre exploité | 2 | jamais | J9.64 | atteint en v2 |
 | Givre exploité | 1 | J12.59 | J7.01 | -5.58 j |
-| Givre exploité | 2 | J18.05 (2/3) | J8.26 | -9.79 j |
+| Givre exploité | 2 | J18.05 (2/3) | J7.64 | -10.42 j |
 | Foudre exploitée | 1 | J15.43 (2/3) | J10.01 | -5.42 j |
-| Foudre exploitée | 2 | J21.05 (1/3) | J7.64 | -13.42 j |
+| Foudre exploitée | 2 | J21.05 (1/3) | J7.26 | -13.79 j |
 | Production de fer | 1 | J2.18 | J3.01 | +0.83 j |
-| Production de fer | 2 | J1.47 | J7.47 | +6.00 j |
+| Production de fer | 2 | J1.47 | J1.47 | +0.00 j |
 | Production d’ambre | 1 | jamais | J9.43 | atteint en v2 |
-| Production d’ambre | 2 | jamais | J9.26 | atteint en v2 |
+| Production d’ambre | 2 | jamais | J9.64 | atteint en v2 |
 | Production de givre | 1 | J12.59 | J7.01 | -5.58 j |
-| Production de givre | 2 | J18.05 (2/3) | J8.26 | -9.79 j |
+| Production de givre | 2 | J18.05 (2/3) | J7.64 | -10.42 j |
 | Production de foudre | 1 | J15.43 (2/3) | J10.01 | -5.42 j |
-| Production de foudre | 2 | J21.05 (1/3) | J7.64 | -13.42 j |
+| Production de foudre | 2 | J21.05 (1/3) | J7.26 | -13.79 j |
 
 ### Cités du jeu pendant la partie miroir
 
@@ -336,11 +338,11 @@ Terres hors capitale / essences tenues.
 | 1 | 14 | 5 | 25 / 101 | 0 | Givre, Ambre, Foudre | 4916 | 19661 | 15729 | 12452 | 8184 | 3933 | 656 | 8 | 29 | 16 |
 | 1 | 30 | 5 | 33 / 151 | 0 | Givre, Ambre, Foudre | 4916 | 19661 | 15729 | 12452 | 9176 | 3933 | 656 | 54 | 93 | 92 |
 | 1 | 45 | 5 | 33 / 151 | 0 | Givre, Ambre, Foudre | 4916 | 19661 | 15741 | 12300 | 9176 | 3933 | 656 | 95 | 105 | 105 |
-| 2 | 1 | 1 | 5 / 11 | 0 | — | 750 | 1897 | 1187 | 75 | 5 | 1 | 0 | 0 | 0 | 0 |
-| 2 | 7 | 4 | 11 / 89 | 0 | — | 3073 | 12289 | 9831 | 7447 | 4852 | 2160 | 0 | 0 | 0 | 0 |
-| 2 | 14 | 5 | 24 / 110 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15729 | 12039 | 7821 | 3933 | 503 | 9 | 22 | 20 |
-| 2 | 30 | 5 | 24 / 164 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15729 | 12452 | 9176 | 3933 | 656 | 54 | 86 | 96 |
-| 2 | 45 | 5 | 24 / 164 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15739 | 11541 | 9176 | 3933 | 656 | 96 | 105 | 105 |
+| 2 | 1 | 1 | 3 / 11 | 0 | — | 750 | 2220 | 1075 | 299 | 5 | 1 | 0 | 0 | 0 | 0 |
+| 2 | 7 | 4 | 13 / 86 | 0 | — | 3073 | 12289 | 9831 | 7783 | 4852 | 2160 | 410 | 0 | 0 | 0 |
+| 2 | 14 | 5 | 28 / 98 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15729 | 12452 | 7886 | 3933 | 656 | 7 | 24 | 23 |
+| 2 | 30 | 5 | 28 / 107 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15729 | 12452 | 9176 | 3933 | 656 | 52 | 88 | 99 |
+| 2 | 45 | 5 | 28 / 107 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15735 | 12452 | 9176 | 3933 | 656 | 94 | 105 | 105 |
 
 #### Vallée v2 · absent-1
 
@@ -353,11 +355,11 @@ Terres hors capitale / essences tenues.
 | 1 | 14 | 4 | 11 / 89 | 0 | Givre | 3073 | 12289 | 9831 | 7783 | 5735 | 2458 | 410 | 0 | 0 | 0 |
 | 1 | 30 | 4 | 11 / 89 | 0 | Givre | 3073 | 12289 | 9831 | 7783 | 5735 | 2458 | 410 | 0 | 0 | 0 |
 | 1 | 45 | 5 | 33 / 148 | 0 | Givre, Ambre, Foudre | 4916 | 19661 | 15729 | 12452 | 9176 | 3933 | 656 | 23 | 47 | 62 |
-| 2 | 1 | 1 | 5 / 11 | 0 | — | 750 | 1897 | 1187 | 75 | 5 | 1 | 0 | 0 | 0 | 0 |
-| 2 | 7 | 4 | 11 / 89 | 0 | — | 3073 | 12289 | 9831 | 7447 | 4852 | 2160 | 0 | 0 | 0 | 0 |
-| 2 | 14 | 5 | 24 / 110 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15729 | 12039 | 7821 | 3933 | 503 | 9 | 22 | 20 |
-| 2 | 30 | 5 | 24 / 164 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15729 | 12452 | 9176 | 3933 | 656 | 54 | 86 | 96 |
-| 2 | 45 | 5 | 24 / 164 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15739 | 11541 | 9176 | 3933 | 656 | 96 | 105 | 105 |
+| 2 | 1 | 1 | 3 / 11 | 0 | — | 750 | 2220 | 1075 | 299 | 5 | 1 | 0 | 0 | 0 | 0 |
+| 2 | 7 | 4 | 13 / 86 | 0 | — | 3073 | 12289 | 9831 | 7783 | 4852 | 2160 | 410 | 0 | 0 | 0 |
+| 2 | 14 | 5 | 28 / 98 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15729 | 12452 | 7886 | 3933 | 656 | 7 | 24 | 23 |
+| 2 | 30 | 5 | 28 / 107 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15729 | 12452 | 9176 | 3933 | 656 | 52 | 88 | 99 |
+| 2 | 45 | 5 | 28 / 107 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15735 | 12452 | 9176 | 3933 | 656 | 94 | 105 | 105 |
 
 #### Vallée v2 · absent-2
 
@@ -370,11 +372,11 @@ Terres hors capitale / essences tenues.
 | 1 | 14 | 5 | 25 / 101 | 0 | Givre, Ambre, Foudre | 4916 | 19661 | 15729 | 12452 | 8184 | 3933 | 656 | 8 | 29 | 16 |
 | 1 | 30 | 5 | 33 / 151 | 0 | Givre, Ambre, Foudre | 4916 | 19661 | 15729 | 12452 | 9176 | 3933 | 656 | 54 | 93 | 92 |
 | 1 | 45 | 5 | 33 / 151 | 0 | Givre, Ambre, Foudre | 4916 | 19661 | 15741 | 12300 | 9176 | 3933 | 656 | 95 | 105 | 105 |
-| 2 | 1 | 1 | 5 / 11 | 0 | — | 750 | 1897 | 1187 | 75 | 5 | 1 | 0 | 0 | 0 | 0 |
-| 2 | 7 | 4 | 11 / 89 | 0 | — | 3073 | 12289 | 9831 | 7447 | 4852 | 2160 | 0 | 0 | 0 | 0 |
-| 2 | 14 | 4 | 11 / 89 | 0 | — | 3073 | 12289 | 9831 | 7783 | 5735 | 2458 | 0 | 0 | 0 | 0 |
-| 2 | 30 | 4 | 11 / 89 | 0 | — | 3073 | 12289 | 9831 | 7783 | 5735 | 2458 | 0 | 0 | 0 | 0 |
-| 2 | 45 | 5 | 24 / 158 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15741 | 12452 | 9176 | 3933 | 656 | 24 | 40 | 66 |
+| 2 | 1 | 1 | 3 / 11 | 0 | — | 750 | 2220 | 1075 | 299 | 5 | 1 | 0 | 0 | 0 | 0 |
+| 2 | 7 | 4 | 13 / 86 | 0 | — | 3073 | 12289 | 9831 | 7783 | 4852 | 2160 | 410 | 0 | 0 | 0 |
+| 2 | 14 | 4 | 13 / 86 | 0 | — | 3073 | 12289 | 9831 | 7783 | 5735 | 2458 | 410 | 0 | 0 | 0 |
+| 2 | 30 | 4 | 13 / 86 | 0 | — | 3073 | 12289 | 9831 | 7783 | 5735 | 2458 | 410 | 0 | 0 | 0 |
+| 2 | 45 | 5 | 28 / 105 | 0 | Foudre, Givre, Ambre | 4916 | 19661 | 15741 | 12452 | 9176 | 3933 | 656 | 22 | 42 | 69 |
 
 #### Vallée v2 · solo
 
@@ -397,5 +399,4 @@ Terres hors capitale / essences tenues.
 - Historique · absent-2 · siège 1 : jamais produit ni stocké à J45 — Ambre.
 - Historique · absent-2 · siège 2 : jamais produit ni stocké à J45 — Ambre, Givre, Foudre.
 - Historique · solo · siège 1 : jamais produit ni stocké à J45 — Ambre.
-- Siège 2 · Première scierie : retard systématique en vallée v2 (médiane J6.5 contre J0.6).
-- Siège 2 · Production de fer : retard systématique en vallée v2 (médiane J7.5 contre J1.5).
+- Siège 2 · Première ferme construite : retard systématique en vallée v2 (médiane J8.3 contre J6.3).

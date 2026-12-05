@@ -708,11 +708,12 @@ static func _arrival(trip: Dictionary) -> int:
 
 static func _trip(tiles: Dictionary, atlas: Dictionary, origin: String, target: String, army: Dictionary,
 		at: int, assault := true) -> Dictionary:
+	var profile := Map.profile_of(atlas)
 	var cost := func(id: String) -> int:
 		var owner: String = tiles.get(id, {}).get("owner", "")
 		if id != origin and not _allows_passage(atlas, army["owner"], owner) and (not assault or id != target):
 			return 0
-		return March.tile_seconds(tiles, id, Map.terrain(Map.coordinates(id)))
+		return March.tile_seconds(tiles, id, Map.terrain(Map.coordinates(id), profile))
 	return March.begin(March.find_path(origin, target, cost), army, cost, at * 1000)
 
 
@@ -731,27 +732,28 @@ static func _begin_campaign(tiles: Dictionary, trips: Array, at: int, size_rhyth
 
 
 static func _battlefield(atlas: Dictionary, target := "") -> Dictionary:
+	var profile := Map.profile_of(atlas)
 	var tiles := {}
 	for id: String in atlas["tiles"]:
 		var tile: Dictionary = atlas["tiles"][id]
 		tiles[id] = tile.merged({"owner": atlas["cities"][tile["city"]]["seat"],
-			"terrain": Map.terrain(Map.coordinates(id))}, true)
+			"terrain": Map.terrain(Map.coordinates(id), profile)}, true)
 	for id: String in atlas["kingdoms"]:
-		tiles[id] = _bot_tile(id, id)
+		tiles[id] = _bot_tile(id, id, profile)
 	for id: String in atlas["bot_tiles"]:
-		tiles[id] = _bot_tile(id, atlas["bot_tiles"][id])
-	for id: String in Map.raid_sites(Map.profile_of(atlas)):
+		tiles[id] = _bot_tile(id, atlas["bot_tiles"][id], profile)
+	for id: String in Map.raid_sites(profile):
 		if not tiles.has(id):
-			var spec: Dictionary = Strategy.ENCOUNTERS[Map.lair_site(id)]
-			tiles[id] = {"owner": id, "kind": "lair", "terrain": Map.terrain(Map.coordinates(id)),
+			var spec: Dictionary = Strategy.ENCOUNTERS[Map.lair_site(id, profile)]
+			tiles[id] = {"owner": id, "kind": "lair", "terrain": Map.terrain(Map.coordinates(id), profile),
 				"defender": {"units": spec["units"], "context": {"hero": spec.get("hero", "")}}}
 	if not target.is_empty() and tiles.get(target, {}).get("kind") == "bot":
 		tiles[target]["defender"] = {"units": Bots.GARRISON}
 	return tiles
 
 
-static func _bot_tile(id: String, capital: String) -> Dictionary:
-	return {"owner": capital, "city": capital, "kind": "bot", "terrain": Map.terrain(Map.coordinates(id))}
+static func _bot_tile(id: String, capital: String, profile := "") -> Dictionary:
+	return {"owner": capital, "city": capital, "kind": "bot", "terrain": Map.terrain(Map.coordinates(id), profile)}
 
 
 static func _owner(atlas: Dictionary, id: String) -> String:

@@ -67,7 +67,7 @@ static func claims(atlas: Dictionary, seat: String) -> Dictionary:
 		var id := Map.key(Map.coordinates(capital) + step)
 		if Territory.claim_sources_in(data, id).is_empty():
 			continue
-		var effort := Territory.claim_effort(id)
+		var effort := Territory.claim_effort(id, Map.profile_of(atlas))
 		var pace := Territory.pressure(world, capital, id, CLAIM_ACADEMY, data)
 		rows.append({"tile": id, "effort": effort, "pressure": pace, "seconds": ceili(effort / pace)})
 	return {"ring": rows, "effort": _stats(rows.map(func(row: Dictionary) -> float: return row["effort"])),
@@ -96,8 +96,8 @@ static func basin(atlas: Dictionary, seat: String, geography: String) -> Diction
 		var world := World.new(START)
 		var empty_march := march(atlas, seat, best)
 		rows[kind] = {"tile": best, "title": Map.title(best, geography), "steps": steps[best],
-			"effort": Territory.claim_effort(best),
-			"claim_hours_alone": Territory.claim_effort(best) / Territory.pressure(world, capital, best, CLAIM_ACADEMY, data) / 3600.0,
+			"effort": Territory.claim_effort(best, geography),
+			"claim_hours_alone": Territory.claim_effort(best, geography) / Territory.pressure(world, capital, best, CLAIM_ACADEMY, data) / 3600.0,
 			"march_hours": empty_march.get("hours", -1.0),
 			"closest_capital": _closest_capital(atlas, best) == capital}
 	return rows
@@ -151,8 +151,8 @@ static func pillagers(atlas: Dictionary, seat: String, geography: String) -> Dic
 	if tile.is_empty():
 		return {}
 	var capital: String = atlas["seats"][seat]["capital"]
-	return {"tile": tile, "title": Map.title(tile, geography), "terrain": Map.terrain(Map.coordinates(tile)),
-		"effort": Territory.claim_effort(tile),
+	return {"tile": tile, "title": Map.title(tile, geography), "terrain": Map.terrain(Map.coordinates(tile), geography),
+		"effort": Territory.claim_effort(tile, geography),
 		"distance_from_origin": Map.distance(Map.coordinates(tile)),
 		"next_to_bot": _next_to(atlas, tile, atlas["kingdoms"].keys()),
 		"capital": capital}
@@ -222,7 +222,7 @@ static func _path(atlas: Dictionary, tiles: Dictionary, seat: String, origin: St
 		var owner: String = tiles.get(id, {}).get("owner", "")
 		if id != origin and id != target and not WarMap._allows_passage(atlas, seat, owner):
 			return 0
-		var seconds := March.tile_seconds(tiles, id, Map.terrain(Map.coordinates(id)))
+		var seconds := March.tile_seconds(tiles, id, Map.terrain(Map.coordinates(id), Map.profile_of(atlas)))
 		return seconds * (March.DEFENDED_MULTIPLIER if guarded.has(id) and seconds > 0 else 1)
 	var path := March.find_path(origin, target, cost)
 	if path.is_empty():

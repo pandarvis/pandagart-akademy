@@ -347,9 +347,10 @@ static func _add_needs(needed: Dictionary, price: Dictionary) -> void:
 
 
 static func _deposit(id: String) -> Dictionary:
-	if not _deposits.has(id):
-		_deposits[id] = Map.deposit(id)
-	return _deposits[id]
+	var key := Map.active + "/" + id
+	if not _deposits.has(key):
+		_deposits[key] = Map.deposit(id)
+	return _deposits[key]
 
 
 static func _owned_deposits(atlas: Dictionary) -> Dictionary:

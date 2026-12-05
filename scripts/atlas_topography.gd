@@ -8,10 +8,13 @@ const PROFILE := {
 static var texture: ImageTexture
 static var river_mask: ImageTexture
 static var _paths := {}
+# Géographie peinte dans texture : ses exceptions de terrain changent quelques cases.
+static var _painted := ""
 
 static func profile() -> ImageTexture:
-	if texture != null:
+	if texture != null and _painted == Map.active:
 		return texture
+	_painted = Map.active
 	var side := RADIUS*2+1
 	var pixels := Image.create_empty(side,side,false,Image.FORMAT_RGBA8)
 	var stream:=Image.create_empty(side,side,false,Image.FORMAT_L8)
