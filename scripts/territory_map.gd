@@ -91,8 +91,12 @@ const V2_ESSENCE_SITES := {
 	"givre_de_scories": ["3:4", "-1:-7", "-37:11", "6:-26", "11:-24", "17:-11", "6:25", "-32:15"],
 	"foudre_de_veine": ["4:2", "-2:-7", "-33:10", "5:-28", "14:-22", "17:-10", "4:26", "-31:16"],
 }
-## Qualité de chaque filon d’essence de la vallée v2.
-const V2_ESSENCE_GRADE := 2
+## Qualité des filons d’essence de la vallée v2, par essence (reprise dans V2_PLACES).
+## Carte v2, écart n° 6, option B (Kévin, 2026-12-05) : les huit filons d’ambre passent
+## en qualité 1 (0,04 /h par poste au lieu de 0,08, et un poste de moins) pour ralentir
+## la recherche ; givre et foudre restent en qualité 2. La qualité n’est pas
+## sauvegardée : une partie v2 déjà créée la reçoit à son prochain chargement.
+const V2_ESSENCE_GRADE := {"ambre_de_lisiere": 1, "givre_de_scories": 2, "foudre_de_veine": 2}
 # Noms et qualités imposés par la vallée v2, par-dessus les lieux historiques
 # conservés. Une qualité nulle garde celle du relief.
 const V2_PLACES := {
@@ -101,9 +105,9 @@ const V2_PLACES := {
 	"-34:7": ["Redoute du Voile", 0], "1:-24": ["Tour du Voile Gris", 0],
 	"17:-25": ["Fourré des Lanternes", 0], "21:-6": ["Bastide du Voile", 0],
 	"5:18": ["Bois des Esprits", 0], "-35:22": ["Poste du Voile", 0],
-	"-5:1": ["Lisière d’Ambre", 2], "-8:2": ["Bois Doré", 2], "-31:-1": ["Futaie de Résine", 2],
-	"-1:-30": ["Sapinière Blonde", 2], "21:-26": ["Lisière du Miel", 2], "22:-14": ["Bois des Larmes", 2],
-	"8:16": ["Taillis Ambré", 2], "-27:19": ["Sous-bois de Sève", 2],
+	"-5:1": ["Lisière d’Ambre", 1], "-8:2": ["Bois Doré", 1], "-31:-1": ["Futaie de Résine", 1],
+	"-1:-30": ["Sapinière Blonde", 1], "21:-26": ["Lisière du Miel", 1], "22:-14": ["Bois des Larmes", 1],
+	"8:16": ["Taillis Ambré", 1], "-27:19": ["Sous-bois de Sève", 1],
 	"3:4": ["Cairn du Bout du Val", 2], "-1:-7": ["Éboulis du Givre", 2], "-37:11": ["Pic des Scories", 2],
 	"6:-26": ["Aiguille Blanche", 2], "11:-24": ["Moraine Gelée", 2], "17:-11": ["Crocs du Givre", 2],
 	"6:25": ["Mont Frimas", 2], "-32:15": ["Éperon Glacé", 2],

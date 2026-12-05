@@ -75,6 +75,7 @@ static func write(path: String, audits: Dictionary, journals: Dictionary, days: 
 	var text := "# Carte v2 — équilibre comparé des deux géographies\n\n"
 	text += "Fichier produit par `tools/playtest/carte_v2.gd` (lot 6 de la carte v2). Les mesures lisent les règles actuelles sans en changer aucune. Les propositions chiffrées et les arbitrages attendus sont dans [Équilibrage · Carte v2](../equilibrage.md#carte-v2--écarts-entre-les-deux-géographies).\n\n"
 	text += "**Appliqué : écart n° 1, option A** (Kévin, 2026-12-05). Le profil `vallee-2` donne à Lunargent une forêt `-9:-3` et une colline `-7:-4` au premier anneau et une montagne à fer `-8:-5` au deuxième, toutes de qualité 2 (`V2_TERRAIN`, `scripts/territory_map.gd`). Tous les relevés de la vallée v2 ci-dessous les incluent ; la géographie historique ne change pas.\n\n"
+	text += "**Appliqué : écart n° 6, option B** (Kévin, 2026-12-05). Dans le profil `vallee-2`, les huit filons d’ambre passent en qualité 1 (0,04 /h par poste au lieu de 0,08, un poste de base au lieu de deux) ; givre et foudre restent en qualité 2 (`V2_ESSENCE_GRADE`, `scripts/territory_map.gd`). Tous les relevés de la vallée v2 ci-dessous l’incluent.\n\n"
 	text += _paths(audits)
 	text += _bots_alone(audits)
 	text += _protocol(journals, days)
