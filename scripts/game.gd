@@ -108,6 +108,8 @@ var heroes := preload("res://scripts/screens/heroes_screen.gd").new()
 var quests := preload("res://scripts/screens/quests_screen.gd").new()
 var units := preload("res://scripts/screens/units_screen.gd").new()
 var market := preload("res://scripts/screens/market_screen.gd").new()
+## Tracé et fiche d’une route commerciale, sur la carte des Territoires (trade_route_sheet.gd).
+var trade := preload("res://scripts/screens/trade_route_sheet.gd").new()
 var battle := preload("res://scripts/screens/battle_screen.gd").new()
 var forge := preload("res://scripts/screens/forge_screen.gd").new()
 var armory := preload("res://scripts/screens/armory_screen.gd").new()
@@ -156,7 +158,7 @@ func _ready() -> void:
 	Territory.prepare(world, world.now)
 	# L’atlas et les fiches lisent la géographie de la partie chargée.
 	Territory.Map.use_map(territory_map())
-	for component in [shell, city, map, resource, population, heroes, units, market, expedition, battle,
+	for component in [shell, city, map, resource, population, heroes, units, market, trade, expedition, battle,
 			campaigns, valley_screen, caravan, chronicle, goals, research, forge, armory, workshop_controls,
 			settlement, tile, bot_city, deposit, quests]:
 		component.setup(self)
@@ -432,7 +434,8 @@ func sync_notifications() -> bool:
 			var received := floori(maxi(0, Time.get_ticks_msec() - _remote_snapshot_tick) / 1000.0)
 			var cities: Dictionary = _remote_territory.get("cities", {})
 			events = Notifications.deadlines(world, world.now + received, wall, 1,
-				{"seat": _valley_seat, "routes": caravan.routes, "cities": cities}, VALLEY_NOTIFICATION_HORIZON)
+				{"seat": _valley_seat, "routes": caravan.routes, "cities": cities, "atlas": _remote_territory},
+				VALLEY_NOTIFICATION_HORIZON)
 	else:
 		events = Notifications.deadlines(world, _timestamp(), wall, _clock_speed)
 	if notification_settings.enabled and not notification_settings.ask_permission and (_remote_play or not valley_only) \
@@ -526,6 +529,7 @@ func _leave_valley() -> void:
 	_valley_reconnecting = false
 	_remote_order_pending = false
 	caravan.reset()
+	trade.reset()
 	_ally_summary.clear()
 	_remote_territory.clear()
 	campaigns.reset()
@@ -663,6 +667,7 @@ func _receive_valley(response: Dictionary) -> void:
 		_remote_play = true
 		valley_screen.opened = false
 		map.selected_cell = ""
+		trade.reset()
 		world = target
 		_update_valley_absence(routes, wars, response["report"])
 		_latest_completion = ""
@@ -759,6 +764,8 @@ func navigate(next: String) -> void:
 	campaigns.clear_view()
 	shell.begin_tab_change()
 	view = next
+	if next != "territoires":
+		trade.reset()
 	caravan.opened = false
 	city.inspecting = false
 	_resource_open = ""
@@ -778,6 +785,9 @@ func dismiss_details() -> void:
 		_feedback = ""
 		render(false)
 	elif view == "territoires":
+		if trade.opened:
+			trade.close()
+			return
 		if caravan.opened:
 			caravan.opened = false
 			render(false)
@@ -831,7 +841,8 @@ func render(keep_scroll: bool) -> void:
 	var back := _resource_open.is_empty() and (composing_war or campaigns.opened or workshop
 		or population.can_return_from_deposit())
 	var settlement_id := ""
-	if view == "territoires" and not composing and not composing_war and not map.cell_only and not valley_screen.opened and _resource_open.is_empty():
+	if view == "territoires" and not composing and not composing_war and not map.cell_only and not valley_screen.opened \
+			and not trade.opened and _resource_open.is_empty():
 		if territory_map()["cities"].has(map.selected_cell):
 			settlement_id = map.selected_cell
 	settlement.present(settlement_id, keep_scroll)
@@ -839,7 +850,8 @@ func render(keep_scroll: bool) -> void:
 	shell.frame.visible = settlement_id.is_empty()
 	caravan.footer.visible = composing
 	var wanted := (not _resource_open.is_empty() or (view == "cité" and city.inspecting)
-		or (view == "territoires" and settlement_id.is_empty() and (composing or composing_war or valley_screen.opened or not map.selected_cell.is_empty()))
+		or (view == "territoires" and settlement_id.is_empty() and (composing or composing_war or valley_screen.opened
+			or trade.opened or not map.selected_cell.is_empty()))
 		or view in ["marché", "expéditions", "chronique"])
 	var destination := shell.detail_key() if wanted else ""
 	var changed_destination := destination != shell.sheet_context

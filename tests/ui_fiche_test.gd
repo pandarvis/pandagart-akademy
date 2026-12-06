@@ -334,10 +334,10 @@ func _verify_world_pages(game: Control, width: int, destination: String) -> void
 	game.navigate("marché")
 	await _verify_sheet(game, "marche", 1, destination, width)
 	# Sans marché, l’action principale reste visible et dit pourquoi aucune route ne s’ouvre.
-	var open := _find_button(game.shell.footer, "Ouvrir la route")
+	var open := _find_button(game.shell.footer, "Nouvelle route")
 	_expect(open != null and open.disabled and _find_label(game.shell.footer,
-		"Construisez un marché, dans la capitale ou sur une case, pour ouvrir une route.") != null,
-		"Sans marché, l’ouverture d’une route indique le bâtiment manquant")
+		"Bâtissez un marché : chaque niveau ouvre une route.") != null,
+		"Sans marché, « Nouvelle route » indique le bâtiment manquant")
 	game.world.strategy_data["heroes"]["flamme"] = true
 	Strategy.select_hero(game.world, "flamme")
 	game.world.strategy_data["units"]["garde"] = 3

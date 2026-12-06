@@ -173,8 +173,11 @@ func _show_ally(id: String, terrain: String, plot: Dictionary, owner: Dictionary
 	var kind: String = plot["building"]
 	if Territory.BUILDINGS.has(kind):
 		var spec: Dictionary = Territory.BUILDINGS[kind]
-		context.shell.entry("%s · Niveau %s" % [spec["name"], plot["level"]],
+		var entry: VBoxContainer = context.shell.entry("%s · Niveau %s" % [spec["name"], plot["level"]],
 			"Endommagé" if plot.get("damaged", false) else spec["detail"], spec["icon"])
+		if kind == "marche":
+			# Marché de l’autre cité : une destination de vos routes commerciales.
+			context.market.add_market_link(entry, id)
 
 
 func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
@@ -256,6 +259,9 @@ func _structure(id: String, owned: Dictionary, data: Dictionary) -> void:
 	var entry: VBoxContainer = context.shell.entry("%s · Niveau %s" % [spec["name"], owned["level"]], note, spec["icon"])
 	if Territory.is_protected_in(data, id) and kind != "fortin":
 		entry.add_child(Fiche.words("Sous la protection d’un fortin", "caption", Fiche.GREEN))
+	if kind == "marche":
+		# Fiche du marché : routes tenues sur routes possibles, gain par heure, « Nouvelle route ».
+		context.market.add_routes(entry)
 	if int(owned["level"]) >= World.MAX_BUILDING_LEVEL:
 		entry.add_child(Fiche.words("Niveau maximum", "body", Fiche.GREEN))
 		if not owned.get("damaged", false):

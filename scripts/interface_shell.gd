@@ -654,7 +654,10 @@ func detail_key() -> String:
 		return "campagnes/" + context.campaigns.selected_campaign + ("/bataille" if context.campaigns.siege_battle_open else "")
 	match context.view:
 		"cité": return context.city.selected_site + "/" + context.city.academy_mode
-		"territoires": return "caravane" if context.caravan.opened else ("vallée" if context.valley_screen.opened else context.map.selected_cell)
+		"territoires":
+			if context.trade.opened:
+				return "route/%s/%s" % [context.trade.route_id, context.trade.destination]
+			return "caravane" if context.caravan.opened else ("vallée" if context.valley_screen.opened else context.map.selected_cell)
 		"marché": return context.view + "/" + context.market.focus_market
 		"expéditions": return context.view + "/" + context.expedition.selected_expedition
 	return context.view
@@ -1575,6 +1578,7 @@ func refresh_live(passive := false) -> void:
 		context.map.atlas.set_city_context(game_world.building_level("academie"), game_world.allegiance, context._ally_summary)
 		context.map.atlas.sync(context.territory_map(), context.territory_seat(), context.map.selected_cell)
 		context.map.atlas.sync_caravans(context.caravan.routes)
+		context.map.atlas.sync_trade(context.trade.plan_overlay(), context.trade.now())
 		var wars: Dictionary = context.campaigns.wars
 		var camp := Strategy.pillagers(context.world)
 		if camp.get("status") == "threat":

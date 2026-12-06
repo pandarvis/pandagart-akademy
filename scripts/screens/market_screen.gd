@@ -1,135 +1,158 @@
 extends "res://scripts/screens/screen.gd"
-## Marché : routes commerciales de la capitale (commerce.gd). L’ancien écran d’achat et de vente aux
-## comptoirs a été retiré le 2026-12-06. Cette fiche sobre précède l’interface dédiée aux routes :
-## routes tenues (retour, gain par heure, risque, escorte), puis routes possibles les plus rentables.
+## Fiche du marché (routes commerciales, commerce.gd ; interface du 2026-12-06).
+##
+## Le même bloc « Routes » se lit là où il sert : dans l’onglet Marché, sur la fiche du Marché des
+## Halles (cité) et sur celle d’un marché bâti sur une case (territoires). Il donne les routes tenues
+## sur les routes possibles (« 1 / 2 » : la somme des niveaux des marchés), chaque route avec son gain
+## par heure et l’état de sa caravane, puis « Nouvelle route », qui se trace sur la carte
+## (trade_route_sheet.gd). Toucher une route ouvre sa fiche : escorte, suppression.
 
 const Commerce = preload("res://scripts/commerce.gd")
-const Strategy = preload("res://scripts/strategy.gd")
 const Format = preload("res://scripts/ui_format.gd")
-const OPTION_LIMIT := 8
+const ROMAN := ["", "I", "II", "III", "IV", "V"]
 
-## Marché mis en avant (case), choisi depuis la fiche d’une cité bot ou la barre d’activité.
+## Marché mis en avant : gardé pour la clé de la fiche (interface_shell.gd, detail_key).
 var focus_market := ""
 
 
-func add_market_link(parent: Container, market: String, caption := "Voir les routes") -> void:
+## Lien d’une fiche (cité du jeu, autre cité) vers le tracé d’une route jusqu’à ce marché.
+func add_market_link(parent: Container, market: String, caption := "Tracer une route") -> Button:
 	var link := Fiche.button(caption) if context.shell.on_paper else Ui.button(caption, false, "marché")
+	link.name = "TracerRoute"
 	parent.add_child(link)
-	link.pressed.connect(func() -> void:
-		focus_market = market
-		context.navigate("marché"))
+	link.pressed.connect(func() -> void: context.trade.start(market))
+	return link
 
 
+## Onglet Marché : les marchés de la cité et leurs routes.
 func refresh() -> void:
-	var world := game_world
 	var atlas: Dictionary = context.territory_map()
 	var seat: String = context.territory_seat()
+	var own := owned_markets(atlas, seat)
+	var note := "Aucun marché"
+	if own.size() == 1:
+		note = "%s · niveau %s" % [String(own[0]["name"]).get_slice(" · ", 0), ROMAN[clampi(int(own[0]["level"]), 0, 5)]]
+	elif own.size() > 1:
+		note = "%d marchés · niveaux %s" % [own.size(), ", ".join(own.map(func(market: Dictionary) -> String:
+			return ROMAN[clampi(int(market["level"]), 0, 5)]))]
+	context.shell.heading("Marché", "", note, Ui.NAV_EMBLEMS["marché"])
 	var parent: VBoxContainer = context.shell.options
-	context.shell.heading("Marché", "", "Routes commerciales", Ui.NAV_EMBLEMS["marché"])
+	if own.is_empty():
+		parent.add_child(Fiche.words("Bâtissez le Marché des Halles dans la cité ou un marché sur une case de vos terres : chaque niveau ouvre une route.",
+			"body", Fiche.SECONDARY))
+	add_routes(parent, true)
+	var book := Commerce.ledger(game_world)
+	if int(book["trips"]) + int(book["intercepted"]) > 0:
+		var tally := "%d voyage%s · %s écus" % [book["trips"], "s" if int(book["trips"]) > 1 else "", Format.number(int(book["earned"]))]
+		if int(book["intercepted"]) > 0:
+			tally += " · %d interceptée%s" % [book["intercepted"], "s" if int(book["intercepted"]) > 1 else ""]
+		var line := Fiche.words(tally, "caption", Fiche.SECONDARY)
+		line.name = "BilanCommerce"
+		parent.add_child(line)
+
+
+## Marchés tenus par le siège, de la capitale aux cases : [{market, name, level, kind}].
+static func owned_markets(atlas: Dictionary, seat: String, world = null) -> Array:
+	var all := Commerce.markets(atlas, world, seat)
+	var rows := []
+	for id: String in all:
+		if all[id]["owner"] == seat:
+			var row: Dictionary = all[id].duplicate()
+			row["market"] = id
+			rows.append(row)
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return [a["kind"] != "capitale", a["market"]] < [b["kind"] != "capitale", b["market"]])
+	return rows
+
+
+## Bloc « Routes » : compteur, routes tenues (gain par heure, caravane), « Nouvelle route ».
+## primary : « Nouvelle route » devient l’action principale du pied de fiche (onglet Marché) ; sinon,
+## un bouton du corps (fiche d’un marché, dont le pied porte déjà « Améliorer »).
+func add_routes(parent: VBoxContainer, primary := false) -> void:
+	var world: World = game_world
+	var atlas: Dictionary = context.territory_map()
+	var seat: String = context.territory_seat()
 	var held := Commerce.routes_view(atlas, seat, world.now)
 	var limit := Commerce.capacity(atlas, seat, world)
-	var count := Fiche.fact("Routes tenues", "%d / %d" % [held.size(), limit])
+	var block := Ui.stack(4)
+	block.name = "RoutesDuMarche"
+	parent.add_child(block)
+	var count := Fiche.fact("Routes", "%d / %d" % [held.size(), limit])
 	count.name = "RoutesTenues"
-	parent.add_child(count)
-	if limit == 0:
-		parent.add_child(Fiche.words("Bâtissez le Marché des Halles dans la cité ou un marché sur une case : chaque niveau ouvre une route.",
-			"caption", Fiche.SECONDARY))
-	var book := Commerce.ledger(world)
-	if int(book["trips"]) + int(book["intercepted"]) > 0:
-		parent.add_child(Fiche.fact("Bilan", "%d voyages · %d écus · %d interceptions" % [book["trips"], book["earned"], book["intercepted"]]))
+	block.add_child(count)
 	for route: Dictionary in held:
-		_add_route(parent, world, route)
-	parent.add_child(Fiche.rule())
-	parent.add_child(Fiche.words("Routes possibles", "section"))
-	var options := Commerce.route_options(atlas, seat, world.now, world)
-	var focused := options.filter(func(row: Dictionary) -> bool: return row["market"] == focus_market)
-	var shown := focused + options.filter(func(row: Dictionary) -> bool: return row["market"] != focus_market).slice(0, OPTION_LIMIT)
-	if shown.is_empty():
-		parent.add_child(Fiche.words("Aucun marché n’est à portée de vos caravanes.", "caption", Fiche.SECONDARY))
-	for row: Dictionary in shown:
-		_add_option(parent, row)
-	# Action principale : le marché choisi, sinon la route ouverte la plus rentable par heure.
-	var target: Dictionary = focused[0] if not focused.is_empty() else {}
-	for row: Dictionary in options:
-		if target.is_empty() and row["blocker"].is_empty():
-			target = row
-	if target.is_empty() and not options.is_empty():
-		target = options[0]
-	if not target.is_empty():
-		context.shell.footer.add_child(Fiche.words(target["name"], "caption", Fiche.SECONDARY))
-	footer_action("Ouvrir la route", func() -> void: context.submit_order(["commerce", "ouvrir", target.get("market", "")]),
-		func() -> String:
-			if target.is_empty():
-				return "Aucun marché n’est à portée de vos caravanes."
-			var reason: String = context.shell.action_reason(["commerce", "ouvrir", target["market"]])
-			return reason if not reason.is_empty() else String(target["blocker"]))
+		_add_route(block, route)
+	var reason := new_route_blocker(held.size(), limit)
+	if primary:
+		var command := footer_action("Nouvelle route", context.trade.start.bind(""), func() -> String:
+			return reason)
+		command.name = "NouvelleRoute"
+		return
+	var button := action_button(block, "Nouvelle route", context.trade.start.bind(""), false, true)
+	button.name = "NouvelleRoute"
+	button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	button.disabled = not reason.is_empty()
+	button.accessibility_description = reason
+	if not reason.is_empty():
+		block.add_child(Fiche.words(reason, "caption", Fiche.SECONDARY))
 
 
-func _add_route(parent: Container, world: World, route: Dictionary) -> void:
-	var entry := Ui.stack(3)
+static func new_route_blocker(held: int, limit: int) -> String:
+	if limit == 0:
+		return "Bâtissez un marché : chaque niveau ouvre une route."
+	if held >= limit:
+		return "Toutes vos routes sont tracées. Améliorez un marché pour en ouvrir une autre."
+	return ""
+
+
+## Une route : sa destination et son gain par heure (toucher ouvre sa fiche), puis sa caravane.
+func _add_route(parent: VBoxContainer, route: Dictionary) -> void:
+	var entry := Ui.stack(0)
 	entry.name = "Route_" + String(route["id"])
 	parent.add_child(entry)
-	entry.add_child(Fiche.words(route["name"], "section"))
+	var row := Ui.row(6)
+	entry.add_child(row)
+	var link := Fiche.link(short_name(route["name"]), context.trade.open_route.bind(String(route["id"])), true)
+	link.name = "OuvrirRoute_" + String(route["id"])
+	link.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	link.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	link.autowrap_mode = TextServer.AUTOWRAP_OFF
+	row.add_child(link)
 	var estimate: Dictionary = route["estimate"]
-	if not estimate.is_empty():
-		entry.add_child(Fiche.words(_summary(estimate), "caption", Fiche.SECONDARY))
-	var status := Fiche.words("", "caption", Fiche.GREEN)
+	var rate := Fiche.words(per_hour(estimate.get("gain_per_hour", 0.0)) if not estimate.is_empty() else "—", "number", Fiche.GREEN)
+	rate.name = "GainParHeure"
+	rate.autowrap_mode = TextServer.AUTOWRAP_OFF
+	rate.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(rate)
+	link.accessibility_description = rate.text
+	var status := Fiche.words("", "caption", Fiche.SECONDARY)
 	entry.add_child(status)
 	var update := func() -> void:
-		if route["status"] == "running":
-			status.text = "Retour dans %s · %d écus" % [Format.duration(maxi(0, int(route["trip_due_at"]) - world.now)), route["gain"]]
-		else:
-			status.text = "Interrompue · reprise dans %s" % Format.duration(maxi(0, int(route["resume_at"]) - world.now))
+		status.text = status_text(route, game_world.now)
+		Fiche.style_words(status, "caption", Fiche.RED if route["status"] != "running" else Fiche.SECONDARY)
 	update.call()
 	context.live_updates.append(update)
-	var soldiers := 0
-	for unit: String in route["escort"]:
-		soldiers += int(route["escort"][unit])
-	entry.add_child(Fiche.words("Escorte · %d soldat%s immobilisé%s" % [soldiers, "s" if soldiers > 1 else "", "s" if soldiers > 1 else ""],
-		"caption", Fiche.SECONDARY))
-	var controls := Ui.row(6)
-	entry.add_child(controls)
-	var reserve := Strategy.army(world)
-	var recruit := ""
-	for unit: String in Strategy.UNITS:
-		if int(reserve.get(unit, 0)) > 0:
-			recruit = unit
-			break
-	var more := action_button(controls, "Escorte +", _escort.bind(route, recruit, 1), false, context.shell.on_paper)
-	more.disabled = recruit.is_empty()
-	var dismissed := ""
-	for unit: String in route["escort"]:
-		dismissed = unit
-	var less := action_button(controls, "Escorte −", _escort.bind(route, dismissed, -1), false, context.shell.on_paper)
-	less.disabled = dismissed.is_empty()
-	action_button(controls, "Fermer", func() -> void: context.submit_order(["commerce", "fermer", route["id"]]), false,
-		context.shell.on_paper)
 
 
-func _add_option(parent: Container, row: Dictionary) -> void:
-	var entry := Ui.stack(3)
-	entry.name = "Marche_" + String(row["market"]).replace(":", "_")
-	parent.add_child(entry)
-	entry.add_child(Fiche.words(row["name"], "section"))
-	entry.add_child(Fiche.words(_summary(row), "caption", Fiche.SECONDARY))
-	if not row["blocker"].is_empty():
-		entry.add_child(Fiche.words(row["blocker"], "caption", Fiche.RED))
-		return
-	action_button(entry, "Ouvrir", func() -> void: context.submit_order(["commerce", "ouvrir", row["market"]]),
-		false, context.shell.on_paper)
+## « ≈ 24,6 écus/h ».
+static func per_hour(value: float) -> String:
+	return "≈ %s écus/h" % String.num(value, 1).replace(".", ",")
 
 
-static func _summary(row: Dictionary) -> String:
-	var foreign: int = row["foreign_cells"].size()
-	var text := "%d cases · aller-retour %s · %d écus · ≈ %s écus/h · risque %d %%" % [row["distance"],
-		Format.duration(row["trip_seconds"]), row["gain"], String.num(row["gain_per_hour"], 1).replace(".", ","),
-		roundi(float(row["risk"]["total"]) * 100.0)]
-	if foreign > 0:
-		text += " · %d case%s étrangère%s ralentie%s" % [foreign, "s" if foreign > 1 else "", "s" if foreign > 1 else "", "s" if foreign > 1 else ""]
-	return text
+## État de la caravane d’une route, en une ligne courte.
+static func status_text(route: Dictionary, now: int) -> String:
+	var soldiers := Commerce.escort_size(route.get("escort", {}))
+	var guard := " · escortée (%d)" % soldiers if soldiers > 0 else ""
+	if route["status"] == "running":
+		return "Retour dans %s · %s écus%s" % [Format.duration(maxi(0, int(route["trip_due_at"]) - now)),
+			Format.number(int(route["gain"])), guard]
+	var wait := Format.duration(maxi(0, int(route["resume_at"]) - now))
+	if route.get("blocked", false):
+		return "Aucun chemin · nouvel essai dans " + wait
+	return "Caravane perdue · reprise dans " + wait
 
 
-func _escort(route: Dictionary, unit: String, change: int) -> void:
-	var wanted: Dictionary = route["escort"].duplicate()
-	wanted[unit] = maxi(0, int(wanted.get(unit, 0)) + change)
-	context.submit_order(["commerce", "escorte", route["id"], wanted])
+## Nom court d’un marché : « Marché · Les Prés » → « Les Prés », « Marché des Halles · Lunargent »
+## → « Lunargent » ; une cité du jeu garde son nom.
+static func short_name(name: String) -> String:
+	return name.get_slice(" · ", 1) if name.begins_with("Marché") and name.contains(" · ") else name

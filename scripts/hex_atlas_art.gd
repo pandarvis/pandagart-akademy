@@ -349,6 +349,24 @@ func marching_company(base: Vector2, heading: Vector2, tint: Color, strength: in
 	_canvas.draw_string(Ui.SANS, corner + Vector2(0,13), text, HORIZONTAL_ALIGNMENT_CENTER, extent, 13, Ui.TEXT)
 
 
+## Caravane d’une route commerciale : une charrette bâchée à la teinte du siège, qui cahote au pas
+## des colonnes en marche (même cadence que marching_company) ; escortée, un soldat la précède avec
+## l’effectif de l’escorte, comme une armée. phase 0 : immobile (chargement, animations réduites).
+func trade_caravan(base: Vector2, heading: Vector2, tint: Color, escort: int, phase: float) -> void:
+	var facing := -1.0 if heading.x < 0 else 1.0
+	var jolt := absf(sin(phase * 6.4)) * 1.3 if phase > 0.0 else 0.0
+	var cart := base + Vector2(-facing * (6.0 if escort > 0 else 0.0), 0)
+	_canvas.draw_line(cart + Vector2(-10, 1), cart + Vector2(10, 1), Ui.HUD, 3, true)
+	_canvas.draw_line(cart + Vector2(facing * 7, -4), cart + Vector2(facing * 13, -6), Ui.INK, 1.6, true)
+	_poly(cart + Vector2(0, -5 - jolt), [Vector2(-8, -4), Vector2(8, -4), Vector2(7, 3), Vector2(-7, 3)], TIMBER)
+	_poly(cart + Vector2(0, -9 - jolt), [Vector2(-7, 0), Vector2(-5, -6), Vector2(5, -6), Vector2(7, 0)], tint)
+	for x in [-4.5, 4.5]:
+		_canvas.draw_circle(cart + Vector2(x, -1), 2.7, Ui.INK, true, -1, true)
+		_canvas.draw_circle(cart + Vector2(x, -1), 1.0, TIMBER, true, -1, true)
+	if escort > 0:
+		marching_company(base + Vector2(facing * 12, 2), heading, tint, escort, phase)
+
+
 func siege_marker(point: Vector2) -> void:
 	_canvas.draw_circle(point, 10.5, Ui.HUD, true, -1.0, true)
 	_canvas.draw_arc(point, 10.0, 0.0, TAU, 26, Ui.ALERT, 1.8, true)

@@ -2,7 +2,8 @@ extends RefCounted
 ## Notifications locales iOS : prochaines échéances de la partie du joueur.
 ##
 ## Le jeu calcule ici les échéances (chantiers et améliorations, formations de mages, de héros et de troupes,
-## recherche, retour d’expédition, caravanes envoyées par le joueur, entrepôt plein prévisible, passage de rang
+## recherche, retour d’expédition, caravanes envoyées par le joueur, caravane d’une route commerciale qui sera
+## interceptée (tirage déterministe, commerce.gd), entrepôt plein prévisible, passage de rang
 ## d’un héros à l’étude, quête scénarisée qui commence ou dont une étape longue se termine) et les écrit
 ## dans user://notifications.json (= Documents/notifications.json sur iOS). Le plugin natif
 ## ios/plugins/pandagart_notifications lit ce fichier quand l’app passe en arrière-plan et programme les
@@ -19,6 +20,9 @@ const Progress = preload("res://scripts/hero_progress.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const StoryQuests = preload("res://scripts/story_quests.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const Commerce = preload("res://scripts/commerce.gd")
+## Carte de la partie solo dans world.strategy_data (territory.gd, KEY).
+const MAP_KEY := preload("res://scripts/territory_map.gd").SOLO_KEY
 ## Rappel d’une fièvre sans herbes envoyées, avant sa fin.
 const FEVER_REMINDER := 3 * 3600
 
@@ -53,12 +57,13 @@ const STOCK_WORDS := {"bois": "Le bois", "herbes": "Les herbes", "pierre": "La p
 const GROUP_TITLES := {
 	"chantier": "%d chantiers sont terminés", "formation": "%d formations sont terminées",
 	"caravane": "%d caravanes sont arrivées", "entrepot": "%d entrepôts sont pleins",
+	"interception": "%d caravanes interceptées",
 }
 
 
 ## Échéances de la partie, en dates murales absolues (secondes Unix).
 ## sim_now : temps de la partie au moment du calcul ; wall_now : heure de l’appareil ; speed : secondes de partie
-## par seconde réelle. valley : {"seat": 1|2, "routes": [...], "cities": {...}} en vallée, vide en solo.
+## par seconde réelle. valley : {"seat": 1|2, "routes": [...], "cities": {...}, "atlas": carte} en vallée, vide en solo.
 ## horizon : au-delà, rien n’est annoncé (en solo, le rattrapage hors ligne est plafonné à 24 h).
 static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, valley := {},
 		horizon := Store.MAX_OFFLINE_SECONDS) -> Array[Dictionary]:
@@ -94,7 +99,11 @@ static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, val
 	events.append_array(_study_ranks(world, at))
 	events.append_array(_fever(world, at))
 	events.append_array(_quests(world, at))
-	# Les routes commerciales tournent en boucle (commerce.gd) : leurs retours ne sont pas annoncés.
+	# Les routes commerciales tournent en boucle (commerce.gd) : leurs retours ne sont pas annoncés, seule
+	# une caravane qui sera prise l’est.
+	var atlas: Variant = valley.get("atlas") if not valley.is_empty() else world.strategy_data.get(MAP_KEY)
+	if atlas is Dictionary and atlas.get("seats") is Dictionary:
+		events.append_array(_interceptions(world, atlas, str(valley.get("seat", 1)), at))
 	if not valley.is_empty():
 		events.append_array(_valley_caravans(valley, at))
 	var stock := _stock_full(world, at.call(world.now), scale)
@@ -278,6 +287,22 @@ static func _valley_caravans(valley: Dictionary, at: Callable) -> Array[Dictiona
 		var text := "Votre caravane a atteint %s." % city if not city.is_empty() else "Votre caravane est arrivée."
 		events.append(_event("caravane", "caravane.vallee." + str(route.get("request_id", destination)),
 			at.call(int(route.get("due_at", 0))), "Caravane arrivée", text))
+	return events
+
+
+## Routes commerciales du siège : la caravane en route dont le retour sera intercepté (pillards ou guerre,
+## escorte battue). Le tirage et le combat sont déterministes ; l’annonce suit l’état actuel.
+static func _interceptions(world: World, atlas: Dictionary, seat: String, at: Callable) -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	if not atlas.get(Commerce.KEY) is Dictionary:
+		return events
+	for id: String in Commerce.routes_of(atlas, seat):
+		var next := Commerce.forecast(atlas, id, world)
+		if not next.get("lost", false):
+			continue
+		events.append(_event("interception", "commerce.%s.%d" % [id, int(next["at"])], at.call(int(next["at"])),
+			"Caravane interceptée", "%s ont pris la caravane de %s. La route reprend dans %s." % [next["enemy"],
+				next["market"], Format.duration(Commerce.HALT_SECONDS)]))
 	return events
 
 

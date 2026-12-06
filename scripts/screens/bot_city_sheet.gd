@@ -87,7 +87,7 @@ func refresh(capital: String, bot: Dictionary, data: Dictionary) -> void:
 	parent.add_child(trade)
 	_bot_trade_column(trade, "Vend", outgoing, Fiche.GREEN)
 	_bot_trade_column(trade, "Recherche", incoming, Fiche.GREEN)
-	context.market.add_market_link(parent, capital, "Tracer une route commerciale")
+	context.market.add_market_link(parent, capital, "Tracer une route")
 	parent.add_child(Fiche.rule())
 	var threat := _bot_threat(bot, world, data)
 	var status := "Pacifique"

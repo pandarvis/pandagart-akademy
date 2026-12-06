@@ -24,6 +24,7 @@ var _launch_mode: Dictionary = {}
 
 
 func _run() -> void:
+	_check_splash()
 	root.size = Vector2i(430, 932)
 	root.content_scale_size = root.size
 	node_added.connect(_redirect)
@@ -35,6 +36,50 @@ func _run() -> void:
 	DisplaySettings.release()
 	Preparation.reset()
 	await _finish("écran de chargement et préparation du démarrage", ["nouvelle", "partie", "vallee", "sobre"])
+
+
+func _check_splash() -> void:
+	const BOOT := "application/boot_splash/"
+	var image_path: String = ProjectSettings.get_setting(BOOT + "image", "")
+	var color: Color = ProjectSettings.get_setting(BOOT + "bg_color")
+	_expect(ProjectSettings.get_setting(BOOT + "show_image") and image_path.begins_with("res://assets/demarrage/"),
+		"Godot affiche le visuel Pandagart au démarrage")
+	_expect(ProjectSettings.get_setting(BOOT + "stretch_mode") == 1,
+		"Godot centre le visuel et conserve ses proportions")
+	_expect(color.is_equal_approx(LoadingScreen.BG)
+		and color.is_equal_approx(ProjectSettings.get_setting("rendering/environment/defaults/default_clear_color")),
+		"Le fond nuit est commun au démarrage, au rendu et au chargement")
+	if image_path.ends_with(".png") and FileAccess.file_exists(image_path):
+		var picture := Image.load_from_file(image_path)
+		_expect(picture != null and picture.get_width() >= 1290
+			and picture.get_width() * 932 == picture.get_height() * 430,
+			"Le fichier de démarrage est un PNG portrait au format du jeu, au moins à 3×")
+		if picture != null and not picture.is_empty():
+			var corner := picture.get_size() - Vector2i.ONE
+			for pixel: Vector2i in [Vector2i.ZERO, Vector2i(corner.x, 0), Vector2i(0, corner.y), corner]:
+				_expect(picture.get_pixelv(pixel).is_equal_approx(color), "Le bord du PNG rejoint le fond nuit")
+	else:
+		_expect(false, "Le PNG de démarrage est lisible avant l’import des ressources")
+	var presets := ConfigFile.new()
+	var error := presets.load("res://export_presets.cfg")
+	_expect(error == OK, "Les préréglages d’export sont lisibles")
+	if error != OK:
+		return
+	for section: String in presets.get_sections():
+		if presets.get_value(section, "platform", "") != "iOS":
+			continue
+		var options := section + ".options"
+		_expect(presets.get_value(options, "storyboard/image_scale_mode", 0) == 2,
+			"Le storyboard iOS adapte l’image sans rogner ni étirer")
+		_expect(presets.get_value(options, "storyboard/use_custom_bg_color", false)
+			and color.is_equal_approx(presets.get_value(options, "storyboard/custom_bg_color", Color.BLACK)),
+			"Le storyboard iOS utilise le même fond nuit que Godot")
+		for density: String in ["@2x", "@3x"]:
+			var ios_image: String = presets.get_value(options, "storyboard/custom_image" + density, "")
+			_expect(ios_image.is_empty() or ios_image == image_path,
+				"Le storyboard iOS reprend le visuel de démarrage · " + density)
+		return
+	_expect(false, "Le préréglage d’export iOS existe")
 
 
 ## Chaque scène du lancement (chargement, titre, partie) lit le dossier du test, avant son _ready.

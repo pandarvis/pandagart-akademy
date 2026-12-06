@@ -15,6 +15,7 @@ const AppVersion = preload("res://scripts/app_version.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Link = preload("res://scripts/valley_link.gd")
 const ValleyScreen = preload("res://scripts/screens/valley_screen.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 
 
 func _run() -> void:
@@ -24,7 +25,9 @@ func _run() -> void:
 	await _verify_waiting_screen(_test_folder.path_join("reconnexion"), screenshot_dir)
 	await _verify_valley_territory_game(_test_folder.path_join("vallee"), screenshot_dir)
 	await _verify_valley_caravans(_test_folder.path_join("vallee"), screenshot_dir)
-	_finish("ui_valley", ["vallee", "reconnexion"])
+	for portrait: Vector2i in [Vector2i(430, 932), Vector2i(390, 844)]:
+		await _verify_valley_trade(_test_folder.path_join("commerce-%d" % portrait.x), portrait)
+	_finish("ui_valley", ["vallee", "reconnexion", "commerce-430-1", "commerce-430-2", "commerce-390-1", "commerce-390-2"])
 
 
 ## Un seul monde : un iPhone relié ouvre directement sa cité, derrière l’écran d’attente tant que le
@@ -808,3 +811,135 @@ func _verify_invitation_controls(game: Control, valley: RecordingValley, city: W
 func _nearer_pigment(tint: Color, own: Color, other: Color) -> bool:
 	var sample := Vector3(tint.r, tint.g, tint.b)
 	return sample.distance_squared_to(Vector3(own.r, own.g, own.b)) < sample.distance_squared_to(Vector3(other.r, other.g, other.b))
+
+
+## Routes commerciales en vallée, deux clients du même serveur (simulé ici : Commerce.perform sur la
+## carte partagée, puis un état envoyé à chaque client). La cité 2 trace une route, avec escorte, vers
+## le Marché des Halles de la cité 1 ; la cité 1 trace la sienne vers une cité du jeu ; chacune ne voit
+## que ses routes sur sa carte ; la cité 2 supprime la sienne.
+func _verify_valley_trade(folder: String, portrait: Vector2i) -> void:
+	var canvas := root.content_scale_size
+	var window := root.size
+	root.size = portrait
+	root.content_scale_size = portrait
+	var tag := "Vallée %d × %d" % [portrait.x, portrait.y]
+	var now := int(Time.get_unix_time_from_system())
+	var worlds := {}
+	for seat: String in ["1", "2"]:
+		var city := CityFixture.established(now)
+		Strategy.ensure(city)
+		city.lots["porte"] = "marche"
+		city.lot_levels["porte"] = 2 if seat == "1" else 1
+		city.strategy_data["units"]["garde"] = 5
+		worlds[seat] = city
+	var atlas := Territory.new_map(now, true)
+	Commerce._sync_capitals(atlas, worlds)
+	var games := {}
+	var valleys := {}
+	for seat: String in ["1", "2"]:
+		var game = Game.instantiate()
+		game.save_folder = folder + "-" + seat
+		root.add_child(game)
+		game.set_process(false)
+		game._valley.free()
+		var valley := RecordingValley.new()
+		game.add_child(valley)
+		game._valley = valley
+		valley.updated.connect(game._receive_valley)
+		game._valley_seat = int(seat)
+		valley.state = "connecting"
+		games[seat] = game
+		valleys[seat] = valley
+	var send := func(seat: String, result: Dictionary) -> void:
+		valleys[seat]._deliver(worlds[seat].snapshot(), {"seat": 3 - int(seat), "online": true, "level": 2},
+			atlas.duplicate(true), {"finished": [], "rivals": []}, result)
+	# Le serveur exécute le dernier ordre reçu d’un siège et renvoie l’état aux deux cités.
+	var serve := func(seat: String) -> Dictionary:
+		var orders: Array = valleys[seat].orders
+		if orders.is_empty() or orders.back()[0] != "commerce":
+			return {}
+		var result := Commerce.perform(atlas, worlds, seat, orders.back()[1])
+		orders.clear()
+		send.call(seat, result)
+		send.call("2" if seat == "1" else "1", {})
+		return result
+	send.call("1", {})
+	send.call("2", {})
+	var two = games["2"]
+	var one = games["1"]
+	var capital_one: String = atlas["seats"]["1"]["capital"]
+
+	two.navigate("marché")
+	await _settle_valley()
+	_expect(two._remote_play and _named_fact(two.shell.options, "RoutesTenues") == "0 / 1",
+		"%s · la fiche du marché de la cité 2 : 0 / 1" % tag)
+	_press(two.shell.footer, "Nouvelle route")
+	await _settle_valley()
+	_expect(two.view == "territoires" and two.map.atlas.trade_plan().get("markets", {}).get(capital_one, false),
+		"%s · le Marché des Halles de la cité 1 est une destination de la cité 2" % tag)
+	two.map.select_cell(capital_one)
+	await _settle_valley()
+	_expect(two.trade.destination == capital_one and _named_fact(two.shell.options, "GainEstime").ends_with("écus/h")
+		and not _named_fact(two.shell.options, "Risque").is_empty(), "%s · gain par heure et risque vers l’autre cité" % tag)
+	var more := two.shell.options.find_child("Plus_garde", true, false) as Button
+	_expect(more != null and not more.disabled, "%s · des gardes de la cité 2 peuvent escorter" % tag)
+	if more != null:
+		more.pressed.emit()
+	_press(two.shell.footer, "Ouvrir la route")
+	_expect(valleys["2"].orders == [["commerce", ["ouvrir", capital_one, {"garde": 1}]]],
+		"%s · la route et son escorte partent en un seul ordre vers la vallée" % tag)
+	var opened: Dictionary = serve.call("2")
+	await _settle_valley()
+	var state := two.shell.options.find_child("EtatCaravane", true, false) as Label
+	_expect(opened.get("ok", false) and not two.trade.route_id.is_empty() and state != null and state.text.begins_with("Retour dans"),
+		"%s · à la réponse du serveur, la fiche suit la nouvelle route" % tag)
+	_expect(two.map.atlas.trade_routes().size() == 1 and int(two.map.atlas.trade_routes()[0]["escort"]) == 1
+		and Strategy.army(worlds["2"])["garde"] == 4, "%s · la caravane escortée de la cité 2 part sur sa carte" % tag)
+	two.dismiss_details()
+
+	one.navigate("marché")
+	await _settle_valley()
+	_expect(_named_fact(one.shell.options, "RoutesTenues") == "0 / 2", "%s · la cité 1 garde ses deux routes possibles" % tag)
+	_press(one.shell.footer, "Nouvelle route")
+	await _settle_valley()
+	one.map.select_cell("2:-2")
+	await _settle_valley()
+	_expect(one.trade.destination == "2:-2", "%s · la cité 1 choisit Cendrecime" % tag)
+	_press(one.shell.footer, "Ouvrir la route")
+	var second: Dictionary = serve.call("1")
+	await _settle_valley()
+	_expect(second.get("ok", false) and not one.trade.route_id.is_empty() and one.map.atlas.trade_routes().size() == 1
+		and one.map.atlas.trade_routes()[0]["path"].back() == "2:-2", "%s · la carte de la cité 1 ne montre que sa route" % tag)
+	one.dismiss_details()
+
+	two.navigate("marché")
+	await _settle_valley()
+	var route_id := String(opened.get("route_id", ""))
+	var link := two.shell.options.find_child("OuvrirRoute_" + route_id, true, false) as Button
+	_expect(link != null, "%s · la route de la cité 2 figure sur sa fiche du marché" % tag)
+	if link != null:
+		link.pressed.emit()
+	await _settle_valley()
+	_press(two.shell.footer, "Supprimer la route")
+	_press(two.shell.footer, "Confirmer la suppression")
+	_expect(valleys["2"].orders == [["commerce", ["fermer", route_id]]], "%s · la suppression passe par la vallée" % tag)
+	serve.call("2")
+	await _settle_valley()
+	_expect(two.view == "marché" and _named_fact(two.shell.options, "RoutesTenues") == "0 / 1"
+		and Strategy.army(worlds["2"])["garde"] == 5, "%s · route supprimée, escorte rendue à la cité 2" % tag)
+	for seat: String in games:
+		games[seat].free()
+	await process_frame
+	root.size = window
+	root.content_scale_size = canvas
+
+
+func _settle_valley() -> void:
+	for frame in 3:
+		await process_frame
+
+
+func _named_fact(parent: Node, id: String) -> String:
+	var node := parent.find_child(id, true, false)
+	var value := node.find_child("Valeur", true, false) as Label if node != null else null
+	return value.text if value != null else ""

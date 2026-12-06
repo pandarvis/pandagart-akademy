@@ -106,12 +106,23 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Marché")
 	var held := game.find_child("RoutesTenues", true, false)
 	_expect(held != null and _find_label(held, "1 / 1") != null, "Le marché affiche la route tenue et la capacité des marchés")
-	_expect(_find_button(game.shell.options, "Ouvrir") == null,
-		"Les routes possibles attendent un niveau de marché de plus")
-	_press(game.shell.options, "Fermer")
-	_expect(Commerce.routes_of(game.territory_map(), "1").is_empty(), "La route se ferme depuis le marché")
+	var full := _find_button(game.shell.footer, "Nouvelle route")
+	_expect(full != null and full.disabled, "Une nouvelle route attend un niveau de marché de plus")
+	var held_route: String = Commerce.routes_of(game.territory_map(), "1")[0]
+	var follow := game.shell.options.find_child("OuvrirRoute_" + held_route, true, false) as Button
+	_expect(follow != null, "La route tenue s’ouvre depuis le marché")
+	if follow != null:
+		follow.pressed.emit()
+	_press(game.shell.footer, "Supprimer la route")
+	_press(game.shell.footer, "Confirmer la suppression")
+	_expect(Commerce.routes_of(game.territory_map(), "1").is_empty() and game.view == "marché", "La route se ferme depuis sa fiche")
+	_press(game.shell.footer, "Nouvelle route")
+	var first: Array = game.shell.options.get_children().filter(func(node: Node) -> bool: return String(node.name).begins_with("Destination_"))
+	_expect(game.view == "territoires" and not first.is_empty(), "La nouvelle route propose les marchés les plus rentables")
+	if not first.is_empty():
+		(first[0] as Button).pressed.emit()
 	_press(game.shell.footer, "Ouvrir la route")
-	_expect(Commerce.routes_of(game.territory_map(), "1").size() == 1, "Une route s’ouvre depuis la liste des routes possibles")
+	_expect(Commerce.routes_of(game.territory_map(), "1").size() == 1, "Une route s’ouvre depuis le tracé")
 	_press(game, "Expéditions")
 	var reserve := game.find_child("Retirer_garde", true, false) as Button
 	_expect(reserve != null, "Le départ permet de garder des unités en réserve")
