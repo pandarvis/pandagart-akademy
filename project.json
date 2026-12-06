@@ -9,6 +9,10 @@
       "provider": "codex"
     },
     {
+      "scope": "Tâches techniques : une sur deux chez Codex tant que le quota Claude est bas",
+      "provider": "codex"
+    },
+    {
       "scope": "Tout le reste",
       "provider": "claude"
     }
