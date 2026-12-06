@@ -844,8 +844,9 @@ func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int
 		await _capture(screenshot_dir, "mobile-cite-absence-courte")
 		_press(game, "Chronique")
 		_expect(_find_label(game.shell.options, "Pendant votre absence") == null
-			and _find_label(game.shell.options, "Amélioration · Futaie") != null,
-			"Après une absence courte, le chantier terminé rejoint les événements de la Chronique")
+			and _find_label(game.shell.options, "Amélioration · Futaie") == null
+			and game.shell.options.find_child("QuetesDesHeros", true, false) != null and game.world.levels["futaie"] == 2,
+			"Après une absence courte, la Chronique montre les quêtes : le chantier terminé se voit dans la cité, pas dans un journal")
 	game.free()
 	root.content_scale_size = previous_canvas
 	root.size = previous_size
