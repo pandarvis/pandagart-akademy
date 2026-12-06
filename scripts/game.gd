@@ -22,12 +22,17 @@ const RENDER_IDLE_DELAY := 0.5
 const Audio = preload("res://scripts/audio/audio_director.gd")
 const FeedbackSheet = preload("res://scripts/screens/feedback_sheet.gd")
 const SettingsScreen = preload("res://scripts/screens/settings_screen.gd")
-const ValleyScreen = preload("res://scripts/screens/valley_screen.gd")
 const DisplaySettings = preload("res://scripts/display_settings.gd")
 const CityBench = preload("res://scripts/city_bench.gd")
 const Notifications = preload("res://scripts/notifications.gd")
 const Preparation = preload("res://scripts/boot/boot_preparation.gd")
 const StartupWatch = preload("res://scripts/boot/startup_watch.gd")
+const Link = preload("res://scripts/valley_link.gd")
+## Un seul monde : en pleine partie, une coupure plus longue que ce délai ouvre l’écran d’attente
+## « La vallée est hors de portée » (une coupure brève laisse la partie à l’écran).
+const OUT_OF_REACH_DELAY_MSEC := 6_000
+## Après un refus du serveur (code, siège, version), l’écran d’attente retente toutes les 30 s.
+const REFUSED_RETRY_MSEC := 30_000
 ## En vallée, le serveur avance sans la partie : les échéances restent valables au-delà du rattrapage solo.
 const VALLEY_NOTIFICATION_HORIZON := 7 * 86_400
 
@@ -36,6 +41,12 @@ var save_folder := "user://"
 var simulated_safe_area := Rect2()
 var safe_insets := Vector4i.ZERO
 var demo_city := false
+## Mode de lancement (scripts/valley_link.gd) : {"kind": "vallee"|"sans_liaison"|"solo", "link": {…}}.
+## Vide : détecté au lancement (fichier de liaison du déploiement, arguments de développement sur PC).
+var launch_mode: Dictionary = {}
+## Un seul monde : cet appareil joue sa cité de la vallée. Aucune partie solo, aucune ancienne sauvegarde
+## solo n’est chargée ; seul le carnet du guide reste sur l’appareil (Link.DEVICE_FOLDER).
+var valley_only := false
 var world: World
 var store: Store
 var view := "cité"
@@ -74,6 +85,8 @@ var _remote_snapshot_tick := 0
 var _audio_detail := ""
 var _remote_audio_order: Array = []
 var _hero_counter_focus := false
+var _offline_since := -1
+var _refused_at := -1
 
 var shell := preload("res://scripts/interface_shell.gd").new()
 var city := preload("res://scripts/screens/city_screen.gd").new()
@@ -123,10 +136,20 @@ func _ready() -> void:
 	# « Réduire les animations » (écran Réglages) s’applique dès le lancement, avant la coque.
 	DisplaySettings.restore(DisplaySettings.path_in(save_folder))
 	demo_city = demo_city or CityDemo.requested()
+	if launch_mode.is_empty():
+		launch_mode = {"kind": Link.SOLO, "link": {}} if demo_city or OS.has_feature("web") else Link.detect(save_folder)
+	valley_only = not demo_city and launch_mode.get("kind", Link.SOLO) != Link.SOLO
 	if demo_city:
 		var wall := _wall_timestamp()
 		_start_clock(wall, wall)
 		world = CityDemo.create_world(wall)
+	elif valley_only:
+		# La cité vient du serveur ; ce monde local ne garde que le carnet du guide et reste caché
+		# derrière l’écran d’attente jusqu’au premier état reçu.
+		var device := Link.device_folder(save_folder)
+		DirAccess.make_dir_recursive_absolute(device)
+		store = Store.new(device)
+		_load_solo_clock()
 	else:
 		store = Store.new(save_folder)
 		_load_solo_clock()
@@ -139,7 +162,7 @@ func _ready() -> void:
 			campaigns, valley_screen, caravan, chronicle, goals, research, forge, armory, workshop_controls,
 			settlement, tile, bot_city, deposit, quests]:
 		component.setup(self)
-	_catch_up(0 if demo_city else _wall_anchor - store._resume_at)
+	_catch_up(0 if demo_city or valley_only else _wall_anchor - store._resume_at)
 	campaigns.sync_solo()
 	tutorial.setup(self)
 	_save()
@@ -160,18 +183,15 @@ func _ready() -> void:
 	Preparation.enter_game()
 	if loaded:
 		StartupWatch.watch(self)
-	if not demo_city and not OS.has_feature("web"):
+	if valley_only:
+		# Un seul monde : la cité de la liaison, directement, derrière l’écran d’attente.
 		_valley.connection_path = save_folder.path_join(Valley.CONNECTION_FILE)
-		_valley.restore_connection()
-		if _valley.requested_seat() in [1, 2]:
-			valley_screen.show_cold_reconnect()
-	if not valley_screen.cold_reconnect_visible() and _valley.state != "connecting":
+		if launch_mode["kind"] == Link.VALLEY:
+			_valley_seat = int(launch_mode["link"]["seat"])
+			_valley.link_to(launch_mode["link"])
+		valley_screen.show_waiting()
+	if not valley_screen.waiting_visible() and _valley.state != "connecting":
 		chronicle.present_pending_report()
-	# Écran titre · « Rejoindre la vallée à deux » : la partie s’ouvre sur la fiche de la vallée.
-	if get_tree().has_meta(ValleyScreen.TITLE_REQUEST):
-		get_tree().remove_meta(ValleyScreen.TITLE_REQUEST)
-		if ValleyScreen.available(demo_city) and not valley_screen.cold_reconnect_visible():
-			valley_screen.open_elsewhere.call_deferred()
 
 
 func _process(delta: float) -> void:
@@ -180,13 +200,14 @@ func _process(delta: float) -> void:
 	shell.refresh_motion_preference()
 	_update_render_power(delta)
 	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
-		var keyboard := DisplayServer.virtual_keyboard_get_height()
-		settlement.fit_keyboard(keyboard)
-		valley_screen.fit_keyboard(keyboard)
+		settlement.fit_keyboard(DisplayServer.virtual_keyboard_get_height())
 	_clock += delta
-	if _clock < (1.0 if _remote_play else 0.5):
+	if _clock < (1.0 if _remote_play or valley_only else 0.5):
 		return
 	_clock = 0.0
+	watch_reach()
+	if valley_only and not _remote_play:
+		return
 	if _remote_play:
 		goals.update_display()
 		caravan.update_time()
@@ -218,6 +239,23 @@ func _input(event: InputEvent) -> void:
 			return
 		shell.handle_drawer_gesture(event)
 		shell.dismiss_reserve_outside(event)
+
+
+## Un seul monde : l’écran d’attente couvre la partie après une coupure prolongée et, après un refus du
+## serveur, relance un essai toutes les REFUSED_RETRY_MSEC. Appelé chaque seconde par _process.
+func watch_reach(now := Time.get_ticks_msec()) -> void:
+	if not valley_only or launch_mode.get("kind") != Link.VALLEY:
+		return
+	if _valley.state == "connected":
+		_offline_since = -1
+		return
+	if _offline_since < 0:
+		_offline_since = now
+	if not valley_screen.waiting_visible() and now - _offline_since >= OUT_OF_REACH_DELAY_MSEC:
+		valley_screen.show_waiting()
+	if _valley.state == "failed" and _refused_at >= 0 and now - _refused_at >= REFUSED_RETRY_MSEC:
+		_refused_at = -1
+		valley_screen.retry_now()
 
 
 func _wake_rendering() -> void:
@@ -293,7 +331,9 @@ func _notification(what: int) -> void:
 			_background = false
 			shell.refresh_motion_preference()
 			_update_safe_area()
-			if _remote_play:
+			if _remote_play or valley_only:
+				# La reconnexion du retour laisse son délai avant l’écran d’attente.
+				_offline_since = -1
 				return
 			var elapsed := floori((_monotonic_msec() - _paused_at_msec) / 1000.0) if _paused_at_msec >= 0 else 0
 			_resume_clock()
@@ -385,7 +425,10 @@ func sync_notifications() -> bool:
 		return false
 	var wall := _wall_timestamp()
 	var events: Array[Dictionary] = []
-	if _remote_play:
+	if valley_only and not _remote_play:
+		# Avant le premier état de la vallée, rien n’est annoncé (jamais d’échéance d’une partie locale).
+		pass
+	elif _remote_play:
 		# Seule la cité de ce joueur (son siège) est annoncée, jamais celle de l’autre joueur de la vallée.
 		if _valley_seat in [1, 2]:
 			var received := floori(maxi(0, Time.get_ticks_msec() - _remote_snapshot_tick) / 1000.0)
@@ -395,7 +438,7 @@ func sync_notifications() -> bool:
 				VALLEY_NOTIFICATION_HORIZON)
 	else:
 		events = Notifications.deadlines(world, _timestamp(), wall, _clock_speed)
-	if notification_settings.enabled and not notification_settings.ask_permission \
+	if notification_settings.enabled and not notification_settings.ask_permission and (_remote_play or not valley_only) \
 			and Notifications.long_construction(world, 1 if _remote_play else _clock_speed):
 		notification_settings.ask_permission = true
 		notification_settings.save()
@@ -465,6 +508,9 @@ func _start_valley_server() -> void:
 	var folder := OS.get_environment("PANDAGART_VALLEY_DIR")
 	var address := OS.get_environment("PANDAGART_VALLEY_BIND")
 	var codes := PackedStringArray([OS.get_environment("PANDAGART_CITE_1"), OS.get_environment("PANDAGART_CITE_2")])
+	# Noms des capitales d’une vallée neuve (LaunchAgent, d’après ~/.config/pandagart/deploiement.conf).
+	_valley.capital_names = PackedStringArray([OS.get_environment("PANDAGART_CAPITALE_1"),
+		OS.get_environment("PANDAGART_CAPITALE_2")])
 	var error := _valley.serve("*" if address.is_empty() else address, port, "user://vallee" if folder.is_empty() else folder, codes)
 	if error != OK:
 		printerr("Pandagart · démarrage impossible. Vérifiez les deux codes distincts, le port et les sauvegardes. ", error_string(error))
@@ -473,8 +519,10 @@ func _start_valley_server() -> void:
 	print("Pandagart · vallée prête, port UDP ", port, " · deux cités")
 
 
+## Moteur solo interne (tests) : quitte la vallée et reprend la partie locale. Aucun bouton ne le
+## propose au joueur (un seul monde).
 func _leave_valley() -> void:
-	var cold := valley_screen.cold_reconnect_visible()
+	var cold := valley_screen.waiting_visible()
 	tutorial.leave_valley()
 	_valley.leave()
 	_remote_audio_order.clear()
@@ -516,11 +564,11 @@ func _leave_valley() -> void:
 func _valley_status_changed() -> void:
 	if _built:
 		valley_screen.note_connection_status()
-		if not _remote_play and _valley.state != "connecting" and not valley_screen.cold_reconnect_visible():
+		if not _remote_play and _valley.state != "connecting" and not valley_screen.waiting_visible():
 			chronicle.present_pending_report()
+		if _valley.state == "failed":
+			_refused_at = Time.get_ticks_msec()
 		if _valley.state != "connected":
-			if _valley.message == Valley.INVALID_SEAT:
-				_valley.message = "Choisissez Cité 1 ou Cité 2."
 			tutorial.clear_pending()
 			settlement.finish_rename(false)
 			_valley_reconnecting = _remote_play
@@ -610,8 +658,10 @@ func _receive_valley(response: Dictionary) -> void:
 		_feedback = ""
 		_order_failed = false
 	_valley_reconnecting = false
+	_offline_since = -1
+	_refused_at = -1
+	valley_screen.close_waiting()
 	if first:
-		valley_screen.close_cold_reconnect()
 		_save()
 		chronicle.report_view.close()
 		_remote_play = true
@@ -948,7 +998,7 @@ func submit_order(order: Array, feedback := "") -> void:
 	var war_order: bool = order[0] == "guerre"
 	if war_order and campaigns.order_pending:
 		return
-	if _remote_play or valley_screen.cold_reconnect_visible() or _valley.state in ["connecting", "retrying", "paused"]:
+	if _remote_play or valley_only or valley_screen.waiting_visible() or _valley.state in ["connecting", "retrying", "paused"]:
 		if _valley.send_order(order[0], order.slice(1)):
 			tutorial.pending = order.duplicate(true)
 			_remote_order_pending = true

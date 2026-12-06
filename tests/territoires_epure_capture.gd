@@ -61,7 +61,7 @@ func _run() -> void:
 	await process_frame
 	var title = Title.instantiate()
 	title.save_folder = saves
-	title.valley_connection_path = saves.path_join("aucune-vallee.cfg")
+	title.launch_mode = {"kind": "solo", "link": {}}
 	root.add_child(title)
 	await _settle()
 	await _capture(folder, "8-ecran-titre")

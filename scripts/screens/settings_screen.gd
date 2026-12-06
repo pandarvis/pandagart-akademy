@@ -14,7 +14,6 @@ const DisplaySettings = preload("res://scripts/display_settings.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
 const CityBench = preload("res://scripts/city_bench.gd")
 const Text = preload("res://scripts/tutorial/texts.gd")
-const ValleyScreen = preload("res://scripts/screens/valley_screen.gd")
 
 const TITLE := "Réglages"
 const NOTE := "Son, affichage, vallée, aide et version"
@@ -203,17 +202,32 @@ func _add_notifications() -> void:
 	section.add_child(hint)
 
 
-## Vallée à deux (déplacée de la carte des territoires) : ouvre la fiche de connexion au serveur du
-## foyer, ou la vallée en cours. Absente en démonstration et sur le web.
+## Vallée : un seul monde, aucun choix. L’iPhone est relié à sa cité par le déploiement du Mac mini ;
+## la section le rappelle, montre l’état du serveur et mène au contenu de la vallée, sans bouton de
+## mode. Absente hors vallée (partie de démonstration sur PC, web).
 func _add_valley() -> void:
-	if not ValleyScreen.available(game.demo_city):
+	if not (game.valley_only or game._remote_play):
 		return
 	var section := _section("Vallée", "SectionVallee")
-	section.add_child(Fiche.words("Jouez à deux sur le serveur de la maison : chacun garde sa cité, la carte est commune."
-		if not game._remote_play else "Vous jouez dans la vallée du foyer.", "caption", Fiche.SECONDARY))
-	var entry := Fiche.link(game.valley_screen.entry_label(), game.valley_screen.open_elsewhere, true)
-	entry.name = "OuvrirVallee"
-	section.add_child(entry)
+	var linked: bool = game._remote_play or game.launch_mode.get("kind", "") == "vallee"
+	var text := "Cet iPhone n’est relié à aucune cité."
+	if linked:
+		var city: String = game.capital_name() if game._remote_play else game._valley.city_name()
+		text = "Cet iPhone est relié à la Cité %d" % game._valley_seat + (" · %s." % city if not city.is_empty() else ".")
+	var link := Fiche.words(text)
+	link.name = "LiaisonVallee"
+	section.add_child(link)
+	var online: bool = game._valley.state == "connected"
+	var state := Fiche.words(("En ligne · votre partie vit sur le serveur de la maison." if online
+		else "Hors de portée · la partie reprendra dès que le serveur répondra.") if linked
+		else "Relancez le déploiement sur le Mac mini pour le relier.", "caption", Fiche.GREEN if online else Fiche.SECONDARY)
+	state.name = "EtatVallee"
+	section.add_child(state)
+	# Le contenu de la vallée (l’autre cité, le projet, les caravanes), jamais un choix de mode.
+	if game._remote_play:
+		var entry := Fiche.link(game.valley_screen.ENTRY, game.valley_screen.open_elsewhere, true)
+		entry.name = "OuvrirVallee"
+		section.add_child(entry)
 
 
 func _add_help() -> void:

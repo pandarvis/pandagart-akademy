@@ -12,6 +12,12 @@ godot=$(find_godot)
 code1=${PANDAGART_CITE_1:-}
 code2=${PANDAGART_CITE_2:-}
 unset PANDAGART_CITE_1 PANDAGART_CITE_2
+# Noms des capitales à la création de la vallée : variables PANDAGART_CAPITALE_1/2, sinon CAPITALE_1/2
+# de la configuration locale (~/.config/pandagart/deploiement.conf), sinon Pandagart et Lunargent.
+read_local_config
+capital1=${PANDAGART_CAPITALE_1:-$conf_capital_1}
+capital2=${PANDAGART_CAPITALE_2:-$conf_capital_2}
+unset PANDAGART_CAPITALE_1 PANDAGART_CAPITALE_2
 if [[ -z "$code1" ]]; then
     IFS= read -r -s -p 'Code de la Cité 1 : ' code1 || fail "Code de la Cité 1 manquant."
     printf '\n'
@@ -36,6 +42,7 @@ trap 'rm -f -- "$staged_plist"' EXIT
 
 # Insérer les valeurs comme texte XML, sans les interpréter comme du code.
 GODOT="$godot" PROJECT="$project_dir" LOG="$log_file" CITE_1="$code1" CITE_2="$code2" \
+    CAPITALE_1="$capital1" CAPITALE_2="$capital2" \
     render_plist "$script_dir/$agent_label.plist" > "$staged_plist"
 plutil -lint "$staged_plist" >/dev/null 2>&1 || fail "Le fichier LaunchAgent généré est invalide."
 

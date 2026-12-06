@@ -5,6 +5,9 @@ const CityFixture = preload("res://tests/support/city_fixture.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Game = preload("res://main.tscn")
+const Link = preload("res://scripts/valley_link.gd")
+## Noms choisis pour les capitales à la création de la vallée (configuration locale du Mac mini).
+const CAPITALS := ["Eresh", "Guira"]
 const CODES := ["forme-une", "forme-deux"]
 const START := 1_800_000_000
 const GAME_SEAT := 2
@@ -51,9 +54,10 @@ func _run() -> void:
 			node.free()
 	# La dernière cité vient de lancer sa musique. Laisser le pilote terminer son arrêt.
 	await create_timer(0.25).timeout
-	for file in ["a.json", "b.json", Session.CONNECTION_FILE, Session.SAVE_FILE]:
+	for file in ["a.json", "b.json", Session.CONNECTION_FILE, Session.SAVE_FILE, Link.FILE,
+			Link.DEVICE_FOLDER + "/a.json", Link.DEVICE_FOLDER + "/b.json", Link.DEVICE_FOLDER]:
 		var path := folder.path_join(file)
-		if FileAccess.file_exists(path):
+		if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path):
 			DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(folder)
 	if failures == 0:
@@ -62,15 +66,20 @@ func _run() -> void:
 
 
 func _check_reconnect() -> void:
+	# Un seul monde : le déploiement a déposé la liaison de cet iPhone (siège 2) dans ses documents.
+	_expect(Link.write(folder.path_join(Link.FILE), {"address": address, "port": port, "seat": GAME_SEAT,
+		"code": CODES[GAME_SEAT - 1]}) == OK, "La liaison du siège 2 est déposée")
 	game = _open_game()
 	var client: Session = game._valley
+	_expect(game.valley_only and client.requested_seat() == GAME_SEAT and game.valley_screen.waiting_visible(),
+		"Le lancement avec liaison rejoint directement le siège 2, derrière l’écran d’attente")
 	ally = Session.new()
 	root.add_child(ally)
 	_set_fast_retries(ally)
-	client.join(address, port, GAME_SEAT, CODES[GAME_SEAT - 1])
 	ally.join("localhost", port, ALLY_SEAT, CODES[ALLY_SEAT - 1])
 	if not _expect(await _wait(_both_online), "Les deux sièges reçoivent leur état initial"):
 		return
+	_expect(not game.valley_screen.waiting_visible(), "Le premier état reçu ouvre la partie")
 	_check_new_geography(client)
 	var saved_profile := folder.path_join(Session.CONNECTION_FILE)
 	if not _expect(FileAccess.file_exists(saved_profile), "La première connexion réussie mémorise le profil"):
@@ -105,6 +114,13 @@ func _check_reconnect() -> void:
 	host = null
 	if not _expect(await _wait(func() -> bool: return delays.size() >= 2), "Le client augmente ses délais pendant l’arrêt"):
 		return
+	# Serveur arrêté : après une coupure prolongée, l’écran d’attente couvre la partie.
+	game.watch_reach()
+	_expect(not game.valley_screen.waiting_visible(), "Une coupure brève laisse la partie à l’écran")
+	game.watch_reach(game._offline_since + game.OUT_OF_REACH_DELAY_MSEC)
+	var waiting := game.find_child("AttenteVallee", true, false) as Control
+	_expect(waiting != null and (waiting.find_child("TitreAttente", true, false) as Label).text == "La vallée est hors de portée",
+		"Serveur injoignable : « La vallée est hors de portée »")
 	_expect(delays[0] > 0 and delays[1] > delays[0], "Les premiers nouveaux essais sont espacés par un délai croissant")
 	_expect(game.shell._status.text.begins_with("Reconnexion… · "), "Le dernier état reste daté pendant la reconnexion")
 	_expect(not client.send_order("assign_worker", ["futaie"], "hors-ligne"), "Un nouvel ordre hors ligne est refusé")
@@ -112,6 +128,8 @@ func _check_reconnect() -> void:
 	_expect(game._order_failed and game._feedback == Session.OFFLINE_ORDER, "L’interface explique le refus hors ligne")
 	if not _start_host() or not _expect(await _wait(_both_online), "Les deux clients reviennent après le redémarrage du serveur"):
 		return
+	_expect(not game.valley_screen.waiting_visible() and game._remote_play, "La partie reprend seule dès que le serveur répond")
+	_expect(game.capital_name() == CAPITALS[GAME_SEAT - 1], "Les noms des capitales sont gardés au redémarrage du serveur")
 	_expect(game.world.jobs.get("construction", {}).get("id") == "academie"
 		and ally.snapshot.get("jobs", {}).get("construction", {}).get("id") == "futaie", "Les deux chantiers sont retrouvés")
 	_expect(client.snapshot.get("caravans", []).size() == 1 and ally.snapshot.get("caravans", []).size() == 1
@@ -130,12 +148,20 @@ func _check_reconnect() -> void:
 	await _check_refusal(client, Session.new(), CODES[GAME_SEAT - 1], "déjà ouverte")
 	await _check_refusal(client, Session.new(), CODES[GAME_SEAT - 1], "siège", 3)
 	await _check_refusal(client, OldClient.new(), CODES[GAME_SEAT - 1], "version")
+	# Moteur solo interne (tests) : sans bouton pour le joueur, il reste utilisable.
 	game._leave_valley()
-	_expect(not FileAccess.file_exists(saved_profile), "Se déconnecter efface le profil")
-	_expect(Map.active == Map.profile_of(game.territory_map()), "Le retour en solo reprend la géographie de la partie solo")
+	_expect(not FileAccess.file_exists(saved_profile), "Quitter la vallée (moteur interne) efface le profil")
+	_expect(Map.active == Map.profile_of(game.territory_map()), "Le moteur solo reprend la géographie de la partie locale")
 	game.free()
 	game = _open_game()
-	_expect(game._valley.state == "idle" and not game._remote_play, "Le lancement suivant reste en solo")
+	_expect(await _wait(func() -> bool: return game._remote_play and game._valley.state == "connected"),
+		"Avec sa liaison, le lancement suivant rejoint de nouveau la vallée")
+	game.free()
+	DirAccess.remove_absolute(folder.path_join(Link.FILE))
+	game = _open_game()
+	_expect(game._valley.state == "idle" and not game._remote_play
+		and (game.find_child("TitreAttente", true, false) as Label).text == Link.UNLINKED_TITLE,
+		"Sans liaison : « Cet iPhone n’est relié à aucune cité », aucune connexion ni partie solo")
 	_check_unknown_geography()
 
 
@@ -149,9 +175,10 @@ func _check_new_geography(client: Session) -> void:
 			and view["seats"]["2"]["capital"] == "-8:-3" and view["kingdoms"].has("22:-9") and not view["kingdoms"].has("-3:0"),
 			"Chaque client reçoit la géographie v3 et ses capitales")
 	_expect(Map.active == expected and Map.RAID_SITES.has("-11:-2"), "Le client affiche la géographie reçue")
-	_expect(game.territory_seat() == "2" and game.capital_name() == "Lunargent"
+	_expect(game.territory_seat() == "2" and game.capital_name() == "Guira"
 		and game.territory_map()["tiles"].get("-8:-2", {}).get("building") == "ferme",
-		"Le siège 2 gouverne Lunargent et sa ferme du plan 14")
+		"Le siège 2 gouverne sa capitale, nommée Guira à la création, et sa ferme du plan 14")
+	_expect(host.territory_map["cities"]["0:0"]["name"] == "Eresh", "La capitale du siège 1 s’appelle Eresh")
 
 
 ## Un client refuse un instantané dont la géographie lui est inconnue, sans la réinterpréter.
@@ -210,9 +237,11 @@ func _check_refusal(client: Session, rejected: Session, code: String, reason: St
 	rejected.free()
 
 
+## Lancement comme sur l’iPhone : la liaison du dossier décide (Link.detect, vallée exigée).
 func _open_game() -> Control:
 	var instance := Game.instantiate() as Control
 	instance.save_folder = folder
+	instance.launch_mode = Link.detect(folder, PackedStringArray(), true)
 	root.add_child(instance)
 	_set_fast_retries(instance._valley)
 	return instance
@@ -225,6 +254,7 @@ func _set_fast_retries(client: Session) -> void:
 
 func _start_host() -> bool:
 	host = TestHost.new()
+	host.capital_names = PackedStringArray(CAPITALS)
 	root.add_child(host)
 	return _expect(host.serve(address, port, folder, PackedStringArray(CODES)) == OK, "Le serveur ENet ouvre carte-vallee.json")
 

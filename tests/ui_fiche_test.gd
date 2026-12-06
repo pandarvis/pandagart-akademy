@@ -13,7 +13,8 @@ const Motion = Ui.Motion
 const TouchScroll = preload("res://scripts/touch_scroll.gd")
 const DisplaySettings = preload("res://scripts/display_settings.gd")
 const GuideText = preload("res://scripts/tutorial/texts.gd")
-const SETTINGS_SECTIONS := ["SectionSon", "SectionAffichage", "SectionNotifications", "SectionVallee", "SectionAide", "SectionRetours", "SectionAPropos"]
+## Partie de démonstration (PC) : pas de section Vallée. Un iPhone relié l’ajoute après Notifications.
+const SETTINGS_SECTIONS := ["SectionSon", "SectionAffichage", "SectionNotifications", "SectionAide", "SectionRetours", "SectionAPropos"]
 
 
 func _run() -> void:
@@ -366,26 +367,24 @@ func _verify_world_pages(game: Control, width: int, destination: String) -> void
 	await _verify_reading_pages(game, width)
 	game.navigate("territoires")
 	game.valley_screen.open()
-	await _verify_sheet(game, "vallee", 1, "", width)
+	# Un seul monde : la fiche de la vallée n’a plus de formulaire ni d’action de mode.
+	await _verify_sheet(game, "vallee", 0, "", width)
 	game._valley._profile = {"address": "vallee.local", "port": 18910, "seat": 1, "code": "lanterne"}
-	game.valley_screen.show_cold_reconnect()
-	var reconnect := game.valley_screen._cold_overlay as Control
-	var body := reconnect.find_child("ContenuReconnexion", true, false) as ScrollContainer
-	if body != null:
-		await _verify_surface(reconnect, body, "reconnexion", 1, width)
-		_press(reconnect, "Corriger la connexion")
-		var code := reconnect.find_child("CodeVallee", true, false) as LineEdit
-		if code != null:
-			code.grab_focus()
-		game.valley_screen.fit_keyboard(340)
-		await _verify_surface(reconnect, game.valley_screen._cold_scroll, "reconnexion · correction", 1, width)
-		var join := _find_button(reconnect, "Rejoindre la vallée")
-		var to_window := root.get_final_transform()
-		_expect(join != null and (to_window * join.get_global_rect()).end.y <= root.size.y - 340.0,
-			"La connexion reste accessible au-dessus du clavier")
-	else:
-		_expect(false, "La reconnexion a un corps défilant")
-	game.valley_screen.close_cold_reconnect()
+	game._valley.state = "retrying"
+	game.valley_screen.show_waiting()
+	var waiting := game.valley_screen._wait_overlay as Control
+	for frame in range(5):
+		await process_frame
+	var card := waiting.find_child("CarteAttente", true, false) as Control
+	var retry := _find_button(waiting, "Réessayer maintenant")
+	var to_window := root.get_final_transform()
+	_expect(card != null and Rect2(Vector2.ZERO, Vector2(root.size)).encloses(to_window * card.get_global_rect()),
+		"%d · la carte d’attente tient dans l’écran" % width)
+	_expect(retry != null and (to_window * retry.get_global_rect()).size.y >= 44.0,
+		"%d · « Réessayer maintenant » est une cible de 44 points" % width)
+	_expect(_find_label(waiting, "La vallée est hors de portée") != null, "%d · l’écran d’attente nomme la situation" % width)
+	game.valley_screen.close_waiting()
+	game._valley.state = "idle"
 	var remote_atlas := Territory.new_map(game.world.now, true)
 	game._valley.state = "connecting"
 	game._valley._deliver(game.world.snapshot(), {"seat": 2, "online": true, "level": 1}, remote_atlas,
@@ -522,6 +521,20 @@ func _verify_settings(game: Control, width: int) -> void:
 		if String(child.name).begins_with("Section"):
 			sections.append(String(child.name))
 	_expect(sections == SETTINGS_SECTIONS, "%d · ordre des sections : %s" % [width, sections])
+	# iPhone relié : la section Vallée rappelle la cité de l’appareil, sans aucun bouton de mode.
+	game.valley_only = true
+	game.launch_mode = {"kind": "vallee", "link": {"address": "127.0.0.1", "port": 1, "seat": 1, "code": "lanterne"}}
+	screen.rebuild()
+	await process_frame
+	var valley_section := screen.find_child("SectionVallee", true, false) as Control
+	_expect(valley_section != null and valley_section.get_index() == screen.find_child("SectionNotifications", true, false).get_index() + 2
+		and valley_section.find_children("*", "Button", true, false).is_empty()
+		and _find_label(valley_section, "Cet iPhone est relié à la Cité 1.") != null,
+		"%d · section Vallée d’un iPhone relié : sa cité, sans bouton" % width)
+	game.valley_only = false
+	game.launch_mode = {"kind": "solo", "link": {}}
+	screen.rebuild()
+	await process_frame
 	var back := _find_button(screen, "Retour")
 	_expect(back != null and back.text == "‹" and back.accessibility_name == "Retour depuis Réglages"
 		and back.get_global_rect().size.y * points >= 43.9, "%d · retour ‹ en tête des Réglages" % width)

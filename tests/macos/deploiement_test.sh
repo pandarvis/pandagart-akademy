@@ -299,6 +299,14 @@ JSON
             fi
             [[ "$6" != jeu-ouvert || "${TOUS_DISPONIBLES:-0}" == 1 ]] ;;
         'process launch') : ;;
+        'copy to')
+            # Liaison : le fichier déposé dans les documents de l’app est gardé pour vérification.
+            [[ " $* " == *' --domain-type appDataContainer --domain-identifier com.exemple.pandagart '* &&
+               " $* " == *' --destination Documents/liaison-vallee.cfg'* ]] || return 1
+            local device=$6
+            while [[ "$1" != --source ]]; do shift; done
+            mkdir -p "$fixture_project/depots"
+            cp -- "$2" "$fixture_project/depots/$device.cfg" ;;
         *) return 1 ;;
     esac
 }
@@ -390,6 +398,33 @@ if PULL_FAIL=1 bash "$deployer" --sans-ios --sans-serveur; then
 fi
 cmp "$fixture_project/presets-attendus" "$fixture_project/export_presets.cfg"
 
+# Un seul monde : chaque iPhone est lié à sa cité par son UDID ; les capitales portent les noms choisis.
+cat >> "$HOME/.config/pandagart/deploiement.conf" <<'CONF'
+# iPhone de Kévin (absent de la liste simulée) et iPhone salon
+SIEGE_00008130-001A1CE40891401C=1
+siege_ignore=1
+CONF
+if bash -c 'source "$1/commun.sh"; read_local_config' _ "$tools" 2>/dev/null; then
+    printf 'Une clé inconnue de deploiement.conf doit être refusée.\n' >&2
+    exit 1
+fi
+verifier "$(bash -c 'source "$1/commun.sh"; read_local_config' _ "$tools" 2>&1 || true)" 'Clé inconnue'
+sed -i.bak '/^siege_ignore=/d' "$HOME/.config/pandagart/deploiement.conf"
+cat >> "$HOME/.config/pandagart/deploiement.conf" <<'CONF'
+SIEGE_00008130-001c24a42e92803c="2"
+VALLEE_ADRESSE=192.168.1.20
+CAPITALE_1=Eresh
+CAPITALE_2="Guira"
+CONF
+cp "$HOME/.config/pandagart/deploiement.conf" "$fixture/conf-valide"
+printf 'SIEGE_00008130-001C24A42E92806C=2\n' >> "$HOME/.config/pandagart/deploiement.conf"
+verifier "$(bash -c 'source "$1/commun.sh"; read_local_config' _ "$tools" 2>&1 || true)" 'Deux iPhone ne peuvent pas partager la Cité 2'
+cp "$fixture/conf-valide" "$HOME/.config/pandagart/deploiement.conf"
+sortie=$(bash "$tools/deployer.sh" --simulation)
+verifier "$sortie" 'Relier chaque iPhone installé à sa cité d’après son UDID'
+verifier "$sortie" 'Liaison prévue : iPhone 00008130-001A1CE40891401C → Cité 1.'
+verifier "$sortie" 'Liaison prévue : iPhone 00008130-001C24A42E92803C → Cité 2.'
+
 printf 'ancienneDemande 1000000000\n' > "$HOME/Library/Application Support/Pandagart/deploiement/demande"
 printf '5 37 0\n' > "$launch_state/codes"
 if sortie=$(bash "$launcher"); then
@@ -409,6 +444,11 @@ verifier "$sortie" 'Version : 0.10.0 (build 412)'
 verifier "$(cat "$fixture_project/version_build.json")" '"build":412,"commit":"0123456"'
 verifier "$(cat "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist")" 'code&lt;un&amp;secret'
 verifier "$(cat "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist")" 'code&gt;deux-secret'
+[[ $(grep -A1 'PANDAGART_CAPITALE_1' "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist") == *'<string>Eresh</string>'* &&
+   $(grep -A1 'PANDAGART_CAPITALE_2' "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist") == *'<string>Guira</string>'* ]] || {
+    printf 'Les noms des capitales doivent passer de deploiement.conf au LaunchAgent de la vallée.\n' >&2
+    exit 1
+}
 verifier "$(cat "$fixture_project/export_presets.cfg")" '# Nouvelle version'
 verifier "$(cat "$fixture_project/export_presets.cfg")" 'export_filter="customized"'
 if grep -Eq '^application/(short_version|version)=' "$fixture_project/export_presets.cfg"; then
@@ -422,10 +462,45 @@ fi
 
 if INSTALL_VERROUILLE=verrou bash "$deployer" --agent; then exit 1; fi
 [[ -s "$retry" ]]
+: > "$trace"
 sortie=$(TOUS_DISPONIBLES=1 bash "$deployer" --sans-serveur --sans-git --lancer-ios)
 verifier "$sortie" 'iPhone mis à jour : 6. Non joignables : 0. Reportés : 0. Erreurs : 0.'
 verifier "$(cat "$trace")" 'process launch wifi'
 [[ ! -e "$retry" ]]
+# Liaison par UDID : l’iPhone salon reçoit le siège 2 avant son ouverture, les autres restent sans liaison.
+verifier "$sortie" 'Liaison — iPhone salon (wifi) — relié à la Cité 2'
+verifier "$sortie" 'Liaison — iPhone verrouillé (verrouille) — non relié — ajoutez SIEGE_00008130-001C24A42E92805C=1 ou 2'
+verifier "$sortie" 'iPhone reliés à leur cité : 1.'
+verifier "$(cat "$trace")" "$(printf '%s\n' 'copy to wifi' 'process launch wifi')"
+[[ $(grep -c '^copy to ' "$trace") == 1 && ! -e "$fixture_project/depots/verrouille.cfg" ]]
+liaison=$(cat "$fixture_project/depots/wifi.cfg")
+verifier "$liaison" '[liaison]'
+verifier "$liaison" 'address="192.168.1.20"'
+verifier "$liaison" 'port=24422'
+verifier "$liaison" 'seat=2'
+verifier "$liaison" 'code="code>deux-secret"'
+if grep -Eq 'code<un|code>deux' "$log" "$state"; then
+    printf 'Le code d’une cité ne doit jamais apparaître dans le journal.\n' >&2
+    exit 1
+fi
+# Sans code relisible dans le LaunchAgent, la liaison échoue et le déploiement le signale.
+mv "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist" "$fixture/vallee.plist"
+if sortie=$(TOUS_DISPONIBLES=1 bash "$deployer" --sans-serveur --sans-git); then
+    printf 'Une liaison impossible doit être signalée.\n' >&2
+    exit 1
+fi
+verifier "$sortie" 'Liaison — iPhone salon (wifi) — liaison impossible'
+mv "$fixture/vallee.plist" "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist"
+# Relier sans réinstaller : l’iPhone configuré absent de Xcode est signalé.
+rm -rf -- "$fixture_project/depots"
+if sortie=$(TOUS_DISPONIBLES=1 bash "$fixture_project/tools/macos/relier-iphones.sh"); then
+    printf 'Un iPhone configuré introuvable doit être signalé.\n' >&2
+    exit 1
+fi
+verifier "$sortie" 'Relié — iPhone salon (00008130-001C24A42E92803C) — relié à la Cité 2'
+verifier "$sortie" 'Introuvable — iPhone 00008130-001A1CE40891401C (Cité 1)'
+verifier "$(cat "$fixture_project/depots/wifi.cfg")" 'seat=2'
+printf 'Tests de la liaison des iPhone réussis.\n'
 
 : > "$trace"
 if IOS_PLIST_BUILD=1 bash "$deployer" --sans-serveur --sans-git; then

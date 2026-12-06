@@ -14,6 +14,22 @@ func _ready() -> void:
 			_remember_connection())
 
 
+## Un seul monde : rejoint la cité donnée par le fichier de liaison du déploiement (valley_link.gd).
+## L’identifiant d’appareil et le nom de cité déjà reçus sont repris du profil mémorisé, s’il existe.
+func link_to(link: Dictionary) -> void:
+	var saved := ConfigFile.new()
+	var device := ""
+	var city := ""
+	if not connection_path.is_empty() and saved.load(connection_path) == OK:
+		device = String(saved.get_value("vallee", "device", ""))
+		if int(saved.get_value("vallee", "seat", 0)) == int(link["seat"]):
+			city = String(saved.get_value("vallee", "city_name", ""))
+	_profile = {"device": device} if _valid_device_id(device) else {}
+	join(link["address"], int(link["port"]), int(link["seat"]), link["code"])
+	if not city.is_empty():
+		_profile["city_name"] = city
+
+
 func restore_connection() -> void:
 	super.restore_connection()
 	if _profile_saved:

@@ -21,6 +21,10 @@
         <string>@CITE_1@</string>
         <key>PANDAGART_CITE_2</key>
         <string>@CITE_2@</string>
+        <key>PANDAGART_CAPITALE_1</key>
+        <string>@CAPITALE_1@</string>
+        <key>PANDAGART_CAPITALE_2</key>
+        <string>@CAPITALE_2@</string>
     </dict>
     <key>RunAtLoad</key>
     <true/>

@@ -2,7 +2,6 @@ extends "res://tests/support/muted_scene_tree.gd"
 ## Client d’essai pour le serveur lancé dans un processus séparé.
 
 const Game = preload("res://main.tscn")
-const Store = preload("res://scripts/world_store.gd")
 const Session = preload("res://scripts/valley_session.gd")
 
 
@@ -19,19 +18,16 @@ func _run() -> void:
 	var game = Game.instantiate()
 	var folder := "user://valley-ui-test-%s" % Time.get_ticks_usec()
 	game.save_folder = folder
+	# Un seul monde : la liaison (comme celle déposée par le déploiement) relie ce client à sa cité.
+	var target_address: String = arguments[0]
+	var target_port := Session.PORT
+	if target_address.count(":") == 1:
+		target_port = target_address.get_slice(":", 1).to_int()
+		target_address = target_address.get_slice(":", 0)
+	game.launch_mode = {"kind": "vallee", "link": {"address": target_address, "port": target_port, "seat": seat,
+		"code": OS.get_environment("PANDAGART_CITE_%s" % seat)}}
 	root.add_child(game)
 	await process_frame
-	_press(game, "Territoires")
-	_open_valley_entry(game, "Rejoindre la vallée à deux")
-	_press(game, "Cité %s" % seat)
-	var address := _field(game.shell.options, "Adresse du Mac mini")
-	var code := _field(game.shell.options, "Code de la cité")
-	if address == null or code == null:
-		_finish("Formulaire de connexion introuvable")
-		return
-	address.text_changed.emit(arguments[0])
-	code.text_changed.emit(OS.get_environment("PANDAGART_CITE_%s" % seat))
-	_press(game, "Rejoindre la vallée")
 	if not await _wait(func() -> bool: return game._remote_play and game._ally_summary.get("online", false)):
 		_finish("La cité %s ne voit pas son alliée. %s" % [seat, game._valley.message])
 		return
@@ -39,8 +35,8 @@ func _run() -> void:
 		_finish("La cité %s ne reçoit pas les caravanes et campagnes du protocole %s." % [seat, Session.PROTOCOL])
 		return
 	var target := "academie" if seat == 1 else "atelier"
-	(game.find_child("site_" + target, true, false) as Button).pressed.emit()
-	_press(game, "Améliorer")
+	# Ordre de la cité, par le même chemin que le bouton Améliorer de sa fiche.
+	game.submit_order(["upgrade", target])
 	if not await _wait(func() -> bool: return game.world.jobs.get("construction", {}).get("id") == target):
 		_finish("Le chantier de la cité %s n’est pas confirmé par le serveur." % seat)
 		return
@@ -48,23 +44,20 @@ func _run() -> void:
 	var shared_claim := _shared_claim.bind(game)
 	if seat == 1 and not shared_claim.call():
 		game.map.select_cell("1:0")
-		_press(game, "Rattacher à Pandagart")
+		_press(game, "Rattacher à " + game.capital_name())
 	if not await _wait(shared_claim):
-		_finish("Le client %s ne voit pas le rattachement partagé du Bois des Lanternes." % seat)
+		_finish("Le client %s ne voit pas le rattachement partagé de la case 1:0." % seat)
 		return
 	# Give both clients time to receive the shared state.
 	await create_timer(1.2).timeout
-	_open_valley_entry(game, "Votre vallée")
-	_press(game, "Revenir en solo")
-	var solo = Store.new(folder).load_world(int(Time.get_unix_time_from_system()))
-	if game._remote_play or solo.jobs.has("construction"):
-		_finish("Le chantier du serveur a contaminé la partie solo.")
+	if FileAccess.file_exists(folder.path_join("a.json")) or FileAccess.file_exists(folder.path_join("b.json")):
+		_finish("Un iPhone relié ne doit écrire aucune partie solo.")
 		return
 	game.free()
-	for slot in ["a.json", "b.json"]:
-		DirAccess.remove_absolute(folder.path_join(slot))
+	for file in [Session.CONNECTION_FILE, "appareil-vallee/a.json", "appareil-vallee/b.json", "appareil-vallee"]:
+		DirAccess.remove_absolute(folder.path_join(file))
 	DirAccess.remove_absolute(folder)
-	print("OK — cité ", seat, " · connexion, chantier ", target, ", territoire partagé et retour au solo")
+	print("OK — cité ", seat, " · liaison, chantier ", target, " et territoire partagé")
 	quit(0)
 
 
@@ -94,16 +87,6 @@ func _button(node: Node, caption: String) -> Button:
 	return null
 
 
-func _field(node: Node, placeholder: String) -> LineEdit:
-	if node is LineEdit and node.placeholder_text == placeholder:
-		return node
-	for child in node.get_children():
-		var found := _field(child, placeholder)
-		if found != null:
-			return found
-	return null
-
-
 func _wait(condition: Callable) -> bool:
 	var deadline := Time.get_ticks_msec() + 8000
 	while not condition.call() and Time.get_ticks_msec() < deadline:
@@ -115,8 +98,3 @@ func _finish(message: String) -> void:
 	printerr("ÉCHEC — ", message)
 	quit(1)
 
-
-## Entrée de la vallée, déplacée de la carte vers les Réglages (section Vallée).
-func _open_valley_entry(game: Node, caption: String) -> void:
-	game.shell.settings_button.pressed.emit()
-	_press(game.settings, caption)

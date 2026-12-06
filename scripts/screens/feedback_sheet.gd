@@ -57,8 +57,8 @@ func capture() -> Dictionary:
 		image = viewport.get_texture().get_image()
 	var size := Vector2i(viewport.get_visible_rect().size) if image == null else image.get_size()
 	var sheet := ""
-	if _game.valley_screen.cold_reconnect_visible():
-		sheet = "reconnexion_vallee"
+	if _game.valley_screen.waiting_visible():
+		sheet = "attente_vallee"
 	elif is_instance_valid(_game.settings) and _game.settings.visible:
 		sheet = "réglages"
 	elif _game.chronicle.report_view.visible:

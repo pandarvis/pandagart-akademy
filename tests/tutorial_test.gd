@@ -14,6 +14,7 @@ const Format = preload("res://scripts/ui_format.gd")
 const Ui = preload("res://scripts/ui.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 const FirstSteps = preload("res://scripts/first_steps.gd")
+const Link = preload("res://scripts/valley_link.gd")
 
 const EXPECTED_RULES := {
 	"expedition": ["1 crédit de butin réservé au départ", "8 crédits par capitale", "1 crédit toutes les 3 h",
@@ -219,40 +220,74 @@ func _verify_title(captures: String) -> void:
 		title.free()
 
 
-## « Rejoindre la vallée à deux » (déplacé de la carte) : sous l’entrée du titre, il ouvre la partie
-## sur la fiche de connexion de la vallée, écran Territoires.
+## Un seul monde : l’écran titre ne propose qu’une entrée, jamais de mode (solo, « à deux »). Relié à
+## sa cité, il ouvre la vallée derrière l’écran d’attente ; sans liaison, un message remplace l’entrée.
 func _verify_title_valley() -> void:
 	var previous_canvas := root.content_scale_size
 	root.content_scale_size = Vector2i(430, 932)
 	var launch := _launched_title()
-	var title := launch.instantiate()
-	root.add_child(title)
-	await _settle_layout()
-	var enter := _find_button(title, "Entrer à l’Académie")
-	var join := _find_button(title, "Rejoindre la vallée à deux")
-	var to_phone := root.get_final_transform()
-	_expect(enter != null and join != null and (to_phone * join.get_global_rect()).size.y >= 44
-		and Rect2(44, 550, 302, 210).encloses(to_phone * join.get_global_rect())
-		and join.get_global_rect().position.y >= enter.get_global_rect().end.y,
-		"« Rejoindre la vallée à deux » tient sous l’entrée, dans la zone libre du titre : %s / %s" % [to_phone * join.get_global_rect() if join != null else Rect2(), to_phone * enter.get_global_rect() if enter != null else Rect2()])
+	var folder := _test_folder.path_join("titre-vallee")
+	DirAccess.make_dir_recursive_absolute(folder)
+	for mode in ["solo", "vallee", "sans_liaison"]:
+		var title := launch.instantiate()
+		title.save_folder = folder
+		if mode != "solo":
+			title.launch_mode = {"kind": mode, "link": _test_link() if mode == "vallee" else {}}
+		root.add_child(title)
+		await _settle_layout()
+		var buttons := title.find_children("*", "Button", true, false).filter(func(button: Button) -> bool:
+			return button.is_visible_in_tree())
+		var captions := buttons.map(func(button: Button) -> String: return button.text)
+		_expect(not captions.has("Rejoindre la vallée à deux") and not captions.has("Votre vallée")
+			and captions.size() == (0 if mode == "sans_liaison" else 1),
+			"Titre %s : aucune commande de mode (%s)" % [mode, captions])
+		match mode:
+			"vallee":
+				_expect(captions == ["Entrer à l’Académie"] and title.find_child("IllustrationTitre", true, false).visible
+					and title.find_child("SurvolCite", true, false) == null,
+					"Titre relié : l’entrée seule sur l’illustration, aucune partie locale survolée")
+			"sans_liaison":
+				var notice := title.find_child("SansLiaison", true, false) as Control
+				var to_phone := root.get_final_transform()
+				_expect(notice != null and notice.is_visible_in_tree() and _find_label(notice, "Cet iPhone n’est relié à aucune cité") != null
+					and Rect2(Vector2.ZERO, Vector2(430, 932)).encloses(to_phone * notice.get_global_rect()),
+					"Sans liaison, le titre affiche « Cet iPhone n’est relié à aucune cité » à la place de l’entrée (%s, %s)" % [notice.get_global_rect() if notice != null else null, notice.is_visible_in_tree() if notice != null else false])
+				# Le déploiement dépose la liaison pendant que l’écran est ouvert : l’entrée apparaît.
+				_expect(Link.write(folder.path_join(Link.FILE), _test_link()) == OK, "Liaison déposée")
+				title._check_link()
+				await _settle_layout()
+				var enter := _find_button(title, "Entrer à l’Académie")
+				_expect(enter != null and enter.is_visible_in_tree() and title.find_child("SansLiaison", true, false) == null
+					and title.launch_mode["kind"] == "vallee",
+					"La liaison déposée remplace le message par l’entrée")
+				DirAccess.remove_absolute(folder.path_join(Link.FILE))
+		if mode != "vallee":
+			title.free()
+			continue
+		# L’entrée ouvre la partie directement sur sa cité, derrière l’écran d’attente.
+		current_scene = title
+		var same_mode := func(node: Node) -> void:
+			if node.scene_file_path == "res://main.tscn":
+				node.set("save_folder", folder)
+				node.set("launch_mode", {"kind": "vallee", "link": _test_link()})
+		node_added.connect(same_mode)
+		_find_button(title, "Entrer à l’Académie").pressed.emit()
+		await scene_changed
+		node_added.disconnect(same_mode)
+		await process_frame
+		var game := current_scene
+		game.get("_valley").set_process(false)
+		_expect(game.scene_file_path == "res://main.tscn" and game.find_child("AttenteVallee", true, false) != null
+			and game.get("_valley").requested_seat() == 2,
+			"Depuis le titre, la partie rejoint directement la Cité 2 derrière l’écran d’attente")
+		_expect(not FileAccess.file_exists(folder.path_join("a.json")) and not FileAccess.file_exists(folder.path_join("b.json")),
+			"Aucune partie solo n’est écrite par un iPhone relié")
+		game.free()
 	root.content_scale_size = previous_canvas
-	if join == null:
-		title.free()
-		return
-	current_scene = title
-	var use_test_folder := func(node: Node) -> void:
-		if node.scene_file_path == "res://main.tscn":
-			node.set("save_folder", _test_folder.path_join("titre-vallee"))
-	node_added.connect(use_test_folder)
-	join.pressed.emit()
-	await scene_changed
-	node_added.disconnect(use_test_folder)
-	await process_frame
-	var game := current_scene
-	_expect(game.scene_file_path == "res://main.tscn" and game.get("view") == "territoires"
-		and game.get("valley_screen").opened and _find_label(game.get("shell").options, "Hors ligne") != null,
-		"Depuis le titre, la partie s’ouvre sur la fiche de la vallée")
-	game.free()
+
+
+func _test_link() -> Dictionary:
+	return {"address": "127.0.0.1", "port": 1, "seat": 2, "code": "ville-deux"}
 
 
 func _load_city(folder: String) -> Control:
@@ -421,14 +456,10 @@ func _verify_first_visit(game: Control, captures: String) -> void:
 func _verify_valley(game: Control, captures: String) -> void:
 	game.navigate("territoires")
 	game.valley_screen.open()
-	var explanation := _find_label(game.shell.options,
-		Text.VALLEY_SWITCH)
-	var join := _find_button(game.shell.footer, "Rejoindre la vallée")
-	_expect(explanation != null and join != null and game.shell.scroll.is_ancestor_of(explanation),
-		"Le formulaire explique la séparation des sauvegardes avant de rejoindre")
-	if join != null:
-		await _settle_layout()
-		_expect(game.shell.footer.get_global_rect().encloses(join.get_global_rect()), "Rejoindre reste visible au pied")
+	# Un seul monde : la fiche de la vallée n’offre ni formulaire ni choix de mode.
+	for caption in ["Rejoindre la vallée", "Revenir en solo", "Changer de vallée / se déconnecter"]:
+		_expect(_find_button(game.shell.options, caption) == null and _find_button(game.shell.footer, caption) == null,
+			"La fiche de la vallée n’offre pas « %s »" % caption)
 	await _capture(captures, "tutoriel-entree-vallee")
 	game._valley.free()
 	var valley := RecordingValley.new()
@@ -469,11 +500,12 @@ func _verify_valley(game: Control, captures: String) -> void:
 	var saved = Store.new(game.save_folder).load_world(game.world.now)
 	_expect(saved.strategy_data[game.tutorial.KEY]["phase"] == "done", "La confirmation est aussi sauvegardée sur l’appareil")
 	game.valley_screen.open()
-	var solo := _find_button(game.shell.options, "Revenir en solo")
-	_expect(solo != null and solo.get_index() < 5, "Votre vallée offre le retour en solo en haut de la fiche")
-	_press(game.shell.options, "Revenir en solo")
+	_expect(_find_button(game.shell.options, "Revenir en solo") == null and game._remote_play,
+		"En vallée, la fiche n’offre aucun retour en solo")
+	# Moteur solo interne (tests) : il reste utilisable sans bouton.
+	game._leave_valley()
 	_expect(not game._remote_play and game.capital_name() == "Brumeclaire",
-		"Le retour restaure la cité solo")
+		"Le moteur solo interne restaure la cité locale")
 
 
 func _verify_legacy(captures: String) -> void:

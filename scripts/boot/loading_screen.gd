@@ -72,7 +72,9 @@ const BUILD_BUDGET_USEC := 40_000
 
 var save_folder := "user://"
 var news_settings_path := ""
-var valley_connection_path := ""
+## Mode de lancement (scripts/valley_link.gd) ; vide : détecté ici. En vallée, l’ancienne partie solo de
+## l’appareil n’est jamais relue : aucune cité n’est préparée, la vraie arrive du serveur.
+var launch_mode: Dictionary = {}
 ## Scène ouverte à la fin (l’écran titre) ; vide : rester ici (tests).
 var next_scene := TITLE
 var _veil: CanvasLayer
@@ -412,28 +414,25 @@ func _collect(path: String, share := 1.0) -> Resource:
 func _read_save() -> void:
 	var City = load("res://scripts/city_demo.gd")
 	var Store = load("res://scripts/world_store.gd")
-	var WhatsNew = load("res://scripts/whats_new.gd")
-	var AppVersion = load("res://scripts/app_version.gd")
 	var wall := int(Time.get_unix_time_from_system())
+	var Link = load("res://scripts/valley_link.gd")
 	var demo: bool = City.requested()
+	if launch_mode.is_empty():
+		launch_mode = {"kind": Link.SOLO, "link": {}} if demo or OS.has_feature("web") else Link.detect(save_folder)
 	if demo:
 		_world = City.create_world(wall)
-	else:
+	elif launch_mode.get("kind", Link.SOLO) == Link.SOLO:
 		_store = Store.new(save_folder)
 		_world = _store.load_world(wall)
-	# L’écran titre s’efface aussitôt (démonstration, retour en vallée sans nouveautés) : pas de survol.
-	var news_path: String = news_settings_path if not news_settings_path.is_empty() else WhatsNew.SETTINGS_PATH
-	var valley_path := valley_connection_path if not valley_connection_path.is_empty() \
-		else "user://" + String(load("res://scripts/valley_session.gd").CONNECTION_FILE)
-	var returning := not OS.has_feature("web") and FileAccess.file_exists(valley_path)
-	var notes: Array = WhatsNew.new(news_path).pending(AppVersion.marketing(), AppVersion.build())
-	_skip_title = demo or (returning and notes.is_empty())
+	# L’écran titre s’efface aussitôt en démonstration : pas de survol. En vallée, le titre garde son
+	# illustration fixe (pas de survol non plus).
+	_skip_title = demo or _world == null
 	_set_fraction(1.0)
 
 
 ## La cité du joueur, à son niveau, comme la partie la montera (scripts/screens/city_screen.gd).
 func _prepare_city(holder: Control) -> Control:
-	if not Preparation.begin_warmup():
+	if _world == null or not Preparation.begin_warmup():
 		return null
 	var CityStage = load("res://scripts/city_stage.gd")
 	var Demo = load("res://scripts/city_demo.gd")

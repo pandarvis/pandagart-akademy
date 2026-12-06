@@ -17,6 +17,7 @@ const Map = preload("res://scripts/territory_map.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const Link = preload("res://scripts/valley_link.gd")
 
 class TestHost extends Session:
 	var clock := 1_800_000_000
@@ -52,6 +53,8 @@ func _run() -> void:
 	_check_weekly_project()
 	_check_delivery_threshold()
 	_check_influence_rule()
+	_check_capital_names()
+	_check_link_file()
 	var folder := "user://valley-test-%s" % Time.get_ticks_usec()
 	var port := 32000 + randi_range(0, 9000)
 	var host := TestHost.new()
@@ -766,6 +769,75 @@ func _check_geography_reload(geography: String) -> void:
 
 func _as_json(value: Variant) -> Variant:
 	return JSON.parse_string(JSON.stringify(value))
+
+
+## Un seul monde : les capitales d’une vallée neuve portent les noms de la configuration locale du Mac
+## (Pandagart et Lunargent sinon), restent renommables en jeu, et ne changent plus au redémarrage.
+func _check_capital_names() -> void:
+	var folder := "user://valley-capitals-test-%s" % Time.get_ticks_usec()
+	var port := 32000 + randi_range(0, 9000)
+	var host := TestHost.new()
+	host.capital_names = PackedStringArray(["  Eresh ", "Guira"])
+	root.add_child(host)
+	_expect(host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"]) == OK, "Capitales · la vallée neuve démarre")
+	_expect(host.territory_map["cities"][host._capital(1)]["name"] == "Eresh"
+		and host.territory_map["cities"][host._capital(2)]["name"] == "Guira",
+		"Capitales · siège 1 « Eresh », siège 2 « Guira » à la création")
+	var renamed := Territory.name_capital(host.territory_map, "2", "Guira-la-Claire")
+	_expect(renamed["ok"] and host.territory_map["cities"][host._capital(2)]["name"] == "Guira-la-Claire",
+		"Capitales · elles restent renommables avec les règles du jeu")
+	_expect(host._save_state(host.clock), "Capitales · la vallée est enregistrée")
+	host.free()
+	host = TestHost.new()
+	host.capital_names = PackedStringArray(["Autre", "Nom"])
+	root.add_child(host)
+	_expect(host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"]) == OK, "Capitales · la vallée redémarre")
+	_expect(host.territory_map["cities"][host._capital(1)]["name"] == "Eresh"
+		and host.territory_map["cities"][host._capital(2)]["name"] == "Guira-la-Claire",
+		"Capitales · un redémarrage ne renomme pas une vallée existante")
+	host.free()
+	_remove_save(folder)
+
+	folder = "user://valley-capitals-default-%s" % Time.get_ticks_usec()
+	host = TestHost.new()
+	host.capital_names = PackedStringArray(["", "x"])
+	root.add_child(host)
+	_expect(host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"]) == OK, "Capitales · vallée sans noms valides")
+	_expect(host.territory_map["cities"][host._capital(1)]["name"] == "Pandagart"
+		and host.territory_map["cities"][host._capital(2)]["name"] == "Lunargent",
+		"Capitales · sans réglage (ou nom refusé), Pandagart et Lunargent par défaut")
+	host.free()
+	_remove_save(folder)
+
+
+## Fichier de liaison déposé par le déploiement et mode de lancement (scripts/valley_link.gd).
+func _check_link_file() -> void:
+	var folder := "user://valley-link-test-%s" % Time.get_ticks_usec()
+	DirAccess.make_dir_recursive_absolute(folder)
+	var path := folder.path_join(Link.FILE)
+	_expect(Link.detect(folder, PackedStringArray(), true) == {"kind": Link.UNLINKED, "link": {}},
+		"Liaison · un iPhone sans fichier n’est relié à aucune cité")
+	_expect(Link.detect(folder, PackedStringArray(), false)["kind"] == Link.SOLO,
+		"Liaison · le PC sans argument garde la démonstration locale")
+	# Même format que tools/macos/liaison-ios.sh (code avec guillemet et barre oblique protégés).
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string("[liaison]\n\naddress=\"192.168.1.20\"\nport=24422\nseat=1\ncode=\"code\\\"un\\\\secret\"\n")
+	file.close()
+	var linked := Link.detect(folder, PackedStringArray(), true)
+	_expect(linked["kind"] == Link.VALLEY and linked["link"] == {"address": "192.168.1.20", "port": 24422, "seat": 1,
+		"code": "code\"un\\secret"}, "Liaison · le fichier du Mac donne adresse, port, siège et code")
+	_expect(Link.detect(folder, PackedStringArray(), false)["kind"] == Link.SOLO,
+		"Liaison · sur PC, la liaison seule ne remplace pas la démonstration")
+	var chosen := Link.detect(folder, PackedStringArray(["--siege=2", "--code=forme-deux", "--vallee=mac-mini.local:24500"]), false)
+	_expect(chosen["kind"] == Link.VALLEY and chosen["link"] == {"address": "mac-mini.local", "port": 24500, "seat": 2,
+		"code": "forme-deux"}, "Liaison · sur PC, --siege, --vallee et --code choisissent la cité")
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string("[liaison]\n\naddress=\"192.168.1.20\"\nport=24422\nseat=3\ncode=\"court\"\n")
+	file.close()
+	_expect(Link.detect(folder, PackedStringArray(), true)["kind"] == Link.UNLINKED,
+		"Liaison · un fichier invalide (siège, code) ne relie pas l’iPhone")
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(folder)
 
 
 func _remove_save(folder: String) -> void:

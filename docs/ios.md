@@ -85,31 +85,67 @@ Consulte `~/Library/Logs/Pandagart/deploiement.log` et le résumé `~/Library/Lo
 launchctl kickstart "gui/$(id -u)/com.pandagart.deploiement"
 ```
 
-## 4. Lancer et rejoindre la vallée
+## 4. Un seul monde : relier chaque iPhone à sa cité
 
-1. Connecte le Mac mini et les deux iPhone au réseau de la maison. Installe le serveur et relève l’adresse IP locale affichée par l’installateur ou le script d’état. [Guide du serveur sur le Mac mini](serveur-mac.md)
-2. Sur le premier iPhone, touche **Rejoindre la vallée à deux** sur l’écran titre (ou **⚙ Réglages → Vallée**), sélectionne **Cité 1**, saisis l’adresse IP du Mac et le premier code, puis touche **Rejoindre la vallée**. Sur le deuxième iPhone, fais de même avec **Cité 2** et le second code. Chacun renomme ensuite sa capitale depuis sa fiche (**Renommer**).
-3. Sur chaque iPhone, touche **Autoriser** quand iOS demande l’accès au réseau local. Si la première tentative échoue pendant l’affichage de la demande, l’app réessaie automatiquement. Si tu as refusé, active **Pandagart Akademy** dans **Réglages → Confidentialité et sécurité → Réseau local**, puis reviens dans l’app. [Réglage du réseau local](https://support.apple.com/fr-fr/102229)
-4. Dans **Votre vallée**, vérifie que l’autre cité s’affiche en ligne. Sur chaque iPhone, ouvre une fiche et vérifie que les ressources et les onglets restent lisibles sous l’encoche ou la Dynamic Island et au-dessus de la barre d’accueil.
+La vallée est un serveur unique et persistant sur le Mac mini. Il n’y a ni partie solo ni mode « à deux » sur les iPhone : on ouvre le jeu, on est dans sa cité de la vallée, avec l’autre cité et les ordres. Chaque iPhone est relié **une fois pour toutes** à sa cité par le déploiement. Personne ne saisit d’adresse ni de code.
 
-## 5. Reconnexion et changement de vallée
+### Comment ça marche
 
-Après la première connexion réussie, l’app conserve l’adresse du Mac, le port, la cité, le code et un identifiant d’appareil dans `user://connexion-vallee.cfg`, dans le conteneur privé de l’app. Garde ce fichier privé, il contient le code de la cité. L’app rejoint la vallée au lancement. Elle ferme la connexion à la mise en arrière-plan et redemande la carte, la cité, les caravanes et les guerres au retour.
+- La correspondance iPhone → cité vit dans la configuration locale du Mac, `~/.config/pandagart/deploiement.conf` : une ligne `SIEGE_<UDID>=1` ou `2` par iPhone. Le code de chaque cité n’y figure pas : le déploiement le relit dans le LaunchAgent de la vallée. Aucun code n’est écrit dans le dépôt ni dans le journal.
+- Après chaque installation de l’app, le déploiement dépose dans les documents de l’app un petit fichier de liaison, `liaison-vallee.cfg` (adresse du Mac, port, siège, code), avec `xcrun devicectl device copy to --domain-type appDataContainer --domain-identifier <bundle>`. Sur iOS, `user://` est ce dossier **Documents**.
+- Au lancement, le jeu lit ce fichier et rejoint directement sa cité. Sans fichier, l’écran titre affiche **Cet iPhone n’est relié à aucune cité** à la place de l’entrée. Il relit le dossier toutes les deux secondes : dès que le Mac dépose la liaison, l’entrée apparaît.
+- Les anciennes parties solo des iPhone (`a.json`, `b.json`) ne sont plus chargées ni modifiées. Seul le carnet du guide d’Iris reste sur l’iPhone, dans `user://appareil-vallee/`.
 
-Au démarrage, l’écran de reconnexion indique la cité attendue et rappelle que sa partie est enregistrée sur le Mac mini. **Réessayer** relance la connexion, **Corriger la connexion** ouvre les réglages et **Jouer en solo** reprend la partie de l’appareil en gardant les réglages de la vallée. Si le Mac tarde à répondre, vérifie qu’il est éveillé et que Pandagart est autorisé à accéder au réseau local.
+### Procédure de liaison sur le Mac mini
 
-Si le Wi-Fi coupe ou si le Mac redémarre en cours de jeu, **Reconnexion…** affiche l’heure du dernier état reçu. Les délais entre les tentatives sont de 1, 2, 5, 10, puis 30 secondes au maximum. **En ligne** revient dès réception d’un nouvel état complet. Un refus affiche son motif. Si le protocole est incompatible, le message indique les versions disponibles. Mets alors à jour le Mac mini et les deux iPhone ensemble.
+1. Ouvre la session graphique du Mac qui héberge la vallée. Vérifie que le serveur tourne : `bash tools/macos/etat-serveur.sh` doit afficher « vallée prête ». La liaison donne le code de chaque cité : le serveur doit être installé (`installer-serveur.sh`).
+2. Relève l’UDID de chaque iPhone : `xcrun devicectl list devices`, ou dans Xcode **Window → Devices and Simulators** (champ **Identifier**). Pour la maison :
+   - iPhone de Kévin « Hidaro » : `00008130-001A1CE40891401C` → Cité 1 ;
+   - iPhone « iPhoneEloNoir » : `00008110-00050D361498401E` → Cité 2.
+3. Ajoute ces lignes à `~/.config/pandagart/deploiement.conf` (le fichier existe déjà avec `TEAM_ID`), puis garde-le privé avec `chmod 600 ~/.config/pandagart/deploiement.conf` :
 
-Pour changer de Mac, de cité ou de code, ou revenir au solo, touche **⚙ Réglages → Vallée → Votre vallée → Changer de vallée / se déconnecter**. Si la vallée n’a pas encore ouvert dans cette session, le bouton se trouve dans **⚙ Réglages → Vallée → Rejoindre la vallée à deux**, qui permet ensuite de saisir les nouveaux réglages.
+   ```ini
+   SIEGE_00008130-001A1CE40891401C=1
+   SIEGE_00008110-00050D361498401E=2
+   ```
+
+   Facultatif : `VALLEE_ADRESSE=192.168.1.20` (ou `mac-mini.local`) fixe l’adresse donnée aux iPhone. Sans cette ligne, le déploiement donne l’adresse IP locale actuelle du Mac. Réserve cette adresse dans ta box, ou relance la liaison si elle change.
+4. Vérifie la lecture : `bash tools/macos/deployer.sh --simulation` doit afficher `Liaison prévue : iPhone 00008130-001A1CE40891401C → Cité 1.` et `… 00008110-00050D361498401E → Cité 2.`
+5. Lance le déploiement comme d’habitude (`bash tools/macos/lancer-deploiement.sh` en SSH). Après l’installation de l’app sur chaque iPhone, le résumé affiche `Liaison — <iPhone> (<identifiant>) — relié à la Cité 1` (ou 2) et `iPhone reliés à leur cité : 2.` Un iPhone sans ligne `SIEGE_` est signalé `non relié` sans faire échouer le déploiement. Une liaison impossible (serveur non installé, dépôt refusé) compte comme une erreur.
+6. Pour relier les iPhone sans réinstaller l’app (app déjà installée, adresse du Mac changée), lance dans Terminal, sur le Mac : `bash tools/macos/relier-iphones.sh`. Chaque iPhone configuré affiche `Relié — …` ; un iPhone configuré absent de Xcode est signalé `Introuvable`.
+7. Sur chaque iPhone, ouvre le jeu, touche **Entrer à l’Académie** et **Autoriser** quand iOS demande l’accès au réseau local. Si tu as refusé, active **Pandagart Akademy** dans **Réglages → Confidentialité et sécurité → Réseau local**. [Réglage du réseau local](https://support.apple.com/fr-fr/102229)
+8. Dans **⚙ Réglages → Vallée**, vérifie « Cet iPhone est relié à la Cité 1 · Eresh. » (ou « Cité 2 · Guira. ») et **En ligne**. **Voir l’autre cité et les caravanes** ouvre la fiche de la vallée.
+
+Si `devicectl` refuse le dépôt, le script réessaie avec `--user mobile`. Le détail de l’erreur est dans `~/Library/Logs/Pandagart/deploiement.log`.
+
+## 5. Hors de portée et reconnexion
+
+Après la première connexion réussie, l’app garde un identifiant d’appareil et le nom de la capitale dans `user://connexion-vallee.cfg`. Elle ferme la connexion à la mise en arrière-plan et redemande la carte, la cité, les caravanes et les guerres au retour.
+
+Tant que le serveur ne répond pas, un écran d’attente couvre la partie : **Connexion à la vallée…**, puis **La vallée est hors de portée** (loin du Wi-Fi de la maison, Mac éteint ou serveur arrêté). Il nomme la cité attendue, affiche le prochain essai et **Réessayer maintenant**. Les essais reprennent seuls : 1, 2, 5, puis 10 secondes au maximum. La partie reprend dès que le serveur répond. Il n’y a aucune partie hors ligne.
+
+En pleine partie, une coupure brève affiche seulement **Reconnexion…** et l’heure du dernier état reçu. Après six secondes sans serveur, l’écran d’attente revient. Un refus (code, siège, version) affiche son motif sur l’écran d’attente, et l’app réessaie toutes les 30 secondes. Si le protocole est incompatible, mets à jour le Mac mini et les deux iPhone ensemble. Si le refus persiste, relance le déploiement pour redéposer la liaison.
 
 Les nouveaux ordres sont refusés pendant la coupure. Après une reconnexion, vérifie dans l’état synchronisé les ordres envoyés juste avant la coupure. Pour une caravane dont la confirmation manque, tu peux retoucher **Envoyer** avec le même chargement. Le serveur conserve la réponse de chaque ordre avec son identifiant et sa cité dans `carte-vallee.json`, ce qui évite de l’appliquer deux fois, même après un redémarrage.
 
+### Sur PC (version Windows, tests)
+
+Le moteur solo reste dans le jeu pour les tests, le banc de mesure et la démonstration sur PC : sans argument, le PC ouvre la partie de démonstration locale. Pour jouer une cité de la vallée depuis le PC, lance le jeu avec un siège (arguments après `--`) :
+
+```bash
+Pandagart.exe -- --siege=1                                   # liaison user://liaison-vallee.cfg complétée
+Pandagart.exe -- --siege=2 --vallee=192.168.1.20 --code=…    # sans fichier de liaison
+```
+
+`--ville-finie` ouvre toujours la cité de démonstration.
+
 ### Essai sur le Mac mini et les deux iPhone
 
-1. Mets à jour le serveur et les deux apps, puis rejoins la vallée une fois par iPhone avec les deux cités distinctes. Sur le Mac, vérifie l’adresse et le démarrage avec `bash tools/macos/etat-serveur.sh`.
-2. Lance un chantier dans chaque cité et envoie une caravane. Verrouille un iPhone et coupe le Wi-Fi de l’autre pendant une minute. Rétablis le Wi-Fi et reviens dans les apps. Vérifie que **En ligne** revient avec une heure actualisée et que le chantier et la caravane avancent ou sont terminés.
-3. Ferme les deux apps et redémarre le Mac. Ouvre la session macOS qui héberge le serveur si nécessaire, puis vérifie « vallée prête » avec le script d’état. Rouvre les deux apps. Vérifie que chaque iPhone retrouve sa cité sans ressaisie, avec ses chantiers et ses caravanes ou leurs résultats s’ils se sont terminés entre-temps.
-4. Sur un iPhone, utilise **Changer de vallée / se déconnecter**, puis relance l’app pour vérifier le retour au solo. Essaie un mauvais code, vérifie le motif et l’absence de nouveaux essais, puis saisis le bon code.
+1. Mets à jour le serveur et les deux apps avec le déploiement (liaison comprise). Sur le Mac, vérifie l’adresse et le démarrage avec `bash tools/macos/etat-serveur.sh`.
+2. Ouvre le jeu sur chaque iPhone : l’écran titre propose seulement **Entrer à l’Académie**, puis la partie s’ouvre sur la bonne cité, sans saisie.
+3. Lance un chantier dans chaque cité et envoie une caravane. Coupe le Wi-Fi d’un iPhone pendant une minute : l’écran **La vallée est hors de portée** apparaît. Rétablis le Wi-Fi : la partie reprend seule, chantier et caravane à jour.
+4. Ferme les deux apps et redémarre le Mac. Pendant le redémarrage, ouvre une app : l’écran d’attente patiente. Dès « vallée prête », la partie reprend sans toucher l’iPhone.
+5. Sur un iPhone de test sans ligne `SIEGE_`, vérifie le message **Cet iPhone n’est relié à aucune cité**, puis ajoute la ligne et lance `bash tools/macos/relier-iphones.sh` : l’entrée apparaît.
 
 ### Dépannage avec un lancement manuel
 

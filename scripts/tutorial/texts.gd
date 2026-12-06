@@ -13,7 +13,6 @@ const BACK := "Retour"
 const CLOSE := "Revenir au jeu"
 const SETTINGS := "Réglages du guide"
 const RESTART := "Relancer le tutoriel"
-const VALLEY_SWITCH := "En vallée, vous jouez la cité enregistrée sur le serveur. Votre cité solo est gardée sur cet appareil. Pour y revenir, ouvrez les Réglages, puis Votre vallée, et touchez Revenir en solo."
 const REVIEW := "Voir le bilan du combat"
 const SEE_RESULT := "Voir le résultat"
 const FORM_GUARDS := "Formez %s gardes. Vous pouvez préparer Maëlys pendant leur formation."
@@ -90,7 +89,7 @@ const PAGES := {
 	"deposit": ["Les gisements", "Un gisement est ce qu’un terrain peut fournir, comme du bois ou de la pierre. Touchez + après avoir rattaché le terrain. Une essence est un matériau magique rare utilisé en recherche et à la forge."],
 	"settlement": ["Capitales et bourgs", "Un bourg est une petite ville que vous fondez avec une Maison du prévôt. Il a sa propre réserve de nourriture. La spécialité Recherche aide votre capitale à terminer la Cartographie runique."],
 	"bot": ["Les cités des ordres", "Un ordre est une alliance de cités. Les cités rivales mettent leurs surplus en vente. Un conflit peut naître si deux cités convoitent le même terrain."],
-	"valley": ["Votre vallée à deux", "Choisissez Cité 1 ou Cité 2 selon le code qu’on vous a donné. Entrez l’adresse du Mac mini et le code de votre cité. Dans la vallée, chaque cité suit sa propre voie. Vous pouvez ouvrir la fiche de l’autre cité pour lui envoyer une caravane."],
+	"valley": ["La vallée", "Votre cité vit sur le serveur de la maison, avec l’autre cité et les ordres. Cet iPhone y est relié une fois pour toutes : ouvrez le jeu, vous êtes dans la vallée. Loin du Wi-Fi de la maison, un écran d’attente patiente et la partie reprend dès que le serveur répond. Ouvrez la fiche de l’autre cité pour lui envoyer une caravane."],
 	"caravan": ["Les caravanes entre cités", "Choisissez la destination, puis ajoutez des ressources avec +. Une caravane emporte jusqu’à %s unités. Vers un bourg, chargez uniquement des vivres."],
 	"research": ["La recherche", "L’arbre des recherches débloque des bonus et des recettes. Vous pouvez y lancer une étude à la fois. Touchez le nom d’une étude requise pour la retrouver. La Cartographie runique se lance à part et accélère les caravanes de vivres."],
 	"forge": ["La forge", "La forge fabrique des armes pour vos troupes et des artefacts pour vos héros. Après fabrication, équipez une arme dans l’Armurerie ou un artefact sur la fiche d’un héros."],

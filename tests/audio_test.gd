@@ -197,7 +197,7 @@ func _verify_game_sound_switch() -> void:
 func _verify_playback() -> void:
 	var title := Title.instantiate()
 	title.news_settings_path = _test_folder.path_join("nouveautes.cfg")
-	title.valley_connection_path = _test_folder.path_join("vallee.cfg")
+	title.launch_mode = {"kind": "solo", "link": {}}
 	root.add_child(title)
 	await process_frame
 	var title_players := _background_players()

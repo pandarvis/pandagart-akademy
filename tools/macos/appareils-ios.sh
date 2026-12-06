@@ -34,7 +34,7 @@ coredevice_json() {
                 } elsif (($connection->{tunnelState} // "") eq "unavailable") {
                     $reachability = "absent";
                 }
-                print "$id\t$reachability\t$name\n";
+                print "$id\t$reachability\t$name\t" . uc($udid) . "\n";
             }
         } elsif ($action eq "verrou") {
             die "État de verrouillage manquant.\n"

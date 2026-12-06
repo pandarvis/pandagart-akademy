@@ -1,9 +1,15 @@
 extends Control
+## Écran titre. Un seul monde : il propose seulement d’entrer. Sur un iPhone relié à sa cité (fichier de
+## liaison du déploiement, scripts/valley_link.gd), l’entrée ouvre directement la vallée ; sans
+## liaison, un message remplace l’entrée (« Cet iPhone n’est relié à aucune cité ») et l’écran guette
+## le fichier déposé par le Mac mini. Le survol de la cité locale n’existe plus qu’hors vallée
+## (démonstration sur PC) : l’ancienne partie solo d’un iPhone n’est jamais relue.
 
 const Ui = preload("res://scripts/ui.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
-const Valley = preload("res://scripts/valley_session.gd")
+const Link = preload("res://scripts/valley_link.gd")
+const Fiche = preload("res://scripts/ui_fiche.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
 const WhatsNew = preload("res://scripts/whats_new.gd")
 const WhatsNewCard = preload("res://scripts/screens/whats_new_card.gd")
@@ -16,15 +22,19 @@ const Store = preload("res://scripts/world_store.gd")
 const WORDMARK = preload("res://assets/titre/lettrage.svg")
 const SIGNET = preload("res://assets/titre/sceau-lanterne.svg")
 const Glass = preload("res://scripts/tutorial/title_glass.gd")
-const ValleyScreen = preload("res://scripts/screens/valley_screen.gd")
 const Preparation = preload("res://scripts/boot/boot_preparation.gd")
 
+## Toutes les secondes LINK_POLL, un iPhone sans liaison relit le dossier : le déploiement peut la déposer
+## pendant que l’écran est ouvert.
+const LINK_POLL := 2.0
+
 var news_settings_path := WhatsNew.SETTINGS_PATH
-var valley_connection_path := "user://" + Valley.CONNECTION_FILE
 var save_folder := "user://"
+## Mode de lancement (valley_link.gd) ; vide : détecté au lancement. Les tests le fixent.
+var launch_mode: Dictionary = {}
 var _enter: Button
-## « Rejoindre la vallée à deux », sous l’entrée : ouvre la partie sur la fiche de la vallée.
-var _valley: Button
+## Sans liaison : message à la place de l’entrée.
+var _unlinked: PanelContainer
 var _version: Label
 var _header: Control
 var _opening := false
@@ -35,15 +45,14 @@ var _director: Flight.Director
 
 func _ready() -> void:
 	DisplaySettings.restore(DisplaySettings.path_in(save_folder))
-	var returning_to_valley := not OS.has_feature("web") and FileAccess.file_exists(valley_connection_path)
 	if "--serve" in OS.get_cmdline_user_args() or CityDemo.requested():
 		_open_city.call_deferred()
 		return
+	if launch_mode.is_empty():
+		launch_mode = {"kind": Link.SOLO, "link": {}} if OS.has_feature("web") else Link.detect(save_folder)
+	var valley: bool = launch_mode.get("kind", Link.SOLO) != Link.SOLO
 	var news := WhatsNew.new(news_settings_path)
 	var notes := news.pending(AppVersion.marketing(), AppVersion.build())
-	if returning_to_valley and notes.is_empty():
-		_open_city.call_deferred()
-		return
 	theme = Ui.theme()
 	var background := ColorRect.new()
 	background.color = Ui.BG
@@ -60,12 +69,8 @@ func _ready() -> void:
 	_enter.custom_minimum_size = Vector2(49, 56)
 	_enter.pressed.connect(_open_city)
 	add_child(_enter)
-	if ValleyScreen.available(CityDemo.requested()) and not returning_to_valley:
-		_valley = Ui.button(ValleyScreen.JOIN)
-		_valley.name = "RejoindreVallee"
-		_valley.custom_minimum_size = Vector2(49, 52)
-		_valley.pressed.connect(_join_valley)
-		add_child(_valley)
+	if launch_mode["kind"] == Link.UNLINKED:
+		_show_unlinked()
 	_version = Ui.label("Version " + AppVersion.label(), 13, Ui.MUTED)
 	_version.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -73,11 +78,54 @@ func _ready() -> void:
 	_version.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	resized.connect(_place_button)
 	_place_button()
-	_enter.grab_focus()
+	if _enter.visible:
+		_enter.grab_focus()
 	if not notes.is_empty():
-		_show_news.call_deferred(news, notes, returning_to_valley, illustration)
-	if not returning_to_valley and (notes.is_empty() or not Ui.Motion.has_movement() or Ui.Motion.power_saving()):
+		_show_news.call_deferred(news, notes, illustration)
+	# En vallée, l’illustration (qui porte déjà le nom du jeu) reste seule : aucune partie locale survolée.
+	if not valley and (notes.is_empty() or not Ui.Motion.has_movement() or Ui.Motion.power_saving()):
 		_reveal_saved_city(illustration)
+
+
+## Sans liaison : un message clair à la place de l’entrée, sans aucun choix ; la liaison déposée par
+## le déploiement est relue toutes les LINK_POLL secondes.
+func _show_unlinked() -> void:
+	_enter.hide()
+	_unlinked = Ui.panel(Ui.parchment(18, 16))
+	_unlinked.name = "SansLiaison"
+	var text := VBoxContainer.new()
+	text.add_theme_constant_override("separation", 6)
+	_unlinked.add_child(text)
+	var heading := Fiche.words(Link.UNLINKED_TITLE, "section")
+	heading.name = "TitreSansLiaison"
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	text.add_child(heading)
+	var help := Fiche.words(Link.UNLINKED_HELP, "caption", Fiche.SECONDARY)
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	text.add_child(help)
+	add_child(_unlinked)
+	# Les lignes repliées ne connaissent leur hauteur qu’une fois la largeur posée : replacer ensuite.
+	_unlinked.minimum_size_changed.connect(_place_button, CONNECT_DEFERRED)
+	var poll := Timer.new()
+	poll.name = "GuetLiaison"
+	poll.wait_time = LINK_POLL
+	poll.timeout.connect(_check_link)
+	add_child(poll)
+	poll.start()
+
+
+func _check_link() -> void:
+	# Sans liaison, la plateforme exige la vallée (iPhone, ou --siege sur PC) : la liaison est relue telle quelle.
+	var detected := Link.detect(save_folder, OS.get_cmdline_user_args(), true)
+	if detected["kind"] != Link.VALLEY:
+		return
+	launch_mode = detected
+	if is_instance_valid(_unlinked):
+		_unlinked.queue_free()
+		_unlinked = null
+	_enter.show()
+	_place_button()
+	_enter.grab_focus()
 
 
 func _reveal_saved_city(cover: TextureRect) -> void:
@@ -169,17 +217,14 @@ func _place_button() -> void:
 	_version.offset_top = -bottom - _version.get_combined_minimum_size().y
 	var button_size := Vector2(minf(minf(available.size.x, safe.size.x), 270), _enter.get_combined_minimum_size().y)
 	_enter.size = button_size
-	if not is_instance_valid(_valley):
-		_enter.position = (available.get_center() - button_size / 2.0).clamp(safe.position, safe.end - button_size)
-		return
-	# Les deux commandes, centrées ensemble dans la zone de l’illustration : l’entrée, puis la vallée.
-	var valley_size := Vector2(button_size.x, _valley.get_combined_minimum_size().y)
-	var gap := 10.0
-	var block := Vector2(button_size.x, button_size.y + gap + valley_size.y)
-	var origin_block := (available.get_center() - block / 2.0).clamp(safe.position, safe.end - block)
-	_enter.position = origin_block
-	_valley.size = valley_size
-	_valley.position = origin_block + Vector2(0, button_size.y + gap)
+	_enter.position = (available.get_center() - button_size / 2.0).clamp(safe.position, safe.end - button_size)
+	if is_instance_valid(_unlinked):
+		# Le message prend la place de l’entrée, un peu plus large pour rester lisible.
+		var width := minf(safe.size.x - 24.0, 330.0)
+		_unlinked.size = Vector2(width, _unlinked.size.y)
+		var notice := Vector2(width, _unlinked.get_combined_minimum_size().y)
+		_unlinked.size = notice
+		_unlinked.position = (available.get_center() - notice / 2.0).clamp(safe.position, safe.end - notice)
 
 
 func _notification(what: int) -> void:
@@ -187,9 +232,9 @@ func _notification(what: int) -> void:
 		_place_button()
 
 
-func _show_news(news: WhatsNew, notes: Array, returning_to_valley: bool, cover: TextureRect) -> void:
+func _show_news(news: WhatsNew, notes: Array, cover: TextureRect) -> void:
 	var card := WhatsNewCard.new(notes)
-	if not returning_to_valley and not FileAccess.file_exists(save_folder.path_join("a.json")) \
+	if launch_mode.get("kind") == Link.SOLO and not FileAccess.file_exists(save_folder.path_join("a.json")) \
 			and not FileAccess.file_exists(save_folder.path_join("b.json")):
 		card.ok_button_text = "Ouvrir les portes"
 	add_child(card)
@@ -197,26 +242,17 @@ func _show_news(news: WhatsNew, notes: Array, returning_to_valley: bool, cover: 
 		if news.remember(AppVersion.marketing(), AppVersion.build()) != OK:
 			push_warning("Impossible de mémoriser les nouveautés vues sur cet appareil.")
 		card.queue_free()
-		if returning_to_valley:
-			_open_city.call_deferred()
-		else:
+		if _enter.visible:
 			_enter.grab_focus.call_deferred()
+		if launch_mode.get("kind") == Link.SOLO:
 			_reveal_saved_city(cover)
 	card.confirmed.connect(close)
 	card.canceled.connect(close)
 	card.popup_centered(Vector2i(mini(360, int(size.x) - 32), mini(468, int(size.y) - 32)))
 
 
-## Ouvre la partie, puis la fiche de la vallée (scripts/game.gd lit la demande à son ouverture).
-func _join_valley() -> void:
-	if _opening:
-		return
-	get_tree().set_meta(ValleyScreen.TITLE_REQUEST, true)
-	_open_city()
-
-
 func _open_city() -> void:
-	if _opening:
+	if _opening or launch_mode.get("kind") == Link.UNLINKED:
 		return
 	_opening = true
 	Preparation.note_entry()
