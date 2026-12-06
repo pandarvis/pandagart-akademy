@@ -1,0 +1,52 @@
+{
+  "1-vue-locale": {
+    "appels": 81,
+    "bande": "local",
+    "bandeau": "[P: (8.0, 0.0), S: (414.0, 55.0)]",
+    "bandeau_visible": true,
+    "cases_a_ressource": 112,
+    "reperes": 112,
+    "reperes_total": 137,
+    "vue": "vue locale, capitale"
+  },
+  "2-pendant-le-glissement": {
+    "appels": 78,
+    "bande": "local",
+    "bandeau": "[P: (8.0, 0.0), S: (414.0, 55.0)]",
+    "bandeau_visible": true,
+    "cases_a_ressource": 112,
+    "reperes": 112,
+    "reperes_total": 138,
+    "vue": "vue locale, bouton tenu après 54 pt de glissement"
+  },
+  "3-apres-le-glissement": {
+    "appels": 78,
+    "bande": "local",
+    "bandeau": "[P: (8.0, 0.0), S: (414.0, 55.0)]",
+    "bandeau_visible": true,
+    "cases_a_ressource": 112,
+    "reperes": 112,
+    "reperes_total": 138,
+    "vue": "vue locale, glissement relâché"
+  },
+  "4-plus-loin": {
+    "appels": 80,
+    "bande": "local",
+    "bandeau": "[P: (8.0, 0.0), S: (414.0, 55.0)]",
+    "bandeau_visible": true,
+    "cases_a_ressource": 107,
+    "reperes": 107,
+    "reperes_total": 142,
+    "vue": "vue locale, plus loin de la capitale"
+  },
+  "5-region": {
+    "appels": 122,
+    "bande": "region",
+    "bandeau": "[P: (8.0, 0.0), S: (414.0, 55.0)]",
+    "bandeau_visible": true,
+    "cases_a_ressource": 1077,
+    "reperes": 0,
+    "reperes_total": 0,
+    "vue": "vue régionale"
+  }
+}
