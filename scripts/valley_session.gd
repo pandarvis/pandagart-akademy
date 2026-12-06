@@ -21,7 +21,8 @@ const FeedbackTransfer = preload("res://scripts/feedback_transfer.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const PORT := 24422
-const PROTOCOL := 9
+## 10 : la vallée v3 (géographie inconnue des versions précédentes).
+const PROTOCOL := 10
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"

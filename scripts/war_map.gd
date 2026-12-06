@@ -324,7 +324,7 @@ static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String,
 			if _lair_victory(state) \
 					and campaign.get("reward_reservations", {}).get(army["owner"], true):
 				var home: World = worlds[army["owner"]]
-				var rewards := home.expedition_loot(Map.lair_site(campaign["target"]))
+				var rewards := home.expedition_loot(Map.lair_site(campaign["target"], Map.profile_of(atlas)))
 				for resource in rewards:
 					home.resources[resource] += rewards[resource]
 			trip["credited"] = true

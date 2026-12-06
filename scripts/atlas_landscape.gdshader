@@ -12,6 +12,8 @@ uniform sampler2D river_mask : filter_linear, repeat_disable;
 uniform float clock = 0.0;
 uniform vec4 daylight : source_color = vec4(1.0);
 uniform float night = 0.0;
+// 1 : la géographie est une île en haute mer (vallée v3), le lointain reste de l’eau.
+uniform float open_sea = 0.0;
 
 // Les quatre sommets utilisent exactement la même clé entière sur les cases adjacentes.
 float lattice(ivec2 cell) {
@@ -28,14 +30,78 @@ float n2(vec2 p) {
 	return mix(mix(lattice(cell),lattice(cell+ivec2(1,0)),f.x),
 		mix(lattice(cell+ivec2(0,1)),lattice(cell+ivec2(1,1)),f.x),f.y);
 }
+vec4 cell_profile(ivec2 axial) {
+	return texelFetch(profile,clamp(axial+ivec2(120),ivec2(0),ivec2(240)),0);
+}
+// Les centres de cases forment un réseau de triangles équilatéraux : chaque point
+// mélange les trois cases du triangle qui le contient (poids barycentriques). Deux
+// terrains voisins se fondent ainsi sur une case, sans l’étirement en diagonale d’un
+// filtrage bilinéaire en coordonnées axiales.
 vec4 geo(vec2 p) {
 	float r=p.y/1.5;
 	vec2 qr=vec2(p.x/1.7320508-r*.5,r);
-	vec4 sample_land=texture(profile,(qr+vec2(120.5))/241.0);
+	vec2 base=floor(qr);
+	vec2 f=qr-base;
+	ivec2 b=ivec2(base);
+	vec4 sample_land;
+	if (f.x+f.y<1.0) {
+		sample_land=cell_profile(b)*(1.0-f.x-f.y)+cell_profile(b+ivec2(1,0))*f.x+cell_profile(b+ivec2(0,1))*f.y;
+	} else {
+		sample_land=cell_profile(b+ivec2(1,1))*(f.x+f.y-1.0)+cell_profile(b+ivec2(1,0))*(1.0-f.y)+cell_profile(b+ivec2(0,1))*(1.0-f.x);
+	}
 	float outside=smoothstep(111.0,120.0,max(abs(qr.x),abs(qr.y)));
 	float relief=n2(p*.032+vec2(11.9,17.4))*.74+n2(p*.07)*.26;
-	vec4 outer=vec4(.22+.65*relief,1.0-smoothstep(.43,.58,relief),n2(p*.12)*.88,.42);
+	vec4 outer=vec4(.22+.65*relief,max(1.0-smoothstep(.43,.58,relief),open_sea),n2(p*.12)*.88,.42);
 	return mix(sample_land,outer,outside);
+}
+
+// Vallée v3 : river_mask.r vaut 1 sur une case de rivière (0,5 sur toute autre eau) et
+// river_mask.g porte ses liaisons, un bit par voisine (ordre de Map.NEIGHBORS). Dans sa
+// case, le ruban relie les milieux des côtés liés : les virages sont coupés en biais au
+// lieu de passer par les centres. Un point n’est jamais qu’à côté des trois cases du
+// triangle de centres qui le contient.
+const vec2 SIDES[6]=vec2[6](vec2(.8660254,0.0),vec2(.4330127,-.75),vec2(-.4330127,-.75),
+	vec2(-.8660254,0.0),vec2(-.4330127,.75),vec2(.4330127,.75));
+vec4 river_cell(ivec2 axial) {
+	return texelFetch(river_mask,clamp(axial+ivec2(120),ivec2(0),ivec2(240)),0);
+}
+vec2 cell_center(ivec2 axial) {
+	return vec2(1.7320508*(float(axial.x)+float(axial.y)*.5),1.5*float(axial.y));
+}
+float segment(vec2 p, vec2 a, vec2 b) {
+	vec2 ab=b-a;
+	return length(p-a-ab*clamp(dot(p-a,ab)/max(dot(ab,ab),1e-4),0.0,1.0));
+}
+float river_course(vec2 p, ivec2 axial) {
+	vec4 mask=river_cell(axial);
+	if (mask.r<.75) return 9.0;
+	int bits=int(round(mask.g*63.0));
+	vec2 center=cell_center(axial);
+	float d=9.0;
+	int count=0;
+	for (int i=0;i<6;i++) {
+		if ((bits>>i&1)==0) continue;
+		count++;
+		for (int j=i+1;j<6;j++) {
+			if ((bits>>j&1)==1) d=min(d,segment(p,center+SIDES[i],center+SIDES[j]));
+		}
+	}
+	if (count<=1) {
+		// Source ou case isolée : le ruban part du centre.
+		for (int i=0;i<6;i++) {
+			if ((bits>>i&1)==1) d=min(d,segment(p,center,center+SIDES[i]));
+		}
+		d=min(d,length(p-center));
+	}
+	return d;
+}
+float hex_river(vec2 p) {
+	float r=p.y/1.5;
+	vec2 qr=vec2(p.x/1.7320508-r*.5,r);
+	ivec2 b=ivec2(floor(qr));
+	vec2 f=qr-floor(qr);
+	ivec2 c0=f.x+f.y<1.0?b:b+ivec2(1,1);
+	return min(river_course(p,c0),min(river_course(p,b+ivec2(1,0)),river_course(p,b+ivec2(0,1))));
 }
 
 vec2 stream(vec2 p) {
@@ -58,11 +124,21 @@ void fragment() {
 	float fine=n2(p*1.35);
 	float brushed=n2(vec2(p.x+.41*p.y,p.y*.31)*1.8);
 	float river=g.g;
-	vec2 channel=stream(p);
 	float coast=smoothstep(.40,.63,river+(fine-.5)*.11);
 	float width=.38+(.5-broad)*.18;
-	float ribbon=1.0-smoothstep(width-.10,width+.10,channel.x);
-	coast=mix(coast,ribbon,channel.y*(1.0-smoothstep(.72,1.36,channel.x)));
+	vec2 channel;
+	if (open_sea>.5) {
+		// Le ruban serpente un peu autour de la ligne des centres.
+		vec2 wander=vec2(n2(p*.62+vec2(3.1,7.7)),n2(p*.62+vec2(9.4,1.3)))-.5;
+		float course=hex_river(p+wander*.55);
+		float half_width=.50+(.5-broad)*.20;
+		coast=max(coast,1.0-smoothstep(half_width-.12,half_width+.12,course));
+		channel=vec2(course/1.7320508,step(course,2.0));
+	} else {
+		channel=stream(p);
+		float ribbon=1.0-smoothstep(width-.10,width+.10,channel.x);
+		coast=mix(coast,ribbon,channel.y*(1.0-smoothstep(.72,1.36,channel.x)));
+	}
 	float woods=smoothstep(.34,.80,g.b);
 	float rock=smoothstep(.57,.84,g.r);
 	float grass=clamp(broad*.7+fine*.30,0.0,1.0);
