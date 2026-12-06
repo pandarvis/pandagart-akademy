@@ -260,6 +260,12 @@ func fit_safe_area() -> void:
 		_hero_gallery.add_theme_stylebox_override("panel", Ui.parchment(24, 21, context.safe_insets))
 
 
+## Ouvre la fiche d’un héros dans la galerie, depuis une quête de la Chronique.
+func open_hero(id: String) -> void:
+	_open_hero_gallery(false)
+	_open_hero_detail(id)
+
+
 func _open_hero_detail(id: String) -> void:
 	_hero_page = id
 	_editing_artifact = false

@@ -1,7 +1,7 @@
 extends "res://scripts/screens/screen.gd"
 ## Quêtes scénarisées (story_quests.gd) dans l’interface : écran de récit à chaque nouvelle étape, carte
-## de la quête dans la fiche de l’Académie (bouton d’action, coût, durée, progression) et section « Quêtes
-## en cours » de la Chronique. Les ordres passent par context.submit_order : en vallée, le serveur calcule.
+## de la quête dans la fiche de l’Académie (bouton d’action, coût, durée, progression). La Chronique liste
+## les quêtes (chronicle_quests.gd). Les ordres passent par context.submit_order : en vallée, le serveur calcule.
 
 const StoryQuests = preload("res://scripts/story_quests.gd")
 const Story = preload("res://scripts/screens/quest_story.gd")
@@ -210,41 +210,3 @@ func _action_row(lines: VBoxContainer, row: Dictionary) -> void:
 		hint.visible = not reason.is_empty()
 	update.call()
 	context.live_updates.append(update)
-
-
-# --- Chronique ----------------------------------------------------------------------------------------
-
-## Section « Quêtes en cours » de la Chronique : étape actuelle et ce qu’il faut faire.
-func chronicle_section(parent: VBoxContainer) -> void:
-	var rows := StoryQuests.journal(game_world)
-	if rows.is_empty():
-		return
-	parent.add_child(Fiche.chapter("Quêtes en cours", Fiche.RED))
-	var section := Ui.stack(8)
-	section.name = "QuetesEnCours"
-	parent.add_child(section)
-	for row: Dictionary in rows:
-		var line := Ui.row(10)
-		line.name = "QueteChronique_" + String(row["id"])
-		section.add_child(line)
-		var portrait := Portraits.icon(row["hero"], 44)
-		Portraits.set_grey(portrait, 0.0 if row["reveal"] else 1.0)
-		line.add_child(portrait)
-		var text := Ui.stack(2)
-		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(text)
-		text.add_child(Fiche.words(row["title"], "section"))
-		text.add_child(Fiche.words("Étape · " + String(row["step_title"]), "caption", Fiche.SECONDARY))
-		var todo := Fiche.words(row["todo"], "caption", Fiche.GREEN)
-		todo.name = "ConsigneQuete"
-		text.add_child(todo)
-		if row.has("job"):
-			var end := int(row["job"]["due_at"])
-			var running := String(row["running"])
-			context.live_updates.append(func() -> void:
-				if is_instance_valid(todo):
-					todo.text = "%s : encore %s." % [running, Format.duration(maxi(0, end - game_world.now))])
-		var visit := action_button(line, "Voir", context.city.visit_site.bind("academie"), false, true)
-		visit.name = "VoirQuete"
-		visit.accessibility_name = "Voir la quête « %s » dans la fiche de l’Académie" % row["title"]
-		visit.size_flags_vertical = Control.SIZE_SHRINK_CENTER

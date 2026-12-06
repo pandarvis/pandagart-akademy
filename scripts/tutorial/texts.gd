@@ -101,7 +101,7 @@ const PAGES := {
 	"battle": ["La bataille", "Les victoires contre un repaire et les victoires communes sur l’Atlas comptent pour le Conseil. Elles font avancer les objectifs du jour et les quêtes qui demandent une victoire.\n\nChaque camp frappe quand sa jauge de prochaine frappe se remplit. Quand sa jauge est pleine, le pouvoir du héros se déclenche à la prochaine frappe. Vous pouvez envoyer vos troupes en réserve en renfort."],
 	"campaigns": ["Marches et sièges", "L’autre cité peut envoyer un renfort préventif pendant la marche ennemie, même si le site est sans garnison. Le jeu vous avertit si le renfort arrivera après l’assaut. Reprendre une case à un bot ne coûte aucun crédit de butin.\n\nUne marche est le trajet d’une armée. En vallée, l’autre cité a %s pour accepter une invitation. Un siège arrête la production de la case attaquée. Évacuer protège les habitants et fait perdre les bâtiments de la case."],
 	"market": ["Le marché", "Achetez avec des écus ou gagnez des écus en vendant vos surplus. Le total indiqué pour le lot est fixé au départ. Les ressources achetées ou les écus d’une vente arrivent avec la caravane."],
-	"chronicle": ["La chronique", "Le bilan résume ce qui a changé pendant votre absence. La chronique garde les événements récents."],
+	"chronicle": ["La chronique", "La Chronique rassemble vos quêtes : celles des héros et celles du serveur. Touchez une quête pour aller là où elle se joue. Le bilan résume ce qui a changé pendant votre absence ; le reste se découvre dans votre cité, sur la carte et dans les fiches."],
 }
 
 const GOODS := {

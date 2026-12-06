@@ -474,7 +474,6 @@ func _leave_valley() -> void:
 	_ally_summary.clear()
 	_remote_territory.clear()
 	campaigns.reset()
-	chronicle.valley_renames.clear()
 	map.selected_cell = ""
 	_valley_seat = 1
 	valley_screen.reset()
@@ -586,8 +585,6 @@ func _receive_valley(response: Dictionary) -> void:
 		_valley.fail("La vallée a envoyé une sauvegarde illisible.")
 		return
 	_ally_summary = _valley.neighbor.duplicate()
-	if not first:
-		chronicle.note_valley_renames(_valley.territory_map, target.now)
 	# Keep the last received map visible if the transport clears its snapshot on disconnect.
 	_remote_territory = _valley.territory_map.duplicate()
 	var wars_changed := campaigns.receive_wars(wars)
