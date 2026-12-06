@@ -1,5 +1,5 @@
 extends RefCounted
-## Carte v2 · lot 6 — rapport comparé des deux géographies (docs/playtest/carte-v2.md).
+## Carte v2 · lot 6 — rapport comparé de deux géographies (docs/playtest/carte-v2.md, geographie-v3.md).
 
 const Map = preload("res://scripts/territory_map.gd")
 const Report = preload("res://tools/playtest/report.gd")
@@ -10,7 +10,10 @@ const GOODS := ["vivres", "bois", "herbes", "pierre", "ecus", "cristaux", "fer",
 const SHORT := {"vivres": "Vivres", "bois": "Bois", "herbes": "Herbes", "pierre": "Pierre", "ecus": "Écus",
 	"cristaux": "Cristaux", "fer": "Fer", "ambre_de_lisiere": "Ambre", "givre_de_scories": "Givre",
 	"foudre_de_veine": "Foudre"}
-const NAMES := {"historique": "Historique", "vallee-2": "Vallée v2"}
+const NAMES := {"historique": "Historique", "vallee-2": "Vallée v2", "vallee-3": "Vallée v3"}
+## Paire comparée par le rapport en cours : [ancienne géographie, nouvelle].
+static var _old := "historique"
+static var _new := "vallee-2"
 const COUPLE := ["miroir", "absent-1", "absent-2"]
 const SCENARIOS := {
 	"miroir": "Les deux sièges jouent (profil Couple, visites à 0/4/10/14 h et 1/6/11/15 h).",
@@ -71,11 +74,14 @@ static func load_journals(output: String, days: int) -> Dictionary:
 	return result
 
 
-static func write(path: String, audits: Dictionary, journals: Dictionary, days: int) -> bool:
-	var text := "# Carte v2 — équilibre comparé des deux géographies\n\n"
-	text += "Fichier produit par `tools/playtest/carte_v2.gd` (lot 6 de la carte v2). Les mesures lisent les règles actuelles sans en changer aucune. Les propositions chiffrées et les arbitrages attendus sont dans [Équilibrage · Carte v2](../equilibrage.md#carte-v2--écarts-entre-les-deux-géographies).\n\n"
-	text += "**Appliqué : écart n° 1, option A** (Kévin, 2026-12-05). Le profil `vallee-2` donne à Lunargent une forêt `-9:-3` et une colline `-7:-4` au premier anneau et une montagne à fer `-8:-5` au deuxième, toutes de qualité 2 (`V2_TERRAIN`, `scripts/territory_map.gd`). Tous les relevés de la vallée v2 ci-dessous les incluent ; la géographie historique ne change pas.\n\n"
-	text += "**Appliqué : écart n° 6, option B** (Kévin, 2026-12-05). Dans le profil `vallee-2`, les huit filons d’ambre passent en qualité 1 (0,04 /h par poste au lieu de 0,08, un poste de base au lieu de deux) ; givre et foudre restent en qualité 2 (`V2_ESSENCE_GRADE`, `scripts/territory_map.gd`). Tous les relevés de la vallée v2 ci-dessous l’incluent. Son effet sur le titre de Maître et la proposition suivante sont dans [Équilibrage · écart n° 6](../equilibrage.md#carte-v2--écarts-entre-les-deux-géographies).\n\n"
+## Écrit le rapport comparé de deux géographies : [ancienne, nouvelle].
+## Historique contre vallée v2 : docs/playtest/carte-v2.md ; vallée v2 contre vallée v3 :
+## docs/playtest/geographie-v3.md.
+static func write(path: String, audits: Dictionary, journals: Dictionary, days: int,
+		pair := ["historique", "vallee-2"]) -> bool:
+	_old = pair[0]
+	_new = pair[1]
+	var text := _v3_header() if _new == "vallee-3" else _v2_header()
 	text += _paths(audits)
 	text += _bots_alone(audits)
 	text += _protocol(journals, days)
@@ -83,13 +89,29 @@ static func write(path: String, audits: Dictionary, journals: Dictionary, days: 
 	return DirAccess.make_dir_recursive_absolute(path.get_base_dir()) == OK and Report.write(path, text)
 
 
+static func _v2_header() -> String:
+	var text := "# Carte v2 — équilibre comparé des deux géographies\n\n"
+	text += "Fichier produit par `tools/playtest/carte_v2.gd` (lot 6 de la carte v2). Les mesures lisent les règles actuelles sans en changer aucune. Les propositions chiffrées et les arbitrages attendus sont dans [Équilibrage · Carte v2](../equilibrage.md#carte-v2--écarts-entre-les-deux-géographies).\n\n"
+	text += "**Appliqué : écart n° 1, option A** (Kévin, 2026-12-05). Le profil `vallee-2` donne à Lunargent une forêt `-9:-3` et une colline `-7:-4` au premier anneau et une montagne à fer `-8:-5` au deuxième, toutes de qualité 2 (`V2_TERRAIN`, `scripts/territory_map.gd`). Tous les relevés de la vallée v2 ci-dessous les incluent ; la géographie historique ne change pas.\n\n"
+	text += "**Appliqué : écart n° 6, option B** (Kévin, 2026-12-05). Dans le profil `vallee-2`, les huit filons d’ambre passent en qualité 1 (0,04 /h par poste au lieu de 0,08, un poste de base au lieu de deux) ; givre et foudre restent en qualité 2 (`V2_ESSENCE_GRADE`, `scripts/territory_map.gd`). Tous les relevés de la vallée v2 ci-dessous l’incluent. Son effet sur le titre de Maître et la proposition suivante sont dans [Équilibrage · écart n° 6](../equilibrage.md#carte-v2--écarts-entre-les-deux-géographies).\n\n"
+	return text
+
+
+static func _v3_header() -> String:
+	var text := "# Vallée v3 — vraie géographie comparée à la vallée v2\n\n"
+	text += "Fichier produit par `tools/playtest/carte_v2.gd` : mêmes robots, mêmes scénarios et mêmes règles sur la vallée v2 (celle des parties créées jusqu’ici) et la vallée v3 (« vraie géographie », Kévin 2026-12-06 : régions naturelles et île plus grande). Aucun coefficient ne change entre les deux colonnes : seuls le terrain, la qualité des cases et la place des sites diffèrent. La lecture des écarts est dans [Équilibrage · Vallée v3](../equilibrage.md#vallée-v3--vraie-géographie).\n\n"
+	text += "**Repris de la vallée v2.** Sièges, fermes et royaumes aux mêmes cases (Lunargent à 11 cases de Pandagart, chaque rivale à 22–35 cases des deux sièges) ; option 1A (forêt et colline au premier anneau, fer au deuxième, pour les deux sièges) ; option 6B (ambre en qualité 1, givre et foudre en qualité 2) ; rôles et pas des sites du plan 14 (repaire 3, ambre 5, foudre 6, givre 7), exacts pour les deux sièges.\n\n"
+	text += "**Nouveau.** Terrain et qualité lus dans la carte figée `scripts/territory_v3_relief.gd` (générateur `tools/geography/valley_v3_generator.gd`) ; berceau et sites des deux sièges en symétrie centrale, chacun dans son arrière-pays ; sites des royaumes recalculés sur le nouveau terrain.\n\n"
+	return text
+
+
 # --- 1. Chemins et efforts ---------------------------------------------------
 
 static func _paths(audits: Dictionary) -> String:
-	var old: Dictionary = audits["historique"]
-	var new: Dictionary = audits["vallee-2"]
+	var old: Dictionary = audits[_old]
+	var new: Dictionary = audits[_new]
 	var text := "## 1. Chemins, délais et efforts sur la carte neuve\n\nCarte neuve à deux sièges, sans défense ni possession hors capitale et ferme. Marches : coûts d’entrée de `war_march.gd` (1 h en plaine à 3 h en montagne, eau infranchissable, cités du jeu traversées seulement à l’arrivée). « Avec fortin » quadruple l’entrée de la cible et de ses six voisines. Rattachement : `claim_effort` et pression d’une capitale à l’Académie II avec la population de départ.\n\n"
-	text += "| Mesure | Siège | Historique | Vallée v2 | Écart |\n|---|---|---|---|---|\n"
+	text += "| Mesure | Siège | %s | %s | Écart |\n|---|---|---|---|---|\n" % [NAMES[_old], NAMES[_new]]
 	for seat: String in ["1", "2"]:
 		var a: Dictionary = old["seats"][seat]
 		var b: Dictionary = new["seats"][seat]
@@ -126,7 +148,7 @@ static func _paths(audits: Dictionary) -> String:
 			_hours(near_b["hours"]), _ratio(near_a["hours"], near_b["hours"])]
 		text += "| Influence de départ | %s | %d / %d | %d / %d | — |\n" % [who, a["influence"]["used"],
 			a["influence"]["capacity"], b["influence"]["used"], b["influence"]["capacity"]]
-	text += "\n### Marches vers les six cités du jeu\n\n| Depuis | Cité | Historique | Vallée v2 |\n|---|---|---|---|\n"
+	text += "\n### Marches vers les six cités du jeu\n\n| Depuis | Cité | %s | %s |\n|---|---|---|---|\n" % [NAMES[_old], NAMES[_new]]
 	for seat: String in ["1", "2"]:
 		for bot: String in new["seats"][seat]["marches_to_bots"]:
 			var x: Dictionary = old["seats"][seat]["marches_to_bots"].get(bot, {})
@@ -140,10 +162,10 @@ static func _paths(audits: Dictionary) -> String:
 static func _bots_alone(audits: Dictionary) -> String:
 	var text := "## 2. Cités du jeu sans joueur actif\n\nExpansion quotidienne de `bot_cities.gd` sur la carte neuve, sièges limités à leur capitale et leur ferme. Cellule : terres hors capitale / essences tenues.\n\n"
 	text += "| Cité | Géographie | J1 | J7 | J14 | J30 | J45 | Premier contact avec un siège |\n|---|---|---:|---:|---:|---:|---:|---|\n"
-	var names: Array = audits["vallee-2"]["bots"]["checkpoints"].values().back().keys()
+	var names: Array = audits[_new]["bots"]["checkpoints"].values().back().keys()
 	names.sort()
 	for name: String in names:
-		for geography: String in ["historique", "vallee-2"]:
+		for geography: String in [_old, _new]:
 			var bots: Dictionary = audits[geography]["bots"]
 			var cells := PackedStringArray()
 			for day: int in CHECKPOINTS:
@@ -162,7 +184,7 @@ static func _protocol(journals: Dictionary, days: int) -> String:
 	for scenario: String in SCENARIOS:
 		text += "- **%s** — %s\n" % [scenario, SCENARIOS[scenario]]
 	var missing := []
-	for geography: String in ["historique", "vallee-2"]:
+	for geography: String in [_old, _new]:
 		for scenario: String in SCENARIOS:
 			if not journals.get(geography, {}).has(scenario):
 				missing.append("%s/%s" % [geography, scenario])
@@ -170,22 +192,22 @@ static func _protocol(journals: Dictionary, days: int) -> String:
 		text += "\nJournaux absents : %s.\n" % ", ".join(missing)
 	text += "\n### Bilan J30 — médiane [min–max] des trois parties à deux\n\nStocks à la capitale puis production horaire (gisements compris), par siège et par matière. Un tiret signale une matière jamais produite dans aucune des trois parties.\n\n"
 	for measure: String in ["stocks", "production"]:
-		text += "| %s | Siège | Historique | Vallée v2 | Écart des médianes |\n|---|---|---|---|---:|\n" % (
-			"Stock J30" if measure == "stocks" else "Production J30 /h")
+		text += "| %s | Siège | %s | %s | Écart des médianes |\n|---|---|---|---|---:|\n" % [
+			"Stock J30" if measure == "stocks" else "Production J30 /h", NAMES[_old], NAMES[_new]]
 		for good: String in GOODS:
 			for seat: String in ["1", "2"]:
-				var a := _values(journals, "historique", seat, 30, measure, good)
-				var b := _values(journals, "vallee-2", seat, 30, measure, good)
+				var a := _values(journals, _old, seat, 30, measure, good)
+				var b := _values(journals, _new, seat, 30, measure, good)
 				text += "| %s | %s | %s | %s | %s |\n" % [SHORT[good], seat, _spread(a), _spread(b), _delta(a, b)]
 		text += "\n"
-	text += "### Terres, influence et filons à J30\n\n| Mesure | Siège | Historique | Vallée v2 |\n|---|---|---|---|\n"
+	text += "### Terres, influence et filons à J30\n\n| Mesure | Siège | %s | %s |\n|---|---|---|---|\n" % [NAMES[_old], NAMES[_new]]
 	for key: String in ["academie", "population", "lands", "capacity", "unstable", "bourgs", "deposit_workers"]:
 		for seat: String in ["1", "2"]:
 			text += "| %s | %s | %s | %s |\n" % [_seat_label(key), seat,
-				_spread(_values(journals, "historique", seat, 30, key, "")),
-				_spread(_values(journals, "vallee-2", seat, 30, key, ""))]
+				_spread(_values(journals, _old, seat, 30, key, "")),
+				_spread(_values(journals, _new, seat, 30, key, ""))]
 	text += "\n### Progression par scénario\n\n| Géographie | Scénario | Siège | Recherches J30 / J%d | Académie 5 | Titre de Maître | Forge | Caravanes envoyées |\n|---|---|---|---|---:|---:|---:|---:|\n" % days
-	for geography: String in ["historique", "vallee-2"]:
+	for geography: String in [_old, _new]:
 		for scenario: String in SCENARIOS:
 			var journal: Dictionary = journals.get(geography, {}).get(scenario, {})
 			for seat: String in journal.get("cities", {}):
@@ -199,11 +221,11 @@ static func _protocol(journals: Dictionary, days: int) -> String:
 					at30.get("research", []).size(), notes["samples"].back()["research"].size(),
 					_day(milestones.get("academie_5", {})), _day(milestones.get("title_2", {})),
 					int(notes["successes"].get("forge", 0)), int(notes["successes"].get("caravane", 0))]
-	text += "\n### Premières dates (jour simulé, médiane des trois parties à deux)\n\n| Étape | Siège | Historique | Vallée v2 | Écart |\n|---|---|---|---|---:|\n"
+	text += "\n### Premières dates (jour simulé, médiane des trois parties à deux)\n\n| Étape | Siège | %s | %s | Écart |\n|---|---|---|---|---:|\n" % [NAMES[_old], NAMES[_new]]
 	for key: String in FIRSTS:
 		for seat: String in ["1", "2"]:
-			var a := _firsts(journals, "historique", seat, key)
-			var b := _firsts(journals, "vallee-2", seat, key)
+			var a := _firsts(journals, _old, seat, key)
+			var b := _firsts(journals, _new, seat, key)
 			text += "| %s | %s | %s | %s | %s |\n" % [FIRST_LABELS[key], seat, _dates(a), _dates(b), _date_delta(a, b)]
 	text += "\n### Cités du jeu pendant la partie miroir\n\nTerres hors capitale / essences tenues.\n\n| Cité | Géographie | %s |\n|---|---|%s\n" % [
 		" | ".join(CHECKPOINTS.map(func(day: int) -> String: return "J%d" % day)), "---:|".repeat(CHECKPOINTS.size())]
@@ -216,7 +238,7 @@ static func _protocol(journals: Dictionary, days: int) -> String:
 	var sorted := names.keys()
 	sorted.sort()
 	for name: String in sorted:
-		for geography: String in ["historique", "vallee-2"]:
+		for geography: String in [_old, _new]:
 			var campaign: Dictionary = journals.get(geography, {}).get("miroir", {}).get("campaign", {})
 			var cells := PackedStringArray()
 			for day: int in CHECKPOINTS:
@@ -224,7 +246,7 @@ static func _protocol(journals: Dictionary, days: int) -> String:
 				cells.append("—" if row.is_empty() else "%d / %d" % [row["lands"], row["essences"].size()])
 			text += "| %s | %s | %s |\n" % [name, NAMES[geography], " | ".join(cells)]
 	text += "\n### Contacts, frontières et raids\n\n| Géographie | Scénario | Premiers contacts (cité · siège · jour) | Raids des cités du jeu |\n|---|---|---|---|\n"
-	for geography: String in ["historique", "vallee-2"]:
+	for geography: String in [_old, _new]:
 		for scenario: String in SCENARIOS:
 			var campaign: Dictionary = journals.get(geography, {}).get(scenario, {}).get("campaign", {})
 			if campaign.is_empty():
@@ -240,7 +262,7 @@ static func _protocol(journals: Dictionary, days: int) -> String:
 			text += "| %s | %s | %s | %s |\n" % [NAMES[geography], scenario,
 				"aucun" if contacts.is_empty() else ", ".join(contacts), "aucun" if raids.is_empty() else ", ".join(raids)]
 	text += "\n### Absence, reconnexion et reprise du serveur\n\n| Géographie | Scénario | Siège absent | Bilan au retour | Reprise du serveur |\n|---|---|---|---|---|\n"
-	for geography: String in ["historique", "vallee-2"]:
+	for geography: String in [_old, _new]:
 		for scenario: String in COUPLE:
 			var campaign: Dictionary = journals.get(geography, {}).get(scenario, {}).get("campaign", {})
 			for absence: Dictionary in campaign.get("absences", []):
@@ -254,7 +276,7 @@ static func _protocol(journals: Dictionary, days: int) -> String:
 				text += "| %s | %s | %s (J%.0f → J%.0f) | %s · action proposée : %s | %s |\n" % [NAMES[geography], scenario,
 					absence["seat"], absence["from_day"], absence["to_day"], ", ".join(sections), absence["recommendation"], reload]
 	text += "\n### Relevés détaillés par scénario\n\n"
-	for geography: String in ["historique", "vallee-2"]:
+	for geography: String in [_old, _new]:
 		for scenario: String in SCENARIOS:
 			var journal: Dictionary = journals.get(geography, {}).get(scenario, {})
 			if journal.is_empty():
@@ -281,7 +303,7 @@ static func _protocol(journals: Dictionary, days: int) -> String:
 static func _alerts(journals: Dictionary, days: int) -> String:
 	var text := "## 4. Alertes par siège et par matière\n\n"
 	var rows := PackedStringArray()
-	for geography: String in ["historique", "vallee-2"]:
+	for geography: String in [_old, _new]:
 		for scenario: String in SCENARIOS:
 			var journal: Dictionary = journals.get(geography, {}).get(scenario, {})
 			if journal.is_empty():
@@ -298,15 +320,15 @@ static func _alerts(journals: Dictionary, days: int) -> String:
 						seat, days, ", ".join(never)])
 	for seat: String in ["1", "2"]:
 		for key: String in FIRSTS:
-			var a := _firsts(journals, "historique", seat, key)
-			var b := _firsts(journals, "vallee-2", seat, key)
+			var a := _firsts(journals, _old, seat, key)
+			var b := _firsts(journals, _new, seat, key)
 			if a.size() == COUPLE.size() and b.size() == COUPLE.size() and _median(b) > _median(a) + 1.0:
 				var later := true
 				for index in a.size():
 					later = later and b[index] >= a[index]
 				if later:
-					rows.append("- Siège %s · %s : retard systématique en vallée v2 (médiane J%.1f contre J%.1f)." % [
-						seat, FIRST_LABELS[key], _median(b), _median(a)])
+					rows.append("- Siège %s · %s : retard systématique en %s (médiane J%.1f contre J%.1f)." % [
+						seat, FIRST_LABELS[key], NAMES[_new].to_lower(), _median(b), _median(a)])
 	if rows.is_empty():
 		rows.append("- Aucune matière manquante ni retard systématique de plus d’un jour.")
 	return text + "\n".join(rows) + "\n"
@@ -375,9 +397,9 @@ static func _date_delta(a: Array, b: Array) -> String:
 	if a.is_empty() and b.is_empty():
 		return "—"
 	if a.is_empty():
-		return "atteint en v2"
+		return "atteint en " + _short(_new)
 	if b.is_empty():
-		return "perdu en v2"
+		return "perdu en " + _short(_new)
 	return "%+.2f j" % (_median(b) - _median(a))
 
 
@@ -388,6 +410,11 @@ static func _row(label: String, who: String, a: Variant, b: Variant, unit: Strin
 static func _number(value: Variant) -> String:
 	var number := float(value)
 	return "%d" % number if is_equal_approx(number, roundf(number)) else "%.1f" % number
+
+
+## Nom court d’une géographie dans les cellules : « v2 », « v3 », « historique ».
+static func _short(geography: String) -> String:
+	return NAMES[geography].trim_prefix("Vallée ").to_lower()
 
 
 static func _ratio(a: float, b: float) -> String:
