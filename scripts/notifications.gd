@@ -94,13 +94,8 @@ static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, val
 	events.append_array(_study_ranks(world, at))
 	events.append_array(_fever(world, at))
 	events.append_array(_quests(world, at))
-	if valley.is_empty():
-		for job: Variant in data.get("shipments", []):
-			if job is Dictionary and Strategy.CITIES.has(job.get("city")):
-				var city: String = Strategy.CITIES[job["city"]]["name"]
-				events.append(_event("caravane", "caravane.%s.%d" % [job["city"], int(job["due_at"])],
-					at.call(int(job["due_at"])), "Retour de " + city, "Votre caravane est rentrée au comptoir."))
-	else:
+	# Les routes commerciales tournent en boucle (commerce.gd) : leurs retours ne sont pas annoncés.
+	if not valley.is_empty():
 		events.append_array(_valley_caravans(valley, at))
 	var stock := _stock_full(world, at.call(world.now), scale)
 	if not stock.is_empty():

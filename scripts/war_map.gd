@@ -464,8 +464,6 @@ static func _transfer(atlas: Dictionary, worlds: Dictionary, change: Dictionary)
 		world.sync_deposit_workers()
 	else:
 		return false
-	for world: World in worlds.values():
-		Strategy.sync_markets(world, atlas, world.now)
 	return true
 
 

@@ -106,8 +106,8 @@ func _check_founding() -> void:
 		"Un chantier concurrent ne peut pas consommer la réserve des deux premiers bâtiments")
 	city.resources["bois"] = 73.0
 	Strategy.ensure(city)
-	_expect(Strategy.trade_quote(city, "aube", "bois")["max_sell"] == 3,
-		"Le marché ne propose à la vente que le bois qui dépasse les deux chantiers")
+	_expect(is_equal_approx(city.available_stock("bois"), 3.0),
+		"Seul le bois qui dépasse les deux premiers chantiers est disponible")
 	city.resources = initial
 	_expect(city.resources["cristaux"] >= World.BUILDINGS["academie"]["cost"]["cristaux"],
 		"La fondation finance aussi l’Académie II des premières minutes")

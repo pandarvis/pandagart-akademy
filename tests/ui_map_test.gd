@@ -10,6 +10,7 @@ const Territory = preload("res://scripts/territory.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
 const HexMap = preload("res://scripts/territory_map.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 
 class BotValleyHost extends GameValley:
@@ -683,43 +684,25 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 			"La cité affiche son blason et sa devise · " + id)
 	await _expect_war_layout(game, "La fiche de Cendrecime")
 	await _capture(screenshot_dir, "mobile-cites-bots-cendrecime")
-	_press(game, "Commercer")
-	_expect(game.view == "marché" and game.market.market_city == "cendres",
-		"Commercer ouvre le marché sur Cendrecime")
+	_press(game, "Tracer une route commerciale")
+	_expect(game.view == "marché" and game.market.focus_market == capital,
+		"La fiche de Cendrecime ouvre les routes commerciales sur son marché")
 	if game.view != "marché":
 		game.navigate("marché")
-	var destinations := game.find_child("DestinationMarche", true, false) as OptionButton
-	_expect(destinations != null and destinations.item_count == 6, "Le marché propose les six cités")
-	if destinations != null:
-		for i in destinations.item_count:
-			var city: String = destinations.get_item_metadata(i)
-			var bot: Dictionary = atlas["kingdoms"][HexMap.kingdom_tile(city)]
-			_expect(bot["name"] in destinations.get_item_text(i)
-				and Ui.BOT_FACTIONS[bot["faction"]]["name"] in destinations.get_item_text(i)
-				and game.world.resource_name(bot["specialty"]) in destinations.get_item_text(i)
-				and destinations.get_item_icon(i) == Ui.BOT_FACTIONS[bot["faction"]]["emblem"],
-				"Le marché affiche l’empreinte, la faction et la spécialité de " + bot["name"])
-	for good: String in Strategy.MARKET_GOODS:
-		var choice := game.find_child("Marchandise_" + good, true, false) as Button
-		var quote := Strategy.trade_quote(game.world, "cendres", good)
-		_expect(choice != null and ("Recherché" in choice.accessibility_name) == (quote["balance"] < 0),
-			"Le marché signale le déficit de " + game.world.resource_name(good))
-		if choice != null and quote["balance"] < 0:
-			_expect("%s écus" % quote["sell"] in choice.text, "La demande affiche le prix réel de vente")
-	await _expect_war_layout(game, "Le marché des six cités")
+	var focused := game.find_child("Marche_" + capital.replace(":", "_"), true, false)
+	var first_option: Node = game.shell.options.get_children().filter(func(node: Node) -> bool: return String(node.name).begins_with("Marche_")).front()
+	_expect(focused != null and _find_label(focused, "Cendrecime") != null and first_option == focused,
+		"Le marché de Cendrecime est proposé en tête des routes possibles")
+	for bot: Dictionary in atlas["kingdoms"].values():
+		_expect(_find_label(game.shell.options, bot["name"]) != null, "Le marché de %s est une destination possible" % bot["name"])
+	await _expect_war_layout(game, "Les routes vers les six cités")
 	await _capture(screenshot_dir, "mobile-cites-bots-marche")
 	atlas["kingdoms"].erase(capital)
 	atlas["bot_tiles"].erase(land)
 	atlas["tiles"][capital] = {"city": "0:0", "building": "", "level": 0}
 	game.render(false)
-	destinations = game.find_child("DestinationMarche", true, false) as OptionButton
-	_expect(destinations != null and destinations.item_count == 5 and destinations.selected >= 0
-		and game.market.market_city != "cendres" and destinations.get_selected_metadata() == game.market.market_city
-		and _find_button(game.shell.footer, "Vendre") != null,
-		"Le marché sélectionne un comptoir ouvert après la conquête de Cendrecime")
-	if destinations != null:
-		for i in destinations.item_count:
-			_expect(destinations.get_item_metadata(i) != "cendres", "Le comptoir conquis disparaît des destinations")
+	_expect(game.find_child("Marche_" + capital.replace(":", "_"), true, false) == null,
+		"Le marché conquis disparaît des routes possibles")
 	_press(game, "Chronique")
 	_expect(_find_label(game.shell.options, "Les cités s’étendent") != null, "Une expansion apparaît dans la chronique")
 	await _expect_war_layout(game, "La chronique des cités")
@@ -851,13 +834,15 @@ func _verify_map(screenshot_dir: String) -> void:
 		dialog.confirmed.emit()
 	_expect(game.world.allegiance == "cendres", "Le choix confirmé établit l’allégeance")
 	await _capture(screenshot_dir, "mobile-territoires")
-	var before_wood: float = game.world.resources["bois"]
-	var before_sale: int = game.world.now
-	var wood_per_hour: float = game.world.production_rates()["bois"]
-	_press(game, "Commercer")
-	_press(game, "Vendre")
-	var expected_wood := before_wood + wood_per_hour * float(game.world.now - before_sale) / 3600.0 - 1.0
-	_expect(is_equal_approx(game.world.resources["bois"], expected_wood), "La vente réserve la marchandise au départ")
-	_expect(game.world.strategy_data["shipments"].size() == 1, "Une caravane apparaît dans le marché")
+	var resources: Dictionary = game.world.resources.duplicate()
+	game.world.lots["porte"] = "marche"
+	game.world.lot_levels["porte"] = 1
+	_press(game, "Tracer une route commerciale")
+	_press(game.shell.footer, "Ouvrir la route")
+	var routes := Commerce.routes_of(game.territory_map(), "1")
+	_expect(routes.size() == 1 and game.territory_map()[Commerce.KEY]["routes"][routes[0]]["market"] == HexMap.kingdom_tile("cendres", HexMap.profile_of(game.territory_map())),
+		"Une route commerciale vers Cendrecime s’ouvre depuis sa fiche")
+	_expect(game.world.resources["herbes"] >= resources["herbes"] and game.world.resources["cristaux"] >= resources["cristaux"],
+		"Ouvrir la route ne prélève aucune marchandise")
 	await _capture(screenshot_dir, "mobile-marche")
 	game.free()

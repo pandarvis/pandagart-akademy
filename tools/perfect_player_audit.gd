@@ -11,6 +11,7 @@ const Map = preload("res://scripts/territory_map.gd")
 const Valley = preload("res://scripts/valley_session.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const War = preload("res://scripts/war_map.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const START := Audit.START
 const DAY := Audit.DAY
 const HOUR := Audit.HOUR
@@ -35,10 +36,12 @@ func _initialize() -> void:
 	if "--bound" in args:
 		quit(0 if floor["relaxed"] >= 30 * DAY else 1)
 		return
-	var scenarios := ["solo", "duo", "marche", "arbitrage", "combine", "reference", "sans-carte", "sans-bourg",
-		"duo-sans-carte", "marche-sans-carte", "combine-sans-carte", "arbitrage-sans-carte",
+	# Les scénarios « marche » et « combine » ouvrent des routes commerciales (commerce.gd) ;
+	# les scénarios « arbitrage » ont disparu avec les comptoirs le 2026-12-06.
+	var scenarios := ["solo", "duo", "marche", "combine", "reference", "sans-carte", "sans-bourg",
+		"duo-sans-carte", "marche-sans-carte", "combine-sans-carte",
 		"terrain", "duo-terrain", "marche-terrain", "combine-terrain", "combat-sans-carte",
-		"duo-combat-sans-carte", "marche-combat-sans-carte", "arbitrage-combat-sans-carte", "combine-combat-sans-carte",
+		"duo-combat-sans-carte", "marche-combat-sans-carte", "combine-combat-sans-carte",
 		"sans-recherche", "bourg-vivres", "bourg-recherche", "sans-expedition", "essences", "forge", "guerre",
 		"sans-main-oeuvre"]
 	var failed := false
@@ -48,7 +51,7 @@ func _initialize() -> void:
 		var best := {}
 		var policies: Array = ["production", "paliers", "académie", "librairie"] if scenario in [
 			"solo", "duo", "marche", "combine"] else ["production"]
-		if scenario.begins_with("arbitrage") or scenario.ends_with("terrain") or (
+		if scenario.ends_with("terrain") or (
 				scenario.ends_with("sans-carte") and scenario != "sans-carte"):
 			policies = ["librairie"]
 		if scenario == "reference":
@@ -105,8 +108,7 @@ static func construction_floor() -> Dictionary:
 
 static func simulate(scenario: String, policy := "production") -> Dictionary:
 	var duo := scenario.begins_with("duo") or scenario.begins_with("combine")
-	var arbitrage := scenario.begins_with("arbitrage")
-	var market := scenario.begins_with("marche") or scenario.begins_with("combine") or arbitrage
+	var market := scenario.begins_with("marche") or scenario.begins_with("combine")
 	var atlas := Territory.new_map(START, duo)
 	var city := World.new(START)
 	var worlds := {"1": city}
@@ -119,11 +121,10 @@ static func simulate(scenario: String, policy := "production") -> Dictionary:
 	else:
 		city.strategy_data[Territory.KEY] = atlas
 	var stats := {"maximum": -1, "idle": 0, "work": 0, "policy": policy, "curve": [],
-		"events": [], "block_seconds": {}, "imports": {}, "exports": {}, "allied": {},
-		"sales": 0, "buys": 0, "caravans": 0, "expeditions": 0, "wins": 0, "campaigns": 0,
-		"forge": [], "min_population": city.population, "arbitrage_profit": 0, "combat_cycle": 0,
+		"events": [], "block_seconds": {}, "allied": {},
+		"routes": 0, "caravans": 0, "expeditions": 0, "wins": 0, "campaigns": 0,
+		"forge": [], "min_population": city.population, "combat_cycle": 0,
 		"rewarded_wins": 0}
-	var resale := {}
 	var elapsed := 0
 	var sample := 0
 	while elapsed <= 70 * DAY:
@@ -138,8 +139,6 @@ static func simulate(scenario: String, policy := "production") -> Dictionary:
 			stats["curve"].append(_sample(city, MILESTONES[sample]))
 			sample += 1
 		stats["min_population"] = mini(stats["min_population"], city.population)
-		if arbitrage:
-			_resell(city, resale, stats)
 		var options := _choices(city, policy)
 		_start_construction(city, options, stats)
 		options = _choices(city, policy)
@@ -159,19 +158,12 @@ static func simulate(scenario: String, policy := "production") -> Dictionary:
 		elif scenario != "sans-expedition":
 			_expedition(city, reserve, stats)
 		if market:
-			if arbitrage:
-				_buy_for_resale(city, reserve, resale)
-			_trade(city, reserve, options, stats)
+			_trade(city, atlas, stats)
 		if duo:
 			var ally: World = worlds["2"]
 			_support(ally, atlas)
 			_send_cargo(host, reserve, options, stats)
 		var next := _next_event(worlds, atlas, at, options)
-		if arbitrage and not resale.is_empty():
-			next = mini(next, maxi(at + 1, int(resale["sell_at"])))
-		elif arbitrage and _arbitrage_wanted(city, reserve):
-			var phase := posmod(elapsed - int(_arbitrage_route(city)["phase"]), 540)
-			next = mini(next, at + 540 - phase)
 		if duo and not host._caravans.is_empty():
 			next = mini(next, int(host._caravans[0]["due_at"]))
 		if sample < MILESTONES.size():
@@ -187,6 +179,7 @@ static func simulate(scenario: String, policy := "production") -> Dictionary:
 	stats["final"] = _sample(city, float(elapsed) / DAY)
 	stats["rates"] = city.production_rates(true)
 	stats["technologies"] = city.acquired_technologies()
+	stats["commerce"] = Commerce.ledger(city)
 	stats["conquests"] = ["2:-2", "-3:0"].filter(func(site: String) -> bool:
 		return atlas["tiles"].get(site, {}).get("city") == "0:0")
 	return stats
@@ -527,115 +520,17 @@ static func _deliver(host: Valley, at: int) -> void:
 			host._caravans.erase(trip)
 
 
-static func _arbitrage_wanted(city: World, reserve: Dictionary) -> bool:
-	return (not _arbitrage_route(city).is_empty() and city.resources["ecus"] >= 9
-		and city.resources["ecus"] < float(reserve.get("ecus", 0)) + 70
-		and city.strategy_data["shipments"].size() < 1 + mini(city.building_level("marche"), 3))
-
-
-static func _arbitrage_route(city: World) -> Dictionary:
-	var elapsed := city.now - START
-	if elapsed < DAY - 540:
-		return {"good": "pierre", "buy": "regain", "sell": "cerf", "phase": 180}
-	if elapsed >= 18 * DAY:
-		return {"good": "bois", "buy": "aube", "sell": "brume", "phase": 0}
-	return {}
-
-
-static func _buy_for_resale(city: World, reserve: Dictionary, resale: Dictionary) -> void:
-	if not resale.is_empty() or not _arbitrage_wanted(city, reserve):
+## Routes commerciales (commerce.gd) : chaque place libre des marchés reçoit la route la plus rentable
+## par heure, risque compris. Les gains arrivent seuls quand l’horloge de la carte avance.
+static func _trade(city: World, atlas: Dictionary, stats: Dictionary) -> void:
+	if Commerce.routes_of(atlas, "1").size() >= Commerce.capacity(atlas, "1", city):
 		return
-	var route := _arbitrage_route(city)
-	if posmod(city.now - START - int(route["phase"]), 540) != 0:
-		return
-	var quote := Strategy.trade_quote(city, route["buy"], route["good"])
-	if int(quote["buy"]) > 3 or int(quote["max_buy"]) < 3:
-		return
-	var order := Actions.perform(city, "trade", [route["buy"], route["good"], "buy", 3])
-	if order["ok"]:
-		resale.merge({"paid": order["total"], "sell_at": city.now + 360, "route": route})
-
-
-static func _resell(city: World, resale: Dictionary, stats: Dictionary) -> void:
-	if resale.is_empty() or city.now < resale["sell_at"]:
-		return
-	var route: Dictionary = resale["route"]
-	var quote := Strategy.trade_quote(city, route["sell"], route["good"])
-	if int(quote["max_sell"]) < 3 or int(quote["sell"]) * 3 <= int(resale["paid"]):
-		resale.clear()
-		return
-	var order := Actions.perform(city, "trade", [route["sell"], route["good"], "sell", 3])
-	if order["ok"]:
-		stats["arbitrage_profit"] += int(order["total"]) - int(resale["paid"])
-	resale.clear()
-
-
-static func _trade(city: World, reserve: Dictionary, options: Array[Dictionary], stats: Dictionary) -> void:
-	var jobs: Array = city.strategy_data["shipments"]
-	var rates := city.production_rates(true)
-	var horizon := 0.25
-	if city.jobs.has("construction"):
-		horizon = maxf(horizon, (int(city.jobs["construction"]["end"]) - city.now) / float(HOUR))
-	var wanted := reserve.duplicate()
-	for index in mini(3, options.size()):
-		for good: String in options[index]["price"]:
-			wanted[good] = maxf(float(wanted.get(good, 0)), options[index]["price"][good])
-	var incoming := {}
-	var outstanding_sales := 0
-	for shipment: Dictionary in jobs:
-		if shipment["side"] == "buy":
-			incoming[shipment["good"]] = incoming.get(shipment["good"], 0) + shipment["quantity"]
-		else:
-			outstanding_sales += int(shipment["total"])
-	for route in range(jobs.size(), 1 + mini(city.building_level("marche"), 3)):
-		var best := {}
-		var best_score := 0.0
-		var gold_target := maxf(float(wanted.get("ecus", 0)), city.storage_capacity("ecus") * 0.65)
-		var gold_needed := gold_target - float(city.resources["ecus"]) - outstanding_sales
-		var purchase_budget := float(city.resources["ecus"]) - minf(
-			float(reserve.get("ecus", 0)), city.storage_capacity("ecus"))
-		for good: String in Strategy.MARKET_GOODS:
-			var stock := float(city.resources[good])
-			var forecast := maxf(stock, minf(city.storage_capacity(good), stock + float(rates[good]) * horizon))
-			var need := ceili(float(wanted.get(good, 0)) - forecast - incoming.get(good, 0))
-			var surplus := floori(stock - minf(float(wanted.get(good, 0)), city.storage_capacity(good) * 0.60))
-			if good == "vivres":
-				surplus = mini(surplus, floori(stock - maxf(120.0, city.storage_capacity(good) * 0.45)))
-			if city.building_level("academie") < 3:
-				surplus = maxi(0, surplus - 85)
-			if (need <= 0 or purchase_budget <= 0) and (surplus <= 0 or gold_needed <= 0):
-				continue
-			for partner: String in Strategy.CITIES:
-				var quote := Strategy.trade_quote(city, partner, good)
-				if not quote["ok"]:
-					continue
-				var seconds := float(quote["seconds"])
-				var quantity := mini(need, mini(int(quote["max_buy"]), floori(purchase_budget / quote["buy"])))
-				var score := 0.0
-				if quantity > 0:
-					score = quantity / (float(quote["buy"]) * sqrt(seconds))
-					if score > best_score:
-						best = {"side": "buy", "good": good, "partner": partner, "quantity": quantity}
-						best_score = score
-				quantity = mini(surplus, int(quote["max_sell"]))
-				if quantity > 0 and gold_needed > 0:
-					score = quantity * float(quote["sell"]) / seconds * 0.11
-					if score > best_score:
-						best = {"side": "sell", "good": good, "partner": partner, "quantity": quantity}
-						best_score = score
-		if best.is_empty():
-			break
-		var reply := Actions.perform(city, "trade", [best["partner"], best["good"], best["side"], best["quantity"]])
-		if not reply["ok"]:
-			break
-		if best["side"] == "buy":
-			stats["buys"] += 1
-			stats["imports"][best["good"]] = stats["imports"].get(best["good"], 0) + best["quantity"]
-			incoming[best["good"]] = incoming.get(best["good"], 0) + best["quantity"]
-		else:
-			stats["sales"] += 1
-			stats["exports"][best["good"]] = stats["exports"].get(best["good"], 0) + best["quantity"]
-			outstanding_sales += int(reply["total"])
+	var best := {}
+	for row: Dictionary in Commerce.route_options(atlas, "1", city.now, city):
+		if row["blocker"].is_empty() and (best.is_empty() or row["expected_per_hour"] > best["expected_per_hour"]):
+			best = row
+	if not best.is_empty() and Commerce.perform(atlas, {"1": city}, "1", ["ouvrir", best["market"]])["ok"]:
+		stats["routes"] += 1
 
 
 static func _next_event(worlds: Dictionary, atlas: Dictionary, at: int, options: Array[Dictionary]) -> int:
@@ -647,9 +542,8 @@ static func _next_event(worlds: Dictionary, atlas: Dictionary, at: int, options:
 			next = mini(next, int(job["end"]))
 		for job: Dictionary in Territory.activity_rows(city, Territory.seat_view(atlas, seat, false)):
 			next = mini(next, maxi(at + 1, int(job["end"])))
-		for queue: String in ["training", "shipments"]:
-			for job: Dictionary in city.strategy_data[queue]:
-				next = mini(next, int(job["due_at"]))
+		for job: Dictionary in city.strategy_data["training"]:
+			next = mini(next, int(job["due_at"]))
 		if Strategy.battle_active(city):
 			var state: Dictionary = Strategy.battle(city)["state"].duplicate(true)
 			var remaining := Strategy.BATTLE_LIMIT_SECONDS - int(state["elapsed_ms"]) / 1000.0
@@ -663,7 +557,8 @@ static func _next_event(worlds: Dictionary, atlas: Dictionary, at: int, options:
 	var capital: World = worlds["1"]
 	if not capital.jobs.has("construction"):
 		next = mini(next, _next_affordable(capital, options, next))
-	return maxi(at + 1, War.next_boundary(atlas, at, next))
+	# Chaque retour de caravane commerciale crédite des écus : on s’y arrête pour relancer un chantier.
+	return maxi(at + 1, Commerce.next_boundary(atlas, at, War.next_boundary(atlas, at, next)))
 
 
 static func _next_affordable(city: World, options: Array[Dictionary], limit: int) -> int:
@@ -684,110 +579,12 @@ static func _next_affordable(city: World, options: Array[Dictionary], limit: int
 
 
 func _run_probes() -> void:
-	var results := {"market": _probe_market(), "forest": _probe_forest(), "offline": _probe_offline(),
-		"volume": _probe_market_volume(), "war": _probe_war(), "tour": _probe_tower(), "capacity": _probe_capacity()}
+	# Les sondes « market » et « volume » ont disparu avec les comptoirs le 2026-12-06.
+	var results := {"forest": _probe_forest(), "offline": _probe_offline(),
+		"war": _probe_war(), "tour": _probe_tower(), "capacity": _probe_capacity()}
 	for id: String in results:
 		print("SONDE ", id, " ", JSON.stringify(results[id]))
 	quit(1 if results.values().any(func(result: Dictionary) -> bool: return result.is_empty()) else 0)
-
-
-static func _probe_market() -> Dictionary:
-	# Rejoue les circuits de l’audit d’origine même après la disparition des marges.
-	var routes := {
-		0: ["pierre", "regain", "cerf", 2, 360, 540],
-		7: ["bois", "aube", "silex", 0, 540, 1080],
-		18: ["bois", "aube", "brume", 0, 360, 540],
-		30: ["bois", "aube", "brume", 0, 360, 540],
-	}
-	var findings := {}
-	for day: int in routes:
-		var city := World.new(START)
-		var atlas := Territory.map_state(city)
-		var route: Array = routes[day]
-		var good: String = route[0]
-		var at := START + day * DAY + 540 + int(route[3]) * Strategy.MARKET_PERIOD
-		city.resources["ecus"] = city.storage_capacity("ecus") if day == 30 else 200.0
-		for site: String in city.worker_assignments():
-			city.release_workers(site, city.worker_assignments()[site])
-		var initial_gold := float(city.resources["ecus"])
-		var initial_good := float(city.resources[good])
-		var prices: Array[int] = []
-		var best_margin := -100
-		for repetition in 12:
-			Actions.advance(city, at, atlas)
-			var debit := Actions.perform(city, "trade", [route[1], good, "buy", 3])
-			if not debit["ok"]:
-				return {}
-			Actions.advance(city, at + int(route[4]), atlas)
-			var credit := Actions.perform(city, "trade", [route[2], good, "sell", 3])
-			if not credit["ok"]:
-				return {}
-			if prices.is_empty():
-				@warning_ignore("integer_division")
-				prices.assign([int(debit["total"]) / 3, int(credit["total"]) / 3])
-			@warning_ignore("integer_division")
-			best_margin = maxi(best_margin, (int(credit["total"]) - int(debit["total"])) / 3)
-			Actions.advance(city, int(credit["due_at"]), atlas)
-			at += int(route[5])
-		if not is_equal_approx(initial_good, city.resources[good]):
-			return {}
-		findings[day] = {"good": good, "buy_city": route[1], "sell_city": route[2], "quantity": 3,
-			"first_prices": prices, "best_margin_per_unit": best_margin,
-			"gain_12": city.resources["ecus"] - initial_gold}
-	return findings
-
-
-static func _probe_market_volume() -> Dictionary:
-	var city := World.new(START)
-	var atlas := Territory.map_state(city)
-	# Configuration isolée : les marchés de niveau 5 disposent de lots de 26.
-	city.lots["porte"] = "marche"
-	city.lot_levels["porte"] = 5
-	city.lots["remparts"] = "ecurie"
-	city.lot_levels["remparts"] = 5
-	city.resources["ecus"] = 2000.0
-	for site: String in city.worker_assignments():
-		city.release_workers(site, city.worker_assignments()[site])
-	var good := "bois"
-	var partner := "aube"
-	for phase in Strategy.SUPPLY_SWING.size():
-		var at := START + 18 * DAY + phase * Strategy.MARKET_PERIOD
-		Actions.advance(city, at, atlas)
-		var quote := Strategy.trade_quote(city, partner, good)
-		var stock := int(quote["stock"])
-		var quantity := int(quote["capacity"])
-		if stock < quantity:
-			continue
-		var cash := float(city.resources["ecus"])
-		var buy := Actions.perform(city, "trade", [partner, good, "buy", quantity])
-		if not buy["ok"]:
-			return {}
-		Actions.advance(city, int(buy["due_at"]), atlas)
-		var sell := Actions.perform(city, "trade", [partner, good, "sell", quantity])
-		if not sell["ok"]:
-			return {}
-		Actions.advance(city, int(sell["due_at"]), atlas)
-		var after := Strategy.trade_quote(city, partner, good)
-		var gain := float(city.resources["ecus"]) - cash
-		if int(after["stock"]) == stock and city.now < at + Strategy.MARKET_PERIOD:
-			var duration := city.now - at
-			for index in range(1, 12):
-				@warning_ignore("integer_division")
-				var started := at + (index / 3) * Strategy.MARKET_PERIOD * Strategy.SUPPLY_SWING.size()
-				started += (index % 3) * duration
-				Actions.advance(city, started, atlas)
-				var repeated_buy := Actions.perform(city, "trade", [partner, good, "buy", quantity])
-				if not repeated_buy["ok"] or repeated_buy["total"] != buy["total"]:
-					return {}
-				Actions.advance(city, int(repeated_buy["due_at"]), atlas)
-				var repeated_sell := Actions.perform(city, "trade", [partner, good, "sell", quantity])
-				if not repeated_sell["ok"] or repeated_sell["total"] != sell["total"]:
-					return {}
-				Actions.advance(city, int(repeated_sell["due_at"]), atlas)
-			return {"city": partner, "good": good, "quantity": quantity, "stock_before_and_after": stock,
-				"buy": buy["total"], "sell": sell["total"], "gain": gain, "seconds": duration,
-				"day": 18, "phase": phase, "gain_12": city.resources["ecus"] - cash, "seconds_12": city.now - at}
-	return {}
 
 
 static func _train_scouts(city: World, count: int) -> bool:
@@ -920,11 +717,8 @@ static func _probe_war() -> Dictionary:
 			"deposit": _deposit(target), "kingdom_remains": atlas["kingdoms"].has(target),
 			"ecus_gain_with_production": float(city.resources["ecus"]) - before["ecus"]}
 		if target == "-3:0" and not atlas["kingdoms"].has(target):
-			findings[target]["still_quoted"] = Strategy.trade_quote(city, "aube", "bois")["ok"]
-			var trade := Actions.perform(city, "trade", ["aube", "bois", "sell", 1])
-			if trade["ok"]:
-				Actions.advance(city, int(trade["due_at"]), atlas)
-				findings[target]["ghost_sale_ecus"] = city.resources["ecus"] - before["ecus"]
+			# Une cité conquise ne tient plus de marché de cité bot.
+			findings[target]["still_market"] = Commerce.markets(atlas).get(target, {}).get("kind") == "cite"
 	return findings
 
 
@@ -948,14 +742,13 @@ static func _probe_offline() -> Dictionary:
 	var maximum_delta := 0.0
 	for good: String in a.resources:
 		maximum_delta = maxf(maximum_delta, absf(float(a.resources[good]) - b.resources[good]))
-	var matches: bool = (a.levels == b.levels and a.lot_levels == b.lot_levels and a.population == b.population
-		and a.strategy_data["markets"] == b.strategy_data["markets"])
+	var matches: bool = a.levels == b.levels and a.lot_levels == b.lot_levels and a.population == b.population
 	var old := b.now
 	Actions.advance(b, START + HOUR)
 	if not matches or maximum_delta > 0.001 or b.now != old:
 		return {}
 	return {"academy_order_seconds": due - START, "academy_at_j3": a.building_level("academie"),
-		"population": a.population, "resource_max_delta": maximum_delta, "same_markets": matches}
+		"population": a.population, "resource_max_delta": maximum_delta, "same_state": matches}
 
 
 static func _probe_capacity() -> Dictionary:

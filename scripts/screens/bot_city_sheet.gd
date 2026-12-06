@@ -75,7 +75,7 @@ func refresh(capital: String, bot: Dictionary, data: Dictionary) -> void:
 	var outgoing := PackedStringArray()
 	var incoming := PackedStringArray()
 	var balance := Bots.market_balance(data, bot["id"], capital)
-	for good: String in Strategy.MARKET_GOODS:
+	for good: String in Bots.NEEDS:
 		var rate: float = balance[good]
 		if not is_zero_approx(rate):
 			var lot := "%s · %s/h" % [world.resource_name(good), String.num(absf(rate), 2).replace(".", ",")]
@@ -87,7 +87,7 @@ func refresh(capital: String, bot: Dictionary, data: Dictionary) -> void:
 	parent.add_child(trade)
 	_bot_trade_column(trade, "Vend", outgoing, Fiche.GREEN)
 	_bot_trade_column(trade, "Recherche", incoming, Fiche.GREEN)
-	context.market.add_market_link(parent, bot["id"], "Commercer")
+	context.market.add_market_link(parent, capital, "Tracer une route commerciale")
 	parent.add_child(Fiche.rule())
 	var threat := _bot_threat(bot, world, data)
 	var status := "Pacifique"

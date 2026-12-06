@@ -11,6 +11,7 @@ const Battle = preload("res://scripts/battle_engine.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 
 
 func _run() -> void:
@@ -71,9 +72,11 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	job["due_at"] = int(job["started_at"]) + 30
 	city.strategy_data["units"]["eclaireur"] = 4
 	city.strategy_data["units"]["garde"] = 2
-	var sale := Strategy.dispatch_trade(city, "aube", "bois", "sell", 4)
-	_expect(sale.get("ok", false), "La première caravane est expédiée")
-	_expect(Store.new(folder).save(city), "Le chantier, la formation et la caravane sont sauvegardés ensemble")
+	city.lots["porte"] = "marche"
+	city.lot_levels["porte"] = 1
+	var route := Actions.perform(city, "commerce", ["ouvrir", "2:-2"])
+	_expect(route.get("ok", false), "La première route commerciale est ouverte")
+	_expect(Store.new(folder).save(city), "Le chantier, la formation et la route sont sauvegardés ensemble")
 
 	var game = Game.instantiate()
 	game.save_folder = folder
@@ -89,8 +92,7 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	var open_lot: Button = game.city.stage._markers["belvedere"]
 	_expect(open_lot.icon != null and open_lot.icon.resource_path.ends_with("/chantier.svg"),
 		"Le chantier remplace la borne quand la parcelle devient constructible")
-	_expect(game.world.resources["ecus"] == sale.get("total", -1) and game.world.strategy_data["shipments"].is_empty(),
-		"La livraison hors ligne crédite le prix verrouillé")
+	_expect(Commerce.routes_of(game.territory_map(), "1").size() == 1, "La route commerciale est retrouvée au chargement")
 	_expect(Strategy.selected_hero(game.world) == "flamme", "Le premier héros terminé dirige la troupe")
 	_expect(game.heroes.arrival == null and game.find_child("ArriveeHeros", true, false) == null,
 		"Un héros formé hors ligne n’ouvre pas de scène d’arrivée au chargement")
@@ -102,32 +104,14 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game, "À la tête de la troupe") != null, "L’académie affiche le chef de troupe établi")
 	await _capture(screenshot_dir, "mobile-academie-heros")
 	_press(game, "Marché")
-	var rich_balance: float = game.world.resources["ecus"]
-	game.world.resources["ecus"] = 0.0
-	game.render(true)
-	var quote := Strategy.trade_quote(game.world, game.market.market_city, "bois")
-	_press(game.shell.options, "Achat")
-	var buy := _find_button(game.shell.footer, "Acheter")
-	_expect(buy != null and buy.disabled
-		and _find_label(game.shell.footer, "Vous pouvez vendre vos surplus pour obtenir des écus.") != null,
-		"À zéro écu, l’interface indique que la vente reste possible")
-	var delivery := Format.duration(quote["seconds"])
-	_expect(_find_label(game.shell.footer, "Vous payez %s écus · Livraison dans %s" % [quote["buy_total"], delivery]) != null,
-		"Le marché annonce le débit d’un achat")
-	_press(game.shell.options, "Vente")
-	var sell := _find_button(game.shell.footer, "Vendre")
-	_expect(sell != null and not sell.disabled and _find_label(game.shell.footer,
-		"Vous recevrez %s écus à l’arrivée · Livraison dans %s" % [quote["sell_total"], delivery]) != null,
-		"Le marché annonce le paiement à la livraison")
-	_press(game.shell.options, "Achat")
-	game.world.resources["ecus"] = rich_balance
-	game.render(true)
-	var herbs := game.find_child("Marchandise_herbes", true, false) as Button
-	_expect(herbs != null and herbs.is_visible_in_tree(), "Les herbes se choisissent au marché")
-	if herbs != null:
-		herbs.pressed.emit()
-	_press(game, "Acheter")
-	_expect(game.world.strategy_data["shipments"].size() == 1, "L’achat part aussi de l’interface")
+	var held := game.find_child("RoutesTenues", true, false)
+	_expect(held != null and _find_label(held, "1 / 1") != null, "Le marché affiche la route tenue et la capacité des marchés")
+	_expect(_find_button(game.shell.options, "Ouvrir") == null,
+		"Les routes possibles attendent un niveau de marché de plus")
+	_press(game.shell.options, "Fermer")
+	_expect(Commerce.routes_of(game.territory_map(), "1").is_empty(), "La route se ferme depuis le marché")
+	_press(game.shell.footer, "Ouvrir la route")
+	_expect(Commerce.routes_of(game.territory_map(), "1").size() == 1, "Une route s’ouvre depuis la liste des routes possibles")
 	_press(game, "Expéditions")
 	var reserve := game.find_child("Retirer_garde", true, false) as Button
 	_expect(reserve != null, "Le départ permet de garder des unités en réserve")

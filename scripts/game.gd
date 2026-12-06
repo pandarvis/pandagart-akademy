@@ -7,6 +7,7 @@ const Ui = preload("res://scripts/ui.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
 const Strategy = preload("res://scripts/strategy.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const AcademyGoals = preload("res://scripts/academy_goals.gd")
 const DailyGoals = preload("res://scripts/daily_goals.gd")
@@ -311,24 +312,22 @@ func _catch_up(elapsed := 0) -> void:
 
 func _advance_world(timestamp: int, audible := true) -> Dictionary:
 	var population_before := world.population
-	var pending_shipments: Array = world.strategy_data["shipments"]
+	var earned_before: int = Commerce.ledger(world)["earned"]
 	var battle_before := Strategy.battle(world).has("report")
 	var report: Dictionary = goals.advance_daily(timestamp, _wall_timestamp())
 	if audible:
 		if world.population > population_before:
 			audio.play_effect("habitant")
-		_show_completed_gains(pending_shipments, battle_before)
+		_show_completed_gains(earned_before, battle_before)
 	return report
 
 
-func _show_completed_gains(shipments: Array, had_battle_report: bool) -> void:
-	for job: Dictionary in shipments:
-		if job in world.strategy_data["shipments"] or int(job["due_at"]) > world.now:
-			continue
-		if job["side"] == "buy":
-			shell.queue_confirmed_gains({job["good"]: job["quantity"]})
-		else:
-			shell.queue_confirmed_gains({"ecus": job["total"]})
+## earned_before : écus des routes commerciales avant l’avance (Commerce.ledger) ; les retours de
+## caravanes apparaissent comme un gain d’écus confirmé.
+func _show_completed_gains(earned_before: int, had_battle_report: bool) -> void:
+	var earned := int(Commerce.ledger(world)["earned"]) - earned_before
+	if earned > 0:
+		shell.queue_confirmed_gains({"ecus": earned})
 	var battle_state := Strategy.battle(world)
 	if not had_battle_report and battle_state.has("report"):
 		shell.queue_confirmed_gains(battle_state.get("reward", {}))
@@ -534,7 +533,7 @@ func _order_check_location(order: Array) -> String:
 	match order.front() if not order.is_empty() else "":
 		"territoire": return "la fiche du territoire concerné"
 		"guerre", "start_battle", "battle_reinforce": return "les expéditions"
-		"trade": return "les caravanes du comptoir"
+		"commerce": return "les routes commerciales"
 	return "l’activité de votre cité"
 
 
@@ -580,7 +579,7 @@ func _receive_valley(response: Dictionary) -> void:
 	var target := World.new(_timestamp()) if first else world
 	var population_before := target.population
 	var previous_chronicle := world.chronicle.duplicate()
-	var previous_shipments: Array = world.strategy_data["shipments"]
+	var previous_earned: int = Commerce.ledger(world)["earned"]
 	var reconnecting := _valley_reconnecting
 	if not target.restore(data):
 		_valley.fail("La vallée a envoyé une sauvegarde illisible.")
@@ -624,7 +623,7 @@ func _receive_valley(response: Dictionary) -> void:
 	else:
 		_update_valley_absence(routes, wars, response["report"])
 		if not reconnecting:
-			_show_completed_gains(previous_shipments, previous_battle.has("report"))
+			_show_completed_gains(previous_earned, previous_battle.has("report"))
 			_show_order_gain(_remote_audio_order, result)
 			for entry: Dictionary in world.chronicle:
 				var delivery: Dictionary = entry.get("delivery", {})

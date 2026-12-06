@@ -12,6 +12,8 @@ const Catalog = preload("res://scripts/army_catalog.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Gallery = preload("res://scripts/hero_gallery.gd")
 const StoryQuestCases = preload("res://tests/support/story_quest_cases.gd")
+const CommerceCases = preload("res://tests/support/commerce_cases.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const START := 1_800_000_000
 var failures := 0
 
@@ -24,9 +26,7 @@ func _initialize() -> void:
 		return
 	var world: Script = load("res://scripts/world.gd")
 	_test_roster(strategy, world)
-	_test_trade(strategy, world)
-	_test_market_building(strategy, world)
-	_test_legacy_market_purchase(strategy, world)
+	failures += CommerceCases.new().run()
 	_test_order_refusals(world)
 	_test_hero_levels()
 	_test_hero_battle_xp()
@@ -44,7 +44,7 @@ func _initialize() -> void:
 func _finish() -> void:
 	failures += StoryQuestCases.new().run(self)
 	if failures == 0:
-		print("OK — académie, prix locaux, stocks, caravanes persistantes, niveaux et étude des héros, quêtes")
+		print("OK — académie, routes commerciales, niveaux et étude des héros, quêtes")
 	quit(failures)
 
 
@@ -74,91 +74,6 @@ func _test_roster(strategy: Script, world_script: Script) -> void:
 	_expect(strategy.advance(reopened, START + 150).size() == 1, "La formation du héros est signalée à son échéance")
 	_expect(strategy.select_hero(reopened, "flamme")["ok"] and strategy.selected_hero(reopened) == "flamme", "Le héros formé peut être déployé")
 	_expect(strategy.army(reopened)["garde"] == 2 and strategy.advance(reopened, START + 150).is_empty(), "Les gardes ne rejoignent l’armée qu’une fois")
-
-
-func _test_trade(strategy: Script, world_script: Script) -> void:
-	var city = CityFixture.established(START)
-	strategy.ensure(city)
-	var quote: Dictionary = strategy.trade_quote(city, "aube", "bois", 2)
-	var rival_quote: Dictionary = strategy.trade_quote(city, "cendres", "bois", 2)
-	_expect(quote["buy"] > quote["sell"] and quote["sell"] > 0, "La marge et le péage apparaissent dans la cotation")
-	_expect(quote["buy"] != rival_quote["buy"] and quote["stock"] != rival_quote["stock"], "Les deux cités ont des prix et stocks propres")
-	var wood: float = city.resources["bois"]
-	var coins: float = city.resources["ecus"]
-	_expect(not strategy.dispatch_trade(city, "aube", "herbes", "buy", 1)["ok"] and city.resources["ecus"] == coins,
-		"Un achat sans écus ne prélève rien et laisse une place dans la caravane")
-	_expect(not strategy.dispatch_trade(city, "aube", "bois", "sell", int(quote["capacity"]) + 1)["ok"] and city.resources["bois"] == wood,
-		"Un transport trop chargé est refusé avant de prélever les marchandises")
-	var shipment: Dictionary = strategy.dispatch_trade(city, "aube", "bois", "sell", 2)
-	_expect(shipment["ok"] and city.resources["bois"] == wood - 2 and city.resources["ecus"] == coins, "Une vente prélève les marchandises et paie au retour")
-	_expect(strategy.trade_quote(city, "aube", "bois")["stock"] == quote["stock"] + 2, "La vente réserve une place dans le stock du partenaire")
-	_expect(not strategy.dispatch_trade(city, "cendres", "bois", "sell", 1)["ok"], "Une caravane occupe la route de départ")
-	var reopened = world_script.new(START)
-	_expect(reopened.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "La relève conserve la caravane enregistrée")
-	strategy.ensure(reopened)
-	reopened.advance_to(START + 900)
-	var coins_before: float = reopened.resources["ecus"]
-	var returned: Array = strategy.advance(reopened, START)
-	_expect(returned.size() == 1 and int(returned[0]["at"]) == int(shipment["due_at"]) and reopened.resources["ecus"] == coins_before + float(quote["sell_total"]),
-		"Le rapport de retour débloque exactement le prix convenu malgré les fluctuations du marché")
-	var evolved: Dictionary = strategy.trade_quote(reopened, "aube", "bois", 2)
-	_expect(evolved["buy"] != quote["buy"] or evolved["stock"] != quote["stock"] + 2, "Le marché évolue après plusieurs cycles")
-	var bought: Dictionary = strategy.dispatch_trade(reopened, "aube", "herbes", "buy", 1)
-	_expect(bought["ok"], "Les écus de la première vente peuvent financer un achat")
-	reopened.advance_to(int(bought["due_at"]))
-	var herbs: float = reopened.resources["herbes"]
-	_expect(strategy.advance(reopened, START + 900).size() == 1 and reopened.resources["herbes"] == herbs + 1, "La caravane livre les marchandises achetées")
-	_expect(strategy.advance(reopened, START + 900).is_empty(), "Un convoi livré ne peut pas être encaissé deux fois")
-
-
-func _test_market_building(strategy: Script, world_script: Script) -> void:
-	var city = CityFixture.established(START)
-	strategy.ensure(city)
-	var starter: Dictionary = strategy.trade_quote(city, "aube", "bois")
-	_expect(city.start_upgrade("academie"), "L’Académie peut être améliorée depuis le niveau de départ")
-	city.advance_to(START + 2_000)
-	_expect(city.build_on("porte", "marche"), "Le marché peut être construit après l’amélioration de l’Académie")
-	city.advance_to(START + 2_500)
-	strategy.advance(city, START)
-	var after: Dictionary = strategy.trade_quote(city, "aube", "bois")
-	_expect(after["capacity"] > starter["capacity"] and after["route_limit"] > starter["route_limit"], "Le marché augmente la charge et le nombre de caravanes")
-	var first: Dictionary = strategy.dispatch_trade(city, "aube", "bois", "sell", int(starter["capacity"]) + 1)
-	var second: Dictionary = strategy.dispatch_trade(city, "cendres", "herbes", "sell", 1)
-	_expect(first["ok"] and second["ok"], "Le marché ouvre une seconde caravane pendant que la première est en route")
-
-
-func _test_legacy_market_purchase(strategy: Script, world_script: Script) -> void:
-	var city = CityFixture.established(START)
-	strategy.ensure(city)
-	var market: Dictionary = city.strategy_data["markets"]["aube"]
-	market["stock"]["bois"] = 61
-	market["balance"]["bois"] = 16.0
-	var quote: Dictionary = strategy.trade_quote(city, "aube", "bois")
-	_expect(quote["buy"] > 0 and quote["max_buy"] == 0 and quote["stock"] == 61,
-		"Un stock hérité de 61 unités garde un prix positif et ne permet aucun achat sans écus")
-	var richer = CityFixture.established(START)
-	strategy.ensure(richer)
-	richer.strategy_data["markets"]["aube"]["stock"]["bois"] = 36
-	richer.strategy_data["markets"]["aube"]["balance"]["bois"] = 16.0
-	_expect(quote["buy"] == strategy.trade_quote(richer, "aube", "bois")["buy"],
-		"Le stock au-delà de la capacité du comptoir ne réduit plus le prix")
-	var free_order: Dictionary = strategy.dispatch_trade(city, "aube", "bois", "buy")
-	_expect(not free_order["ok"] and city.strategy_data["shipments"].is_empty(),
-		"Le comptoir refuse un achat que la cité ne peut pas payer")
-	richer.strategy_data["markets"]["aube"]["stock"]["bois"] = 61
-	richer.resources["ecus"] = 100.0
-	var purchase: Dictionary = strategy.dispatch_trade(richer, "aube", "bois", "buy")
-	_expect(purchase["ok"] and purchase["total"] == quote["buy"] and richer.resources["ecus"] == 100 - quote["buy"],
-		"L’achat débite le prix coté")
-	if not purchase["ok"]:
-		return
-	var restored = world_script.new(START)
-	_expect(restored.restore(JSON.parse_string(JSON.stringify(richer.snapshot()))), "La commande d’achat peut être relue")
-	strategy.ensure(restored)
-	restored.advance_to(int(purchase["due_at"]))
-	var stock: float = restored.resources["bois"]
-	_expect(strategy.advance(restored, START).size() == 1 and restored.resources["bois"] == stock + 1,
-		"Le contrat validé survit au chargement et livre sa marchandise")
 
 
 func _test_order_refusals(world_script: Script) -> void:
@@ -385,11 +300,15 @@ func _test_ysee_caravans() -> void:
 	city.strategy_data["heroes"]["flamme"] = true
 	city.strategy_data["selected_hero"] = "flamme"
 	city.resources["bois"] = 500.0
-	var sale := Strategy.dispatch_trade(city, "aube", "bois", "sell")
-	_expect(sale["ok"], "Ysée · une caravane part au marché")
-	Actions.advance(city, int(sale.get("due_at", START + 60)))
-	_expect(HeroEvents.caravans(city) == 1, "Ysée · une caravane du marché arrivée compte")
+	city.lots["porte"] = "marche"
+	city.lot_levels["porte"] = 1
+	var opened := Actions.perform(city, "commerce", ["ouvrir", "2:-2"])
+	_expect(opened["ok"], "Ysée · une route commerciale part vers Cendrecime")
 	var atlas := Territory.map_state(city)
+	var route: Dictionary = atlas[Commerce.KEY]["routes"].get(opened.get("route_id", ""), {})
+	Actions.advance(city, int(route.get("trip_due_at", START + 60)))
+	_expect(HeroEvents.caravans(city) == 1, "Ysée · une caravane de route commerciale arrivée compte")
+	Actions.perform(city, "commerce", ["fermer", opened.get("route_id", "")])
 	atlas["cities"]["1:1"] = {"name": "Bourg du Gué", "seat": "1", "population": 12, "food": 30.0,
 		"specialty": "equilibre", "hungry": false}
 	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}

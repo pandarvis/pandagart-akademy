@@ -100,7 +100,7 @@ const PAGES := {
 	"expedition": ["Les expéditions", "Le butin d’un repaire exige une victoire et 1 crédit de butin réservé au départ. Vous pouvez stocker jusqu’à %s crédits par capitale. Vous récupérez 1 crédit toutes les %s. Sans crédit, la victoire compte quand même, sans butin. Le crédit réservé est rendu en cas de défaite ou de bataille indécise.\n\nChoisissez un repaire, un chef et vos combattants. Les troupes laissées en réserve peuvent entrer plus tard en renfort."],
 	"battle": ["La bataille", "Les victoires contre un repaire et les victoires communes sur l’Atlas comptent pour le Conseil. Elles font avancer les objectifs du jour et les quêtes qui demandent une victoire.\n\nChaque camp frappe quand sa jauge de prochaine frappe se remplit. Quand sa jauge est pleine, le pouvoir du héros se déclenche à la prochaine frappe. Vous pouvez envoyer vos troupes en réserve en renfort."],
 	"campaigns": ["Marches et sièges", "L’autre cité peut envoyer un renfort préventif pendant la marche ennemie, même si le site est sans garnison. Le jeu vous avertit si le renfort arrivera après l’assaut. Reprendre une case à un bot ne coûte aucun crédit de butin.\n\nUne marche est le trajet d’une armée. En vallée, l’autre cité a %s pour accepter une invitation. Un siège arrête la production de la case attaquée. Évacuer protège les habitants et fait perdre les bâtiments de la case."],
-	"market": ["Le marché", "Achetez avec des écus ou gagnez des écus en vendant vos surplus. Le total indiqué pour le lot est fixé au départ. Les ressources achetées ou les écus d’une vente arrivent avec la caravane."],
+	"market": ["Les routes commerciales", "Le Marché des Halles et les marchés bâtis sur vos cases ouvrent chacun une route par niveau. Une route relie votre capitale à un marché : le vôtre, celui de l’autre cité ou celui d’une cité bot. Ses caravanes font l’aller-retour toutes seules et chaque voyage rapporte des écus. Plus le marché est loin, plus la route rapporte, même par heure, mais plus elle est exposée aux pillards et aux ennemis en guerre. Les terres étrangères se traversent deux fois moins vite. Des soldats affectés en escorte protègent les caravanes et restent immobilisés."],
 	"chronicle": ["La chronique", "Le bilan résume ce qui a changé pendant votre absence. La chronique garde les événements récents."],
 }
 
@@ -109,7 +109,7 @@ const GOODS := {
 	"herbes": "La serre fournit les plantes nécessaires aux formations et aux départs.",
 	"cristaux": "L’atelier affine les cristaux utilisés par l’Académie.",
 	"pierre": "Les carrières et les gisements alimentent vos chantiers.",
-	"ecus": "Vendez un surplus au marché pour financer vos achats.",
+	"ecus": "Vos routes commerciales rapportent des écus à chaque retour de caravane.",
 	"vivres": "Chaque habitant en consomme %s par heure.",
 	"fer": "Affectez des travailleurs à un filon de fer pour approvisionner la forge.",
 }

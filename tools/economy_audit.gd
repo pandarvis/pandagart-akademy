@@ -8,6 +8,7 @@ const Map = preload("res://scripts/territory_map.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 
 const START := 1_800_000_000 # 8 h du premier jour de jeu
 const HOUR := 3600
@@ -540,31 +541,18 @@ static func _expedition_worthwhile(city: World) -> bool:
 		and (city.food_balance_per_hour() >= 3.0 or city.food_reserve_hours() >= 24.0 and city.resources["vivres"] >= 120)
 
 
-static func _trade(city: World, reserve: Dictionary, result: Dictionary) -> void:
-	for resource: String in reserve:
-		var deficit := ceili(reserve[resource] - float(city.resources[resource]))
-		if deficit <= 0 or not resource in Strategy.TRADE_GOODS:
-			continue
-		var quote := Strategy.trade_quote(city, "aube", resource)
-		var count := mini(deficit, int(quote["max_buy"]))
-		if count > 0 and count * quote["buy"] <= float(city.resources["ecus"]) - reserve.get("ecus", 0):
-			Strategy.dispatch_trade(city, "aube", resource, "buy", count)
-			return
-	var coins := float(city.resources["ecus"])
-	if coins >= city.storage_capacity("ecus") * 0.80:
+## Routes commerciales (commerce.gd) : chaque place libre des marchés reçoit la route la plus rentable
+## par heure, risque compris. Le compteur « sales » compte les routes ouvertes.
+static func _trade(city: World, _reserve: Dictionary, result: Dictionary) -> void:
+	var atlas := Territory.map_state(city)
+	if Commerce.routes_of(atlas, "1").size() >= Commerce.capacity(atlas, "1", city):
 		return
-	for resource: String in ["bois", "pierre", "herbes", "cristaux"]:
-		var keep := maxf(float(reserve.get(resource, 0)), 0.40 * city.storage_capacity(resource))
-		if coins < 30 and resource == "bois":
-			keep = maxf(float(reserve.get(resource, 0)), 65.0)
-		var surplus := floori(float(city.resources[resource]) - keep)
-		if surplus <= 0:
-			continue
-		var quote := Strategy.trade_quote(city, "cendres", resource)
-		var count := mini(surplus, int(quote["max_sell"]))
-		if count > 0 and Strategy.dispatch_trade(city, "cendres", resource, "sell", count)["ok"]:
-			result["sales"] += 1
-			return
+	var best := {}
+	for row: Dictionary in Commerce.route_options(atlas, "1", city.now, city):
+		if row["blocker"].is_empty() and (best.is_empty() or row["expected_per_hour"] > best["expected_per_hour"]):
+			best = row
+	if not best.is_empty() and Commerce.perform(atlas, {"1": city}, "1", ["ouvrir", best["market"]])["ok"]:
+		result["sales"] += 1
 
 
 # Témoins d’action utile, consultés sans lancer d’ordre, même pendant la nuit.

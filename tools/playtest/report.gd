@@ -5,6 +5,7 @@ const Territory = preload("res://scripts/territory.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const DAY := 86_400
 const FIRST_PASS := "## Passage 1 — 35 jours"
 
@@ -115,8 +116,9 @@ static func check_limits(journal: Dictionary, city: World, seat: String, seconds
 			violations.append({"seat": seat, "seconds": seconds, "kind": "level", "id": site})
 	if city.mages > city.mage_capacity() or city.free_workers() < 0:
 		violations.append({"seat": seat, "seconds": seconds, "kind": "population"})
-	var routes: Array = city.strategy_data["shipments"]
-	if routes.size() > 1 + mini(city.building_level("marche"), 3):
+	# Routes commerciales : jamais plus que la somme des niveaux des marchés, escortes comprises dans l’armée.
+	var atlas: Dictionary = city._deposit_map()
+	if not atlas.is_empty() and Commerce.routes_of(atlas, seat).size() > Commerce.capacity(atlas, seat, city):
 		violations.append({"seat": seat, "seconds": seconds, "kind": "routes"})
 	if city.now != expected_time:
 		violations.append({"seat": seat, "seconds": seconds, "kind": "clock", "value": city.now})
@@ -143,7 +145,8 @@ static func sample(notes: Dictionary, city: World, atlas: Dictionary, seat: Stri
 		"stocks": city.resources.duplicate(), "capacity": capacity, "reward_ceiling": notes["reward_ceiling"].duplicate(),
 		"production_per_hour": city.production_rates(true),
 		"food_balance_per_hour": city.food_balance_per_hour(), "research": city.acquired_technologies(),
-		"max_buildings": maximum, "heroes": _hero_xp(city)})
+		"max_buildings": maximum, "heroes": _hero_xp(city), "commerce": Commerce.ledger(city),
+		"routes": Commerce.routes_of(atlas, seat).size()})
 	if city.resources["vivres"] <= 0.000001:
 		shortage(notes, seconds, "vivres", ["Capitale sans vivres"])
 
@@ -195,17 +198,17 @@ static func write_results(path: String, journals: Array) -> bool:
 	table += "## Passage 2 — %d jours\n\n" % days
 	table += "%d jours simulés à ×%d, soit %.1f minutes sur l’horloge accélérée. Le profil 24 h/24 tente ses ordres toutes les 5 min. Pour les autres profils, la simulation vérifie aussi les possibilités entre les visites toutes les %d min. Les périodes de plus de %.1f h sont détaillées dans les journaux.\n\n" % [
 		days, factor, days * DAY / (factor * 60.0), first["probe_seconds"] / 60.0, first["blocked_hours"]]
-	table += "| Profil | Cité | Progression à J%d | Apprenti | Compagnon | Maître | Grand Maître | Blocages et manques | Objectifs / quêtes | Préparatifs | Combats | Caravanes alliées |\n" % days
-	table += "|---|---:|---|---:|---:|---:|---:|---|---:|---:|---:|---:|\n"
+	table += "| Profil | Cité | Progression à J%d | Apprenti | Compagnon | Maître | Grand Maître | Blocages et manques | Objectifs / quêtes | Préparatifs | Combats | Caravanes alliées | Routes commerciales |\n" % days
+	table += "|---|---:|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---|\n"
 	var violations := 0
 	for journal: Dictionary in journals:
 		violations += journal["violations"].size()
 		for seat: String in journal["cities"]:
 			var notes: Dictionary = journal["cities"][seat]
 			var successes: Dictionary = notes["successes"]
-			table += "| %s | %s | %s | %s | %s | %d / %d | %d | %s | %d |\n" % [journal["name"], seat,
+			table += "| %s | %s | %s | %s | %s | %d / %d | %d | %s | %d | %s |\n" % [journal["name"], seat,
 				progression(notes), " | ".join(_title_days(notes)), blockages(notes), successes.get("goal_claim", 0),
-				successes.get("academy_quest", 0), notes["preparations"], fights(notes), successes.get("caravane", 0)]
+				successes.get("academy_quest", 0), notes["preparations"], fights(notes), successes.get("caravane", 0), trade(notes)]
 	table += "\n**Écarts de règles relevés** — %d. Les dates des paliers, stocks, productions et refus sont dans `build/playtest/<profil>/`.\n" % violations
 	table += "\n« — » indique un titre encore hors d’atteinte à la fin du passage. Les huit études longues prennent à elles seules 93 jours sur la file unique. Voir [Équilibrage](../equilibrage.md) pour les raisons des attentes et les réglages.\n"
 	var existing := FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
@@ -277,3 +280,11 @@ static func _format_counts(counts: Dictionary, limit := 5) -> String:
 	for key: String in top:
 		values.append("%s (%d)" % [key, top[key]])
 	return "aucun" if values.is_empty() else ", ".join(values)
+
+
+## Routes commerciales à la fin du passage : routes tenues, voyages, écus gagnés, caravanes défendues et prises.
+static func trade(notes: Dictionary) -> String:
+	var final: Dictionary = notes["samples"].back() if not notes["samples"].is_empty() else {}
+	var book: Dictionary = final.get("commerce", {})
+	return "%d route(s) · %d voyages · %d écus · %d défendues · %d prises" % [final.get("routes", 0),
+		book.get("trips", 0), book.get("earned", 0), book.get("defended", 0), book.get("intercepted", 0)]

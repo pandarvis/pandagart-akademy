@@ -87,6 +87,8 @@ Les écarts ci-dessous comparent les mêmes priorités urbaines, sauf quand la l
 
 ### Marchés
 
+> **Retiré le 2026-12-06.** Les comptoirs des cités bots ont disparu avec l’ancien Marché, remplacé par les routes commerciales permanentes de `scripts/commerce.gd`. Les sondes `market` et `volume` n’existent plus. Les mesures ci-dessous sont conservées comme historique.
+
 La sonde utilise de vrais ordres avec livraison. Le fonds de roulement initial est de 100 écus et la production du bien est coupée pour isoler le commerce.
 
 | Moment | Cargaison | Achat → vente avant | Achat → vente après | Solde sur 12 cycles avant → après |
@@ -141,7 +143,8 @@ godot --headless --path . --script res://tools/perfect_player_audit.gd -- --prob
 godot --headless --path . --script res://tools/perfect_player_audit.gd -- combat-sans-carte --policy=librairie
 godot --headless --path . --script res://tools/perfect_player_audit.gd -- duo-combat-sans-carte --policy=ouverture
 godot --headless --path . --script res://tools/perfect_player_audit.gd -- marche-combat-sans-carte --policy=librairie
-godot --headless --path . --script res://tools/perfect_player_audit.gd -- arbitrage-combat-sans-carte --policy=librairie
 godot --headless --path . --script res://tools/perfect_player_audit.gd -- combine-combat-sans-carte --policy=ouverture
 godot --headless --path . --script res://tests/balance_test.gd
 ```
+
+Le 2026-12-06, les scénarios `arbitrage*` et les sondes `market` et `volume` ont été retirés avec l’ancien Marché. Les scénarios `marche*` et `combine*` ouvrent désormais la route commerciale la plus rentable dès qu’un marché a une place libre. Les gains arrivent avec l’horloge de la carte. Leurs mesures ne sont donc plus comparables à celles des tableaux ci-dessus, qui datent des comptoirs.

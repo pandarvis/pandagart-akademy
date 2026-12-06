@@ -20,8 +20,9 @@ const Project = preload("res://scripts/valley_project.gd")
 const FeedbackTransfer = preload("res://scripts/feedback_transfer.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const PORT := 24422
-const PROTOCOL := 9
+const PROTOCOL := 10
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
@@ -695,11 +696,11 @@ func _order(command: String, parameters: Array, id: String) -> void:
 func _commit_order(seat: int, command: String, parameters: Array, id: String, requests: Dictionary) -> Dictionary:
 	var world: World = _worlds[seat]
 	var previous := {seat: world.snapshot()}
-	if command == "guerre":
+	if command in ["guerre", "commerce"]:
 		previous[3 - seat] = _worlds[3 - seat].snapshot()
 	var has_returns := _caravans.any(func(route: Dictionary) -> bool:
 		return route["from_seat"] == seat and route.get("returning", false))
-	var previous_map := territory_map.duplicate(true) if has_returns or command in ["territoire", "guerre", "caravane"] else {}
+	var previous_map := territory_map.duplicate(true) if has_returns or command in ["territoire", "guerre", "caravane", "commerce"] else {}
 	var previous_routes := _caravans.duplicate()
 	var result: Dictionary
 	if command == "territoire":
@@ -708,12 +709,13 @@ func _commit_order(seat: int, command: String, parameters: Array, id: String, re
 			result["message"] = "Ce nom est déjà utilisé. Choisissez-en un autre."
 	elif command == "guerre":
 		result = WarMap.perform(territory_map, _war_worlds(), str(seat), parameters)
+	elif command == "commerce":
+		# Routes commerciales : le serveur tient la carte commune et les deux cités.
+		result = Commerce.perform(territory_map, _war_worlds(), str(seat), parameters)
 	elif command == "caravane":
 		result = _exchange_order(seat, parameters, id)
 	else:
 		result = Actions.perform(world, command, parameters)
-		if command == "trade" and not result["ok"]:
-			result["message"] = _trade_refusal(world, parameters, result["message"])
 	result["request_id"] = id
 	requests[id] = result
 	if has_returns and result["ok"]:
@@ -724,22 +726,6 @@ func _commit_order(seat: int, command: String, parameters: Array, id: String, re
 	_caravans = previous_routes
 	_restore_checkpoint(previous, previous_map)
 	return {"ok": false, "request_id": id, "message": SAVE_ERROR}
-
-
-func _trade_refusal(world: World, parameters: Array, message: String) -> String:
-	if message == "Toutes les caravanes sont en route.":
-		var first_return: int = world.strategy_data["shipments"][0]["due_at"]
-		for trip: Dictionary in world.strategy_data["shipments"]:
-			first_return = mini(first_return, int(trip["due_at"]))
-		return "Une caravane revient dans %s. Vous pourrez en envoyer une autre à son retour." % Format.duration(first_return - world.now)
-	var sale_limit := "Le partenaire n’accepte que "
-	if message.begins_with(sale_limit):
-		var accepted := message.trim_prefix(sale_limit).to_int()
-		var city: String = Strategy.CITIES[parameters[0]]["name"]
-		if accepted == 0:
-			return "%s n'en achète plus pour le moment. Choisissez une autre ressource ou une autre cité." % city
-		return "%s accepte jusqu'à %s unités. Réduisez la quantité avec −." % [city, accepted]
-	return message
 
 
 func _exchange_order(seat: int, parameters: Array, id: String) -> Dictionary:

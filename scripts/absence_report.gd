@@ -37,6 +37,7 @@ static func build(before: Dictionary, after: Dictionary, elapsed: int, finished:
 	for event: Dictionary in events:
 		_add_event(groups, before, after, event)
 	_add_valley_routes(groups, before, after, events)
+	_add_commerce(groups, before, after)
 	var already_earned := {}
 	for objective: Dictionary in before.get("objectives", []):
 		if objective.has("earned_id"):
@@ -372,8 +373,33 @@ static func _add_caravan(groups: Dictionary, after: Dictionary, title: String, d
 		var action := _action("bourg", "Ouvrir le bourg", destination) if bourg \
 			else _action("caravan", "Ouvrir la caravane", destination)
 		_add(groups, "caravanes", title, detail, action)
-	elif title.begins_with("Retour de "):
-		_add(groups, "caravanes", title, detail, _action("market", "Ouvrir le marché"))
+	elif title.begins_with("Route fermée · ") or title.begins_with("Route bloquée · ") or title == "Comptoirs fermés":
+		_add(groups, "caravanes", title, detail, _action("market", "Voir les routes"))
+
+
+## Routes commerciales (commerce.gd) : un seul résumé des voyages, des écus gagnés et des caravanes
+## défendues ou interceptées pendant l’absence, d’après le bilan commercial des deux instantanés.
+static func _add_commerce(groups: Dictionary, before: Dictionary, after: Dictionary) -> void:
+	if not before.get("commerce") is Dictionary or not after.get("commerce") is Dictionary:
+		return
+	var change := {}
+	for key: String in ["trips", "earned", "intercepted", "defended"]:
+		change[key] = maxi(0, int(after["commerce"].get(key, 0)) - int(before["commerce"].get(key, 0)))
+	if change["trips"] == 0 and change["intercepted"] == 0 and change["defended"] == 0:
+		return
+	var parts := PackedStringArray()
+	if change["trips"] > 0:
+		parts.append("%d voyage%s · %d écus gagnés" % [change["trips"], "s" if change["trips"] > 1 else "", change["earned"]])
+	if change["defended"] > 0:
+		parts.append("%d caravane%s défendue%s par l’escorte" % [change["defended"], _plural(change["defended"]), _plural(change["defended"])])
+	if change["intercepted"] > 0:
+		parts.append("%d caravane%s interceptée%s" % [change["intercepted"], _plural(change["intercepted"]), _plural(change["intercepted"])])
+	var section := "menaces" if change["intercepted"] > 0 else "caravanes"
+	_add(groups, section, "Routes commerciales", " · ".join(parts), _action("market", "Voir les routes"))
+
+
+static func _plural(count: int) -> String:
+	return "s" if count > 1 else ""
 
 
 static func _add_valley_routes(groups: Dictionary, before: Dictionary, after: Dictionary, events: Array) -> void:

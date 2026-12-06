@@ -13,6 +13,7 @@ const Goals = preload("res://scripts/academy_goals.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const HOUR := 3600
 const START := 1_800_000_000
 const RAID_AT := START + 184 * Bots.DAY
@@ -264,29 +265,28 @@ func _test_conquered_market() -> void:
 	var world := World.new(START)
 	var atlas := Territory.map_state(world)
 	Strategy.ensure(world)
-	var sale := Strategy.dispatch_trade(world, "aube", "bois", "sell")
-	_expect(sale["ok"], "Clairval reçoit des ordres tant que son royaume contrôle sa capitale")
-	if not sale["ok"]:
+	world.lots["porte"] = "marche"
+	world.lot_levels["porte"] = 2
+	world.strategy_data["units"]["garde"] = 6
+	var opened := Actions.perform(world, "commerce", ["ouvrir", "-3:0"])
+	_expect(opened["ok"], "Clairval accueille une route tant que son royaume tient sa capitale")
+	if not opened["ok"]:
 		return
+	_expect(Actions.perform(world, "commerce", ["escorte", opened["route_id"], {"garde": 4}])["ok"]
+		and Strategy.army(world)["garde"] == 2, "Quatre gardes escortent la route de Clairval")
 	_expect(WarMap._transfer(atlas, {"1": world}, {"tile": "-3:0", "from_owner": "-3:0",
 		"to_owner": "1", "to_city": "0:0"}), "Le siège prend la capitale de Clairval")
-	_expect(not world.strategy_data["markets"].has("aube"), "La conquête ferme immédiatement le stock de Clairval")
+	_expect(not Commerce.markets(atlas).has("-3:0"), "La conquête ferme aussitôt le marché de Clairval")
 	var restored := World.new(START)
-	_expect(restored.restore(JSON.parse_string(JSON.stringify(world.snapshot()))), "La conquête et le contrat se rechargent")
+	_expect(restored.restore(JSON.parse_string(JSON.stringify(world.snapshot()))), "La conquête et la route se rechargent")
 	Strategy.ensure(restored)
-	var coins: float = restored.resources["ecus"]
-	Actions.advance(restored, int(sale["due_at"]))
-	_expect(restored.resources["ecus"] == coins + sale["total"] and restored.strategy_data["shipments"].is_empty(),
-		"La caravane partie avant la conquête rapporte le prix convenu")
-	Actions.advance(restored, int(sale["due_at"]) + 90)
-	_expect(restored.resources["ecus"] == coins + sale["total"], "Le paiement du contrat n’est versé qu’une fois")
-	var quote := Strategy.trade_quote(restored, "aube", "bois")
-	var wood: float = restored.resources["bois"]
-	var order := Strategy.dispatch_trade(restored, "aube", "bois", "sell")
-	_expect(not quote["ok"] and not order["ok"] and not str(order.get("message", "")).is_empty()
-		and restored.resources["bois"] == wood and not restored.strategy_data["markets"].has("aube"),
-		"La cotation et l’ordre refusent le comptoir conquis sans recréer de stock")
-	_expect(Strategy.trade_quote(restored, "cendres", "bois")["ok"], "Cendrecime reste une destination commerciale")
+	Actions.advance(restored, START + 60)
+	var map := Territory.map_state(restored)
+	_expect(Commerce.routes_of(map, "1").is_empty() and Strategy.army(restored)["garde"] == 6
+		and restored.chronicle.any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée")),
+		"La route vers le marché conquis ferme et son escorte rentre à la capitale")
+	_expect(not Actions.perform(restored, "commerce", ["ouvrir", "-3:0"])["ok"], "Aucune nouvelle route vers le marché disparu")
+	_expect(Actions.perform(restored, "commerce", ["ouvrir", "2:-2"])["ok"], "Cendrecime reste une destination commerciale")
 
 
 ## Bastien (hero_events.gd) : la première victoire d’une campagne contre une case des Royaumes humains
