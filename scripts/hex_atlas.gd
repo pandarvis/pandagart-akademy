@@ -76,6 +76,10 @@ var _edge_strokes:=ShaderMaterial.new()
 var _landform_draws := 0
 var _deposit_draws := 0
 var _deposit_markers := {}
+## Gisements des cases retenues (_flat_cells), position monde comprise : relus seulement quand la
+## fenêtre de cases ou les terres changent, puis seulement projetés à chaque image du geste.
+var _deposit_sites: Array = []
+var _deposit_sites_dirty := true
 var _secondary: Array = []
 var _back: ColorRect
 var _mat := ShaderMaterial.new()
@@ -146,14 +150,18 @@ func sync(atlas: Dictionary, seat: String, selected: String) -> void:
 		_profile=profile
 		_essences=Map.essence_deposits(profile)
 		_deposit_cache.clear()
+		_deposit_sites_dirty=true
 		_repaint_ground()
 	var old_ownership:=_ownership_input
+	var plots_before:=_received_plots
 	var stamp:=_presentation_stamp(atlas,profile,seat)
 	var old_claim:=_pending_claim
 	_pending_claim=_claim_at(atlas,selected)
 	var was_seat:=_seat
 	var changed:=stamp!=_stamp
 	var selection_changed:=selected!=_selected
+	# Une case bâtie (ferme, scierie, carrière) change le rang de son gisement.
+	if changed or _received_plots!=plots_before: _deposit_sites_dirty=true
 	_data=atlas
 	_seat=seat
 	_selected=selected
@@ -310,7 +318,7 @@ func sync_caravans(routes:Array) -> void:
 
 ## Repères secondaires choisis par l’échelle, sans bascule à toucher (écran Territoires épuré) :
 ## vallée entière, aucun ; région, armées en marche, sièges et caravanes ; vue locale, les mêmes
-## plus les gisements.
+## plus le gisement de chaque case visible (_place_deposits).
 func filters_state() -> Dictionary:
 	return {"deposits":_band=="local","armies":_band!="vallee","commerce":_band!="vallee"}
 
@@ -458,6 +466,7 @@ func _refresh() -> void:
 		_captured_area=area.get_area()
 		_world_window=area.grow(maxf(CELL*4.0,minf(area.size.x,area.size.y)*.45))
 		_flat_cells=_visible_cells(_world_window.grow(CELL))
+		_deposit_sites_dirty=true
 		_sectors_dirty=true
 	if _sectors_dirty:
 		_sectors_dirty=false
@@ -807,18 +816,6 @@ func _plan_secondary() -> void:
 			var position_id:String=trip.get("position","")
 			var cell:=position_id if Map.valid(position_id) else dest
 			_candidate(candidates,"commerce","caravan",cell,1,"",trip)
-	if shown.deposits:
-		for id:String in _essences:
-			_candidate(candidates,"deposits","essence",id,2,_essences[id].resource)
-		for cell in _flat_cells:
-			var id:=Map.key(cell)
-			if _essences.has(id): continue
-			var plot:Dictionary=_data.get("tiles",{}).get(id,{})
-			var developed:bool=plot.get("building","") in ["ferme","scierie","carriere"]
-			if not _deposit_cache.has(id): _deposit_cache[id]=Map.deposit(id,_profile)
-			var deposit:Dictionary=_deposit_cache[id]
-			if not deposit.is_empty():
-				_candidate(candidates,"deposits","deposit",id,3 if developed else 4,deposit.resource)
 	candidates.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
 		if (a.id==_selected)!=(b.id==_selected): return a.id==_selected
 		if a.priority!=b.priority: return a.priority<b.priority
@@ -826,7 +823,7 @@ func _plan_secondary() -> void:
 		return str(a.id)+str(a.kind)<str(b.id)+str(b.kind))
 	var considered:={}
 	# Une famille ne peut pas épuiser le budget avant qu’une famille suivante ait trouvé une place.
-	for family in ["armies","commerce","deposits"]:
+	for family in ["armies","commerce"]:
 		for k in candidates.size():
 			var item:Dictionary=candidates[k]
 			if item.family!=family: continue
@@ -835,7 +832,52 @@ func _plan_secondary() -> void:
 	for k in candidates.size():
 		if not considered.has(k):
 			_place_secondary(candidates[k],limit)
+	if shown.deposits: _place_deposits()
 	_deposit_draws+=1
+
+## Vue locale : un repère par case à ressource visible (avec une marge d’un repère autour de
+## l’écran), toujours à la même place dans sa case. Ni budget ni tri par distance au centre : la
+## couverture est homogène et stable pendant le glissement et le pincement (bug de Kévin, 2026-12-06 :
+## 7 ou 8 repères en tache autour du centre). Les cases d’une vue locale font au moins 42 pt de
+## large et les repères 23 pt : deux repères voisins ne se chevauchent jamais. Le bandeau, la
+## légende et les cartouches se dessinent par-dessus ; le toucher ignore déjà ces zones.
+func _place_deposits() -> void:
+	if _deposit_sites_dirty: _collect_deposit_sites()
+	var unit:=1.0/_points()
+	var radius:=11.5*unit
+	var view:=Rect2(Vector2.ZERO,size).grow(radius)
+	# Sous le relief de la case, pour que montagnes, forêts et bâtiments restent lisibles.
+	var lowered:=Vector2(0,SQRT_THREE*CELL*_zoom*.22)
+	var beside_city:=Vector2(12,13)*unit
+	for site:Dictionary in _deposit_sites:
+		var base:=_screen(site.world)
+		if not view.has_point(base): continue
+		var point:=base+(beside_city if _city_boxes.has(site.id) else lowered)
+		var rect:=Rect2(point-Vector2.ONE*radius,Vector2.ONE*radius*2.0)
+		_secondary.append({"family":"deposits","kind":site.kind,"id":site.id,"priority":site.priority,
+			"resource":site.resource,"extra":{},"base":base,"rect":rect,"members":[site.id]})
+		_deposit_markers[site.id]=rect
+
+func _collect_deposit_sites() -> void:
+	_deposit_sites_dirty=false
+	_deposit_sites.clear()
+	var plots:Dictionary=_data.get("tiles",{})
+	for cell in _flat_cells:
+		var id:=Map.key(cell)
+		var site:={"id":id,"world":_position(cell),"kind":"deposit"}
+		if _essences.has(id):
+			site.kind="essence"
+			site.resource=str(_essences[id].resource)
+			site.priority=2
+		else:
+			if not _deposit_cache.has(id): _deposit_cache[id]=Map.deposit(id,_profile)
+			var deposit:Dictionary=_deposit_cache[id]
+			if deposit.is_empty(): continue
+			site.resource=str(deposit.resource)
+			site.priority=3 if plots.get(id,{}).get("building","") in ["ferme","scierie","carriere"] else 4
+		_deposit_sites.append(site)
+	# Regroupés par emblème : le dessin enchaîne les mêmes textures (moins d’appels de rendu).
+	_deposit_sites.sort_custom(func(a:Dictionary,b:Dictionary)->bool: return a.resource<b.resource)
 
 func _place_secondary(item:Dictionary,limit:int) -> bool:
 	var point:Vector2=item.base
@@ -868,7 +910,6 @@ func _place_secondary(item:Dictionary,limit:int) -> bool:
 		item["rect"]=rect
 		item["members"]=[item.id]
 		_secondary.append(item)
-		if item.family=="deposits": _deposit_markers[item.id]=rect
 		return true
 	return false
 
@@ -887,12 +928,14 @@ func _draw_secondary() -> void:
 			var dest:String=item.extra.get("destination","")
 			if Map.valid(origin) and Map.valid(dest):
 				_objects.draw_dashed_line(screen_for_cell(origin),screen_for_cell(dest),Color("#8c684e"),1.4*unit,5*unit,true,true)
+	_draw_deposit_pins(unit)
 	for item:Dictionary in _secondary:
+		if item.family=="deposits": continue
 		var rect:Rect2=item.rect
 		var point:=rect.get_center()
 		var base:Vector2=item.base
 		if point.distance_to(base)>8*unit: _objects.draw_line(base,point,Color("#4f615a"),unit,true)
-		var edge:=Color("#bedbbc") if item.family=="deposits" else Color("#edd093")
+		var edge:=Color("#edd093")
 		_objects.draw_circle(point,9.5*unit,Color("#284440"),true,-1,true)
 		_objects.draw_arc(point,9.5*unit,0,TAU,24,edge,unit,true)
 		match item.kind:
@@ -906,15 +949,55 @@ func _draw_secondary() -> void:
 				_objects.draw_texture_rect(Ui.image("expéditions"),Rect2(point-Vector2.ONE*7*unit,Vector2.ONE*14*unit),false)
 			"caravan":
 				_objects.draw_texture_rect(Ui.image("marché"),Rect2(point-Vector2.ONE*7*unit,Vector2.ONE*14*unit),false)
-			_:
-				var picture:Texture2D=Ui.RESOURCE_EMBLEMS.get(item.resource)
-				if picture!=null: _objects.draw_texture_rect(picture,Rect2(point-Vector2.ONE*6.8*unit,Vector2.ONE*13.6*unit),false)
-				else: _objects.draw_circle(point,4*unit,Art.ESSENCE_LIGHT.get(item.resource,PAPER))
 		if item.members.size()>1:
 			var at:=point+Vector2(7,-7)*unit
 			_objects.draw_circle(at,6.8*unit,Color("#f0dfc1"))
 			_objects.draw_string(Ui.SANS,at+Vector2(-7,3.8)*unit,str(item.members.size()),
 				HORIZONTAL_ALIGNMENT_CENTER,14*unit,maxi(8,roundi(9*unit)),INK)
+
+## Repères de gisement dessinés en deux passes : la pastille (disque et liseré cuits une fois dans
+## une texture partagée), puis les emblèmes déjà rangés par ressource. Une centaine de repères ne
+## coûte ainsi que quelques lots de rendu (un par texture), sous les armées et les caravanes.
+func _draw_deposit_pins(unit:float) -> void:
+	var pins:=_secondary.filter(func(item:Dictionary)->bool: return item.family=="deposits")
+	if pins.is_empty(): return
+	for item:Dictionary in pins:
+		if _city_boxes.has(item.id): _objects.draw_line(item.base,(item.rect as Rect2).get_center(),Color("#4f615a"),unit,true)
+	var disc:=_pin_texture()
+	for item:Dictionary in pins:
+		var point:=(item.rect as Rect2).get_center()
+		_objects.draw_texture_rect(disc,Rect2(point-Vector2.ONE*PIN_REACH*unit,Vector2.ONE*PIN_REACH*2.0*unit),false)
+	for item:Dictionary in pins:
+		var point:=(item.rect as Rect2).get_center()
+		var picture:Texture2D=Ui.RESOURCE_EMBLEMS.get(item.resource)
+		if picture!=null: _objects.draw_texture_rect(picture,Rect2(point-Vector2.ONE*6.8*unit,Vector2.ONE*13.6*unit),false)
+		else: _objects.draw_circle(point,4*unit,Art.ESSENCE_LIGHT.get(item.resource,PAPER))
+
+## Demi-largeur de la pastille d’un gisement (pt) : disque de 9,5 pt et liseré d’un point.
+const PIN_REACH := 10.5
+var _pin_disc: ImageTexture
+
+## Pastille d’un gisement (disque #284440, liseré #bedbbc d’un point à 9,5 pt), lissée, à plus de
+## 3 pixels par point pour rester nette sur iPhone. Cuite une fois par carte (environ 5 000 pixels).
+func _pin_texture() -> ImageTexture:
+	if _pin_disc!=null: return _pin_disc
+	const SIDE := 72
+	var image:=Image.create_empty(SIDE,SIDE,false,Image.FORMAT_RGBA8)
+	var per_pixel:=PIN_REACH*2.0/SIDE
+	var fill:=Color("#284440")
+	var edge:=Color("#bedbbc")
+	for y in SIDE:
+		for x in SIDE:
+			var r:=Vector2(x+.5-SIDE*.5,y+.5-SIDE*.5).length()*per_pixel
+			var disc:=clampf((9.5-r)/per_pixel+.5,0.0,1.0)
+			var ring:=clampf((10.0-r)/per_pixel+.5,0.0,1.0)*(1.0-clampf((9.0-r)/per_pixel+.5,0.0,1.0))
+			var alpha:=ring+disc*(1.0-ring)
+			if alpha<=0.0: continue
+			var tint:=(edge*ring+fill*disc*(1.0-ring))/alpha
+			image.set_pixel(x,y,Color(tint.r,tint.g,tint.b,alpha))
+	image.generate_mipmaps()
+	_pin_disc=ImageTexture.create_from_image(image)
+	return _pin_disc
 
 func _set_light() -> void:
 	var date:Dictionary=local_clock.call() if local_clock.is_valid() else Time.get_datetime_dict_from_system(false)

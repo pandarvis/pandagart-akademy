@@ -29,6 +29,11 @@ func _run() -> void:
 		await _verify_render_cache()
 		await _finish("atlas · cadrage, filtres, masques et climat",[])
 		return
+	if "--markers-only" in OS.get_cmdline_user_args():
+		for portrait: Vector2i in [Vector2i(430, 932), Vector2i(390, 844)]:
+			await _verify_local_markers(portrait, _test_folder.path_join("reperes-%d" % portrait.x))
+		await _finish("repères de ressources en vue locale", ["reperes-430", "reperes-390"])
+		return
 	if "--portrait-only" in OS.get_cmdline_user_args():
 		for portrait: Vector2i in [Vector2i(430, 932), Vector2i(390, 844)]:
 			await _verify_portrait_recipe(portrait, _test_folder.path_join("portrait-%d" % portrait.x))
@@ -45,9 +50,133 @@ func _run() -> void:
 	await _verify_unstable_tile(_test_folder.path_join("influence"))
 	for portrait: Vector2i in [Vector2i(430, 932), Vector2i(390, 844)]:
 		await _verify_portrait_recipe(portrait, _test_folder.path_join("portrait-%d" % portrait.x))
+		await _verify_local_markers(portrait, _test_folder.path_join("reperes-%d" % portrait.x))
 	root.size = Vector2i(390, 844)
 	root.content_scale_size = root.size
-	_finish("ui_map", ["territoires", "bourg", "bots", "influence", "portrait-430", "portrait-390"])
+	_finish("ui_map", ["territoires", "bourg", "bots", "influence", "portrait-430", "portrait-390", "reperes-430", "reperes-390"])
+
+
+## Cases à ressource dont le centre tombe dans la partie libre de la carte (sous le bandeau, au-dessus
+## de la légende) et, parmi elles, celles qui portent leur repère.
+func _marker_coverage(atlas: HexAtlas) -> Dictionary:
+	var free: Rect2 = atlas.SafeArea.bounds(atlas.size, atlas.safe_insets)
+	for blocker: Rect2 in atlas._occlusion:
+		if not blocker.has_area():
+			continue
+		if blocker.position.y <= 0.5:
+			var top := maxf(free.position.y, blocker.end.y)
+			free = Rect2(free.position.x, top, free.size.x, free.end.y - top)
+		else:
+			free.size.y = minf(free.size.y, blocker.position.y - free.position.y)
+	var missing: Array[String] = []
+	var wanted := 0
+	for cell: Vector2i in atlas._flat_cells:
+		var id := HexMap.key(cell)
+		if not free.has_point(atlas.screen_for_cell(id)):
+			continue
+		if not atlas._essences.has(id) and HexMap.deposit(id, atlas._profile).is_empty():
+			continue
+		wanted += 1
+		if not atlas._deposit_markers.has(id):
+			missing.append(id)
+	return {"wanted": wanted, "missing": missing, "shown": wanted - missing.size()}
+
+
+## Bug de Kévin (2026-12-06) : en vue locale, seuls 7 ou 8 repères de ressources apparaissaient autour
+## du centre de l’écran et la tache suivait le glissement. Chaque case à ressource visible porte
+## maintenant son repère, pendant le glissement et le pincement ; le bandeau reste en place.
+func _verify_local_markers(portrait: Vector2i, folder: String) -> void:
+	root.size = portrait
+	root.content_scale_size = portrait
+	var pinned := HexMap.new_games
+	HexMap.new_games = HexMap.CURRENT
+	var tag := "%d × %d" % [portrait.x, portrait.y]
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	await process_frame
+	game.tutorial.skip()
+	HexMap.new_games = pinned
+	game.navigate("territoires")
+	for frame in 4:
+		await process_frame
+	var map = game.map
+	var atlas: HexAtlas = map.atlas
+	atlas.show_local()
+	await process_frame
+	var coverage := _marker_coverage(atlas)
+	_expect(coverage.wanted >= 40 and coverage.missing.is_empty(),
+		"%s · vue locale : chaque case à ressource visible a son repère (%d / %d, manquent %s)" % [tag, coverage.shown, coverage.wanted, coverage.missing.slice(0, 6)])
+	var groups := atlas._secondary.filter(func(pin: Dictionary) -> bool: return pin.family == "deposits" and pin.members.size() > 1)
+	_expect(groups.is_empty(), "%s · en vue locale, un repère de gisement désigne une seule case" % tag)
+	var others := atlas._secondary.filter(func(pin: Dictionary) -> bool: return pin.family != "deposits")
+	_expect(others.size() <= 8, "%s · armées et caravanes gardent leur budget de 8 repères" % tag)
+	# Repères tous à la même place dans leur case : deux repères voisins ne se chevauchent pas.
+	var overlaps := 0
+	var rects: Array = atlas._deposit_markers.values()
+	for i in rects.size():
+		for j in range(i + 1, rects.size()):
+			if (rects[i] as Rect2).grow(-0.5).intersects(rects[j]):
+				overlaps += 1
+	_expect(overlaps == 0, "%s · les repères de gisement ne se chevauchent pas (%d)" % [tag, overlaps])
+	# Un vrai glissement à la souris, bouton tenu : les repères suivent leurs cases, sans s’effondrer,
+	# et le bandeau « Val des Brumes » reste affiché à sa place.
+	var banner: Rect2 = map._atlas_bar.get_global_rect()
+	var start: Vector2 = atlas.get_global_transform_with_canvas() * (atlas.size * 0.5)
+	var follow: Vector2 = atlas.screen_for_cell(atlas._deposit_markers.keys()[0])
+	var follow_id: String = atlas._deposit_markers.keys()[0]
+	var follow_offset: Vector2 = (atlas._deposit_markers[follow_id] as Rect2).get_center() - follow
+	_send_mouse_button(start, true)
+	var at := start
+	var lowest: int = coverage.shown
+	var steady := true
+	var banner_kept := true
+	for step in 12:
+		var move := Vector2(-3.0, 4.0)
+		at += move
+		var motion := InputEventMouseMotion.new()
+		motion.position = at
+		motion.global_position = at
+		motion.relative = move
+		motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+		root.push_input(motion, true)
+		await process_frame
+		var now := _marker_coverage(atlas)
+		lowest = mini(lowest, now.shown)
+		steady = steady and now.missing.is_empty()
+		banner_kept = banner_kept and map._atlas_bar.is_visible_in_tree() and map._atlas_bar.get_global_rect() == banner
+	var dragged: bool = atlas._dragged
+	_send_mouse_button(at, false)
+	await process_frame
+	_expect(dragged and atlas.is_camera_offset(), "%s · le glissement déplace la carte" % tag)
+	_expect(steady and lowest >= coverage.shown * 0.85,
+		"%s · pendant le glissement, toutes les cases visibles gardent leur repère (au plus bas %d, au départ %d)" % [tag, lowest, coverage.shown])
+	_expect(banner_kept and map._atlas_bar.is_visible_in_tree(),
+		"%s · le bandeau « Val des Brumes » reste affiché à sa place pendant et après le glissement" % tag)
+	_expect(map.selected_cell.is_empty(), "%s · un glissement n’ouvre aucune case" % tag)
+	if atlas._deposit_markers.has(follow_id):
+		var moved: Vector2 = (atlas._deposit_markers[follow_id] as Rect2).get_center() - atlas.screen_for_cell(follow_id)
+		_expect(moved.distance_to(follow_offset) < 0.75, "%s · un repère reste à la même place dans sa case pendant le glissement" % tag)
+	# Pincement léger (on reste en vue locale) : couverture complète, même nombre de repères à l’échelle près.
+	atlas._zoom_at(atlas.size * 0.5, 1.12)
+	await process_frame
+	var pinched := _marker_coverage(atlas)
+	_expect(atlas.zoom_band() == "local" and pinched.missing.is_empty() and pinched.wanted >= 30,
+		"%s · après un pincement, chaque case à ressource visible garde son repère (%d / %d)" % [tag, pinched.shown, pinched.wanted])
+	_expect(map._atlas_bar.is_visible_in_tree() and map._atlas_bar.get_global_rect() == banner,
+		"%s · le bandeau reste en place après le pincement" % tag)
+	# Le rendu retenu ne se repeint pas pendant un petit glissement : les secteurs restent en cache.
+	var stats: Dictionary = atlas.render_cache_stats()
+	atlas.restore_camera(atlas.camera_state() + Vector3(6, -4, 0))
+	await process_frame
+	_expect(atlas.render_cache_stats().landform_draws == stats.landform_draws,
+		"%s · un petit glissement ne repeint pas le relief" % tag)
+	# Vue régionale : affichage sobre, sans gisement (aucune tache au centre).
+	atlas.show_region()
+	await process_frame
+	_expect(atlas._deposit_markers.is_empty(), "%s · la vue régionale reste sobre : aucun repère de gisement" % tag)
+	game.free()
+	await process_frame
 
 
 ## Carte v2 · lot 6 — recette portrait d’une nouvelle partie (vallée v2) sur 430 × 932 et 390 × 844 :
@@ -340,7 +469,10 @@ func _verify_render_cache() -> void:
 		var shown:Dictionary=map.filters_state()
 		_expect(map.zoom_band()==band and shown=={"deposits":band=="local","armies":band!="vallee","commerce":band!="vallee"},
 			"Repères automatiques en %s : %s"%[band,shown])
-		_expect(map.secondary_count()<=(6 if band=="region" else 8),"Budget partagé de repères en "+band)
+		# Le budget vaut pour les repères mobiles (armées, caravanes) ; en vue locale, chaque case
+		# à ressource visible porte en plus son repère de gisement.
+		var mobile:=map._secondary.filter(func(pin:Dictionary)->bool: return pin.family!="deposits")
+		_expect(mobile.size()<=(6 if band=="region" else 8),"Budget partagé de repères mobiles en "+band)
 		var seen:={}
 		for pin:Dictionary in map._secondary:
 			seen[pin.family]=true
