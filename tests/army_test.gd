@@ -142,6 +142,15 @@ func _test_hero_portraits() -> void:
 		var face: Vector2 = portraits.face_focus(hero_id)
 		_expect(face.x > 0.0 and face.x < 1.0 and face.y > 0.0 and face.y < 0.6,
 			"%s a un cadre de visage dans la moitié haute de l’illustration" % hero_id)
+		# Héros anime en pied : un cadre carré de 260 à 400 px de l’original garde le visage entier.
+		var frame: Rect2i = portraits.FACES.get(hero_id, Rect2i())
+		_expect(frame.size.x == frame.size.y and frame.size.x >= 260 and frame.size.x <= 400
+			and Rect2i(Vector2i.ZERO, portraits.SOURCE_SIZE).encloses(frame),
+			"%s a un cadre de portrait carré à l’échelle d’un visage anime" % hero_id)
+		var motif: Array = portraits.Illustration.MOTIFS.get(hero_id, [])
+		# Même mesure que la garde du shader : l’éclat ne doit pas teinter le visage.
+		_expect(motif.size() == 3 and (((motif[0] as Vector2) - face) * Vector2(1.0, 1.5)).length() >= 0.2,
+			"%s a un éclat animé posé loin de son visage" % hero_id)
 	_expect(portraits.illustration_for("heros_inconnu") == null, "Un identifiant inconnu n’a pas d’illustration")
 
 

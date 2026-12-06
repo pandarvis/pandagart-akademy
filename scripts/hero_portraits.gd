@@ -1,6 +1,6 @@
 extends RefCounted
 ## Portraits carrés de 320 px (vignettes dès 56 px) et illustrations entières 768 × 1152 des héros.
-## Les fichiers viennent de tools/hero_illustrations.gd, à partir des originaux de art/heros-v2.
+## Les fichiers viennent de tools/hero_illustrations.gd, à partir des originaux anime de art/heros-anime.
 
 const Catalog = preload("res://scripts/army_catalog.gd")
 const Ui = preload("res://scripts/ui.gd")
@@ -10,20 +10,21 @@ const PICTURE_SHADER: Shader = preload("res://scripts/hero_picture.gdshader")
 const PORTRAIT_PATHS := ["res://assets/heroes/portraits/%s.webp", "res://assets/heroes/%s.svg"]
 const ILLUSTRATION_PATH := "res://assets/heroes/illustrations/%s.webp"
 const SOURCE_SIZE := Vector2i(1024, 1536)
-## Cadre carré du portrait dans l’original 1024 × 1536 : visage centré, front et haut du buste compris.
+## Cadre carré du portrait dans l’original 1024 × 1536 : visage centré, coiffe et haut du buste compris.
+## Les héros anime sont en pied : leur visage fait ~120 px, d’où des cadres de 300 à 340 px.
 const FACES := {
-	"agathe": Rect2i(226, 140, 380, 380),
-	"aubin": Rect2i(250, 270, 400, 400),
-	"bastien": Rect2i(344, 548, 340, 340),
-	"constance": Rect2i(244, 350, 380, 380),
-	"flamme": Rect2i(250, 320, 400, 400),
-	"givre": Rect2i(220, 180, 440, 440),
-	"izel": Rect2i(300, 280, 460, 460),
-	"ombre": Rect2i(230, 224, 380, 380),
-	"runes": Rect2i(90, 362, 380, 380),
-	"silve": Rect2i(226, 256, 380, 380),
-	"vie": Rect2i(324, 190, 400, 400),
-	"ysee": Rect2i(276, 320, 400, 400),
+	"agathe": Rect2i(435, 70, 300, 300),
+	"aubin": Rect2i(500, 55, 340, 340),
+	"bastien": Rect2i(240, 265, 320, 320),
+	"constance": Rect2i(375, 205, 310, 310),
+	"flamme": Rect2i(340, 90, 330, 330),
+	"givre": Rect2i(350, 55, 300, 300),
+	"izel": Rect2i(330, 120, 300, 300),
+	"ombre": Rect2i(470, 245, 340, 340),
+	"runes": Rect2i(275, 95, 300, 300),
+	"silve": Rect2i(330, 240, 320, 320),
+	"vie": Rect2i(390, 330, 320, 320),
+	"ysee": Rect2i(315, 260, 300, 300),
 }
 ## Coins des vignettes, en points : ceux des cartes et des panneaux de fiche.
 const CORNER := 7.0
@@ -98,20 +99,21 @@ static func _load(path: String) -> Texture2D:
 
 ## Illustration qui couvre son cadre en gardant le visage visible, avec un fondu bas facultatif.
 class Illustration extends Control:
-	# Source normalisée de l’éclat, teinte du motif peint et forme (braise, gravure, feuille).
+	# Source normalisée de l’éclat (un objet magique de l’original anime, loin du visage),
+	# teinte du motif peint et forme (braise, gravure, feuille).
 	const MOTIFS := {
-		"flamme": [Vector2(.80,.37), Color("#ffb55b"), 0],
-		"runes": [Vector2(.65,.39), Color("#ffe39c"), 1],
-		"vie": [Vector2(.82,.59), Color("#c4ffac"), 2],
-		"givre": [Vector2(.83,.14), Color("#8eeaff"), 1],
-		"ombre": [Vector2(.32,.44), Color("#dfafff"), 1],
-		"agathe": [Vector2(.26,.65), Color("#d8c6ff"), 1],
-		"silve": [Vector2(.76,.46), Color("#e3b2ca"), 1],
-		"izel": [Vector2(.24,.29), Color("#e4fc83"), 2],
-		"bastien": [Vector2(.65,.46), Color("#f8d295"), 1],
-		"constance": [Vector2(.34,.24), Color("#ffad94"), 1],
-		"aubin": [Vector2(.27,.20), Color("#f2c489"), 1],
-		"ysee": [Vector2(.82,.41), Color("#ffe493"), 0],
+		"flamme": [Vector2(.77,.15), Color("#ffb55b"), 0], # boule de feu dans la main
+		"runes": [Vector2(.85,.16), Color("#ffe39c"), 1], # cercle de runes sous la main
+		"vie": [Vector2(.48,.83), Color("#c4ffac"), 2], # pousses lumineuses sous la paume
+		"givre": [Vector2(.70,.10), Color("#8eeaff"), 1], # éclats de givre autour de l’étoile
+		"ombre": [Vector2(.26,.46), Color("#dfafff"), 1], # garde de la rapière
+		"agathe": [Vector2(.40,.50), Color("#f6d58e"), 1], # trousseau de clés
+		"silve": [Vector2(.78,.21), Color("#ffc98a"), 0], # gerbe d’étincelles sur le bouclier
+		"izel": [Vector2(.66,.11), Color("#e4fc83"), 2], # fioles levées
+		"bastien": [Vector2(.64,.24), Color("#f8d295"), 1], # lentille de la longue-vue
+		"constance": [Vector2(.30,.11), Color("#ffad94"), 1], # fanion brodé
+		"aubin": [Vector2(.23,.54), Color("#f2c489"), 1], # sceau de cire suspendu
+		"ysee": [Vector2(.81,.13), Color("#ffe493"), 1], # chouette en vol
 	}
 	var _hero_id := ""
 	var _has_illustration := false
