@@ -501,10 +501,8 @@ func _verify_settings(game: Control, width: int) -> void:
 		for counter: Button in game.shell._counter_buttons.values():
 			if counter.is_visible_in_tree():
 				neighbours.append(counter)
-		for id: String in ["RetourAcademie", "PlanCite"]:
-			var bar_button := game.find_child(id, true, false) as Control
-			if bar_button != null and bar_button.is_visible_in_tree():
-				neighbours.append(bar_button)
+		# Écran Cité épuré : plus de bandeau Académie / Plan / photo à côté de ⚙.
+		_expect(game.find_child("BandeauCite", true, false) == null, "%d · pas de bandeau de la cité · %s" % [width, tab])
 		if game.tutorial.help_button.is_visible_in_tree():
 			neighbours.append(game.tutorial.help_button)
 		for other: Control in neighbours:

@@ -2,6 +2,8 @@
 
 Référence : lot 4 de `ville/TICKETS.md` et la section « Visiter la cité » de `ville/PROPOSITION.md`. La caméra et les gestes du prototype (`ville/prototype.gd`) sont repris dans le jeu. Le jeu ne dépend pas de `res://ville/`. Aucune règle de jeu ne change.
 
+> **Mise à jour du 2026-12-06 (écran Cité épuré).** Le bandeau de la cité (Académie, lieu cadré, Plan, appareil photo) et les raccourcis de quartier sont retirés. La vue d’ensemble s’atteint au pincement, un double toucher sur un endroit vide ramène au parvis et le mode photo s’ouvre depuis ⚙ → Affichage. Captures : [docs/captures/cite-epuree](../../captures/cite-epuree/).
+
 ## Ce que voit le joueur
 
 - **Bandeau de la cité**, sous les compteurs : **Académie** à gauche, le nom du lieu cadré au centre (« Parvis des Veilleurs », « Les Forges »…, « Plan de la cité »), **Plan** à droite. Les deux boutons mesurent 44 points et restent dans les marges sûres.

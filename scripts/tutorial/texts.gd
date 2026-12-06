@@ -82,7 +82,7 @@ const OPENING_V1_STEPS := [
 ]
 
 const PAGES := {
-	"city": ["La cité", "Touchez une parcelle pour construire ou un bâtiment pour l’améliorer. Chaque nouveau niveau de l’Académie révèle d’autres terrains."],
+	"city": ["La cité", "Touchez une parcelle pour construire ou un bâtiment pour l’améliorer. Chaque nouveau niveau de l’Académie révèle d’autres terrains. Pincez pour voir toute la cité ; un double toucher sur un endroit vide vous ramène à l’Académie. Le mode photo s’ouvre depuis ⚙, section Affichage."],
 	"population": ["Population et logement", "Les blessés de retour entrent en capitale ou au bourg selon les places libres. Les autres attendent en convalescence. Chaque heure, la ville en accueille selon ses places et ses vivres. Elle dépense 1 unité de vivres par blessé admis de cette façon.\n\nChaque habitant consomme %s unité de vivres par heure. Chaque habitant qui travaille à la serre en produit %s par heure. Touchez + pour affecter quelqu’un, ou − pour libérer son poste."],
 	"resource": ["Les réserves", "Le compteur montre ce que vous avez en réserve. Le chiffre par heure indique ce que vos bâtiments et vos terrains produisent. Touchez un compteur pour en savoir plus."],
 	"map": ["L’atlas", "Les couleurs délimitent les territoires. Pincez pour changer d’échelle ou utilisez le bouton de vue. En vue régionale, les armées en marche et les caravanes apparaissent d’elles-mêmes ; en vue locale, les gisements aussi. « Ma capitale » vous ramène chez vous. Touchez une case pour l’inspecter."],

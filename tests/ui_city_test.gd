@@ -1755,30 +1755,39 @@ func _verify_lot4_phone(phone: Vector3i, folder: String) -> void:
 	var safe := SafeArea.bounds(Vector2(phone.x, phone.y), game.safe_insets)
 	_expect(game.safe_insets == Vector4i(0, phone.z, 0, HOME_INDICATOR), "Lot 4 · marges sûres d’iPhone simulées · " + tag)
 
-	# Bandeau, onglets et zone de cadrage.
-	var home := game.find_child("RetourAcademie", true, false) as Button
-	var plan := game.find_child("PlanCite", true, false) as Button
-	var bar := game.find_child("BandeauCite", true, false) as Control
-	_expect(home != null and plan != null and home.is_visible_in_tree() and plan.is_visible_in_tree()
-		and home.text == "Académie" and plan.text == "Plan", "Lot 4 · le bandeau porte Académie et Plan · " + tag)
-	_expect(safe.encloses(home.get_global_rect()) and safe.encloses(plan.get_global_rect())
-		and home.size.y >= 44.0 and plan.size.y >= 44.0, "Lot 4 · Académie et Plan : 44 points, en zone sûre · " + tag)
+	# Cité épurée (retours de Kévin du 2026-12-06) : ni bandeau propre à la cité, ni Académie, Plan, « ? »
+	# ou appareil photo ; ⚙ reste seul au-dessus de la cité, en zone sûre.
+	var cluttered: Array[String] = []
+	for id: String in ["BandeauCite", "RetourAcademie", "PlanCite", "LieuCadre", "OuvrirPhoto"]:
+		if game.find_child(id, true, false) != null:
+			cluttered.append(id)
+	for button: Button in game.shell.frame.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree() and button.text in ["?", "Académie", "Plan"]:
+			cluttered.append(button.text)
+	if game.tutorial.help_button.is_visible_in_tree():
+		cluttered.append("« ? » du guide")
+	var gear: Button = game.shell.settings_button
+	_expect(cluttered.is_empty(), "Lot 4 · cité épurée : ni Académie, ni Plan, ni « ? », ni photo · %s %s" % [tag, cluttered])
+	_expect(gear.is_visible_in_tree() and safe.encloses(gear.get_global_rect()) and gear.size.y >= 44.0,
+		"Lot 4 · ⚙ reste au-dessus de la cité : 44 points, en zone sûre · " + tag)
 	var tabs_ok := true
 	for tab: Button in game.shell._tab_buttons.values():
 		tabs_ok = tabs_ok and tab.size.y >= 48.0 and safe.encloses(tab.get_global_rect())
 	_expect(tabs_ok, "Lot 4 · les cinq onglets gardent 48 points au-dessus de la barre d’accueil · " + tag)
 	var area := _lot4_area(stage)
-	_expect(area.position.y >= bar.get_global_rect().end.y - 0.5
+	var counters: Rect2 = game.shell._resource_bar.get_global_rect()
+	_expect(area.position.y >= counters.end.y - 0.5 and area.position.y <= counters.end.y + 16.0
 		and area.end.y <= game.shell._nav_rail.get_global_rect().position.y + 0.5,
-		"Lot 4 · la cité se cadre entre le bandeau et les onglets · " + tag)
+		"Lot 4 · la cité se cadre des compteurs aux onglets, sans bandeau entre les deux · " + tag)
 
-	# Cadrage de départ : perron, place et emprises de la fondation au centre de la zone visible.
-	_touch_button(plan)
+	# Cadrage de départ : perron, place et emprises de la fondation au centre de la zone visible. Plus
+	# de bouton « Académie » : un double toucher sur un endroit vide ramène au parvis.
+	stage.show_plan()
 	await _lot4_settle(game)
-	_touch_button(home)
+	_expect(stage.is_camera_offset(), "Lot 4 · la vue d’ensemble quitte le parvis · " + tag)
+	_lot4_home(game)
 	await _lot4_settle(game)
-	_expect(not stage.is_camera_offset() and _lot4_title(game) == stage.PARVIS_NAME,
-		"Lot 4 · Académie ramène au parvis · " + tag)
+	_expect(not stage.is_camera_offset(), "Lot 4 · un double toucher sur un endroit vide ramène au parvis · " + tag)
 	var framed := true
 	for point: Vector3 in [Layout.PERRON, Layout.PLAZA, Layout.SITES["futaie"]["position"], Layout.SITES["serre"]["position"],
 			Layout.SITES["atelier"]["position"], Layout.SITES["clos"]["position"]]:
@@ -1794,6 +1803,11 @@ func _verify_lot4_phone(phone: Vector3i, folder: String) -> void:
 		await _lot4_close(game)
 	_lot4_tap(_project_world_point(game, ACADEMY_DOOR))
 	_expect(game.city.selected_site == "academie" and game.shell.sheet.visible, "Lot 4 · la porte de l’Académie répond au toucher · " + tag)
+	await _lot4_close(game)
+	# Un double toucher sur l’Académie elle-même ouvre sa fiche (il ne vaut retour au parvis qu’à vide).
+	_double_tap_at(_project_world_point(game, ACADEMY_DOOR))
+	_expect(game.city.selected_site == "academie" and game.city.inspecting and game.shell.sheet.visible,
+		"Lot 4 · un double toucher sur l’Académie ouvre sa fiche · " + tag)
 	await _lot4_close(game)
 
 	# Avec feuillet : le centre visible suit chaque cran ; les voisines restent atteignables.
@@ -1836,21 +1850,23 @@ func _verify_lot4_phone(phone: Vector3i, folder: String) -> void:
 	# Pincement sous le feuillet ouvert : la fiche reste, le choix aussi.
 	await _lot4_pinch(game, tag + " · avec feuillet")
 	_expect(game.city.selected_site == "academie" and game.shell.sheet.visible, "Lot 4 · pincer ne ferme pas le feuillet · " + tag)
-	await _lot4_close(game)
+	# Double toucher sur un endroit vide, fiche ouverte : la fiche se range et la caméra rejoint le parvis.
+	_lot4_home(game)
+	await _lot4_settle(game)
+	_expect(not game.shell.sheet.visible and not game.city.inspecting and not stage.is_camera_offset(),
+		"Lot 4 · double toucher à vide, fiche ouverte : la fiche se range, retour au parvis · " + tag)
 
 	# Pincement sans feuillet, puis un doigt posé pendant le glissement et lâché au-dessus du HUD.
-	_touch_button(home)
-	await _lot4_settle(game)
 	await _lot4_pinch(game, tag)
 	_expect(not game.shell.sheet.visible, "Lot 4 · un pincement n’ouvre aucune fiche · " + tag)
 	await _capture(folder, "pincement-%d" % phone.x)
-	_touch_button(home)
+	_lot4_home(game)
 	await _lot4_settle(game)
 	_lot4_second_finger(game, tag)
 	await _lot4_settle(game)
 
 	# Seuil du tap : 6 unités restent un toucher, 8 unités deviennent un glissement.
-	_touch_button(home)
+	_lot4_home(game)
 	await _lot4_settle(game)
 	var futaie := _lot4_site_point(game, "futaie")
 	_atlas_finger(0, true, futaie)
@@ -1865,7 +1881,7 @@ func _verify_lot4_phone(phone: Vector3i, folder: String) -> void:
 	_expect(not game.shell.sheet.visible and not game.city.inspecting, "Lot 4 · au-delà de 7 unités, le toucher n’est plus un tap · " + tag)
 
 	# Zoom continu de la vue rapprochée à la vue d’ensemble ; en reculant, la vue se redresse.
-	_touch_button(home)
+	_lot4_home(game)
 	await _lot4_settle(game)
 	var middle := _lot4_area(stage).get_center()
 	for i in 3:
@@ -1879,42 +1895,18 @@ func _verify_lot4_phone(phone: Vector3i, folder: String) -> void:
 	_expect(stage.camera.global_transform.basis.z.y > close_pitch + 0.05, "Lot 4 · en reculant, la vue se redresse · " + tag)
 	await _lot4_settle(game)
 
-	# Plan, raccourcis de quartier, retour avec Académie.
-	_touch_button(home)
-	await _lot4_settle(game)
-	_touch_button(plan)
-	await _lot4_settle(game)
-	_expect(stage.is_plan_view() and _lot4_title(game) == stage.PLAN_TITLE, "Lot 4 · Plan ouvre la vue d’ensemble · " + tag)
-	var shortcuts_ok: bool = stage.open_quarters().size() == 4
-	for id: String in stage.QUARTERS:
-		var shortcut: Button = stage.quarter_shortcut(id)
-		shortcuts_ok = shortcuts_ok and shortcut.is_visible_in_tree() and shortcut.size.y >= 44.0 \
-			and _lot4_area(stage).encloses(shortcut.get_global_rect()) and safe.encloses(shortcut.get_global_rect())
-	_expect(shortcuts_ok, "Lot 4 · le plan offre un raccourci par quartier ouvert, dans la zone visible · " + tag)
+	# Vue d’ensemble atteinte au pincement : épurée, sans raccourcis de quartier ; un double toucher sur
+	# un endroit vide en revient au parvis.
+	_expect(stage.find_children("Quartier_*", "", true, false).is_empty(),
+		"Lot 4 · la vue d’ensemble n’affiche plus de raccourcis de quartier · " + tag)
 	await _capture(folder, "plan-%d" % phone.x)
-	_touch_button(stage.quarter_shortcut("forges"))
+	_lot4_home(game)
 	await _lot4_settle(game)
-	var forges: Vector3 = stage.QUARTERS["forges"]["center"]
-	var seen: Vector3 = stage._ground_point(_lot4_local(stage, _lot4_area(stage).get_center()))
-	_expect(not stage.is_plan_view() and _lot4_title(game) == "Les Forges"
-		and Vector2(seen.x - forges.x, seen.z - forges.z).length() < 1.5, "Lot 4 · Plan → Les Forges cadre le quartier · " + tag)
-	await _capture(folder, "quartier-forges-%d" % phone.x)
-	_touch_button(plan)
-	await _lot4_settle(game)
-	_touch_button(stage.quarter_shortcut("hauts"))
-	await _lot4_settle(game)
-	_expect(_lot4_title(game) == "Hauts-du-Val", "Lot 4 · Plan → Hauts-du-Val rejoint l’autre rive · " + tag)
-	_touch_button(home)
-	await _lot4_settle(game)
-	_expect(not stage.is_camera_offset() and _lot4_title(game) == stage.PARVIS_NAME, "Lot 4 · Académie revient au parvis depuis tout quartier · " + tag)
-	_touch_button(plan)
-	await _lot4_settle(game)
-	_touch_button(plan)
-	await _lot4_settle(game)
-	_expect(not stage.is_plan_view() and not stage.is_camera_offset(), "Lot 4 · toucher de nouveau Plan rend le cadrage d’avant · " + tag)
+	_expect(not stage.is_plan_view() and not stage.is_camera_offset(),
+		"Lot 4 · depuis la vue d’ensemble, un double toucher à vide revient au parvis · " + tag)
 
 	# Site exigu ou ambigu : la liste des noms départage.
-	_touch_button(plan)
+	stage.show_plan()
 	await _lot4_settle(game)
 	var between := (_lot4_site_point(game, "futaie") + _lot4_site_point(game, "atelier")) * 0.5
 	_lot4_tap(between)
@@ -1931,7 +1923,7 @@ func _verify_lot4_phone(phone: Vector3i, folder: String) -> void:
 	await _lot4_close(game)
 
 	# Le cadrage manuel survit à un aller-retour vers un autre écran ; le plan aussi.
-	_touch_button(home)
+	_lot4_home(game)
 	await _lot4_settle(game)
 	var start := _lot4_area(stage).get_center()
 	_atlas_finger(0, true, start)
@@ -1947,17 +1939,17 @@ func _verify_lot4_phone(phone: Vector3i, folder: String) -> void:
 	stage = game.city.stage
 	_expect(game.view == "cité" and stage.camera_offset().distance_to(kept) < 0.01 and is_equal_approx(stage.camera.size, kept_zoom),
 		"Lot 4 · un aller-retour vers les Territoires retrouve le cadrage manuel · " + tag)
-	_touch_button(plan)
+	stage.show_plan()
 	await _lot4_settle(game)
 	_touch_button(game.shell._tab_buttons["marché"])
 	await _lot4_settle(game)
 	_touch_button(game.shell._tab_buttons["cité"])
 	await _lot4_settle(game)
 	stage = game.city.stage
-	_expect(stage.is_plan_view() and _lot4_title(game) == stage.PLAN_TITLE, "Lot 4 · le plan se retrouve après un aller-retour · " + tag)
+	_expect(stage.is_plan_view(), "Lot 4 · la vue d’ensemble se retrouve après un aller-retour · " + tag)
 
 	# Bords système : ni la barre d’accueil ni la barre d’état ne commencent un geste.
-	_touch_button(home)
+	_lot4_home(game)
 	await _lot4_settle(game)
 	var resting: Vector3 = stage.camera_offset()
 	for edge: Vector2 in [Vector2(phone.x * 0.5, phone.y - 12), Vector2(phone.x * 0.5, 18)]:
@@ -2023,7 +2015,7 @@ func _lot4_inertia(game: Control, tag: String) -> void:
 	_expect(stage.camera_velocity() == Vector3.ZERO and CityCamera.outside(stage.camera_offset(), stage._bounds()) == 0.0,
 		"Lot 4 · mouvement réduit : pas d’inertie, la caméra se pose aussitôt · " + tag)
 	var started := Time.get_ticks_msec()
-	_touch_button(game.find_child("RetourAcademie", true, false))
+	_lot4_home(game)
 	await _lot4_settle(game)
 	_expect(not stage.is_camera_offset() and Time.get_ticks_msec() - started < 400, "Lot 4 · mouvement réduit : le retour au parvis est bref · " + tag)
 	Ui.Motion.set_reduce_motion_reader(Callable())
@@ -2140,9 +2132,26 @@ func _lot4_local(stage: Control, point: Vector2) -> Vector2:
 	return stage.get_global_transform_with_canvas().affine_inverse() * point
 
 
-func _lot4_title(game: Control) -> String:
-	var title := game.find_child("LieuCadre", true, false) as Label
-	return title.text if title != null else ""
+## Double toucher sur un endroit vide de la zone visible : la cité revient au parvis de l’Académie.
+func _lot4_home(game: Control) -> void:
+	_double_tap_at(_lot4_empty_point(game))
+
+
+## Point de la zone visible où un toucher ne vise ni site, ni repère, ni bâtiment remarquable.
+func _lot4_empty_point(game: Control) -> Vector2:
+	var stage = game.city.stage
+	var area := _lot4_area(stage).grow(-20.0)
+	for row in range(1, 12):
+		for column in range(1, 8):
+			var point := area.position + area.size * Vector2(column / 8.0, row / 12.0)
+			var local := _lot4_local(stage, point)
+			var free: bool = stage.sites_near(local).is_empty() and stage._landmark_at(local).is_empty()
+			for marker: Control in stage._markers.values():
+				free = free and not (marker.is_visible_in_tree() and marker.get_global_rect().grow(8.0).has_point(point))
+			if free:
+				return point
+	_expect(false, "Lot 4 · un endroit vide existe dans la zone visible")
+	return area.position
 
 
 ## La zone visible s’arrête au feuillet, à son cran du moment.
@@ -2701,9 +2710,8 @@ func _verify_lot6_detail(folder: String) -> void:
 		"Lot 6 · plan : %d lots assemblés, soleil sans ombre (%d pièces en projettent encore)" % [
 			vis.map_root.get_child_count(), casters.size()])
 	_expect(sample != null and not sample.visible, "Lot 6 · plan : les secteurs de décor cèdent la place aux lots")
-	var shortcuts: Array = stage.open_quarters().filter(func(id: String) -> bool:
-		return stage.quarter_shortcut(id) != null and stage.quarter_shortcut(id).visible)
-	_expect(shortcuts.size() == 4, "Lot 6 · plan : les quatre repères de quartier restent affichés · %s" % [shortcuts])
+	_expect(stage.find_children("Quartier_*", "", true, false).is_empty(),
+		"Lot 6 · plan épuré : aucun raccourci de quartier par-dessus les lots")
 	var plan_draws: int = stage.estimated_draw_calls()
 	await _capture(folder, "plan-lots-assembles")
 	_lot6_width(stage, 24.0)
