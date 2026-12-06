@@ -21,6 +21,9 @@ const CHECKPOINTS := [1, 7, 14, 30, 45]
 const ESSENCES := ["ambre_de_lisiere", "givre_de_scories", "foudre_de_veine"]
 ## Académie II : le premier rattachement suit l’arrivée des pillards (premières minutes).
 const CLAIM_ACADEMY := 2
+## Les cités du jeu suivent l’Académie des sièges (bot_cities.gd) : la projection les suppose à
+## l’Académie V, le rythme des robots du protocole dès J13.
+const BOT_PACE_ACADEMY := 5
 
 
 static func audit(geography: String) -> Dictionary:
@@ -158,10 +161,14 @@ static func pillagers(atlas: Dictionary, seat: String, geography: String) -> Dic
 		"capital": capital}
 
 
-## Expansion des six cités seules sur la carte neuve : terres, essences, premier
-## contact avec les terres de départ d’un siège et essences convoitées mais restées libres.
+## Expansion des six cités seules sur la carte neuve, sièges à l’Académie BOT_PACE_ACADEMY : terres,
+## essences, premier contact avec les terres de départ d’un siège et essences convoitées mais restées libres.
 static func bot_expansion(atlas_in: Dictionary, days: int) -> Dictionary:
 	var atlas: Dictionary = atlas_in.duplicate(true)
+	var levels := {}
+	for seat: String in atlas["seats"]:
+		levels[seat] = BOT_PACE_ACADEMY
+	atlas[Bots.PACE_KEY] = {"academy": levels, "raided": {}}
 	var profile := Map.profile_of(atlas)
 	var essences := Map.essence_deposits(profile)
 	var result := {"checkpoints": {}, "first_contact": {}, "coveted_free": {}}

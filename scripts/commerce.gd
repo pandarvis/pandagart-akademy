@@ -33,12 +33,14 @@ const Battle = preload("res://scripts/battle_engine.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Format = preload("res://scripts/ui_format.gd")
+const Bots = preload("res://scripts/bot_cities.gd")
 
 const KEY := "commerce"
 ## Bilan commercial d’une cité, dans world.strategy_data : voyages, écus, interceptions.
 const LEDGER_KEY := "commerce"
 ## Bâtiment de case et bâtiment de la cité qui portent un marché.
 const MARKET_BUILDING := "marche"
+## Marché d’une cité du jeu sans réglage propre (Bots.market_level donne le niveau réel).
 const BOT_MARKET_LEVEL := 2
 ## Nombres d’arguments admis : « ouvrir » reçoit une escorte facultative (route tracée avec ses soldats).
 const ARITY := {"ouvrir": [2, 3], "fermer": [2], "escorte": [3]}
@@ -78,7 +80,7 @@ const LAIR_EXPOSURE := 3.0
 const WAR_TILE_CHANCE := 0.3
 const WAR_MAX := 0.95
 const ARMY_REACH := 1
-## Les cités bots escortent leurs caravanes de quelques gardes, remis à niveau chaque jour.
+## Escorte d’une cité bot au rang 2 ; Bots.escort la proportionne au rang, remise à niveau chaque jour.
 const BOT_ESCORT := {"garde": 4}
 ## Durée moteur maximale d’un combat d’escorte (72 tours de référence) : au-delà, les assaillants renoncent.
 const ESCORT_BATTLE_SECONDS := 72 * 300
@@ -189,7 +191,7 @@ static func markets(atlas: Dictionary, world = null, seat := "") -> Dictionary:
 			result[capital] = {"owner": player, "level": level, "kind": "capitale",
 				"name": "Marché des Halles · " + String(atlas["cities"][capital]["name"])}
 	for capital: String in atlas.get("kingdoms", {}):
-		result[capital] = {"owner": capital, "level": BOT_MARKET_LEVEL, "kind": "cite",
+		result[capital] = {"owner": capital, "level": Bots.market_level(atlas["kingdoms"][capital]), "kind": "cite",
 			"name": String(atlas["kingdoms"][capital]["name"])}
 	return result
 
@@ -197,7 +199,7 @@ static func markets(atlas: Dictionary, world = null, seat := "") -> Dictionary:
 ## Routes qu’un propriétaire peut tenir : la somme des niveaux de ses marchés.
 static func capacity(atlas: Dictionary, owner: String, world = null) -> int:
 	if atlas.get("kingdoms", {}).has(owner):
-		return BOT_MARKET_LEVEL
+		return Bots.market_level(atlas["kingdoms"][owner])
 	var total := 0
 	for market: Dictionary in markets(atlas, world, owner).values():
 		if market["owner"] == owner:
@@ -867,7 +869,7 @@ static func _closing_reason(atlas: Dictionary, id: String, all: Dictionary, held
 		return "La capitale ne commerce plus."
 	if not all.has(route["market"]):
 		return "Le marché n’existe plus. L’escorte rentre à la capitale."
-	var limit := BOT_MARKET_LEVEL
+	var limit := Bots.market_level(atlas["kingdoms"].get(owner, {}))
 	if atlas["seats"].has(owner):
 		limit = 0
 		for market: Dictionary in all.values():
@@ -1014,22 +1016,38 @@ static func _losses_text(fight: Dictionary) -> String:
 
 ## Chaque jour, une cité bot trace les routes que son marché peut tenir vers le marché le plus rentable
 ## par heure, risque compris, et remet son escorte à niveau. Ordre déterministe (q puis r croissants).
+## Tour commercial quotidien des cités bots. Une cité marchande (Aube, Cendres) agrandit d’abord son
+## marché avec son trésor (Bots.market_upgrade), puis trace les routes que son marché peut tenir :
+## une vers un marché de joueur quand il y en a un à portée, les autres vers les plus rentables par heure,
+## risque compris (ses voisines). Les escortes suivent le rang de la cité.
 static func plan_bots(atlas: Dictionary, at: int) -> void:
 	var state := ensure(atlas)
 	var capitals: Array = atlas.get("kingdoms", {}).keys()
 	capitals.sort()
 	for capital: String in capitals:
+		var bot: Dictionary = atlas["kingdoms"][capital]
+		var upgrade := Bots.market_upgrade(bot, treasury(atlas, capital))
+		if upgrade > 0:
+			state["treasuries"][capital] = treasury(atlas, capital) - int(Bots.MARKET_UPGRADE_COST[upgrade])
+			bot["market"] = upgrade
 		for id: String in routes_of(atlas, capital):
-			state["routes"][id]["escort"] = BOT_ESCORT.duplicate()
-		var held := routes_of(atlas, capital).size()
-		if held >= BOT_MARKET_LEVEL:
+			state["routes"][id]["escort"] = Bots.escort(bot)
+		var limit := Bots.market_level(bot)
+		var held := routes_of(atlas, capital)
+		if held.size() >= limit:
 			continue
 		var options := route_options(atlas, capital, at).filter(func(row: Dictionary) -> bool: return row["blocker"].is_empty())
 		options.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			return a["expected_per_hour"] > b["expected_per_hour"] \
 				or (a["expected_per_hour"] == b["expected_per_hour"] and a["market"] < b["market"]))
-		for row: Dictionary in options.slice(0, BOT_MARKET_LEVEL - held):
-			_open(atlas, capital, row["market"], BOT_ESCORT, at)
+		if Bots.trades(bot) and not held.any(func(id: String) -> bool:
+				return atlas.get("seats", {}).has(holder(atlas, state["routes"][id]["market"]))):
+			for index in options.size():
+				if atlas.get("seats", {}).has(options[index]["market_owner"]):
+					options.push_front(options.pop_at(index))
+					break
+		for row: Dictionary in options.slice(0, limit - held.size()):
+			_open(atlas, capital, row["market"], Bots.escort(bot), at)
 
 
 static func treasury(atlas: Dictionary, capital: String) -> int:

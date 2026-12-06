@@ -1,24 +1,103 @@
 extends RefCounted
-## Les six cités partagent une échéance quotidienne, conservée dans la carte.
+## Les six cités du jeu (bots) partagent une échéance quotidienne, conservée dans la carte.
+##
+## Une base saine (consignes de Kévin, 2026-12-06) : « pas des bots hyper expansionnistes ;
+## ils évoluent à notre rythme ».
+##
+## - Rythme : le rang d’une cité (son niveau, qui tient lieu d’Académie) suit le niveau d’Académie
+##   moyen des sièges (PACE_*), d’un rang par jour au plus ; sa population vise une part de la
+##   population moyenne des sièges (POPULATION_*). Aucun calendrier propre : les cités ne distancent
+##   pas les joueurs et ne sont pas écrasées. Le niveau d’Académie des sièges est relevé par l’horloge
+##   de la carte (observe_players, territory.gd) et gardé dans atlas[PACE_KEY].
+## - Influence : même règle que les joueurs, ⌊habitants / 2⌋ + 2 × rang (territory_influence.gd).
+## - Expansion modérée : une case tous les EXPANSION_DAYS jours au plus, LANDS_PER_RANK cases par rang
+##   (MAX_LAND au plus) ; d’abord vers les essences, sinon le meilleur gisement à HOME_RADIUS pas.
+## - Aube et Cendres : prospérité et commerce. Jamais de guerre offensive ; leur marché grandit avec le
+##   trésor de leurs routes (commerce.gd, plan_bots) et leur garnison les défend.
+## - Humains : plus belliqueux mais mesurés (réglages HUMAN_*) : armée plus forte, raids sur les cases
+##   de joueurs à leurs frontières, jamais contre un siège dont l’Académie n’atteint pas
+##   HUMAN_THREAT_ACADEMY, ni contre un siège en difficulté (spared_reason).
 
 const Map = preload("res://scripts/territory_map.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
 const DAY := 86_400
-const MAX_LAND := 18
-## Les bots suivent la règle d'influence des joueurs : ⌊habitants / 2⌋ + 2 × rang.
-## Leur rang tient lieu de niveau d'Académie ; la population croît d'un habitant par jour.
-const ACADEMY_RANK := 2
+
+# --- Rythme des joueurs ---------------------------------------------------------------------------
+## Clé de la carte : {"academy": {siège: niveau}, "raided": {siège: instant du dernier raid}}.
+const PACE_KEY := "bot_pace"
+## Académie de référence quand aucun siège n’a encore été relevé (ancienne carte, tests sans cité).
+const DEFAULT_ACADEMY := 2
+## Rang = niveau d’Académie moyen des sièges, arrondi, + PACE_MARGIN (négatif : les cités restent en retrait).
+const PACE_MARGIN := 0
+const MIN_RANK := 1
+const MAX_RANK := 5
+## Le rang monte d’au plus RANK_STEP par jour : une Académie qui bondit n’entraîne pas un saut des cités.
+const RANK_STEP := 1
+## Population visée : cette part de la population moyenne d’un siège (capitale et bourgs).
+const POPULATION_SHARE := 0.25
 const START_POPULATION := 12
-const MAX_POPULATION := 36
-const DAILY_GROWTH := 1
+const MAX_POPULATION := 120
+## Habitants gagnés ou perdus par jour au plus, vers la population visée.
+const DAILY_GROWTH := 3
+
+# --- Expansion modérée ------------------------------------------------------------------------------
+## Terres hors capitale : LANDS_PER_RANK par rang, MAX_LAND au plus, et jamais au-delà de l’influence.
+const LANDS_PER_RANK := 2
+const MAX_LAND := 10
+## Une nouvelle case tous les EXPANSION_DAYS jours au plus.
+const EXPANSION_DAYS := 2
+## Les essences sont convoitées jusqu’à ESSENCE_RADIUS pas ; les autres cases restent à HOME_RADIUS pas.
 const ESSENCE_RADIUS := 8
-const DEFAULT_AGGRESSIVENESS := 0.12
-const RAID_AGGRESSIVENESS := {"cendres": 0.65}
+const HOME_RADIUS := 3
+
+# --- Armées (les mêmes pour l’attaque d’une cité, ses escortes et ses raids) --------------------------
+const GARRISON_PER_RANK := {"garde": 3}
+const ESCORT_PER_RANK := {"garde": 2}
+
+# --- Prospérité et commerce (Aube, Cendres) ---------------------------------------------------------
+const TRADING_FACTIONS := ["aube", "cendres"]
+## Marché d’une cité marchande : niveau de départ, puis +1 quand son trésor paie l’amélioration,
+## jusqu’à rang + MARKET_OVER_RANK (MAX_MARKET au plus). Une route par niveau.
+const TRADER_MARKET_START := 2
+const MARKET_OVER_RANK := 1
+const MAX_MARKET := 5
+## Écus du trésor dépensés pour atteindre chaque niveau.
+const MARKET_UPGRADE_COST := {3: 1_500, 4: 4_000, 5: 8_000}
+
+# --- Humains : plus belliqueux mais mesurés (« attention particulière » de Kévin) -----------------------
+const RAIDING_FACTIONS := ["humains"]
+## Agressivité de départ par faction (0 : jamais de guerre offensive).
+const FACTION_AGGRESSIVENESS := {"aube": 0.0, "cendres": 0.0, "humains": 0.8}
+## Les humains ne menacent pas un siège dont l’Académie est sous ce niveau.
+const HUMAN_THREAT_ACADEMY := 3
+## Garnison, escortes et raids des humains : armée des autres cités × HUMAN_ARMY_FACTOR, plus des fusiliers.
+const HUMAN_ARMY_FACTOR := 1.5
+const HUMAN_FUSILIERS_PER_RANK := 2
+## Raid : gardes et fusiliers par rang (rang 3 : 18 gardes et 6 fusiliers).
+const HUMAN_RAID_PER_RANK := {"garde": 6, "fusilier": 2}
+## Une case de joueur est à portée de raid à HUMAN_RAID_REACH pas au plus des terres humaines
+## (1 : seules les cases qui touchent leurs terres, à leur frontière).
+const HUMAN_RAID_REACH := 1
+## Chance quotidienne d’un raid = HUMAN_RAID_DAILY_CHANCE × menace, au-delà de RAID_MIN_THREAT.
+const HUMAN_RAID_DAILY_CHANCE := 0.25
 const RAID_MIN_THREAT := 0.30
-const RAID_MAX_DAILY_CHANCE := 0.01
-const RAID_COOLDOWN := 30 * DAY
-const RAID_FORCE := {"garde": 18, "fusilier": 6}
-const GARRISON := {"garde": 6}
+## Délai entre deux raids d’une même cité humaine.
+const RAID_COOLDOWN := 12 * DAY
+## Répit d’un siège après un raid, quelle que soit la cité : pas d’acharnement.
+const SEAT_RESPITE := 10 * DAY
+## Un siège dont l’Académie a LAGGING_GAP niveaux de retard sur l’autre est épargné.
+const LAGGING_GAP := 2
+
+# --- Menace (fiche de la cité et raids) ---------------------------------------------------------------
+## menace = agressivité / (1 + production / (ECONOMY_RESPECT × rang) + DEFENSE_WEIGHT × défenses)
+## La production du siège (unités par heure) se compare à celle qu’on attend à ce rang ; chaque niveau
+## de mur, de fortin ou de guet intact compte une défense.
+const ECONOMY_RESPECT := 200.0
+const DEFENSE_WEIGHT := 0.5
+
+## Version des réglages de tempérament : une carte plus ancienne reçoit l’agressivité de sa faction.
+const TEMPER_KEY := "temper"
+const TEMPER_VERSION := 2
 const NEEDS := {"bois": 16.0, "herbes": 12.0, "cristaux": 4.0, "pierre": 16.0, "vivres": 24.0, "fer": 9.0}
 ## Valeur de référence de chaque bien, en écus : elle guide le choix de la spécialité d’une cité bot.
 const PRICES := {"bois": 7, "herbes": 4, "cristaux": 9, "pierre": 6, "vivres": 2, "fer": 8}
@@ -32,27 +111,26 @@ static func ensure(atlas: Dictionary) -> void:
 		atlas["bots_at"] = int(start)
 	if not atlas.has("bot_tiles"):
 		atlas["bot_tiles"] = {}
+	var target := -1
 	for id: String in atlas["kingdoms"]:
 		var bot: Dictionary = atlas["kingdoms"][id]
 		if not bot.has("faction"):
 			bot["faction"] = _faction(bot["id"], Map.profile_of(atlas))
-		if not bot.has("aggressiveness") or (RAID_AGGRESSIVENESS.has(bot["id"]) \
-				and not bot.has("raid_again_at") and bot["aggressiveness"] == DEFAULT_AGGRESSIVENESS):
-			bot["aggressiveness"] = RAID_AGGRESSIVENESS.get(bot["id"], DEFAULT_AGGRESSIVENESS)
+		if int(bot.get(TEMPER_KEY, 0)) < TEMPER_VERSION:
+			bot["aggressiveness"] = FACTION_AGGRESSIVENESS.get(bot["faction"], 0.0)
+			bot[TEMPER_KEY] = TEMPER_VERSION
 		if not bot.has("grievances"):
 			bot["grievances"] = {}
+		if not bot.has("rank"):
+			if target < 0:
+				target = pace_rank(atlas)
+			bot["rank"] = target
 		if not bot.has("population"):
 			# Une ancienne carte garde ses terres : la population couvre au moins celles déjà tenues.
 			var held := Influence.bot_lands(atlas, id).size()
-			bot["population"] = maxi(START_POPULATION,
-				Influence.residents_needed(held, 0, ACADEMY_RANK))
+			bot["population"] = maxi(START_POPULATION, Influence.residents_needed(held, 0, rank(bot)))
 		if not bot.has("balance"):
 			bot.merge(_economy(atlas, id, ""), true)
-
-
-## Capacité d'influence d'une cité bot, avec la formule des joueurs.
-static func land_capacity(bot: Dictionary) -> int:
-	return Influence.capacity(int(bot.get("population", START_POPULATION)), ACADEMY_RANK)
 
 
 static func next_tick(atlas: Dictionary) -> int:
@@ -65,6 +143,139 @@ static func _faction(city: String, geography: String) -> String:
 			return spec[2]
 	return "humains"
 
+
+# --- Rythme -------------------------------------------------------------------------------------------
+
+## Relève le niveau d’Académie de chaque siège connu (worlds : siège → cité).
+static func observe_players(atlas: Dictionary, worlds: Dictionary) -> void:
+	var pace := _pace_state(atlas)
+	for seat: String in worlds:
+		if atlas.get("seats", {}).has(seat):
+			pace["academy"][seat] = int(worlds[seat].building_level("academie"))
+
+
+static func _pace_state(atlas: Dictionary) -> Dictionary:
+	if not atlas.get(PACE_KEY) is Dictionary:
+		atlas[PACE_KEY] = {}
+	var pace: Dictionary = atlas[PACE_KEY]
+	for key in ["academy", "raided"]:
+		if not pace.get(key) is Dictionary:
+			pace[key] = {}
+	return pace
+
+
+## Rythme des sièges : Académie moyenne et population moyenne (capitale et bourgs).
+static func pace(atlas: Dictionary) -> Dictionary:
+	var levels: Dictionary = atlas.get(PACE_KEY, {}).get("academy", {})
+	var seats: Dictionary = atlas.get("seats", {})
+	var academy := 0.0
+	var population := 0.0
+	var cities: Dictionary = atlas.get("cities", {})
+	for seat: String in seats:
+		academy += float(levels.get(seat, DEFAULT_ACADEMY))
+		# Population du siège : sa capitale et ses bourgs (Influence.seat_population, sans la cité).
+		for id: String in cities:
+			if cities[id].get("seat") == seat:
+				population += maxi(0, int(cities[id].get("population", 0)))
+	if seats.is_empty():
+		return {"academy": float(DEFAULT_ACADEMY), "population": 0.0}
+	return {"academy": academy / seats.size(), "population": population / seats.size()}
+
+
+## Rang visé par les cités du jeu d’après le rythme des sièges.
+static func pace_rank(atlas: Dictionary) -> int:
+	return clampi(roundi(float(pace(atlas)["academy"])) + PACE_MARGIN, MIN_RANK, MAX_RANK)
+
+
+## Population visée par les cités du jeu d’après le rythme des sièges.
+static func pace_population(atlas: Dictionary) -> int:
+	return clampi(roundi(POPULATION_SHARE * float(pace(atlas)["population"])), START_POPULATION, MAX_POPULATION)
+
+
+static func rank(bot: Dictionary) -> int:
+	return clampi(int(bot.get("rank", DEFAULT_ACADEMY)), MIN_RANK, MAX_RANK)
+
+
+## Un jour de croissance : le rang et la population se rapprochent du rythme des sièges.
+static func _grow(bot: Dictionary, target_rank: int, target_population: int) -> void:
+	var current := rank(bot)
+	bot["rank"] = mini(target_rank, current + RANK_STEP) if target_rank > current else maxi(target_rank, current - RANK_STEP)
+	var people := int(bot.get("population", START_POPULATION))
+	bot["population"] = clampi(target_population, people - DAILY_GROWTH, people + DAILY_GROWTH)
+
+
+## Capacité d'influence d'une cité bot, avec la formule des joueurs (le rang tient lieu d’Académie).
+static func land_capacity(bot: Dictionary) -> int:
+	return Influence.capacity(int(bot.get("population", START_POPULATION)), rank(bot))
+
+
+## Terres hors capitale que la cité cherche à tenir : rang et influence la bornent.
+static func land_limit(bot: Dictionary) -> int:
+	return mini(mini(MAX_LAND, LANDS_PER_RANK * rank(bot)), land_capacity(bot))
+
+
+# --- Factions, armées et marché -------------------------------------------------------------------------
+
+static func trades(bot: Dictionary) -> bool:
+	return bot.get("faction", "") in TRADING_FACTIONS
+
+
+static func is_raider(bot: Dictionary) -> bool:
+	return bot.get("faction", "") in RAIDING_FACTIONS and float(bot.get("aggressiveness", 0.0)) > 0.0
+
+
+## Garnison qui défend la capitale et chaque case d’une cité du jeu.
+static func garrison(bot: Dictionary) -> Dictionary:
+	return _army(bot, GARRISON_PER_RANK)
+
+
+## Escorte de chaque caravane d’une cité du jeu, remise à niveau chaque jour.
+static func escort(bot: Dictionary) -> Dictionary:
+	return _army(bot, ESCORT_PER_RANK)
+
+
+## Armée d’un raid humain.
+static func raid_force(bot: Dictionary) -> Dictionary:
+	var units := {}
+	for unit: String in HUMAN_RAID_PER_RANK:
+		units[unit] = int(HUMAN_RAID_PER_RANK[unit]) * rank(bot)
+	return units
+
+
+static func _army(bot: Dictionary, per_rank: Dictionary) -> Dictionary:
+	var units := {}
+	var human: bool = bot.get("faction", "") == "humains"
+	for unit: String in per_rank:
+		var count := int(per_rank[unit]) * rank(bot)
+		units[unit] = ceili(count * HUMAN_ARMY_FACTOR) if human else count
+	if human and per_rank == GARRISON_PER_RANK:
+		units["fusilier"] = HUMAN_FUSILIERS_PER_RANK * rank(bot)
+	return units
+
+
+static func army_size(units: Dictionary) -> int:
+	var total := 0
+	for unit: String in units:
+		total += int(units[unit])
+	return total
+
+
+## Niveau du marché au cœur de la cité : une route par niveau.
+static func market_level(bot: Dictionary) -> int:
+	if not trades(bot):
+		return 1
+	return clampi(int(bot.get("market", TRADER_MARKET_START)), 1, MAX_MARKET)
+
+
+## Niveau que le trésor d’une cité marchande peut payer maintenant, 0 sinon.
+static func market_upgrade(bot: Dictionary, treasury: int) -> int:
+	var next := market_level(bot) + 1
+	if not trades(bot) or next > mini(MAX_MARKET, rank(bot) + MARKET_OVER_RANK):
+		return 0
+	return next if treasury >= int(MARKET_UPGRADE_COST.get(next, 0)) else 0
+
+
+# --- Tour quotidien -----------------------------------------------------------------------------------
 
 ## Les réservations des deux sièges sont protégées. Les intentions d’un jour
 ## sont calculées ensemble, puis départagées par q et r croissants.
@@ -79,18 +290,22 @@ static func advance(atlas: Dictionary, timestamp: int) -> void:
 	var essences := Map.essence_deposits(Map.profile_of(atlas))
 	while next_tick(atlas) <= timestamp:
 		var at := next_tick(atlas)
+		var target_rank := pace_rank(atlas)
+		var target_population := pace_population(atlas)
 		var intentions := {}
 		for capital: String in capitals:
-			var people: Dictionary = atlas["kingdoms"][capital]
-			people["population"] = mini(MAX_POPULATION, int(people["population"]) + DAILY_GROWTH)
+			_grow(atlas["kingdoms"][capital], target_rank, target_population)
 		for capital: String in capitals:
-			intentions[capital] = _plan_expansion(atlas, capital, reserved, essences)
+			var bot: Dictionary = atlas["kingdoms"][capital]
+			var rested := at >= int(bot.get("expanded_at", 0)) + EXPANSION_DAYS * DAY
+			intentions[capital] = _plan_expansion(atlas, capital, reserved, essences) if rested else {}
 		for capital: String in capitals:
 			var id: String = intentions[capital].get("tile", "")
 			if not id.is_empty() and not atlas["bot_tiles"].has(id):
 				atlas["bot_tiles"][id] = capital
+				atlas["kingdoms"][capital]["expanded_at"] = at
 		for capital: String in capitals:
-			Influence.update_bot(atlas, capital, ACADEMY_RANK, at)
+			Influence.update_bot(atlas, capital, rank(atlas["kingdoms"][capital]), at)
 		for capital: String in capitals:
 			var bot: Dictionary = atlas["kingdoms"][capital]
 			for essence: String in intentions[capital].get("essences", []):
@@ -120,23 +335,82 @@ static func market_balance(atlas: Dictionary, city: String, capital: String) -> 
 	return _economy(atlas, current, bot.get("specialty", ""))["balance"]
 
 
-## Menace normalisée pour le siège courant, dont les productions sont en unités par heure.
+# --- Menace et raids -----------------------------------------------------------------------------------
+
+## Menace normalisée pour un siège, dont les productions sont en unités par heure.
 static func threat(bot: Dictionary, production: Dictionary, defenses: int) -> float:
 	var output := 0.0
 	for good: String in NEEDS:
 		output += maxf(0.0, float(production.get(good, 0.0)))
 	output += maxf(0.0, float(production.get("ecus", 0.0)))
-	var aggression := clampf(float(bot.get("aggressiveness", DEFAULT_AGGRESSIVENESS)), 0.0, 1.0)
-	return aggression / (1.0 + output / 100.0 + 0.25 * maxi(0, defenses))
+	var aggression := clampf(float(bot.get("aggressiveness", 0.0)), 0.0, 1.0)
+	return aggression / (1.0 + output / (ECONOMY_RESPECT * rank(bot)) + DEFENSE_WEIGHT * maxi(0, defenses))
 
 
-## Un tirage quotidien par bot, même quand plusieurs cases bordent son royaume.
+## Un tirage quotidien par cité, même quand plusieurs cases bordent son royaume. Seules les cités
+## humaines lancent des raids : l’Aube et les Cendres ne déclarent jamais de guerre d’elles-mêmes.
 static func can_raid(bot: Dictionary, capital: String, at: int, danger: float) -> bool:
-	if danger < RAID_MIN_THREAT or at < int(bot.get("raid_again_at", 0)):
+	if not is_raider(bot) or danger < RAID_MIN_THREAT or at < int(bot.get("raid_again_at", 0)):
 		return false
 	var roll := float(("%s/%s" % [capital, at]).hash() % 100_000) / 100_000.0
-	return roll < RAID_MAX_DAILY_CHANCE * danger
+	return roll < HUMAN_RAID_DAILY_CHANCE * danger
 
+
+## Pourquoi un siège est épargné par les raids à `at`, vide s’il peut être visé.
+## worlds : siège → cité, pour l’Académie de chacun.
+static func spared_reason(atlas: Dictionary, worlds: Dictionary, seat: String, at: int) -> String:
+	if not worlds.has(seat):
+		return "absent"
+	var academy := int(worlds[seat].building_level("academie"))
+	if academy < HUMAN_THREAT_ACADEMY:
+		return "academie"
+	var best := academy
+	for other: String in worlds:
+		best = maxi(best, int(worlds[other].building_level("academie")))
+	if academy <= best - LAGGING_GAP:
+		return "retard"
+	var raided: Variant = atlas.get(PACE_KEY, {}).get("raided", {}).get(seat)
+	if raided != null and at < int(raided) + SEAT_RESPITE:
+		return "repit"
+	var capital: String = atlas["seats"].get(seat, {}).get("capital", "")
+	if atlas["cities"].get(capital, {}).get("hungry", false):
+		return "famine"
+	for plot: Dictionary in atlas["tiles"].values():
+		if Influence.is_unstable(plot) and atlas["cities"].get(plot["city"], {}).get("seat") == seat:
+			return "instable"
+	return ""
+
+
+static func note_raid(atlas: Dictionary, seat: String, at: int) -> void:
+	_pace_state(atlas)["raided"][seat] = at
+
+
+## Terres d’une cité du jeu, capitale comprise.
+static func lands_of(atlas: Dictionary, capital: String) -> Array[String]:
+	var lands: Array[String] = [capital]
+	lands.append_array(Influence.bot_lands(atlas, capital))
+	return lands
+
+
+## Contrôle d’une sauvegarde : le relevé du rythme, s’il existe.
+static func valid_pace(atlas: Dictionary) -> bool:
+	if not atlas.has(PACE_KEY):
+		return true
+	var pace: Variant = atlas[PACE_KEY]
+	if not pace is Dictionary:
+		return false
+	for key: String in ["academy", "raided"]:
+		var values: Variant = pace.get(key, {})
+		if not values is Dictionary:
+			return false
+		for seat: Variant in values:
+			var value: Variant = values[seat]
+			if not seat is String or not (value is int or value is float) or not is_finite(float(value)) or value < 0:
+				return false
+	return true
+
+
+# --- Économie et expansion ------------------------------------------------------------------------------
 
 static func _economy(atlas: Dictionary, capital: String, specialty: String) -> Dictionary:
 	var owned: Dictionary = atlas.get("bot_tiles", {})
@@ -183,6 +457,8 @@ static func _specialty_profit(production: Dictionary, good: String) -> float:
 	return (1.5 * float(production.get(good, 0.0)) - NEEDS[good]) * PRICES[good]
 
 
+## Case visée aujourd’hui : la première étape vers l’essence libre la plus proche, sinon le
+## meilleur gisement à HOME_RADIUS pas (spécialité et biens qui manquent d’abord).
 static func _plan_expansion(atlas: Dictionary, capital: String, reserved: Dictionary, essences: Dictionary) -> Dictionary:
 	var owned: Dictionary = atlas["bot_tiles"]
 	var lands := [capital]
@@ -190,11 +466,12 @@ static func _plan_expansion(atlas: Dictionary, capital: String, reserved: Dictio
 		if owned[id] == capital:
 			lands.append(id)
 	var bot: Dictionary = atlas["kingdoms"][capital]
-	# Une cité n'étend pas son influence au-delà de ce que sa population peut tenir.
-	if lands.size() - 1 >= mini(MAX_LAND, land_capacity(bot)):
+	# Une cité n'étend pas son influence au-delà de son rang ni de ce que sa population peut tenir.
+	if lands.size() - 1 >= land_limit(bot):
 		return {}
 	lands.sort_custom(_axial_before)
 	var center := Map.coordinates(capital)
+	var balance: Dictionary = bot.get("balance", {})
 	var first_steps := {}
 	var frontier: Array[String] = []
 	var fallback := ""
@@ -208,8 +485,12 @@ static func _plan_expansion(atlas: Dictionary, capital: String, reserved: Dictio
 				continue
 			first_steps[neighbor] = neighbor
 			frontier.append(neighbor)
+			if Map.distance(point, center) > HOME_RADIUS:
+				continue
 			var deposit := Map.deposit(neighbor, Map.profile_of(atlas))
-			var score := float(deposit["richness"]) * (1.5 if deposit["resource"] == bot["specialty"] else 1.0)
+			var resource: String = deposit["resource"]
+			var score := float(deposit["richness"]) * (1.5 if resource == bot["specialty"] else 1.0) \
+				* (1.25 if float(balance.get(resource, 0.0)) < 0.0 else 1.0)
 			if score > best:
 				best = score
 				fallback = neighbor

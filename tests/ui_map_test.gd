@@ -863,6 +863,8 @@ func _verify_bot_valley(game: Control, folder: String) -> void:
 	if started:
 		for city: World in host._worlds.values():
 			CityFixture.develop(city)
+			# Les cités du jeu suivent l’Académie des sièges : à l’Académie V, elles prennent leurs essences.
+			city.levels["academie"] = 5
 		var atlas := host.territory_map
 		var capital := "2:-2"
 		atlas["kingdoms"][capital]["aggressiveness"] = 1.0

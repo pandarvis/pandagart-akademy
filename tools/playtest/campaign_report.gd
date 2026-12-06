@@ -160,7 +160,7 @@ static func _paths(audits: Dictionary) -> String:
 # --- 2. Cités du jeu seules ---------------------------------------------------
 
 static func _bots_alone(audits: Dictionary) -> String:
-	var text := "## 2. Cités du jeu sans joueur actif\n\nExpansion quotidienne de `bot_cities.gd` sur la carte neuve, sièges limités à leur capitale et leur ferme. Cellule : terres hors capitale / essences tenues.\n\n"
+	var text := "## 2. Cités du jeu sans joueur actif\n\nExpansion quotidienne de `bot_cities.gd` sur la carte neuve, sièges limités à leur capitale et leur ferme, à l’Académie V (rythme des cités du jeu). Cellule : terres hors capitale / essences tenues.\n\n"
 	text += "| Cité | Géographie | J1 | J7 | J14 | J30 | J45 | Premier contact avec un siège |\n|---|---|---:|---:|---:|---:|---:|---|\n"
 	var names: Array = audits[_new]["bots"]["checkpoints"].values().back().keys()
 	names.sort()

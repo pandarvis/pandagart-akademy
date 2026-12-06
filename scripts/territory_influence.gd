@@ -15,7 +15,7 @@ extends RefCounted
 ##
 ## Les mêmes règles valent pour les deux sièges de la vallée (calcul côté serveur,
 ## dans Territory._advance_on_map) et pour les cités bots (Bots.advance), dont
-## l'Académie est remplacée par un rang fixe.
+## l'Académie est remplacée par leur rang, qui suit le rythme des sièges (bot_cities.gd).
 
 const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")

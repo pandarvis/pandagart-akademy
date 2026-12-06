@@ -11,6 +11,8 @@ const Influence = preload("res://scripts/territory_influence.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const AbsenceTracker = preload("res://scripts/absence_tracker.gd")
 const AbsenceReport = preload("res://scripts/absence_report.gd")
+const Bots = preload("res://scripts/bot_cities.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const DAY := 86_400
 const CHECKPOINTS := [1, 7, 14, 30, 45]
 const ESSENCES := ["ambre_de_lisiere", "givre_de_scories", "foudre_de_veine"]
@@ -121,9 +123,22 @@ static func checkpoint(notes: Dictionary, worlds: Dictionary, atlas: Dictionary,
 		for id: String in lands:
 			if essences.has(id):
 				held.append(essences[id]["resource"])
+		# Distance entre les terres de la cité et la case de joueur la plus proche (1 : frontière commune).
+		var nearest := -1
+		for id: String in Bots.lands_of(atlas, capital):
+			for plot: String in atlas["tiles"]:
+				var steps := Map.distance(Map.coordinates(id), Map.coordinates(plot))
+				if nearest < 0 or steps < nearest:
+					nearest = steps
+		var routes := Commerce.routes_of(atlas, capital)
+		var to_players := routes.filter(func(id: String) -> bool:
+			return atlas["seats"].has(Commerce.holder(atlas, atlas[Commerce.KEY]["routes"][id]["market"]))).size()
 		row["bots"][bot["name"]] = {"lands": lands.size(), "essences": held,
 			"unstable": bot.get("unstable", {}).size(), "population": int(bot.get("population", 0)),
-			"specialty": str(bot.get("specialty", ""))}
+			"specialty": str(bot.get("specialty", "")), "faction": str(bot.get("faction", "")),
+			"rank": Bots.rank(bot), "market": Bots.market_level(bot), "routes": routes.size(),
+			"routes_to_players": to_players, "treasury": Commerce.treasury(atlas, capital),
+			"garrison": Bots.army_size(Bots.garrison(bot)), "threat": Bots.threat(bot, {}, 0), "nearest_seat": nearest}
 	notes["checkpoints"][str(day)] = row
 
 

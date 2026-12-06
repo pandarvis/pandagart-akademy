@@ -153,15 +153,15 @@ Les écus viennent désormais surtout des routes commerciales (voir [Commerce](#
 
 Règles validées par Kévin le 2026-12-06 ; réglages dans [commerce.gd](../scripts/commerce.gd). Le Marché d’achat et de vente aux comptoirs est retiré.
 
-- **Marchés.** Le Marché des Halles de la cité (famille « marché ») et le marché bâti sur une case tenue (34 bois, 12 herbes, 55 s ; améliorations comme les autres bâtiments de case) sont des marchés de niveau I à V. Chaque cité du jeu a un marché de niveau II à son cœur. Une ancienne partie garde son Marché des Halles comme marché de capitale.
+- **Marchés.** Le Marché des Halles de la cité (famille « marché ») et le marché bâti sur une case tenue (34 bois, 12 herbes, 55 s ; améliorations comme les autres bâtiments de case) sont des marchés de niveau I à V. Chaque cité du jeu a un marché à son cœur : niveau II pour l’Aube et les Cendres, qui l’agrandissent avec leur trésor (niveau V au plus), niveau I pour les humains (voir [Cités du jeu](#cités-du-jeu-bots--une-base-saine)). Une ancienne partie garde son Marché des Halles comme marché de capitale.
 - **Routes tenues** = somme des niveaux des marchés du joueur (Halles I + marché de case II : trois routes). Une route relie la capitale à un marché : un des siens, le Marché des Halles de l’autre cité ou une cité du jeu, à 30 cases au plus. Une seule route par marché.
 - **Voyage.** Une caravane fait l’aller-retour en boucle, sans rien transporter : chaque voyage rapporte **14 × distance^1,5 écus** (distance en cases entre la capitale et le marché, fixée au départ), sans dépenser de ressource. Le voyage dure **2 × (1 h de chargement + temps du chemin)**. Le chemin est le plus court en temps ; une case coûte la moitié du temps d’une armée (plaine 30 min, lande 37 min 30, forêt 45 min, colline 1 h, montagne 1 h 30). Comme le chargement est fixe et le gain plus que proportionnel à la distance, une route plus longue rapporte plus par voyage **et** par heure.
 - **Terres étrangères.** Une case tenue par une autre civilisation (cité du jeu ou autre joueur) se traverse sans péage, **deux fois moins vite**. Point d’accroche des contrats de passage : `Commerce.passage_multiplier` lit `passage_contracts["hôte>invité"].speed` (1,0 rendra la vitesse normale, jusqu’à 0,5 plus rapide) ; la séance sur les accords le remplira.
 - **Pillards.** Chaque case du chemin hors de ses terres expose la caravane : 1 en terre neutre, 0,5 en terre étrangère, 3 sur un repaire, multiplié par (1 + distance à ses terres / 6). Probabilité d’attaque = 1 − e^(−0,01 × exposition), au plus 50 %. La bande compte 2 fusiliers + 1 par 10 points d’exposition (12 au plus) et 1 tirailleur + 1 par 20 points (6 au plus).
 - **Guerre.** Une civilisation en guerre contre le propriétaire (campagne en cours, ou terminée depuis moins de 24 h) intercepte sur ses terres et à une case de ses armées : 30 % par case concernée, au plus 95 %. Sa patrouille : 4 gardes + 2 par case et 2 fusiliers + 1 par case (10 cases comptées au plus).
 - **Interception.** La caravane prise perd l’or de son voyage ; la route reprend **6 h** plus tard. Aucune perte définitive. Le tirage est déterministe (même résultat en solo, sur le serveur et hors ligne).
-- **Escorte.** Des soldats de la réserve sont affectés à une route ; ils quittent la réserve (indisponibles pour les expéditions, campagnes et renforts) et la rejoignent à la fermeture de la route. Attaquée, l’escorte combat les assaillants avec le moteur de bataille (72 tours au plus, avec les technologies et armes de la cité) : victoire ou combat indécis, la caravane passe ; défaite, elle est prise. Les morts sont perdus, les blessés rentrent en convalescence à la capitale. Les cités du jeu escortent leurs caravanes de 4 gardes, remis à niveau chaque jour.
-- **Cités du jeu.** Chaque jour, une cité trace les routes que son marché peut tenir vers le marché le plus rentable par heure, risque compris ; leurs écus vont à leur trésor.
+- **Escorte.** Des soldats de la réserve sont affectés à une route ; ils quittent la réserve (indisponibles pour les expéditions, campagnes et renforts) et la rejoignent à la fermeture de la route. Attaquée, l’escorte combat les assaillants avec le moteur de bataille (72 tours au plus, avec les technologies et armes de la cité) : victoire ou combat indécis, la caravane passe ; défaite, elle est prise. Les morts sont perdus, les blessés rentrent en convalescence à la capitale. Les cités du jeu escortent leurs caravanes de 2 gardes par rang (4 au rang II, ×1,5 chez les humains), remis à niveau chaque jour.
+- **Cités du jeu.** Chaque jour, une cité trace les routes que son marché peut tenir vers le marché le plus rentable par heure, risque compris ; une cité de l’Aube ou des Cendres en garde une vers un marché de joueur quand il y en a un à portée. Leurs écus vont à leur trésor.
 - **Absence.** Les voyages sont réglés à leur seconde exacte, même hors ligne. Le bilan d’absence résume les voyages, les écus gagnés, les caravanes défendues et interceptées (ces dernières parmi les menaces). Le journal des événements est supprimé : une interception, une défense, une route fermée ou bloquée n’écrit plus rien au journal. Elles apparaissent dans le bilan d’absence et dans l’activité ; la caravane perdue reste visible sur sa route (« Reprise · 3 h ») jusqu’à la reprise ; la notification de l’iPhone annonce à l’avance une caravane qui sera prise (tirage et combat d’escorte déterministes, sur l’état actuel). Les voyages ordinaires ne sont pas annoncés.
 - **Interface.** Fiche du marché (Halles, marché de case, onglet Marché) : « Routes 1 / 2 », chaque route avec son gain par heure, « Nouvelle route ». Le tracé se fait sur la carte (marchés atteignables cerclés d’or) ; avant de valider : gain estimé par heure, aller-retour, cases étrangères, risque et bande à attendre, escorte. L’ordre « ouvrir » accepte l’escorte en troisième argument (une seule réponse du serveur).
 
@@ -250,13 +250,85 @@ Un territoire immense sans habitants ne tient pas. Valeurs retenues ([territory_
 - au-delà, les cases en excès, les plus lointaines de leur ville d’abord (puis q et r décroissants), deviennent instables : production × 0,5, contour en tirets hachuré sur la carte, « Instable : il manque N habitants » dans la fiche ;
 - alerte dans la Chronique à l’entrée en instabilité et 3 h avant la perte ; perte (case neutre, chantier abandonné, travailleurs rendus) après 24 h de jeu ; retour à la stabilité si la population remonte avant ;
 - une ancienne sauvegarde déjà en excès reçoit le délai complet de 24 h à partir du chargement ; une case assiégée attend l’issue du siège ;
-- les cités bots suivent la même formule avec un rang fixe de 2 à la place de l’Académie : 12 habitants au départ, +1 par jour jusqu’à 36. Elles ne rattachent pas au-delà de leur capacité.
+- les cités bots suivent la même formule avec leur rang à la place de l’Académie. Le rang suit l’Académie moyenne des joueurs et la population une part de la leur (voir [Cités du jeu](#cités-du-jeu-bots--une-base-saine)). Elles ne rattachent pas au-delà de leur capacité ; des terres en excès (prises par un raid, population en baisse) deviennent instables puis neutres, comme chez les joueurs.
 
 Exemples : la fondation (4 habitants, Académie 1) tient 4 cases ; 12 habitants à l’Académie 1 en tiennent 8 ; 106 habitants et un bourg de 26 à l’Académie 5 en tiennent 76.
 
 Conséquence sur l’audit : sans la règle, le joueur simulé rattachait une case à chaque visite jusqu’à 180 cases (quatre visites) ou 260 (six visites) à J120 avec 132 habitants. Ces rattachements gratuits comblaient les temps morts. Avec la règle, il plafonne à 76 cases vers J30–J60, et ses attentes sans action utile, influence pleine comprise, montent à environ 19 jours en fin de partie (attente de la dernière recherche). Le test d’équilibrage borne donc à 8 h les attentes hors influence pleine et rapporte les autres.
 
 L’audit relève l’état avant la visite du matin à J1, J7, J30, J60, J90 et J120. Il sonde aussi la disponibilité des actions utiles au moins une fois par heure et après les visites. Une nuit de dix heures sans jouer laisse tourner l’économie. L’attente mesurée porte sur la disponibilité d’une action pendant cette période. Les manques comptent les ressources sous le prix du chantier prioritaire à une visite où la file urbaine est libre. Les investissements comptabilisent les débits de la visite hors ventes et hors entretien courant de la population.
+
+## Cités du jeu (bots) — une base saine
+
+Consignes de Kévin (2026-12-06) : pas de bots hyper expansionnistes ; ils **évoluent au rythme des joueurs**. L’Aube et les Cendres misent sur la **prospérité et le commerce** ; les **humains** sont plus belliqueux, mais mesurés. Code : [bot_cities.gd](../scripts/bot_cities.gd) (règles et réglages), [commerce.gd](../scripts/commerce.gd) (`plan_bots`), [war_map.gd](../scripts/war_map.gd) (`launch_bot_raids`). Mesures : `tools/playtest/bots.gd` ([rapport complet](playtest/bots.md)).
+
+### Comportement
+
+- **Rythme.** Chaque jour, l’horloge de la carte relève l’Académie des sièges (`observe_players`). Le **rang** de chaque cité (son niveau, qui tient lieu d’Académie) vise l’Académie moyenne des sièges, arrondie, et monte d’un rang par jour au plus. La **population** vise 25 % de la population moyenne d’un siège (capitale et bourgs), à 3 habitants par jour au plus, entre 12 et 120. Plus de calendrier propre : avec des joueurs lents, les cités restent petites.
+- **Influence.** Même règle que les joueurs : capacité = ⌊habitants / 2⌋ + 2 × rang. Des terres en excès (prises par un raid, population en baisse) deviennent instables, produisent moitié moins, puis redeviennent neutres après 24 h.
+- **Expansion modérée.** Une case tous les 2 jours au plus ; 2 cases par rang, 10 au plus, jamais au-delà de la capacité. La cité avance d’abord vers l’essence libre la plus proche (8 pas au plus). Sinon, elle prend le meilleur gisement à 3 pas de sa capitale : sa spécialité, puis les biens qui lui manquent.
+- **Aube et Cendres (Clairval, Val-du-Cerf, Cendrecime, Brumelac).** Agressivité 0 : elles ne déclarent jamais de guerre. Marché de niveau II au départ ; chaque jour, leur trésor paie le niveau suivant (1 500, 4 000 puis 8 000 écus), jusqu’à rang + 1 (V au plus). Une route par niveau : une vers un marché de joueur quand il y en a un à portée (30 cases), les autres vers les marchés les plus rentables par heure (leurs voisines). Elles se défendent avec leur garnison.
+- **Humains (Haut-Regain, Silexbourg).** Agressivité 0,8 ; marché de niveau I (une route). Garnison et escortes × 1,5, plus 2 fusiliers par rang. Un raid vise la case de joueur la plus menacée qui **touche** leurs terres. Il part de 6 gardes et 2 fusiliers par rang. Une case prise devient humaine (influence comprise).
+- **Garde-fous des raids.** Un siège est épargné tant que son Académie est sous le niveau **III**. Il l’est aussi s’il a 2 niveaux d’Académie de retard sur l’autre siège, si sa capitale a faim, s’il a des terres instables, ou pendant **10 jours** après un raid, quelle que soit la cité. Une même cité humaine attend 12 jours entre deux raids. Chance quotidienne = 25 % × menace, à partir d’une menace de 0,30.
+- **Menace** (fiche de la cité et raids) = agressivité / (1 + production du siège / (200 × rang) + 0,5 × défenses). La production est la somme des productions par heure du siège. Chaque niveau de mur, de fortin ou de guet intact compte une défense. Repères avec un siège développé (1 500 à 2 000 /h au rang V) : menace 0,27 à 0,32 sans défense, 0,23 à 0,27 avec un fortin de niveau I.
+- **Interceptions.** Une cité en guerre contre un joueur (raid humain, ou cité attaquée qui se défend) intercepte ses caravanes sur ses terres et près de ses armées, comme toute civilisation ([Commerce](#commerce)). Hors guerre, rien.
+- **Parties en cours.** Au premier chargement, chaque cité reçoit l’agressivité de sa faction (l’ancienne Cendrecime à 0,65 redevient pacifique) et le rang de départ du rythme ; les terres déjà tenues restent tant que l’influence les couvre.
+
+### Avant / après (vallée v3, partie miroir, robots Couple)
+
+Même protocole que [Vallée v3](playtest/geographie-v3.md) : 45 jours à ×1000. Valeurs identiques pour les six cités, sauf mention. « Avant » : code du 2026-12-06 avant ce lot (`carte_v2.gd --only=vallee-3:miroir`). « Après » : `tools/playtest/bots.gd`.
+
+| | J7 | J14 | J30 | J45 |
+|---|---:|---:|---:|---:|
+| Sièges : Académie · terres | IV · 11 / 11 | V · 25 / 24 | V · 26 / 33 | V · 26 / 33 |
+| **Terres hors capitale** — avant | 7 | 14 | 18 | 18 |
+| — après | 4 | 7 | 10 | 10 |
+| **Essences tenues** — avant | 1 | 2–3 | 3 | 3 |
+| — après | 0 | 1 | 1–2 | 1–2 |
+| **Rang** — avant | II (fixe) | II | II | II |
+| — après | IV | V | V | V |
+| **Population** — avant | 19 | 26 | 36 | 36 |
+| — après | 27 | 44 | 49 | 49 |
+| **Garnison** (soldats) — avant | 6 | 6 | 6 | 6 |
+| — après, Aube et Cendres | 12 | 15 | 15 | 15 |
+| — après, humains | 26 | 33 | 33 | 33 |
+| **Marché** (routes) — avant | II (2) | II (2) | II (2) | II (2) |
+| — après, Aube et Cendres | III–IV (2–3) | IV–V (2–4) | V (2–4) | V (2–4) |
+| — après, humains | I (1) | I (1) | I (1) | I (1) |
+| **Routes vers un joueur** — après | 1 à 2 par cité marchande | 1 à 2 | 1 à 2 | 1 à 2 |
+| **Guerres lancées par une cité** | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |
+
+- **Rythme.** Les robots atteignent l’Académie V à J12–J13 ; les cités suivent (rang IV à J7, V à J14). En solo Prudent, elles partent du rang I et suivent de même. Avec le siège 1 absent de J7 à J30, l’Académie moyenne (IV et V) s’arrondit à V : mêmes rangs.
+- **Expansion.** 10 terres à J30 au lieu de 18, contre 26 à 33 pour un siège. Elles tiennent 1 à 2 essences à J30 au lieu de 3 : le premier filon arrive entre J7 et J14, au lieu d’avant J7.
+- **Commerce.** Les quatre cités marchandes atteignent le marché V. Le nombre de routes dépend des marchés à 30 cases : Clairval n’en trouve que 2 dans la vallée à deux, 1 en solo. Leurs trésors montent à 17 000 – 58 000 écus à J45 et ne servent plus après le niveau V.
+- **Raids.** Aucun en 45 jours. Les terres humaines restent à **14 pas** au moins de la case de joueur la plus proche à J45 (vallée v3, rivales à 22–35 cases). Elles doivent la toucher pour lancer un raid. Le premier contact viendra de l’expansion des joueurs vers les humains.
+
+### Réglages (constantes de `scripts/bot_cities.gd`)
+
+| Constante | Valeur | Effet |
+|---|---:|---|
+| `PACE_MARGIN` | 0 | Rang = Académie moyenne des sièges + marge (négatif : cités en retrait). |
+| `RANK_STEP` | 1 | Rangs gagnés par jour au plus. |
+| `POPULATION_SHARE` · `DAILY_GROWTH` | 0,25 · 3 | Part de la population d’un siège visée ; habitants gagnés ou perdus par jour. |
+| `LANDS_PER_RANK` · `MAX_LAND` | 2 · 10 | Terres hors capitale par rang ; plafond. |
+| `EXPANSION_DAYS` | 2 | Jours entre deux nouvelles cases. |
+| `HOME_RADIUS` · `ESSENCE_RADIUS` | 3 · 8 | Portée des cases ordinaires ; des essences convoitées. |
+| `GARRISON_PER_RANK` · `ESCORT_PER_RANK` | 3 · 2 gardes | Garnison d’une case, escorte d’une caravane, par rang. |
+| `TRADER_MARKET_START` · `MARKET_OVER_RANK` · `MARKET_UPGRADE_COST` | II · +1 · 1 500 / 4 000 / 8 000 | Marché des cités marchandes. |
+| `FACTION_AGGRESSIVENESS` | Aube 0 · Cendres 0 · humains 0,8 | 0 : jamais de guerre offensive. |
+| `HUMAN_THREAT_ACADEMY` | III | Académie sous laquelle un siège n’est jamais visé. |
+| `HUMAN_ARMY_FACTOR` · `HUMAN_FUSILIERS_PER_RANK` | 1,5 · 2 | Garnison et escortes humaines. |
+| `HUMAN_RAID_PER_RANK` | 6 gardes · 2 fusiliers | Armée d’un raid (rang III : 18 gardes et 6 fusiliers). |
+| `HUMAN_RAID_REACH` | 1 | Pas entre les terres humaines et la case visée (1 : frontière commune). |
+| `HUMAN_RAID_DAILY_CHANCE` · `RAID_MIN_THREAT` | 0,25 · 0,30 | Chance quotidienne × menace ; seuil de la menace. |
+| `RAID_COOLDOWN` · `SEAT_RESPITE` · `LAGGING_GAP` | 12 j · 10 j · 2 | Délai entre deux raids d’une cité ; répit d’un siège ; retard d’Académie épargné. |
+| `ECONOMY_RESPECT` · `DEFENSE_WEIGHT` | 200 · 0,5 | Poids de la production (par rang) et des défenses dans la menace. |
+
+**Pistes pour « l’attention particulière » aux humains (Kévin tranche) :**
+
+- **Contact plus tôt.** Porter `HUMAN_RAID_REACH` à 3 ou 4 : leurs raids traversent des cases neutres (chemin des campagnes). Autre option : un `MAX_LAND` propre aux humains. Pour toucher des terres de joueur à J30, il faut combler environ 14 pas ; à mesurer avec `tools/playtest/bots.gd`.
+- **Trésor des humains.** 20 000 à 36 000 écus à J45 : ils pourraient payer des renforts de garnison ou de raid.
+- **Trésor des cités marchandes.** Il ne sert plus après le marché V. Il pourrait payer des escortes plus fortes, des bourgs ou une population plus grande.
 
 ## Mesures de l’audit de référence
 
