@@ -631,7 +631,8 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 	route["escort"] = wanted
 	if wanted.is_empty():
 		return {"ok": true, "message": "L’escorte rentre à la capitale."}
-	return {"ok": true, "message": "%d soldat%s escortent désormais cette route." % [_count(wanted), "s" if _count(wanted) > 1 else ""]}
+	var soldiers := _count(wanted)
+	return {"ok": true, "message": ("%d soldats escortent désormais cette route." % soldiers) if soldiers > 1 else "1 soldat escorte désormais cette route."}
 
 
 static func _open(atlas: Dictionary, owner: String, market: String, escort: Dictionary, at: int) -> String:
