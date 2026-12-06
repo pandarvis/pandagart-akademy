@@ -453,13 +453,12 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 		"Le bilan de reprise annonce le rattachement")
 	_press(game.chronicle.report_view, "Fermer")
 	_press(game, "Chronique")
-	var recap := _find_label(game.shell.options, "Pendant votre absence")
-	_expect(recap != null and recap.get_parent().get_parent().get_theme_stylebox("panel") is StyleBoxTexture
-		and recap.get_theme_color("font_color") == preload("res://scripts/ui_fiche.gd").INK,
-		"Après fermeture, la Chronique conserve le bilan en parchemin")
+	var recap := game.shell.options.find_child("RevoirBilan", true, false) as Button
+	_expect(recap != null and recap.is_visible_in_tree() and _find_label(game.shell.options, "Pendant votre absence") == null,
+		"Après fermeture, la Chronique des quêtes garde un lien vers le bilan")
 	_press(game.shell.options, "Voir le bilan d’absence")
 	_expect(_find_label(game.chronicle.report_view, "Rattachement · Bois des Lanternes") != null,
-		"La carte de la Chronique rouvre le même bilan")
+		"Le lien de la Chronique rouvre le même bilan")
 	_press(game.chronicle.report_view, "Fermer")
 	_press(game, "Territoires")
 	await _select_hex(game, "1:0", screenshot_dir)
@@ -626,7 +625,9 @@ func _verify_bourg_sheet(folder: String, screenshot_dir: String) -> void:
 		_press(game.shell.options, "Les Prés d’Or")
 	_expect(_find_button(game, "Rattacher à Les Prés d’Or") != null, "La liste de rattachement reprend le nouveau nom")
 	_press(game, "Chronique")
-	_expect(_find_label(game, "La ville s’appelle désormais Les Prés d’Or.") != null, "La chronique indique le renommage")
+	# Journal des événements supprimé (2026-12-06) : le nouveau nom se lit sur la carte et dans les fiches.
+	_expect(_find_label(game, "La ville s’appelle désormais Les Prés d’Or.") == null
+		and game.find_child("QuetesDesHeros", true, false) != null, "La Chronique ne tient plus le journal des renommages")
 	_press(game, "Territoires")
 	game.map.select_cell("0:0")
 	_press(sheet, "Renommer")
@@ -704,8 +705,11 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 	_expect(game.find_child("Marche_" + capital.replace(":", "_"), true, false) == null,
 		"Le marché conquis disparaît des routes possibles")
 	_press(game, "Chronique")
-	_expect(_find_label(game.shell.options, "Les cités s’étendent") != null, "Une expansion apparaît dans la chronique")
-	await _expect_war_layout(game, "La chronique des cités")
+	_expect(game.world.chronicle.any(func(event: Dictionary) -> bool: return event["title"] == "Les cités s’étendent"),
+		"Une expansion des bots reste connue de la partie (bilan d’absence)")
+	_expect(_find_label(game.shell.options, "Les cités s’étendent") == null,
+		"La Chronique n’affiche plus le journal : l’expansion se découvre sur la carte")
+	await _expect_war_layout(game, "La Chronique des quêtes")
 	await _verify_bot_valley(game, folder)
 	game.free()
 	root.content_scale_size = canvas

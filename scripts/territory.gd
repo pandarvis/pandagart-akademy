@@ -177,7 +177,7 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 		return false
 	for id in bot_tiles:
 		if not id is String or not Map.valid(id) or atlas["tiles"].has(id) or atlas["kingdoms"].has(id) \
-				or not atlas["kingdoms"].has(bot_tiles[id]) or Map.terrain(Map.coordinates(id)) == "eau":
+				or not atlas["kingdoms"].has(bot_tiles[id]) or Map.terrain(Map.coordinates(id), Map.profile_of(atlas)) == "eau":
 			return false
 	var pending := {}
 	for seat in seats:
@@ -354,7 +354,7 @@ static func claim_sources(world: World, id: String) -> Array[String]:
 static func claim_sources_in(data: Dictionary, id: String) -> Array[String]:
 	var choices: Array[String] = []
 	if not Map.valid(id) or data["kingdoms"].has(id) or data["tiles"].has(id) \
-			or data.get("bot_tiles", {}).has(id) or Map.terrain(Map.coordinates(id)) == "eau":
+			or data.get("bot_tiles", {}).has(id) or Map.terrain(Map.coordinates(id), Map.profile_of(data)) == "eau":
 		return choices
 	var point := Map.coordinates(id)
 	for step: Vector2i in Map.NEIGHBORS:

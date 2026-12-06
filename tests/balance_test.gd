@@ -512,6 +512,38 @@ func _check_map_geographies() -> void:
 	for row: Dictionary in new["bots"]["checkpoints"][45].values():
 		held += int(row["essences"])
 	_expect(held == 18, "Chaque cité du jeu tient trois essences à J45 en vallée v2 : %d" % held)
+	_check_v3_fairness()
+
+
+## Vallée v3 : les deux sièges ont le même accès (berceau en miroir sur trois anneaux,
+## sites aux pas du plan 14), et les cités du jeu tiennent toujours leurs essences.
+func _check_v3_fairness() -> void:
+	var third := GeographyAudit.audit(Map.VALLEY_V3)
+	var seats: Array = [third["seats"]["1"], third["seats"]["2"]]
+	for seat: Dictionary in seats:
+		var steps := {}
+		for kind: String in seat["basin"]:
+			steps[kind] = seat["basin"][kind]["steps"]
+			_expect(seat["basin"][kind]["closest_capital"], "v3 · le site %s de %s est plus proche de sa capitale" % [kind, seat["name"]])
+		_expect(steps == {"repaire": 3, "ambre_de_lisiere": 5, "givre_de_scories": 7, "foudre_de_veine": 6},
+			"v3 · bassin de %s à 3/5/7/6 pas : %s" % [seat["name"], steps])
+		_expect(seat["claims"]["effort"]["median"] == 40.0 and seat["caravan"]["outbound_seconds"] == 167,
+			"v3 · %s : premier anneau à 40, caravane à 167 s" % seat["name"])
+	for good: String in ["vivres", "bois", "herbes", "pierre", "fer", "cristaux"]:
+		var a: Dictionary = seats[0]["ordinary"].get(good, {})
+		var b: Dictionary = seats[1]["ordinary"].get(good, {})
+		_expect(not a.is_empty() and a.get("steps") == b.get("steps") and a.get("near") == b.get("near"),
+			"v3 · %s à la même distance des deux sièges (%s / %s)" % [good, a, b])
+	_expect(seats[0]["march_to_other"]["steps"] == 11 and seats[0]["march_to_other"]["hours"] == seats[1]["march_to_other"]["hours"]
+		and seats[0]["march_to_other"]["fortified_hours"] == seats[1]["march_to_other"]["fortified_hours"],
+		"v3 · la marche entre les deux sièges dure autant dans les deux sens")
+	_expect(seats[0]["pillagers"]["terrain"] == seats[1]["pillagers"]["terrain"]
+		and seats[0]["influence"]["capacity"] == seats[1]["influence"]["capacity"],
+		"v3 · mêmes pillards et même influence de départ pour les deux sièges")
+	var held := 0
+	for row: Dictionary in third["bots"]["checkpoints"][45].values():
+		held += int(row["essences"])
+	_expect(held == 18, "v3 · chaque cité du jeu tient trois essences à J45 : %d" % held)
 
 
 func _expect(condition: bool, message: String) -> void:

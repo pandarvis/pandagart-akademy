@@ -82,7 +82,7 @@ const OPENING_V1_STEPS := [
 ]
 
 const PAGES := {
-	"city": ["La cité", "Touchez une parcelle pour construire ou un bâtiment pour l’améliorer. Chaque nouveau niveau de l’Académie révèle d’autres terrains."],
+	"city": ["La cité", "Touchez une parcelle pour construire ou un bâtiment pour l’améliorer. Chaque nouveau niveau de l’Académie révèle d’autres terrains. Pincez pour voir toute la cité ; un double toucher sur un endroit vide vous ramène à l’Académie. Le mode photo s’ouvre depuis ⚙, section Affichage."],
 	"population": ["Population et logement", "Les blessés de retour entrent en capitale ou au bourg selon les places libres. Les autres attendent en convalescence. Chaque heure, la ville en accueille selon ses places et ses vivres. Elle dépense 1 unité de vivres par blessé admis de cette façon.\n\nChaque habitant consomme %s unité de vivres par heure. Chaque habitant qui travaille à la serre en produit %s par heure. Touchez + pour affecter quelqu’un, ou − pour libérer son poste."],
 	"resource": ["Les réserves", "Le compteur montre ce que vous avez en réserve. Le chiffre par heure indique ce que vos bâtiments et vos terrains produisent. Touchez un compteur pour en savoir plus."],
 	"map": ["L’atlas", "Les couleurs délimitent les territoires. Pincez pour changer d’échelle ou utilisez le bouton de vue. En vue régionale, les armées en marche et les caravanes apparaissent d’elles-mêmes ; en vue locale, les gisements aussi. « Ma capitale » vous ramène chez vous. Touchez une case pour l’inspecter."],
@@ -101,7 +101,7 @@ const PAGES := {
 	"battle": ["La bataille", "Les victoires contre un repaire et les victoires communes sur l’Atlas comptent pour le Conseil. Elles font avancer les objectifs du jour et les quêtes qui demandent une victoire.\n\nChaque camp frappe quand sa jauge de prochaine frappe se remplit. Quand sa jauge est pleine, le pouvoir du héros se déclenche à la prochaine frappe. Vous pouvez envoyer vos troupes en réserve en renfort."],
 	"campaigns": ["Marches et sièges", "L’autre cité peut envoyer un renfort préventif pendant la marche ennemie, même si le site est sans garnison. Le jeu vous avertit si le renfort arrivera après l’assaut. Reprendre une case à un bot ne coûte aucun crédit de butin.\n\nUne marche est le trajet d’une armée. En vallée, l’autre cité a %s pour accepter une invitation. Un siège arrête la production de la case attaquée. Évacuer protège les habitants et fait perdre les bâtiments de la case."],
 	"market": ["Les routes commerciales", "Le Marché des Halles et les marchés bâtis sur vos cases ouvrent chacun une route par niveau. Une route relie votre capitale à un marché : le vôtre, celui de l’autre cité ou celui d’une cité bot. Ses caravanes font l’aller-retour toutes seules et chaque voyage rapporte des écus. Plus le marché est loin, plus la route rapporte, même par heure, mais plus elle est exposée aux pillards et aux ennemis en guerre. Les terres étrangères se traversent deux fois moins vite. Des soldats affectés en escorte protègent les caravanes et restent immobilisés."],
-	"chronicle": ["La chronique", "Le bilan résume ce qui a changé pendant votre absence. La chronique garde les événements récents."],
+	"chronicle": ["La chronique", "La Chronique rassemble vos quêtes : celles des héros et celles du serveur. Touchez une quête pour aller là où elle se joue. Le bilan résume ce qui a changé pendant votre absence ; le reste se découvre dans votre cité, sur la carte et dans les fiches."],
 }
 
 const GOODS := {

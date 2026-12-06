@@ -1,14 +1,23 @@
 extends "res://scripts/screens/screen.gd"
+## Chronique : l’écran des quêtes (revue de Kévin du 2026-12-06). Deux sections, données par
+## chronicle_quests.gd : « Quêtes des héros » (quête d’Agathe, héros d’un exploit, puis héros déjà obtenus,
+## repliés) et « Quêtes du serveur » (objectifs du jour, quête de l’Académie, titre de Grand Maître, plus
+## tard les quêtes-événements de la vallée). Une quête se touche pour aller à l’endroit utile.
+## Le journal des événements n’est plus affiché : le joueur découvre ce qui s’est passé dans sa cité, sur
+## sa carte et dans ses fiches. Le bilan d’absence reste inchangé ; ce script l’ouvre et suit ses actions.
 
 const Format = preload("res://scripts/ui_format.gd")
 const ReportView = preload("res://scripts/screens/absence_report_view.gd")
 const Report = preload("res://scripts/absence_report.gd")
 const Tracker = preload("res://scripts/absence_tracker.gd")
 const Strategy = preload("res://scripts/strategy.gd")
+const Quests = preload("res://scripts/chronicle_quests.gd")
+const Portraits = preload("res://scripts/hero_portraits.gd")
 
 
-var valley_renames: Array[Dictionary] = []
 var report_view: ReportView
+## Héros déjà obtenus dépliés (repliés par défaut).
+var show_obtained := false
 
 
 func mount_report() -> void:
@@ -66,69 +75,186 @@ func _refresh_report_invitations(report: Dictionary) -> Dictionary:
 func refresh() -> void:
 	if context.goals.refresh():
 		return
-	context.shell.heading("Chronique", "", "%s · %s" % [context.capital_name(), game_world.city_stage()],
-		Ui.NAV_EMBLEMS["chronique"])
-	var latest: Dictionary = context.resume_report.last_report
-	if not latest.is_empty():
-		_add_report_card(latest)
-		context.shell.options.add_child(Fiche.rule())
-	context.goals.add_chronicle_links(context.shell.options)
-	# Quêtes scénarisées en cours : étape actuelle et ce qu’il faut faire (quests_screen.gd).
-	context.quests.chronicle_section(context.shell.options)
+	context.shell.heading("Chronique", "", "Quêtes des héros et du serveur", Ui.NAV_EMBLEMS["chronique"])
+	var page: VBoxContainer = context.shell.options
 	# Objectif des premières minutes, pour qui veut le lire : rien ne s’ouvre de lui-même.
 	var lesson: String = context.tutorial.resume_action_label()
-	if latest.is_empty() and not lesson.is_empty():
+	if not lesson.is_empty():
 		var objective := Ui.row(8)
 		objective.name = "ObjectifDuParcours"
-		context.shell.options.add_child(objective)
+		page.add_child(objective)
 		var words := Fiche.words("Prochain objectif · " + lesson, "caption", Fiche.SECONDARY)
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		objective.add_child(words)
 		action_button(objective, "Voir", context.tutorial.resume_action, false, true)
-	context.shell.options.add_child(Fiche.chapter("Événements récents"))
-	var events := game_world.chronicle
-	if not valley_renames.is_empty():
-		events = valley_renames + events
-		events.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] > b["at"])
-	if events.is_empty():
-		context.shell.options.add_child(Fiche.words("Aucun événement récent.", "caption", Fiche.SECONDARY))
-	for i in events.size():
-		var event: Dictionary = events[i]
-		if i > 0:
-			context.shell.options.add_child(Fiche.rule())
-		var stamp := Time.get_datetime_dict_from_unix_time(int(event["at"]) + int(Time.get_time_zone_from_system()["bias"]) * 60)
-		var date := "%02d/%02d · %02d:%02d" % [stamp["day"], stamp["month"], stamp["hour"], stamp["minute"]]
-		var line := Ui.row(8)
-		context.shell.options.add_child(line)
-		line.add_child(Ui.texture_icon(Ui.NAV_EMBLEMS["chronique"], 23))
-		var description := Ui.stack(2)
-		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(description)
-		var title: String = "Fondation de " + context.capital_name() if World.is_foundation(event) else event["title"]
-		description.add_child(Fiche.words(title, "section"))
-		description.add_child(Fiche.words(event["detail"], "caption", Fiche.SECONDARY))
-		var timestamp := Fiche.words(date, "caption", Fiche.SECONDARY)
-		timestamp.autowrap_mode = TextServer.AUTOWRAP_OFF
-		timestamp.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		line.add_child(timestamp)
+	_hero_section(page)
+	_server_section(page)
+	if not context.resume_report.last_report.is_empty():
+		page.add_child(Fiche.rule())
+		var again := destination_link(page, "Voir le bilan d’absence", open_last_report)
+		again.name = "RevoirBilan"
 	# Son, affichage, aide, retours et version : écran Réglages (bouton ⚙ du bandeau).
 
 
-func _add_report_card(report: Dictionary) -> void:
-	var recap := Ui.panel(Ui.parchment(18, 12))
-	context.shell.options.add_child(recap)
-	var receipt := Ui.stack(6)
-	recap.add_child(receipt)
-	receipt.add_child(Fiche.words("Pendant votre absence", "section"))
-	receipt.add_child(Fiche.words("%s d’absence" % Format.duration(report["seconds"]), "caption"))
-	var sections: Array = report["sections"]
-	if not sections.is_empty():
-		var section: Dictionary = sections[0]
-		var rows: Array = section["rows"]
-		receipt.add_child(Fiche.words(Report.prime_heading(rows.size()) if section["id"] == "objectifs" else rows[0]["title"]))
-	action_button(receipt, "Voir le bilan d’absence", open_last_report, false, true)
+# --- Quêtes des héros ---------------------------------------------------------------------------------
+
+func _hero_section(page: VBoxContainer) -> void:
+	page.add_child(Fiche.chapter("Quêtes des héros", Fiche.RED))
+	var section := Ui.stack(8)
+	section.name = "QuetesDesHeros"
+	page.add_child(section)
+	var rows := Quests.hero_quests(game_world)
+	for row: Dictionary in rows:
+		_quest_card(section, row)
+	if rows.is_empty():
+		section.add_child(Fiche.words("Tous les héros de quête ont rejoint l’Académie.", "caption", Fiche.SECONDARY))
+	var obtained := Quests.obtained_heroes(game_world)
+	if obtained.is_empty():
+		return
+	var fold := Fiche.link("%s les héros déjà obtenus (%d)" % ["Replier" if show_obtained else "Voir", obtained.size()],
+		_toggle_obtained, true)
+	fold.name = "HerosObtenus"
+	section.add_child(fold)
+	if not show_obtained:
+		return
+	var list := Ui.stack(8)
+	list.name = "ListeHerosObtenus"
+	section.add_child(list)
+	for row: Dictionary in obtained:
+		_quest_card(list, row)
 
 
+func _toggle_obtained() -> void:
+	show_obtained = not show_obtained
+	context.render(true)
+
+
+# --- Quêtes du serveur --------------------------------------------------------------------------------
+
+func _server_section(page: VBoxContainer) -> void:
+	page.add_child(Fiche.chapter("Quêtes du serveur"))
+	var section := Ui.stack(8)
+	section.name = "QuetesDuServeur"
+	page.add_child(section)
+	for group: Dictionary in Quests.server_quests(game_world, context.territory_map(), context.territory_seat()):
+		var heading := Fiche.words(group["title"], "caption", Fiche.SECONDARY)
+		heading.name = "Groupe_" + String(group["id"])
+		section.add_child(heading)
+		for row: Dictionary in group["rows"]:
+			_quest_card(section, row)
+
+
+# --- Carte d’une quête --------------------------------------------------------------------------------
+
+## Carte de quête : portrait (héros), titre, étape, but, état, progression et récompense. Toute la carte
+## se touche et mène à l’endroit utile (route de chronicle_quests.gd).
+func _quest_card(parent: Container, row: Dictionary) -> void:
+	var ready: bool = row.get("ready", false)
+	var card := Ui.panel(Ui.box(Color(Fiche.GREEN, 0.08) if ready else Fiche.CLEAR, Fiche.GREEN if ready else Fiche.RULE, 7))
+	card.name = "Quete_" + String(row["id"])
+	parent.add_child(card)
+	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 8 if side in ["top", "bottom"] else 10)
+	card.add_child(margin)
+	var line := Ui.row(10)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(line)
+	var hero := String(row.get("hero", ""))
+	if not hero.is_empty():
+		var portrait := Portraits.icon(hero, 44)
+		portrait.name = "PortraitQuete"
+		portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		Portraits.set_grey(portrait, 0.0 if row.get("reveal", false) else 1.0)
+		line.add_child(portrait)
+	var text := Ui.stack(2)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(text)
+	var spoken := PackedStringArray([row["title"]])
+	text.add_child(Fiche.words(row["title"], "section"))
+	if row.has("step"):
+		text.add_child(Fiche.words("Étape · " + String(row["step"]), "caption", Fiche.SECONDARY))
+		spoken.append("Étape " + String(row["step"]))
+	var goal := Fiche.words(row["goal"], "caption", Fiche.GREEN if row["kind"] == "story" and row.has("step") else Fiche.INK)
+	goal.name = "ConsigneQuete"
+	goal.visible = not String(row["goal"]).is_empty() or row.has("due_at")
+	text.add_child(goal)
+	if goal.visible:
+		spoken.append(row["goal"])
+	if row.has("due_at"):
+		var end := int(row["due_at"])
+		var running := String(row["running"])
+		goal.text = "%s : encore %s." % [running, Format.duration(maxi(0, end - game_world.now))]
+		spoken[spoken.size() - 1] = goal.text
+		context.live_updates.append(func() -> void:
+			if is_instance_valid(goal):
+				goal.text = "%s : encore %s." % [running, Format.duration(maxi(0, end - game_world.now))])
+	if row.has("state"):
+		var state := Fiche.words(row["state"], "caption", Fiche.GREEN if ready else Fiche.SECONDARY)
+		state.name = "EtatQuete"
+		text.add_child(state)
+		spoken.append(row["state"])
+	if row.has("target"):
+		var count := "%d / %d" % [mini(int(row["value"]), int(row["target"])), int(row["target"])]
+		var meter := Fiche.words(String(row.get("meter", count)), "caption", Fiche.SECONDARY)
+		meter.name = "ProgressionQuete"
+		text.add_child(meter)
+		var bar := Ui.progress_bar()
+		bar.max_value = int(row["target"])
+		bar.value = int(row["value"])
+		Fiche.style_progress(bar)
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		text.add_child(bar)
+		spoken.append("Progression " + meter.text)
+	if row.has("reward"):
+		text.add_child(Fiche.words("Récompense · " + String(row["reward"]), "caption", Fiche.GREEN))
+		spoken.append("Récompense " + String(row["reward"]))
+	var arrow := Ui.texture_icon(Ui.image("arrow"), 14)
+	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	arrow.modulate = Fiche.GREEN
+	line.add_child(arrow)
+	# Le bouton couvre la carte (dernier enfant du PanelContainer) : un toucher n’importe où l’ouvre.
+	var touch := Button.new()
+	touch.name = "OuvrirQuete"
+	touch.flat = true
+	touch.focus_mode = Control.FOCUS_ALL
+	Ui.button_surfaces(touch, Ui.box(Fiche.CLEAR), Ui.box(Color(Fiche.SOFT, 0.55), Fiche.CLEAR, 7))
+	touch.add_theme_stylebox_override("focus", Ui.box(Fiche.CLEAR, Color("#836234"), 7, 0, 0, 2))
+	touch.accessibility_name = ". ".join(spoken) + ". " + _route_caption(row)
+	touch.pressed.connect(open_quest.bind(row))
+	card.add_child(touch)
+	for child in card.find_children("*", "Control", true, false):
+		if child != touch:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _route_caption(row: Dictionary) -> String:
+	match row["route"]:
+		"academie": return "Ouvrir la fiche de l’Académie"
+		"bourg": return "Ouvrir la fiche du bourg"
+		"hero": return "Ouvrir la fiche du héros"
+		"progress": return "Voir le chemin vers le titre"
+	return "Voir l’objectif"
+
+
+## Va à l’endroit utile d’une quête : fiche de l’Académie, du héros ou du bourg, objectifs du jour.
+func open_quest(row: Dictionary) -> void:
+	var target := String(row.get("target_id", ""))
+	match row["route"]:
+		"academie":
+			context.city.visit_site("academie")
+		"hero":
+			context.heroes.open_hero(target)
+		"bourg":
+			context.caravan.open_bourg(target)
+		"daily":
+			context.goals.open_daily(target)
+		"progress":
+			context.goals.open_progress()
+
+
+# --- Bilan d’absence ----------------------------------------------------------------------------------
 func _follow_report_action(action: Dictionary) -> void:
 	var target: String = action.get("target", "")
 	match action["route"]:
@@ -201,13 +327,3 @@ func _open_battle_result(action: Dictionary) -> void:
 	report_view.present_battle_result(action["title"], action["detail"], result)
 
 
-func note_valley_renames(atlas: Dictionary, timestamp: int) -> void:
-	var previous: Dictionary = context._remote_territory.get("cities", {})
-	for id in atlas["cities"]:
-		var current: String = atlas["cities"][id]["name"]
-		if previous.has(id) and previous[id]["name"] != current:
-			# L’ancien nom dit à l’autre joueur quelle cité a changé (capitale ou bourg, les deux sièges).
-			valley_renames.push_front({"title": "Ville renommée",
-				"detail": "%s s’appelle désormais %s." % [previous[id]["name"], current], "at": timestamp})
-	if valley_renames.size() > World.MAX_LOG:
-		valley_renames.resize(World.MAX_LOG)

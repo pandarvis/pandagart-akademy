@@ -240,7 +240,8 @@ static func _plan_expansion(atlas: Dictionary, capital: String, reserved: Dictio
 
 static func _free(atlas: Dictionary, reserved: Dictionary, id: String) -> bool:
 	return Map.valid(id) and not atlas["tiles"].has(id) and not atlas["kingdoms"].has(id) \
-		and not atlas["bot_tiles"].has(id) and not reserved.has(id) and Map.terrain(Map.coordinates(id)) != "eau"
+		and not atlas["bot_tiles"].has(id) and not reserved.has(id) \
+		and Map.terrain(Map.coordinates(id), Map.profile_of(atlas)) != "eau"
 
 
 static func _axial_before(a: String, b: String) -> bool:

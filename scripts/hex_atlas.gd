@@ -113,6 +113,7 @@ func _ready() -> void:
 	_mat.shader=preload("res://scripts/atlas_landscape.gdshader")
 	_mat.set_shader_parameter("profile",Topography.profile())
 	_mat.set_shader_parameter("river_mask",Topography.river_mask)
+	_mat.set_shader_parameter("open_sea",0.0 if Map.column_rivers() else 1.0)
 	_back.material=_mat
 	_terrain=_layer()
 	_paths=_layer(_draw_paths)
@@ -145,6 +146,7 @@ func sync(atlas: Dictionary, seat: String, selected: String) -> void:
 		_profile=profile
 		_essences=Map.essence_deposits(profile)
 		_deposit_cache.clear()
+		_repaint_ground()
 	var old_ownership:=_ownership_input
 	var stamp:=_presentation_stamp(atlas,profile,seat)
 	var old_claim:=_pending_claim
@@ -169,6 +171,17 @@ func sync(atlas: Dictionary, seat: String, selected: String) -> void:
 	elif changed or selection_changed or _sectors_dirty:
 		_refresh()
 	if selection_changed or _pending_claim!=old_claim: _lands.queue_redraw()
+
+## Une autre géographie (passage du solo à une vallée) : nouveau fond peint, nouveaux
+## reliefs et nouvelles routes. Le fond suit le profil actif (Map.use_map de l’appelant).
+func _repaint_ground() -> void:
+	_mat.set_shader_parameter("profile",Topography.profile())
+	_mat.set_shader_parameter("river_mask",Topography.river_mask)
+	_mat.set_shader_parameter("open_sea",0.0 if Map.column_rivers() else 1.0)
+	_relief_sectors.clear()
+	_routes_stamp=-1
+	_world_window=Rect2()
+	_sectors_dirty=true
 
 func _presentation_stamp(atlas:Dictionary, profile:String, seat:String) -> int:
 	# La révision économique du siège change à chaque livraison. Seules les données
@@ -382,8 +395,8 @@ func show_overview() -> void:
 	_refresh()
 
 func _minimum_zoom() -> float:
-	var width:=SQRT_THREE*CELL*(2*Map.RADIUS+1)
-	var height:=CELL*PITCH*(3*Map.RADIUS+2)
+	var width:=SQRT_THREE*CELL*(2*Map.radius()+1)
+	var height:=CELL*PITCH*(3*Map.radius()+2)
 	return maxf(.01,minf((size.x-8.0/_points())/width,(size.y-12.0/_points())/height))
 
 func camera_state() -> Vector3:
@@ -412,8 +425,8 @@ func _resized() -> void:
 
 func _limit_camera() -> void:
 	var cell:=_cell_at(_anchor())
-	if Map.distance(cell)>Map.RADIUS:
-		var scale_back:=Map.RADIUS/float(Map.distance(cell))
+	if Map.distance(cell)>Map.radius():
+		var scale_back:=Map.radius()/float(Map.distance(cell))
 		_center*=scale_back
 	_refresh()
 
@@ -462,11 +475,11 @@ func _refresh() -> void:
 
 func _visible_cells(rect:Rect2) -> Array[Vector2i]:
 	var cells:Array[Vector2i]=[]
-	var top:=maxi(-Map.RADIUS,floori(rect.position.y/(1.5*PITCH*CELL)))
-	var bottom:=mini(Map.RADIUS,ceili(rect.end.y/(1.5*PITCH*CELL)))
+	var top:=maxi(-Map.radius(),floori(rect.position.y/(1.5*PITCH*CELL)))
+	var bottom:=mini(Map.radius(),ceili(rect.end.y/(1.5*PITCH*CELL)))
 	for r in range(top,bottom+1):
-		var low:=maxi(maxi(-Map.RADIUS,-r-Map.RADIUS),floori(rect.position.x/(CELL*SQRT_THREE)-r*.5))
-		var high:=mini(mini(Map.RADIUS,-r+Map.RADIUS),ceili(rect.end.x/(CELL*SQRT_THREE)-r*.5))
+		var low:=maxi(maxi(-Map.radius(),-r-Map.radius()),floori(rect.position.x/(CELL*SQRT_THREE)-r*.5))
+		var high:=mini(mini(Map.radius(),-r+Map.radius()),ceili(rect.end.x/(CELL*SQRT_THREE)-r*.5))
 		for q in range(low,high+1): cells.append(Vector2i(q,r))
 	return cells
 
@@ -487,6 +500,9 @@ func _paint_relief_sector(target:RID,cells:Array[Vector2i],detail:int) -> void:
 		var kind:=Map.terrain(coord)
 		if kind=="colline" and seed_value%4!=0: continue
 		if kind not in ["foret","montagne","colline"]: continue
+		# Lisière : une case bordée de peu de cases du même terrain n’a qu’une chance sur
+		# deux de porter son décor, et la région s’éclaircit vers sa voisine.
+		if seed_value%2==1 and _edge_of_region(coord,kind): continue
 		var key:="%s/%s/%s"%[kind,detail,seed_value%7]
 		if not _relief_meshes.has(key):
 			var ink:=Art.Ink.new(RID())
@@ -494,6 +510,12 @@ func _paint_relief_sector(target:RID,cells:Array[Vector2i],detail:int) -> void:
 			_relief_meshes[key]=ink.triangles()
 		batch.place(_relief_meshes[key],_position(coord))
 	batch.flush_models()
+
+func _edge_of_region(coord:Vector2i,kind:String) -> bool:
+	var same:=0
+	for step:Vector2i in Map.NEIGHBORS:
+		if Map.terrain(coord+step)==kind: same+=1
+	return same<=3
 
 func _draw_paths() -> void:
 	var ink:=Art.Ink.new(_paths.get_canvas_item(),true)
@@ -1073,7 +1095,8 @@ func _pointer(point:Vector2,down:bool,double_tap:=false) -> void:
 	if nearest is Dictionary:
 		_open_secondary(nearest)
 		return
-	if Map.valid(cell): location_selected.emit(cell)
+	# Au-delà du rayon peint de la géographie, la mer décorative ne répond pas.
+	if Map.valid(cell) and Map.distance(Map.coordinates(cell))<=Map.radius(): location_selected.emit(cell)
 
 
 ## Zone tactile d’un cartouche ou d’un repère : son dessin, agrandi à 44 × 44 pt au minimum.

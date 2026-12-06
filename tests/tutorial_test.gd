@@ -168,10 +168,22 @@ func _run() -> void:
 	_finish("titre, accueil, actions, reprise, vallée, aides et Grimoire", ["titre", "fondation", "ancienne"])
 
 
+## Le projet s’ouvre sur l’écran de chargement (chargement.tscn), qui passe la main à l’écran titre.
+func _launched_title() -> PackedScene:
+	var launch := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var first := launch.instantiate()
+	var next: Variant = first.get("next_scene")
+	first.free()
+	if next is String and not (next as String).is_empty():
+		_expect(next == "res://titre.tscn", "L’écran de chargement mène à l’écran titre")
+		return load(next) as PackedScene
+	return launch
+
+
 func _verify_title(captures: String) -> void:
 	var previous_canvas := root.content_scale_size
 	root.content_scale_size = Vector2i(430, 932)
-	var launch := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var launch := _launched_title()
 	var title := launch.instantiate()
 	if title.find_child("IllustrationTitre", true, false) == null and title.name != "EcranTitre":
 		_expect(false, "Le projet lance l’écran de titre")
@@ -212,7 +224,7 @@ func _verify_title(captures: String) -> void:
 func _verify_title_valley() -> void:
 	var previous_canvas := root.content_scale_size
 	root.content_scale_size = Vector2i(430, 932)
-	var launch := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var launch := _launched_title()
 	var title := launch.instantiate()
 	root.add_child(title)
 	await _settle_layout()
@@ -303,9 +315,8 @@ func _verify_iris_city(captures: String) -> void:
 		var dock: Rect2 = game.find_child("NavigationRail", true, false).get_global_rect()
 		var clear: Rect2 = game.shell.stage_space.get_global_rect()
 		_expect(dock.position.y - clear.end.y <= 12.0, "La cité regagne la hauteur de la bulle · %d" % phone.x)
-		var help: Button = guide.help_button
-		_expect(help.is_visible_in_tree() and help.text == "?" and help.size.x >= 44 and help.size.y >= 44,
-			"Le bouton « ? » reste tactile · %d" % phone.x)
+		# Écran Cité épuré : plus de « ? » sur la cité ; l’aide reste dans le Grimoire (⚙ → Aide) et les fiches.
+		_expect(not guide.help_button.is_visible_in_tree(), "La cité n’affiche plus de « ? » · %d" % phone.x)
 		await _capture(captures, "iris-ville-%d" % phone.x)
 		guide.guide_to_action()
 		# La parcelle libre propose d’abord ses bâtiments ; le devis nominatif porte la commande.
@@ -372,9 +383,10 @@ func _verify_no_floating_iris() -> void:
 		game.navigate(tab)
 		await _settle_layout()
 		_expect_no_floating_iris(game, tab)
-		# Écran Territoires épuré : la carte n’a plus de « ? » ; le Grimoire reste dans les Réglages.
-		_expect(guide.help_button.is_visible_in_tree() == (tab != "territoires"),
-			"Le « ? » reste disponible hors de la carte · " + tab)
+		# Écrans Territoires et Cité épurés : ni la carte ni la cité n’ont de « ? » ; le Grimoire reste
+		# dans les Réglages.
+		_expect(guide.help_button.is_visible_in_tree() == (tab not in ["territoires", "cité"]),
+			"Le « ? » reste disponible hors de la carte et de la cité · " + tab)
 	game.chronicle._follow_report_action({"route": "iris"})
 	_expect(game.city.inspecting and game.city.selected_site == Route.city_site(game.world, "build_futaie", guide.state),
 		"Le raccourci d’Iris depuis le bilan ouvre la parcelle de la leçon")
@@ -470,7 +482,17 @@ func _verify_legacy(captures: String) -> void:
 	var game = _load_city("ancienne")
 	_expect(game.tutorial.state.is_empty(), "Aucun parcours imposé à une cité existante")
 	_expect_no_floating_iris(game, "cité existante")
-	_check_page(game, "city")
+	# Écran Cité épuré : pas de « ? » sur la cité ; sa page s’ouvre depuis ⚙ → Aide → Grimoire.
+	_expect(not game.tutorial.help_button.is_visible_in_tree(), "La cité n’affiche plus de « ? »")
+	game.shell.settings_button.pressed.emit()
+	_press(game.settings.find_child("SectionAide", true, false), "Ouvrir le Grimoire")
+	_expect(game.tutorial.book != null, "⚙ → Aide ouvre le Grimoire")
+	game.tutorial.close_book()
+	if game.settings.visible:
+		game.settings.close()
+	game.tutorial.open_help("city")
+	_expect(game.tutorial.book.title.text == Text.PAGES["city"][0], "La page de la cité reste dans le Grimoire")
+	game.tutorial.close_book()
 	game._select_resource("bois")
 	var reserve_help := _find_button(game.shell._reserve_panel, "?")
 	_expect(reserve_help != null, "Le détail des réserves conserve son aide")

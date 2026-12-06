@@ -12,7 +12,9 @@ extends CanvasLayer
 ## Les gestes passent par la même entrée que les doigts du joueur (_gui_input de la scène). Pour chaque
 ## scénario : moyenne, P50, P95 et pire image, temps CPU (process) et GPU (s’il est mesurable), appels de
 ## rendu réels et estimés, mémoire statique et vidéo. Le relevé est écrit dans user://perf/ (JSON et
-## texte) et affiché à la fin. Le même banc tourne sur iPhone (5 touchers sur la version, dans les
+## texte) et affiché à la fin. Il reprend aussi le relevé du démarrage de ce lancement (durée et étapes de
+## l’écran de chargement, pire image des 30 premières secondes de jeu et de ses premiers gestes :
+## scripts/boot/startup_watch.gd). Le même banc tourne sur iPhone (5 touchers sur la version, dans les
 ## écran Réglages, bouton ⚙) et sur PC (tools/city_bench.gd).
 
 signal finished(report: Dictionary)
@@ -22,6 +24,8 @@ const Demo = preload("res://scripts/city_demo.gd")
 const World = preload("res://scripts/world.gd")
 const Ui = preload("res://scripts/ui.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
+const Preparation = preload("res://scripts/boot/boot_preparation.gd")
+const StartupWatch = preload("res://scripts/boot/startup_watch.gd")
 const FOLDER := "user://perf"
 const START := 1_800_000_000
 ## Largeur de sol de la vue fixe et du glissement (navigation au niveau V, ombres actives).
@@ -112,7 +116,8 @@ func _ready() -> void:
 		"godot": Engine.get_version_info()["string"], "os": OS.get_name(), "model": OS.get_model_name(),
 		"processor": OS.get_processor_name(), "adapter": RenderingServer.get_video_adapter_name(),
 		"display": DisplayServer.get_name(), "size": [0, 0], "scenarios": [],
-		"motion_state": Ui.Motion.motion_state(), "animations": Ui.Motion.motion_status()}
+		"motion_state": Ui.Motion.motion_state(), "animations": Ui.Motion.motion_status(),
+		"demarrage": Preparation.last_report.duplicate(true)}
 	# Deux images pour afficher « préparation » avant la construction de la cité V.
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -491,6 +496,9 @@ static func as_text(data: Dictionary) -> String:
 		var street := "rue vivante active" if String(data.get("ambience", "")).is_empty() \
 			else "rue au repos (%s)" % data["ambience"]
 		lines.append("%s · %s" % [data["animations"], street] if data.has("ambience") else String(data["animations"]))
+	# Démarrage de ce lancement : écran de chargement et 30 premières secondes de jeu (startup_watch.gd).
+	if data.has("demarrage"):
+		lines.append_array(StartupWatch.as_text(data["demarrage"]))
 	lines.append("Premier affichage de la cité V : construction %.1f ms, première image %.1f ms" % [
 		float(data.get("first_display_ms", 0.0)), float(data.get("first_frame_ms", 0.0))])
 	var profile: Dictionary = data.get("build_profile", {})

@@ -142,12 +142,12 @@ func _check_reconnect() -> void:
 ## Une nouvelle vallée à deux utilise la nouvelle géographie sur les deux clients.
 func _check_new_geography(client: Session) -> void:
 	var expected := Map.new_games
-	_expect(expected == Map.VALLEY_V2 and Map.profile_of(host.territory_map) == expected,
-		"La nouvelle vallée est créée dans la vallée v2")
+	_expect(expected == Map.VALLEY_V3 and Map.profile_of(host.territory_map) == expected,
+		"La nouvelle vallée est créée dans la vallée v3")
 	for view: Dictionary in [client.territory_map, ally.territory_map, game.territory_map()]:
 		_expect(Map.profile_of(view) == expected and view["seats"]["1"]["capital"] == "0:0"
 			and view["seats"]["2"]["capital"] == "-8:-3" and view["kingdoms"].has("22:-9") and not view["kingdoms"].has("-3:0"),
-			"Chaque client reçoit la géographie v2 et ses capitales")
+			"Chaque client reçoit la géographie v3 et ses capitales")
 	_expect(Map.active == expected and Map.RAID_SITES.has("-11:-2"), "Le client affiche la géographie reçue")
 	_expect(game.territory_seat() == "2" and game.capital_name() == "Lunargent"
 		and game.territory_map()["tiles"].get("-8:-2", {}).get("building") == "ferme",

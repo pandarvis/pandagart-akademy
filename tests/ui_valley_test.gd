@@ -111,7 +111,9 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	seat_world.population = 11
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
 	_press(game, "Chronique")
-	_expect(_find_label(game, "Fondation de Lunargent") != null, "La chronique du siège 2 nomme sa cité")
+	_expect(game.capital_name() == "Lunargent" and _find_label(game, "Fondation de Lunargent") == null
+		and game.find_child("QuetesDuServeur", true, false) != null,
+		"La Chronique du siège 2 montre ses quêtes, sans journal des événements")
 	_press(game, "Cité")
 	_press(game, "Population")
 	_expect(_find_label(game, "11 habitants") != null and _find_label(game, "20 places de logement") != null,
@@ -314,15 +316,16 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 			"La fiche reprend le nom confirmé par la vallée")
 		_press(game, "Fermer")
 		_press(game, "Chronique")
-		_expect(_find_label(game, "Bourg du Gué s’appelle désormais Haute Rive.") != null,
-			"La chronique de la vallée indique le renommage confirmé")
+		# Journal supprimé (2026-12-06) : le nouveau nom se lit sur la carte et dans la fiche, pas dans une liste.
+		_expect(_find_label(game, "Bourg du Gué s’appelle désormais Haute Rive.") == null,
+			"La Chronique ne liste plus les renommages")
 		_press(game, "Territoires")
 		atlas_view = game.map.atlas
 	else:
 		_expect(false, "Le bourg du siège courant peut être renommé en vallée")
 
 	# Capitales renommables (Kévin, 2026-12-06) : chaque joueur renomme la sienne depuis sa fiche ;
-	# le nom confirmé par la vallée apparaît chez l’autre joueur (carte, légende, caravanes, Chronique).
+	# le nom confirmé par la vallée apparaît chez l’autre joueur (carte, légende, caravanes) ; la Chronique ne tient plus de journal.
 	game.map.select_cell("2:2")
 	_press(game.settlement._settlement_view, "Renommer")
 	var capital_field := game.find_child("NomDuBourg", true, false) as LineEdit
@@ -355,9 +358,9 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_expect(game.caravan.city_name(game.caravan.ally_capital()) == "Douce-Brume",
 		"Les caravanes vers l’alliée portent le nouveau nom")
 	_press(game, "Chronique")
-	_expect(_find_label(game, "Pandagart s’appelle désormais Douce-Brume.") != null
-		and _find_label(game, "Lunargent s’appelle désormais Clair-Matin.") != null,
-		"La Chronique de la vallée nomme l’ancienne et la nouvelle capitale")
+	_expect(_find_label(game, "Pandagart s’appelle désormais Douce-Brume.") == null
+		and _find_label(game, "Lunargent s’appelle désormais Clair-Matin.") == null,
+		"La Chronique ne liste plus les renommages : la carte, sa légende et les caravanes portent les noms")
 	_press(game, "Territoires")
 	atlas_view = game.map.atlas
 
@@ -636,8 +639,9 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		"Livraison depuis Pandagart · 25 × Vivres.")
 	valley._deliver(city.snapshot(), neighbor, atlas, {"finished": [delivered], "rivals": []}, {})
 	_press(game, "Chronique")
-	_expect(game.caravan._caravan_arrivals.is_empty() and _find_label(game, "Caravane arrivée · Bourg du Gué") != null,
-		"L’expéditeur retrouve la livraison dans la chronique sans notification")
+	_expect(game.caravan._caravan_arrivals.is_empty() and _find_label(game, "Caravane arrivée · Bourg du Gué") == null
+		and game.world.chronicle.any(func(event: Dictionary) -> bool: return event["title"] == "Caravane arrivée · Bourg du Gué"),
+		"L’expéditeur n’est pas notifié ; la livraison reste connue du bilan, sans journal affiché")
 	valley.connection_path = folder.path_join("profil-activite.cfg")
 	var profile := ConfigFile.new()
 	profile.set_value("vallee", "device", "telephone-principal")

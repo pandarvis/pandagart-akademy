@@ -924,11 +924,11 @@ func _verify_event_heroes(folder: String, screenshot_dir: String) -> void:
 	atlas["tiles"][BOURG] = {"city": BOURG, "building": "prevot", "level": 1}
 	for i in 6:
 		HeroEvents.note_caravan(city, now)
-	# Fièvre déclarée il y a une heure dans le Bourg du Gué (programmée, puis annoncée par la Chronique).
+	# Fièvre déclarée il y a une heure dans le Bourg du Gué (programmée, puis inscrite pour le bilan d’absence).
 	city.strategy_data[HeroEvents.KEY]["fever"] = {"status": "scheduled", "city": BOURG, "name": "",
 		"at": now - 3600, "deadline": now - 3600 + HeroEvents.FEVER_SECONDS, "attempt": 0}
 	var events := HeroEvents.advance(city, atlas, "1")
-	_expect(events.size() == 1 and events[0]["title"] == "Fièvre · Bourg du Gué", "Exploit · la fièvre est déclarée dans la Chronique")
+	_expect(events.size() == 1 and events[0]["title"] == "Fièvre · Bourg du Gué", "Exploit · la fièvre est déclarée")
 	_expect(Store.new(folder).save(city), "Exploit · sauvegarde avec une fièvre et six caravanes")
 	var previous_size := root.size
 	var previous_canvas := root.content_scale_size
@@ -980,13 +980,12 @@ func _verify_event_heroes(folder: String, screenshot_dir: String) -> void:
 	_press(gallery, "Retour")
 	await _settle()
 
-	# Chronique · objectifs : les héros à mériter, avec la fièvre en cours et les caravanes d’Ysée.
+	# Chronique · quêtes des héros : les héros à mériter, avec la fièvre en cours et les caravanes d’Ysée.
 	_press(game, "Chronique")
-	_press(game, "Objectifs du jour")
 	await _settle()
-	var deeds := game.find_child("HerosAMeriter", true, false) as Control
+	var deeds := game.find_child("QuetesDesHeros", true, false) as Control
 	_expect(deeds != null and _find_label_containing(deeds, "Fièvre au Bourg du Gué : %d herbes" % HeroEvents.FEVER_HERBS) != null
-		and _find_label(deeds, "6 / 10") != null, "Exploit · les objectifs listent les héros à mériter et leur progression")
+		and _find_label(deeds, "Caravanes sans perte : 6 / 10") != null, "Exploit · la Chronique liste les héros à mériter et leur progression")
 	if deeds != null:
 		var pages := deeds.get_parent()
 		while pages != null and not pages is ScrollContainer:
@@ -996,11 +995,17 @@ func _verify_event_heroes(folder: String, screenshot_dir: String) -> void:
 			await _settle()
 	await _capture(screenshot_dir, "3-heros-a-meriter")
 
-	# Fiche du bourg : l’alerte, le délai et l’envoi des herbes.
-	_press(game, "Territoires")
+	# Fiche du bourg : l’alerte, le délai et l’envoi des herbes. La quête d’Izel y mène d’un toucher.
+	var izel_quest := deeds.find_child("Quete_exploit_izel", true, false) as Control if deeds != null else null
+	var touch := izel_quest.find_child("OuvrirQuete", true, false) as Button if izel_quest != null else null
+	_expect(touch != null, "Fièvre · la quête d’Izel se touche")
+	if touch != null:
+		touch.pressed.emit()
+	else:
+		_press(game, "Territoires")
+		game.map.select_cell(BOURG)
 	await _settle()
-	game.map.select_cell(BOURG)
-	await _settle()
+	_expect(game.view == "territoires" and game.map.selected_cell == BOURG, "Fièvre · la quête d’Izel ouvre la fiche du bourg")
 	var sheet := game.find_child("FicheBourg", true, false) as Control
 	var alert := sheet.find_child("Fievre", true, false) as Control if sheet != null else null
 	var send := game.find_child("EnvoyerHerbes", true, false) as Button
@@ -1137,9 +1142,10 @@ func _verify_agathe_quest(folder: String, screenshot_dir: String) -> void:
 	# Chronique : quête en cours, étape et consigne.
 	_press(game, "Chronique")
 	await _settle()
-	var journal := game.find_child("QuetesEnCours", true, false) as Control
+	var journal := game.find_child("QuetesDesHeros", true, false) as Control
 	_expect(journal != null and _find_label(journal, "Le cachot oublié") != null
-		and _find_label(journal, "Étape · L’appel du soir") != null and _find_label_containing(journal, "Enquête en cours : encore") != null,
+		and _find_label(journal, "Étape · L’appel du soir") != null and _find_label_containing(journal, "Enquête en cours : encore") != null
+		and journal.find_child("Quete_quete_cachot", true, false) != null,
 		"Enquête · la Chronique montre la quête en cours et ce qu’il faut faire")
 	await _capture(screenshot_dir, "5-chronique")
 

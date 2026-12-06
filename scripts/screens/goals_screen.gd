@@ -1,10 +1,10 @@
 extends "res://scripts/screens/screen.gd"
-## Pages du conseil, intégrées à la fiche de la Chronique.
+## Pages du conseil, ouvertes depuis les quêtes du serveur de la Chronique (chronicle_screen.gd) :
+## objectifs du jour et quête de l’Académie, chemin vers le titre de Grand Maître, cérémonie.
 
 const Goals = preload("res://scripts/academy_goals.gd")
 const GoalClock = preload("res://scripts/academy_goal_clock.gd")
 const Rewards = preload("res://scripts/reward_presentation.gd")
-const Portraits = preload("res://scripts/hero_portraits.gd")
 const VIEWS := ["daily", "progress", "ceremony"]
 const TITLE := "Grand Maître de l’Académie"
 
@@ -106,19 +106,6 @@ func update_display() -> void:
 			_set_meter(_meters[i], rows[i]["progress"], rows[i]["target"])
 
 
-func add_chronicle_links(parent: Container) -> void:
-	_sync_badge()
-	var reward := Goals.has_reward(game_world)
-	var daily := action_button(parent, "Objectifs du jour", _show.bind("daily"), false, true)
-	if reward:
-		daily.accessibility_name = "Objectifs du jour, récompense disponible"
-	var saved := Goals.state(game_world)
-	var pending: bool = saved.get("attained", false) and not saved.get("celebrated", false)
-	var progress := action_button(parent, TITLE, _show.bind("progress"), false, true)
-	if pending:
-		progress.accessibility_name = TITLE + ", cérémonie disponible"
-
-
 func refresh() -> bool:
 	if _page not in VIEWS:
 		return false
@@ -158,6 +145,13 @@ func open_daily(target := "", earned_id := "") -> void:
 		context.navigate("chronique")
 
 
+## Chemin vers le titre de Grand Maître (ou sa cérémonie), depuis la Chronique.
+func open_progress() -> void:
+	if context.view != "chronique":
+		context.navigate("chronique")
+	_show("progress")
+
+
 func _show(page: String) -> void:
 	if context.view != "chronique" or _page == page:
 		return
@@ -173,8 +167,6 @@ func _sync_badge() -> void:
 		var notices := PackedStringArray(["Chronique"])
 		if _badge.visible:
 			notices.append("objectif à réclamer")
-		if context.shell._chronicle_badge.visible:
-			notices.append("nouvelles entrées")
 		_badge.get_parent().accessibility_name = ", ".join(notices)
 
 
@@ -184,8 +176,6 @@ func _layout_state() -> Array:
 	if _page != "daily":
 		return [pending, Goals.progression(game_world, context.territory_map(), context.territory_seat())]
 	var layout := [saved.get("day", -1), Goals.quest(game_world)]
-	for deed: Dictionary in Goals.hero_rows(game_world):
-		layout.append([deed["hero"], deed.get("value", -1), deed.has("text")])
 	for row: Dictionary in Goals.daily_rows(game_world):
 		layout.append([row["id"], row["claimed"], row["ready"]])
 	return layout
@@ -203,7 +193,10 @@ func _daily(parent: VBoxContainer) -> void:
 	var earned_id := _target_earned_id
 	_target_prime = ""
 	_target_earned_id = ""
-	if not target.is_empty() or not earned_id.is_empty():
+	if target == "quest" and earned_id.is_empty():
+		# Quête de l’Académie touchée dans la Chronique : son action passe au pied de la fiche.
+		_selected_goal = "quest"
+	elif not target.is_empty() or not earned_id.is_empty():
 		for objective: Dictionary in rows:
 			var id: String = objective["id"]
 			var row_earned_id := id if "/" in id else day + "/" + id
@@ -234,8 +227,9 @@ func _daily(parent: VBoxContainer) -> void:
 			_reveal_prime(destination)
 	if rows.is_empty():
 		ledger.add_child(Fiche.words("Le conseil prépare vos objectifs.", "body", Fiche.SECONDARY))
-	_quest(parent)
-	_hero_deeds(parent)
+	var chapter := _quest(parent)
+	if target == "quest" and earned_id.is_empty():
+		_reveal_prime(chapter)
 
 
 func _daily_row(parent: VBoxContainer, objective: Dictionary) -> VBoxContainer:
@@ -273,27 +267,28 @@ func _reveal_prime(entry: Control) -> void:
 		context.shell.scroll.ensure_control_visible(entry)
 
 
-func _quest(parent: VBoxContainer) -> void:
+func _quest(parent: VBoxContainer) -> VBoxContainer:
 	var chapter := Goals.quest(game_world)
 	var section := _section(parent)
 	section.add_child(Fiche.words("Quêtes de l’Académie", "section", Fiche.GREEN))
 	if chapter.is_empty():
 		section.add_child(Fiche.words("Le registre des lanternes est complet.", "body", Fiche.GREEN))
-		return
+		return section
 	section.add_child(Fiche.selection(chapter["name"], "Quete_" + String(chapter["id"]),
 		_selected_goal == "quest", _select_goal.bind("quest")))
 	if not chapter["unlocked"]:
 		section.add_child(Fiche.words("Académie niveau %s requis." % chapter["level"], "body", Fiche.SECONDARY))
-		return
+		return section
 	section.add_child(Fiche.words(chapter["story"]))
 	if not chapter["ready"]:
 		section.add_child(Fiche.words(chapter["hint"], "body", Fiche.SECONDARY))
-		return
+		return section
 	section.add_child(Fiche.words(_reward_text(chapter), "caption", Fiche.GREEN))
 	var order := ["academy_quest", chapter["id"]]
 	if _selected_goal == "quest" or not context.shell.footer.visible:
 		footer_action(chapter["action"], context.submit_order.bind(order),
 			func() -> String: return context.shell.action_reason(order))
+	return section
 
 
 func _progress(parent: VBoxContainer) -> void:
@@ -372,31 +367,3 @@ func _reward_text(spec: Dictionary) -> String:
 	return "+%d %s" % [spec["amount"], game_world.resource_name(spec["good"]).to_lower()]
 
 
-## Héros à mériter : chaque héros d’événement pas encore arrivé, son indice et sa progression mesurable.
-func _hero_deeds(parent: VBoxContainer) -> void:
-	var deeds := Goals.hero_rows(game_world)
-	if deeds.is_empty():
-		return
-	var section := _section(parent)
-	section.name = "HerosAMeriter"
-	section.add_child(Fiche.words("Héros à mériter", "section", Fiche.GREEN))
-	section.add_child(Fiche.words("Ils ne se forment pas : chacun rejoint l’Académie sur un exploit, une seule fois.",
-		"caption", Fiche.SECONDARY))
-	for deed: Dictionary in deeds:
-		var row := Ui.row(10)
-		row.name = "Exploit_" + String(deed["hero"])
-		section.add_child(row)
-		var portrait := Portraits.icon(deed["hero"], 44)
-		Portraits.set_grey(portrait, 1.0)
-		portrait.accessibility_name = deed["name"]
-		row.add_child(portrait)
-		var item := Ui.stack(2)
-		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(item)
-		item.add_child(Fiche.words(deed["name"]))
-		var hint := String(deed["hint"])
-		item.add_child(Fiche.words(hint.left(1).to_upper() + hint.substr(1), "caption", Fiche.SECONDARY))
-		if deed.has("target"):
-			_add_meter(item, int(deed["value"]), int(deed["target"]))
-		elif deed.has("text"):
-			item.add_child(Fiche.words(deed["text"], "caption", Fiche.RED))

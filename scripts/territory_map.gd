@@ -1,24 +1,33 @@
 extends RefCounted
 ## Stable axial coordinates and terrain for the valley.
 ##
-## Deux géographies partagent le même relief (terrain, rivière, côte), à quelques
-## exceptions de terrain près (V2_TERRAIN) :
+## Trois géographies :
 ## - la géographie historique, celle de toute carte sans identifiant de géographie ;
-## - la vallée v2 (plan 14 de la carte v2), réservée aux parties créées depuis.
+## - la vallée v2 (plan 14 de la carte v2) : le même relief que l’historique (terrain,
+##   rivière, côte), à quelques exceptions de terrain près (V2_TERRAIN) ;
+## - la vallée v3 (« vraie géographie », Kévin 2026-12-06), réservée aux parties créées
+##   depuis : une île plus grande faite de régions naturelles, figée dans
+##   territory_v3_relief.gd (générée par tools/geography/valley_v3_generator.gd).
 ## La carte porte son identifiant sous GEOGRAPHY_KEY, en solo comme en vallée, et
 ## l’instantané envoyé aux clients le transmet. La simulation passe le profil de
 ## sa carte (profile_of) ; l’affichage lit le profil actif, posé par use_map au
 ## chargement d’une partie et à chaque instantané de vallée.
 
-const RADIUS := 42
+const Relief3 = preload("res://scripts/territory_v3_relief.gd")
+
+## Rayon des cases valides, celui de la plus grande géographie (la vallée v3).
+## Au-delà de LEGACY_RADIUS, l’historique et la vallée v2 ne portent que de l’eau.
+const RADIUS := 52
+const LEGACY_RADIUS := 42
 const ORIGIN := "0:0"
 const SOLO_KEY := "territoires_hexagones"
 const GEOGRAPHY_KEY := "geography"
 const HISTORIC := "historique"
 const VALLEY_V2 := "vallee-2"
+const VALLEY_V3 := "vallee-3"
 ## Géographie la plus récente de cette version.
-const CURRENT := VALLEY_V2
-const GEOGRAPHIES := [HISTORIC, VALLEY_V2]
+const CURRENT := VALLEY_V3
+const GEOGRAPHIES := [HISTORIC, VALLEY_V2, VALLEY_V3]
 const NEIGHBORS := [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1),
 	Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1)]
 const TERRAINS := {
@@ -125,6 +134,50 @@ const V2_BOURG_NAMES := {"-8:-2": "Bourg d’Argent"}
 const V2_TERRAIN := {
 	"-9:-3": ["foret", 2], "-7:-4": ["colline", 2], "-8:-5": ["montagne", 2],
 }
+
+# --- Vallée v3 (« vraie géographie », Kévin 2026-12-06) ----------------------------
+# Le terrain et la qualité viennent de la carte figée (Relief3). Les sièges et les
+# royaumes gardent les places validées de la vallée v2 : Lunargent à 11 cases de
+# Pandagart, chaque rivale à 22–35 cases des deux sièges. Chaque siège a le même
+# berceau (Relief3, décalages identiques) : forêt et colline au premier anneau, fer
+# au deuxième (option 1A), la ferme au sud (décalage 0:1). Tout royaume est en plaine.
+const V3_CAPITALS := V2_CAPITALS
+const V3_KINGDOMS := V2_KINGDOMS
+# Sites recalculés sur le nouveau terrain par tools/geography/valley_v3_bake.gd, dans
+# l’ordre des bassins : Pandagart, Lunargent, Clairval, Cendrecime, Silexbourg,
+# Brumelac, Val-du-Cerf, Haut-Regain. Les rôles du plan 14 restent : un repaire à
+# 3 pas, l’ambre sur une forêt à 5 pas, le givre sur une montagne à 7 pas, la foudre
+# sur une colline à 6 pas, par voie terrestre. Les deux sièges ont exactement ces
+# distances, en miroir l’un de l’autre (chacun dans son arrière-pays) ; un royaume du
+# jeu peut avoir un ou deux pas d’écart quand son terrain l’impose.
+const V3_RAID_SITES := ["3:-1", "-11:-2", "-33:1", "-4:-25", "21:-30", "20:-6", "3:24", "-29:22"]
+const V3_ESSENCE_SITES := {
+	"ambre_de_lisiere": ["5:-2", "-13:-1", "-28:0", "4:-25", "11:-25", "25:-7", "-1:28", "-27:22"],
+	"givre_de_scories": ["3:-7", "-11:4", "-33:-3", "0:-19", "12:-21", "14:-5", "2:15", "-30:27"],
+	"foudre_de_veine": ["3:-6", "-11:3", "-34:-1", "0:-20", "15:-22", "28:-11", "-2:27", "-26:18"],
+}
+## Qualité des filons, la même que dans la vallée v2 (option 6B) : ambre 1, givre et foudre 2.
+const V3_ESSENCE_GRADE := V2_ESSENCE_GRADE
+# Noms et qualités imposés. Une qualité nulle garde celle de la carte figée. Les lieux
+# historiques des trois premiers anneaux de Pandagart gardent leur nom quand la vallée
+# v3 leur donne le même terrain (dont le Bois des Lanternes du tutoriel, 1:0).
+const V3_PLACES := {
+	"-8:-3": ["Lunargent", 2], "-8:-2": ["Prés d’Argent", 2],
+	"3:-1": ["Lisière des Feux Follets", 0], "-11:-2": ["Fourré des Lanternes", 0],
+	"-33:1": ["Redoute du Voile", 0], "-4:-25": ["Tour du Voile Gris", 0],
+	"21:-30": ["Guet du Voile", 0], "20:-6": ["Bois des Esprits", 0],
+	"3:24": ["Poste du Voile", 0], "-29:22": ["Taillis des Murmures", 0],
+	"5:-2": ["Lisière d’Ambre", 1], "-13:-1": ["Bois Doré", 1], "-28:0": ["Futaie de Résine", 1],
+	"4:-25": ["Sapinière Blonde", 1], "11:-25": ["Lisière du Miel", 1], "25:-7": ["Bois des Larmes", 1],
+	"-1:28": ["Taillis Ambré", 1], "-27:22": ["Sous-bois de Sève", 1],
+	"3:-7": ["Cairn du Bout du Val", 2], "-11:4": ["Éboulis du Givre", 2], "-33:-3": ["Pic des Scories", 2],
+	"0:-19": ["Aiguille Blanche", 2], "12:-21": ["Moraine Gelée", 2], "14:-5": ["Crocs du Givre", 2],
+	"2:15": ["Mont Frimas", 2], "-30:27": ["Éperon Glacé", 2],
+	"3:-6": ["Butte de l’Orage", 2], "-11:3": ["Crête Fulgurante", 2], "-34:-1": ["Colline des Éclairs", 2],
+	"0:-20": ["Tertre Tonnant", 2], "15:-22": ["Veine d’Azur", 2], "28:-11": ["Coteau Grondant", 2],
+	"-2:27": ["Butte des Étincelles", 2], "-26:18": ["Mamelon de Foudre", 2],
+}
+const V3_BOURG_NAMES := V2_BOURG_NAMES
 
 # Une unité par jour et par poste sur un filon de qualité 1.
 const ESSENCE_RATE := 0.04
@@ -269,6 +322,19 @@ static func _table(profile: String) -> Dictionary:
 
 
 static func _build(profile: String) -> Dictionary:
+	if profile == VALLEY_V3:
+		var named := {}
+		for id: String in HISTORIC_LANDMARKS:
+			var cell := coordinates(id)
+			if distance(cell) <= 3 and HISTORIC_LANDMARKS[id][1] == Relief3.terrain(cell):
+				named[id] = [HISTORIC_LANDMARKS[id][0], Relief3.terrain(cell), Relief3.quality(cell)]
+		for id: String in V3_PLACES:
+			var cell := coordinates(id)
+			var grade: int = V3_PLACES[id][1]
+			named[id] = [V3_PLACES[id][0], Relief3.terrain(cell), grade if grade > 0 else Relief3.quality(cell)]
+		named.make_read_only()
+		return _sealed({"capitals": V3_CAPITALS, "kingdoms": V3_KINGDOMS, "landmarks": named,
+			"raid_sites": V3_RAID_SITES, "essence_sites": V3_ESSENCE_SITES, "bourgs": V3_BOURG_NAMES})
 	if profile == VALLEY_V2:
 		var places := HISTORIC_LANDMARKS.duplicate()
 		for id: String in V2_PLACES:
@@ -307,10 +373,25 @@ static func _offshore(cell: Vector2i) -> bool:
 	return distance(cell) > shoreline
 
 
-static func is_river(cell: Vector2i) -> bool:
+## Case d’une rivière : le cours en colonne du relief commun, ou une rivière de la
+## vallée v3. Sans profil, celui de l’affichage.
+static func is_river(cell: Vector2i, profile := "") -> bool:
+	if (active if profile.is_empty() else profile) == VALLEY_V3:
+		return Relief3.river(cell)
 	var id := key(cell)
 	return cell.x == river_column(cell.y) and not HISTORIC_LANDMARKS.has(id) and not HISTORIC_KINGDOMS.has(id) \
 		and not _offshore(cell)
+
+
+## Vrai si les rivières de la géographie suivent le cours en colonne du relief commun
+## (historique et vallée v2) ; le fond peint de l’atlas les dessine alors en ruban.
+static func column_rivers(profile := "") -> bool:
+	return (active if profile.is_empty() else profile) != VALLEY_V3
+
+
+## Rayon peint par l’atlas : toute la vallée v3, la mer d’origine ailleurs.
+static func radius(profile := "") -> int:
+	return RADIUS if (active if profile.is_empty() else profile) == VALLEY_V3 else LEGACY_RADIUS
 
 
 ## Exception de terrain d’une géographie : [terrain, qualité], vide sinon.
@@ -320,10 +401,13 @@ static func terrain_exception(cell: Vector2i, profile := "") -> Array:
 	return V2_TERRAIN.get(key(cell), [])
 
 
-## Terrain d’une case : le relief commun, sauf les exceptions de la géographie
-## (V2_TERRAIN). Sans profil, celui de l’affichage (use_map).
+## Terrain d’une case : la carte figée de la vallée v3, sinon le relief commun sauf
+## les exceptions de la géographie (V2_TERRAIN). Sans profil, celui de l’affichage (use_map).
 static func terrain(cell: Vector2i, profile := "") -> String:
-	var exception := terrain_exception(cell, profile)
+	var id := active if profile.is_empty() else profile
+	if id == VALLEY_V3:
+		return Relief3.terrain(cell)
+	var exception := terrain_exception(cell, id)
 	if not exception.is_empty():
 		return exception[0]
 	return relief(cell)
@@ -358,6 +442,8 @@ static func quality(cell: Vector2i, profile := "") -> int:
 	var landmark: Array = landmarks(profile).get(key(cell), [])
 	if not landmark.is_empty():
 		return landmark[2]
+	if (active if profile.is_empty() else profile) == VALLEY_V3:
+		return Relief3.quality(cell)
 	var exception := terrain_exception(cell, profile)
 	if not exception.is_empty():
 		return exception[1]

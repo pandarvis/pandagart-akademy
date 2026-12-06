@@ -10,6 +10,9 @@ const Actions = preload("res://scripts/city_actions.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const Daily = preload("res://scripts/daily_goals.gd")
+const ChronicleQuests = preload("res://scripts/chronicle_quests.gd")
+const HeroEvents = preload("res://scripts/hero_events.gd")
+const StoryQuests = preload("res://scripts/story_quests.gd")
 const START := 1_800_000_000
 const DAY := 86_400
 
@@ -28,6 +31,8 @@ func _run() -> void:
 	_test_valley_caravan(goals)
 	_test_quests_and_title(goals)
 	_test_research_floor(goals)
+	_test_chronicle_quests(goals)
+	_test_legacy_journal()
 	await _test_screen(goals)
 	await _finish("objectifs, quêtes, Grand Maître et durée minimale", [])
 
@@ -251,6 +256,79 @@ func _test_quests_and_title(goals: GDScript) -> void:
 		"Le titre et la cérémonie restent acquis après rechargement")
 
 
+## Chronique = écran des quêtes (revue de Kévin du 2026-12-06) : quêtes des héros et quêtes du serveur.
+func _test_chronicle_quests(goals: GDScript) -> void:
+	var city := CityFixture.established(START)
+	var atlas := Territory.new_map(START, true)
+	goals.sync(city, 200, atlas, "1")
+	var heroes := ChronicleQuests.hero_quests(city)
+	var ids := heroes.map(func(row: Dictionary) -> String: return row["id"])
+	_expect(ids == ["quete_cachot", "exploit_izel", "exploit_bastien", "exploit_ysee", "exploit_constance"],
+		"Quêtes des héros · la quête d’Agathe puis les quatre héros d’un exploit")
+	_expect(heroes[0]["route"] == "hero" and heroes[0]["target_id"] == "agathe" and not heroes[0].has("step")
+		and String(heroes[0]["goal"]).begins_with("Une affaire troublante à l’Académie (niveau III)"),
+		"Avant l’Académie III, la quête d’Agathe donne son indice et mène à sa fiche")
+	var ysee: Dictionary = heroes[3]
+	_expect(ysee["value"] == 0 and ysee["target"] == 10 and ysee["meter"] == "Caravanes sans perte : 0 / 10"
+		and ysee["route"] == "hero" and ysee["target_id"] == "ysee", "Ysée · la progression des caravanes sans perte")
+	city.levels["academie"] = 3
+	StoryQuests.advance(city)
+	HeroEvents.grant(city, "bastien", START - 60, HeroEvents.SOURCE_EVENT)
+	city.strategy_data[HeroEvents.KEY]["caravans"] = 6
+	city.strategy_data[HeroEvents.KEY]["fever"] = {"status": "active", "city": "1:1", "name": "Bourg du Gué",
+		"at": START, "deadline": START + 3600, "attempt": 1}
+	heroes = ChronicleQuests.hero_quests(city)
+	ids = heroes.map(func(row: Dictionary) -> String: return row["id"])
+	var agathe: Dictionary = heroes[0]
+	_expect(ids == ["quete_cachot", "exploit_izel", "exploit_ysee", "exploit_constance"]
+		and agathe["step"] == "L’appel du soir" and agathe["goal"] == "Ouvrez l’enquête depuis la fiche de l’Académie."
+		and agathe["route"] == "academie", "Quête d’Agathe en cours · étape, consigne, et toucher vers l’Académie")
+	_expect(heroes[1]["route"] == "bourg" and heroes[1]["target_id"] == "1:1"
+		and String(heroes[1]["state"]).begins_with("Fièvre au Bourg du Gué"), "Izel · la fièvre mène à la fiche du bourg")
+	_expect(heroes[2]["meter"] == "Caravanes sans perte : 6 / 10" and heroes[2]["value"] == 6, "Ysée · 6 caravanes sur 10")
+	_expect(Actions.perform(city, StoryQuests.COMMAND, ["cachot", StoryQuests.ACT])["ok"], "L’enquête commence")
+	agathe = ChronicleQuests.hero_quests(city)[0]
+	_expect(agathe["running"] == "Enquête en cours" and agathe["due_at"] == START + 30 * 60,
+		"Quête d’Agathe · le temps restant de l’enquête")
+	var obtained := ChronicleQuests.obtained_heroes(city)
+	_expect(obtained.size() == 1 and obtained[0]["id"] == "obtenu_bastien" and obtained[0]["route"] == "hero"
+		and obtained[0]["target_id"] == "bastien", "Les héros déjà obtenus mènent à leur fiche")
+	var groups := ChronicleQuests.server_quests(city, atlas, "1")
+	_expect(groups.map(func(group: Dictionary) -> String: return group["id"]) == ["objectifs", "academie", "titre"],
+		"Quêtes du serveur · objectifs du jour, quête de l’Académie et titre ; aucun événement de vallée pour l’instant")
+	var daily: Array = groups[0]["rows"]
+	var first: Dictionary = goals.daily_rows(city)[0]
+	_expect(daily.size() == 3 and daily[0]["target_id"] == first["id"] and daily[0]["route"] == "daily"
+		and daily[0]["target"] == first["target"] and daily[0]["state"] == "À faire"
+		and String(daily[0]["reward"]).begins_with("+%d " % first["amount"]), "Chaque objectif du jour est une quête avec récompense")
+	goals.note(city, first["event"], first["target"])
+	daily = ChronicleQuests.daily_quests(city)
+	_expect(daily[0]["ready"] and daily[0]["state"] == "Récompense à réclamer" and daily[0]["value"] == first["target"],
+		"Un objectif atteint signale sa récompense")
+	var chapter: Dictionary = groups[1]["rows"][0]
+	_expect(chapter["title"] == "La visiteuse du soir" and chapter["ready"] and chapter["target_id"] == "quest"
+		and chapter["reward"] == "+18 bois", "La quête de l’Académie est prête et mène à son action")
+	var title: Dictionary = groups[2]["rows"][0]
+	_expect(title["title"] == "Grand Maître de l’Académie" and title["target"] == 4 and title["value"] == 0
+		and title["state"] == "Titre actuel · Apprenti" and title["route"] == "progress", "Le chemin vers le titre de Grand Maître")
+	_expect(ChronicleQuests.valley_events(city, atlas, "1").is_empty(), "Les quêtes-événements de la vallée restent à imaginer")
+
+
+## Une ancienne sauvegarde au journal rempli se charge ; la Chronique n’en affiche rien.
+func _test_legacy_journal() -> void:
+	var city := World.new(START)
+	for i in World.MAX_LOG + 4:
+		city.record("territoire", "Ville renommée", "Ancien nom %d s’appelle désormais Nouveau nom." % i, START + i)
+	var save := JSON.parse_string(JSON.stringify(city.snapshot())) as Dictionary
+	_expect(save["chronicle"].size() == World.MAX_LOG, "L’ancienne sauvegarde porte un journal plein")
+	var reloaded := World.new(START)
+	_expect(reloaded.restore(save), "Une sauvegarde avec journal se recharge sans erreur")
+	var store := Store.new(_test_folder.path_join("journal"))
+	_expect(store.save(reloaded), "La sauvegarde au journal est réécrite")
+	_expect(store.load_world(START + 60) != null, "Elle se relit ensuite")
+	_remove_saves(_test_folder.path_join("journal"))
+
+
 func _test_research_floor(goals: GDScript) -> void:
 	# Comme dans le plancher des chantiers de balance_test, tous les frais sont préfinancés.
 	# Les trois autres conditions sont déjà remplies et chaque prime est encaissée.
@@ -342,20 +420,40 @@ func _test_screen(goals: GDScript) -> void:
 	game.goals.update_display()
 	_expect(badge != null and badge.visible, "La navigation signale un objectif réclamable")
 	_press(game, "Chronique")
-	_press(game, "Objectifs du jour")
+	# Chronique = écran des quêtes : quêtes des héros puis quêtes du serveur, sans journal des événements.
+	var heroes := game.find_child("QuetesDesHeros", true, false) as Control
+	var server := game.find_child("QuetesDuServeur", true, false) as Control
+	_expect(heroes != null and heroes.is_visible_in_tree() and goals.hero_rows(city).size() == 4
+		and heroes.find_child("Quete_exploit_ysee", true, false) != null
+		and _find_label(heroes, "Caravanes sans perte : 0 / 10") != null
+		and _find_label(heroes, "Constance Delorme") != null, "La Chronique liste les héros à mériter et la progression d’Ysée")
+	_expect(server != null and server.find_child("Quete_objectif_" + String(card["id"]), true, false) != null
+		and server.find_child("Quete_titre_grand_maitre", true, false) != null
+		and _find_label(server, "Récompense à réclamer") != null, "La Chronique liste les quêtes du serveur")
+	_expect(_find_label(game.shell.options, "Événements récents") == null
+		and _find_label(game.shell.options, "Fondation de Pandagart") == null, "Le journal des événements n’est plus affiché")
+	await _capture(screenshot_dir, "mobile-chronique-quetes")
+	_open_quest(game, "exploit_ysee")
+	_expect(game.heroes._hero_page == "ysee" and is_instance_valid(game.heroes._hero_gallery),
+		"Toucher une quête de héros ouvre sa fiche")
+	game.heroes.close_hero_gallery()
+	game.render(true)
+	_open_quest(game, "objectif_" + String(card["id"]))
+	_expect(game.goals._page == "daily" and game.goals._selected_goal == card["id"],
+		"Toucher un objectif du jour l’ouvre, prêt à réclamer")
 	await _expect_war_layout(game, "Les objectifs du jour")
 	await _capture(screenshot_dir, "mobile-objectifs")
-	# Héros à mériter (hero_events.gd) : les quatre héros d’un exploit, avec la progression d’Ysée.
-	var deeds := game.find_child("HerosAMeriter", true, false) as Control
-	_expect(deeds != null and deeds.is_visible_in_tree() and goals.hero_rows(city).size() == 4
-		and deeds.find_child("Exploit_ysee", true, false) != null and _find_label(deeds, "0 / 10") != null
-		and _find_label(deeds, "Constance Delorme") != null, "Les objectifs listent les héros à mériter et la progression d’Ysée")
+	_expect(game.find_child("HerosAMeriter", true, false) == null, "Les héros à mériter ne sont plus répétés dans les objectifs")
 	_press(game, "Réclamer")
 	_expect(badge != null and not badge.visible and not goals.has_reward(city), "Réclamer efface la pastille")
+	_press(game, "Retour à la Chronique")
+	_open_quest(game, "academie_visitor")
+	_expect(game.goals._page == "daily" and game.goals._selected_goal == "quest", "Toucher la quête de l’Académie la sélectionne")
 	_press(game, "Accueillir la relieuse")
 	_expect(goals.quest(city)["id"] == "library", "L’action ouvre le chapitre suivant")
 	_press(game, "Retour à la Chronique")
-	_press(game, "Grand Maître de l’Académie")
+	_open_quest(game, "titre_grand_maitre")
+	_expect(game.goals._page == "progress", "Toucher le titre ouvre le chemin vers Grand Maître")
 	await _expect_war_layout(game, "La progression")
 	var milestone := _find_label(game.shell.options, "Apprenti · Fondation de la cité")
 	_expect(milestone != null and milestone.size.x > 150, "Les titres se lisent à la largeur de la fiche")
@@ -373,3 +471,12 @@ func _test_screen(goals: GDScript) -> void:
 	game.free()
 	await process_frame
 	_remove_saves(_test_folder.path_join("portrait"))
+
+
+## Touche une carte de quête de la Chronique (le bouton qui la couvre).
+func _open_quest(game: Control, id: String) -> void:
+	var card := game.shell.options.find_child("Quete_" + id, true, false) as Control
+	var touch := card.find_child("OuvrirQuete", true, false) as Button if card != null else null
+	_expect(touch != null and touch.accessibility_name.length() > 0, "La quête %s se touche" % id)
+	if touch != null:
+		touch.pressed.emit()

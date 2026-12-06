@@ -22,7 +22,9 @@ const AppVersion = preload("res://scripts/app_version.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Commerce = preload("res://scripts/commerce.gd")
 const PORT := 24422
-const PROTOCOL := 10
+## 10 : la vallée v3 (géographie inconnue des versions précédentes).
+## 11 : routes commerciales permanentes (retrait du marché d’achat et de vente).
+const PROTOCOL := 11
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"

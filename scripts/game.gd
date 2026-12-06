@@ -26,6 +26,8 @@ const ValleyScreen = preload("res://scripts/screens/valley_screen.gd")
 const DisplaySettings = preload("res://scripts/display_settings.gd")
 const CityBench = preload("res://scripts/city_bench.gd")
 const Notifications = preload("res://scripts/notifications.gd")
+const Preparation = preload("res://scripts/boot/boot_preparation.gd")
+const StartupWatch = preload("res://scripts/boot/startup_watch.gd")
 ## En vallée, le serveur avance sans la partie : les échéances restent valables au-delà du rattrapage solo.
 const VALLEY_NOTIFICATION_HORIZON := 7 * 86_400
 
@@ -150,6 +152,12 @@ func _ready() -> void:
 	_built = true
 	get_viewport().size_changed.connect(_resize)
 	_resize()
+	# Démarrage : la cité préparée par l’écran de chargement vient d’être reprise (_resize → render) ;
+	# plus aucune préparation ensuite, et le relevé des 30 premières secondes de jeu commence.
+	var loaded := not Preparation.last_report.is_empty() and not Preparation.sealed
+	Preparation.enter_game()
+	if loaded:
+		StartupWatch.watch(self)
 	if not demo_city and not OS.has_feature("web"):
 		_valley.connection_path = save_folder.path_join(Valley.CONNECTION_FILE)
 		_valley.restore_connection()
@@ -473,7 +481,6 @@ func _leave_valley() -> void:
 	_ally_summary.clear()
 	_remote_territory.clear()
 	campaigns.reset()
-	chronicle.valley_renames.clear()
 	map.selected_cell = ""
 	_valley_seat = 1
 	valley_screen.reset()
@@ -585,8 +592,6 @@ func _receive_valley(response: Dictionary) -> void:
 		_valley.fail("La vallée a envoyé une sauvegarde illisible.")
 		return
 	_ally_summary = _valley.neighbor.duplicate()
-	if not first:
-		chronicle.note_valley_renames(_valley.territory_map, target.now)
 	# Keep the last received map visible if the transport clears its snapshot on disconnect.
 	_remote_territory = _valley.territory_map.duplicate()
 	var wars_changed := campaigns.receive_wars(wars)
