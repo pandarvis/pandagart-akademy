@@ -16,11 +16,14 @@ const Store = preload("res://scripts/world_store.gd")
 const WORDMARK = preload("res://assets/titre/lettrage.svg")
 const SIGNET = preload("res://assets/titre/sceau-lanterne.svg")
 const Glass = preload("res://scripts/tutorial/title_glass.gd")
+const ValleyScreen = preload("res://scripts/screens/valley_screen.gd")
 
 var news_settings_path := WhatsNew.SETTINGS_PATH
 var valley_connection_path := "user://" + Valley.CONNECTION_FILE
 var save_folder := "user://"
 var _enter: Button
+## « Rejoindre la vallée à deux », sous l’entrée : ouvre la partie sur la fiche de la vallée.
+var _valley: Button
 var _version: Label
 var _header: Control
 var _opening := false
@@ -54,6 +57,12 @@ func _ready() -> void:
 	_enter.custom_minimum_size = Vector2(49, 56)
 	_enter.pressed.connect(_open_city)
 	add_child(_enter)
+	if ValleyScreen.available(CityDemo.requested()) and not returning_to_valley:
+		_valley = Ui.button(ValleyScreen.JOIN)
+		_valley.name = "RejoindreVallee"
+		_valley.custom_minimum_size = Vector2(49, 52)
+		_valley.pressed.connect(_join_valley)
+		add_child(_valley)
 	_version = Ui.label("Version " + AppVersion.label(), 13, Ui.MUTED)
 	_version.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -146,7 +155,17 @@ func _place_button() -> void:
 	_version.offset_top = -bottom - _version.get_combined_minimum_size().y
 	var button_size := Vector2(minf(minf(available.size.x, safe.size.x), 270), _enter.get_combined_minimum_size().y)
 	_enter.size = button_size
-	_enter.position = (available.get_center() - button_size / 2.0).clamp(safe.position, safe.end - button_size)
+	if not is_instance_valid(_valley):
+		_enter.position = (available.get_center() - button_size / 2.0).clamp(safe.position, safe.end - button_size)
+		return
+	# Les deux commandes, centrées ensemble dans la zone de l’illustration : l’entrée, puis la vallée.
+	var valley_size := Vector2(button_size.x, _valley.get_combined_minimum_size().y)
+	var gap := 10.0
+	var block := Vector2(button_size.x, button_size.y + gap + valley_size.y)
+	var origin_block := (available.get_center() - block / 2.0).clamp(safe.position, safe.end - block)
+	_enter.position = origin_block
+	_valley.size = valley_size
+	_valley.position = origin_block + Vector2(0, button_size.y + gap)
 
 
 func _notification(what: int) -> void:
@@ -172,6 +191,14 @@ func _show_news(news: WhatsNew, notes: Array, returning_to_valley: bool, cover: 
 	card.confirmed.connect(close)
 	card.canceled.connect(close)
 	card.popup_centered(Vector2i(mini(360, int(size.x) - 32), mini(468, int(size.y) - 32)))
+
+
+## Ouvre la partie, puis la fiche de la vallée (scripts/game.gd lit la demande à son ouverture).
+func _join_valley() -> void:
+	if _opening:
+		return
+	get_tree().set_meta(ValleyScreen.TITLE_REQUEST, true)
+	_open_city()
 
 
 func _open_city() -> void:

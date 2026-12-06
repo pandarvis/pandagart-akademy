@@ -36,6 +36,7 @@ func _run() -> void:
 	await _verify_iris_city(captures)
 	await _verify_no_floating_iris()
 	await _verify_title(captures)
+	await _verify_title_valley()
 	var game = _load_city("fondation")
 	var guide = game.tutorial
 	_expect(guide.state.get("phase") == "guided" and guide.state.get("route") == guide.ROUTE
@@ -206,6 +207,42 @@ func _verify_title(captures: String) -> void:
 		title.free()
 
 
+## « Rejoindre la vallée à deux » (déplacé de la carte) : sous l’entrée du titre, il ouvre la partie
+## sur la fiche de connexion de la vallée, écran Territoires.
+func _verify_title_valley() -> void:
+	var previous_canvas := root.content_scale_size
+	root.content_scale_size = Vector2i(430, 932)
+	var launch := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var title := launch.instantiate()
+	root.add_child(title)
+	await _settle_layout()
+	var enter := _find_button(title, "Entrer à l’Académie")
+	var join := _find_button(title, "Rejoindre la vallée à deux")
+	var to_phone := root.get_final_transform()
+	_expect(enter != null and join != null and (to_phone * join.get_global_rect()).size.y >= 44
+		and Rect2(44, 550, 302, 210).encloses(to_phone * join.get_global_rect())
+		and join.get_global_rect().position.y >= enter.get_global_rect().end.y,
+		"« Rejoindre la vallée à deux » tient sous l’entrée, dans la zone libre du titre : %s / %s" % [to_phone * join.get_global_rect() if join != null else Rect2(), to_phone * enter.get_global_rect() if enter != null else Rect2()])
+	root.content_scale_size = previous_canvas
+	if join == null:
+		title.free()
+		return
+	current_scene = title
+	var use_test_folder := func(node: Node) -> void:
+		if node.scene_file_path == "res://main.tscn":
+			node.set("save_folder", _test_folder.path_join("titre-vallee"))
+	node_added.connect(use_test_folder)
+	join.pressed.emit()
+	await scene_changed
+	node_added.disconnect(use_test_folder)
+	await process_frame
+	var game := current_scene
+	_expect(game.scene_file_path == "res://main.tscn" and game.get("view") == "territoires"
+		and game.get("valley_screen").opened and _find_label(game.get("shell").options, "Hors ligne") != null,
+		"Depuis le titre, la partie s’ouvre sur la fiche de la vallée")
+	game.free()
+
+
 func _load_city(folder: String) -> Control:
 	var game = Game.instantiate()
 	game.save_folder = _test_folder.path_join(folder)
@@ -335,7 +372,9 @@ func _verify_no_floating_iris() -> void:
 		game.navigate(tab)
 		await _settle_layout()
 		_expect_no_floating_iris(game, tab)
-		_expect(guide.help_button.is_visible_in_tree(), "Le « ? » reste disponible · " + tab)
+		# Écran Territoires épuré : la carte n’a plus de « ? » ; le Grimoire reste dans les Réglages.
+		_expect(guide.help_button.is_visible_in_tree() == (tab != "territoires"),
+			"Le « ? » reste disponible hors de la carte · " + tab)
 	game.chronicle._follow_report_action({"route": "iris"})
 	_expect(game.city.inspecting and game.city.selected_site == Route.city_site(game.world, "build_futaie", guide.state),
 		"Le raccourci d’Iris depuis le bilan ouvre la parcelle de la leçon")
@@ -371,7 +410,7 @@ func _verify_valley(game: Control, captures: String) -> void:
 	game.navigate("territoires")
 	game.valley_screen.open()
 	var explanation := _find_label(game.shell.options,
-		"En vallée, vous jouez la cité enregistrée sur le serveur. Votre cité solo est gardée sur cet appareil. Pour y revenir, ouvrez Votre vallée, puis touchez Revenir en solo.")
+		Text.VALLEY_SWITCH)
 	var join := _find_button(game.shell.footer, "Rejoindre la vallée")
 	_expect(explanation != null and join != null and game.shell.scroll.is_ancestor_of(explanation),
 		"Le formulaire explique la séparation des sauvegardes avant de rejoindre")
@@ -447,7 +486,13 @@ func _verify_legacy(captures: String) -> void:
 	game.heroes._open_hero_detail("flamme")
 	_check_page(game, "heroes")
 	game.navigate("territoires")
-	_check_page(game, "map")
+	# Écran Territoires épuré : pas de « ? » sur la carte ; sa page reste dans le Grimoire.
+	_expect(not game.tutorial.help_button.is_visible_in_tree(), "La carte n’affiche plus de « ? »")
+	game.tutorial.open_help("map")
+	_expect(game.tutorial.book.title.text == Text.PAGES["map"][0]
+		and "« Ma capitale »" in (game.tutorial.book.body.get_child(0) as Label).text,
+		"La page de l’atlas reste dans le Grimoire et décrit la carte épurée")
+	game.tutorial.close_book()
 	game.map.select_cell("0:0")
 	_check_page(game, "settlement")
 	game.map.focus_cell_details("1:0")

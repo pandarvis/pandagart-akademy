@@ -166,6 +166,8 @@ var _chronicle_seen: Array
 var _chronicle_world_id := 0
 ## Bouton ⚙ du bandeau : ouvre l’écran Réglages (settings_screen.gd).
 var settings_button: Button
+## Rangée des unités qui accueille ⚙ hors de la carte (l’écran Territoires l’installe dans son bandeau).
+var _settings_home: Control
 ## Espace libre entre le bandeau et le bas de la coque (cartes d’activité, feuillet à son cran, onglets) :
 ## la cité y centre son cadrage (lot 4).
 var stage_space: Control
@@ -419,6 +421,7 @@ func _build_settings_button(slot: Control) -> void:
 	Ui.button_surfaces(settings_button, Ui.box(Color.TRANSPARENT), Ui.box(Color.TRANSPARENT))
 	settings_button.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, Ui.TEXT, 8, 0, 0, 2))
 	slot.add_child(settings_button)
+	_settings_home = slot
 	settings_button.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	var slate := Panel.new()
 	slate.name = "FondReglages"
@@ -428,6 +431,22 @@ func _build_settings_button(slot: Control) -> void:
 	settings_button.add_child(slate)
 	slate.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	settings_button.pressed.connect(func() -> void: context.settings.open(settings_button))
+
+
+## Écran Territoires épuré : la carte occupe l’écran entre son bandeau et le dock. Les deux barres des
+## compteurs (unités, réserves) s’y effacent ; elles restent sur les autres écrans. ⚙ suit : au bout de
+## la rangée des unités ailleurs, au bout du bandeau de la carte ici (même ancrage à droite).
+func _sync_top_bars() -> void:
+	var on_map: bool = context.view == "territoires"
+	_resource_bar.visible = not on_map
+	var host: Control = context.map.settings_slot if on_map else _settings_home
+	if not is_instance_valid(host) or settings_button.get_parent() == host:
+		return
+	var focused := settings_button.has_focus()
+	settings_button.reparent(host, false)
+	settings_button.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	if focused:
+		settings_button.grab_focus()
 
 
 func _add_resource_counter(parent: HBoxContainer, id: String, title: String, unit_row: bool) -> void:
@@ -690,7 +709,9 @@ func fit_safe_area() -> void:
 	var gear_slate := settings_button.get_node("FondReglages") as Control
 	gear_slate.offset_top = _points(4)
 	gear_slate.offset_bottom = -_points(4)
-	var units_slot := settings_button.get_parent() as Control
+	if is_instance_valid(context.map.settings_slot):
+		context.map.settings_slot.custom_minimum_size = Vector2(gear, gear)
+	var units_slot := _settings_home
 	for child: Control in [units_slot.get_child(0), _counter_rows[0]]:
 		child.offset_right = -(gear + _points(4))
 	for counter: Button in _counter_buttons.values():
@@ -1340,6 +1361,7 @@ func sync_navigation() -> void:
 		button.accessibility_name = TABS[id] + (", onglet sélectionné" if id == context.view else "")
 	_sync_stock_buttons()
 	_sync_nav_cursor.call_deferred()
+	_sync_top_bars()
 	context.map.sync_header()
 	context.city.sync_bar()
 

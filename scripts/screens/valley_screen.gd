@@ -34,6 +34,30 @@ var _cold_timeout: Label
 var _correcting := false
 
 
+## Entrée de la vallée hors de la carte (écran titre, Réglages · Vallée) : la fiche vit sur l’écran
+## Territoires, on y passe puis on l’ouvre. Absente en démonstration et sur le web.
+const JOIN := "Rejoindre la vallée à deux"
+const YOURS := "Votre vallée"
+## Demande posée par l’écran titre sur l’arbre de scènes ; la partie l’honore à son ouverture.
+const TITLE_REQUEST := &"rejoindre_vallee"
+
+
+static func available(demo_city: bool) -> bool:
+	return not demo_city and not OS.has_feature("web")
+
+
+func entry_label() -> String:
+	return YOURS if context._remote_play else JOIN
+
+
+func open_elsewhere() -> void:
+	if is_instance_valid(context.settings) and context.settings.is_open():
+		context.settings.close()
+	if context.view != "territoires":
+		context.navigate("territoires")
+	open()
+
+
 func open() -> void:
 	context.map.selected_cell = ""
 	context.caravan.opened = false
@@ -93,7 +117,12 @@ func refresh() -> void:
 
 func _add_form(parent: Container, foot: VBoxContainer) -> void:
 	parent.add_child(Fiche.words(CONNECTION_HELP))
-	var seats := ["Cité 1 · " + HexMap.CAPITALS["1"][1], "Cité 2 · " + HexMap.CAPITALS["2"][1]]
+	# Les capitales portent le nom que chaque joueur leur donne (fiche de la capitale) : le formulaire
+	# n’impose plus « Pandagart » ni « Lunargent ». Seule la cité déjà rejointe garde le nom reçu.
+	var known: String = session._profile.get("city_name", "")
+	var seats := []
+	for seat in [1, 2]:
+		seats.append("Cité %d" % seat + (" · " + known if not known.is_empty() and session.requested_seat() == seat else ""))
 	parent.add_child(Fiche.tabs(seats, context._valley_seat - 1, func(index: int) -> void:
 		context._valley_seat = index + 1
 		if _correcting:
@@ -208,10 +237,8 @@ func _build_cold_reconnect() -> void:
 	layout.add_child(foot)
 	var seat := session.requested_seat()
 	var city: String = session._profile.get("city_name", "")
-	if city.is_empty():
-		city = HexMap.CAPITALS[str(seat)][1]
-	content.add_child(Fiche.words("Reconnexion à %s · Cité %s. Votre partie est enregistrée sur le Mac mini."
-		% [city, seat]))
+	content.add_child(Fiche.words(("Reconnexion à la Cité %s." % seat if city.is_empty()
+		else "Reconnexion à %s · Cité %s." % [city, seat]) + " Votre partie est enregistrée sur le Mac mini."))
 	_cold_status = Fiche.words("", "caption", Fiche.SECONDARY)
 	content.add_child(_cold_status)
 	_cold_timeout = Fiche.words(TIMEOUT_HELP, "caption", Fiche.SECONDARY)

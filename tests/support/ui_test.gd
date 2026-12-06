@@ -150,6 +150,14 @@ func _press(node: Node, caption: String) -> void:
 		button.pressed.emit()
 
 
+## Entrée de la vallée, déplacée de la carte vers les Réglages (section Vallée) : ⚙, puis le lien.
+func _open_valley_entry(game: Node, caption: String) -> void:
+	game.shell.settings_button.pressed.emit()
+	_press(game.settings.find_child("SectionVallee", true, false), caption)
+	_expect(not game.settings.visible and game.view == "territoires" and game.valley_screen.opened,
+		"Réglages · « %s » ouvre la fiche de la vallée sur la carte" % caption)
+
+
 ## Noms des anciennes cartes, cartouches et pastilles flottantes signées Iris (retirés).
 const IRIS_FLOATING := ["ProchaineEtape", "GuideAcademie", "ArdoiseIris", "ActionIris", "FermerIris",
 	"FermerPremiereVisite", "CartoucheGuide", "ConsigneIris"]

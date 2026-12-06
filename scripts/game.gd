@@ -21,6 +21,7 @@ const RENDER_IDLE_DELAY := 0.5
 const Audio = preload("res://scripts/audio/audio_director.gd")
 const FeedbackSheet = preload("res://scripts/screens/feedback_sheet.gd")
 const SettingsScreen = preload("res://scripts/screens/settings_screen.gd")
+const ValleyScreen = preload("res://scripts/screens/valley_screen.gd")
 const DisplaySettings = preload("res://scripts/display_settings.gd")
 const CityBench = preload("res://scripts/city_bench.gd")
 const Notifications = preload("res://scripts/notifications.gd")
@@ -155,6 +156,11 @@ func _ready() -> void:
 			valley_screen.show_cold_reconnect()
 	if not valley_screen.cold_reconnect_visible() and _valley.state != "connecting":
 		chronicle.present_pending_report()
+	# Écran titre · « Rejoindre la vallée à deux » : la partie s’ouvre sur la fiche de la vallée.
+	if get_tree().has_meta(ValleyScreen.TITLE_REQUEST):
+		get_tree().remove_meta(ValleyScreen.TITLE_REQUEST)
+		if ValleyScreen.available(demo_city) and not valley_screen.cold_reconnect_visible():
+			valley_screen.open_elsewhere.call_deferred()
 
 
 func _process(delta: float) -> void:

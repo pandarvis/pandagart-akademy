@@ -46,7 +46,6 @@ var _profile := ""
 var _essences := {}
 var _deposit_cache := {}
 var _flakes := -1.0
-var _filters := {"deposits":false,"armies":false,"commerce":false}
 var _band := "region"
 var _corners := PackedVector2Array()
 var _zoom := DEFAULT_ZOOM
@@ -296,14 +295,11 @@ func sync_caravans(routes:Array) -> void:
 		if Map.valid(id): _caravan_destinations[id]=true
 	_refresh()
 
-func set_filters(deposits:bool,armies:bool,commerce:bool) -> void:
-	var next:={"deposits":deposits,"armies":armies,"commerce":commerce}
-	if next==_filters: return
-	_filters=next
-	_refresh()
-
+## Repères secondaires choisis par l’échelle, sans bascule à toucher (écran Territoires épuré) :
+## vallée entière, aucun ; région, armées en marche, sièges et caravanes ; vue locale, les mêmes
+## plus les gisements.
 func filters_state() -> Dictionary:
-	return _filters.duplicate()
+	return {"deposits":_band=="local","armies":_band!="vallee","commerce":_band!="vallee"}
 
 func secondary_count() -> int:
 	return _secondary.size()
@@ -775,21 +771,21 @@ func _candidate(list:Array,family:String,kind:String,id:String,priority:int,reso
 func _plan_secondary() -> void:
 	_secondary.clear()
 	_deposit_markers.clear()
-	var filtered:bool=_filters.deposits or _filters.armies or _filters.commerce
-	if not filtered and _band!="local": return
-	var limit:=4 if not filtered or _band=="vallee" else (6 if _band=="region" else 8)
+	var shown:=filters_state()
+	if not shown.values().has(true): return
+	var limit:=6 if _band=="region" else 8
 	var candidates:=[]
-	if _filters.armies or not filtered:
+	if shown.armies:
 		for army:Dictionary in _army_markers: _candidate(candidates,"armies","army",army.cell,0,"",army)
 		for id:String in _sieges: _candidate(candidates,"armies","siege",id,0)
 		for id:String in Map.raid_sites(_profile): _candidate(candidates,"armies","raid",id,1)
-	if _filters.commerce:
+	if shown.commerce:
 		for trip:Dictionary in _caravans:
 			var dest:String=trip.get("destination","")
 			var position_id:String=trip.get("position","")
 			var cell:=position_id if Map.valid(position_id) else dest
 			_candidate(candidates,"commerce","caravan",cell,1,"",trip)
-	if _filters.deposits or not filtered:
+	if shown.deposits:
 		for id:String in _essences:
 			_candidate(candidates,"deposits","essence",id,2,_essences[id].resource)
 		for cell in _flat_cells:
@@ -797,15 +793,10 @@ func _plan_secondary() -> void:
 			if _essences.has(id): continue
 			var plot:Dictionary=_data.get("tiles",{}).get(id,{})
 			var developed:bool=plot.get("building","") in ["ferme","scierie","carriere"]
-			if not filtered and not developed and id!=_selected and screen_for_cell(id).distance_to(size*.5)>cell_width_points()*.68/_points(): continue
-			if _band=="vallee" and not developed: continue
 			if not _deposit_cache.has(id): _deposit_cache[id]=Map.deposit(id,_profile)
 			var deposit:Dictionary=_deposit_cache[id]
 			if not deposit.is_empty():
 				_candidate(candidates,"deposits","deposit",id,3 if developed else 4,deposit.resource)
-	if not filtered:
-		candidates=candidates.filter(func(x:Dictionary)->bool:
-			return x.id==_selected or (x.base as Vector2).distance_to(size*.5)<minf(size.x*.44,size.y*.32))
 	candidates.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
 		if (a.id==_selected)!=(b.id==_selected): return a.id==_selected
 		if a.priority!=b.priority: return a.priority<b.priority
@@ -864,7 +855,7 @@ func _draw_secondary() -> void:
 	var unit:=1.0/_points()
 	for item:Dictionary in _secondary:
 		var tint:Color=SEAT_TINTS.get(str(item.extra.get("seat","1")),KINGDOM_TINT)
-		if item.kind=="army" and _filters.armies:
+		if item.kind=="army":
 			var path:Array=item.extra.path
 			for i in range(1,path.size()):
 				if Map.valid(str(path[i])) and Map.valid(str(path[i-1])):
