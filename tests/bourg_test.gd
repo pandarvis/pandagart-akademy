@@ -78,21 +78,21 @@ func _check_report() -> void:
 	atlas["tiles"]["7:-6"] = _plot(BOURG)
 	atlas["tiles"]["2:1"] = _plot("2:2")
 	world.bind_deposit_map(atlas, "1")
-	_expect(world.assign_workers("1:0", 2), "Deux habitants travaillent au bois du bourg")
+	_expect(world.assign_workers("1:0", 2_000), "Deux habitants travaillent au bois du bourg")
 	var data: Dictionary = Territory.seat_view(atlas, "1")
 	var report: Dictionary = Territory.zone_report(world, BOURG, data)
 	var wood: Dictionary = report.get("deposits", {}).get("1:0", {})
-	_expect(wood.get("resource") == "bois" and wood.get("richness") == 13.0 and wood.get("slots") == 4
-		and wood.get("workers") == 2 and wood.get("production") == 26.0 and wood.get("city") == BOURG,
+	_expect(wood.get("resource") == "bois" and wood.get("richness") == 13.0 and wood.get("slots") == 4_000
+		and wood.get("workers") == 2_000 and wood.get("production") == 26.0 and wood.get("city") == BOURG,
 		"Le rapport détaille le gisement exploité et le rattache au bourg")
 	_expect(report.get("deposits", {}).has("7:-6") and not report.get("deposits", {}).has("-22:0"),
 		"Le rapport suit toutes les terres du bourg dans un rayon limité")
 	_expect(report.get("essences", {}).get("8:-7", {}).get("resource") == "ambre_de_lisiere",
 		"Une essence dans le rayon d’une terre du bourg figure dans le rapport")
-	_expect(report.get("population") == 12 and report.get("workers") == 2 and report.get("unassigned") == 10,
+	_expect(report.get("population") == 12_000 and report.get("workers") == 2_000 and report.get("unassigned") == 10_000,
 		"Le rapport compte les habitants du bourg et les postes occupés sur ses terres")
 	var food: Dictionary = report.get("food", {})
-	_expect(is_equal_approx(food.get("stock", 0.0), 39.2) and is_equal_approx(food.get("balance", 0.0), -7.84)
+	_expect(is_equal_approx(food.get("stock", 0.0), 39_200.0) and is_equal_approx(food.get("balance", 0.0), -7_840.0)
 		and is_equal_approx(food.get("hours", 0.0), 5.0), "Le rapport donne le stock, le solde horaire et l’autonomie")
 	Territory.perform_on_map(world, atlas, "1", ["specialty", BOURG, "vivres"])
 	var fed: Dictionary = Territory.zone_report(world, BOURG, data)
@@ -120,16 +120,16 @@ func _check_advice() -> void:
 	var without_supply: Array = Territory.zone_advice(world, BOURG)
 	_expect(not without_supply.is_empty() and without_supply[0].get("order") == ["specialty", BOURG, "vivres"],
 		"Si le grenier de la capitale est trop bas, le premier conseil propose la spécialité vivres")
-	_expect("5 h" in without_supply[0]["text"] and "6 vivres" in without_supply[0]["text"]
-		and "+14 vivres/h" in without_supply[0]["text"],
+	_expect("5 h" in without_supply[0]["text"] and "6 000 repas" in without_supply[0]["text"]
+		and "+14 k repas/h" in without_supply[0]["text"],
 		"Le conseil urgent chiffre les vivres manquants et le gain de la spécialité")
-	world.resources["vivres"] = 60.0
+	world.resources["vivres"] = 60_000.0
 	var advice: Array = Territory.zone_advice(world, BOURG)
 	_expect(advice.size() >= 3 and advice.size() <= 4, "Les conseils prioritaires tiennent en quatre entrées")
 	if advice.size() < 3:
 		return
 	_expect(advice[0].get("order") == ["supply", BOURG], "Les vivres à cinq heures d’autonomie passent en premier")
-	_expect(advice[0]["text"] == "Il reste 5 h de vivres à Bourg d’essai 1:1. Envoyez 30 vivres depuis Pandagart. Arrivée dans 1 min 26 s.",
+	_expect(advice[0]["text"] == "Il reste 5 h de réserve à Bourg d’essai 1:1. Envoyez 30 000 repas depuis Pandagart. Arrivée dans 1 min 26 s.",
 		"Le conseil d’envoi précise la réserve, le départ, la quantité et le trajet")
 	var staffing: Array = advice[1].get("order", [])
 	_expect(staffing.size() == 3 and staffing[0] == "workers" and int(staffing[2]) > 0,
@@ -147,23 +147,23 @@ func _check_advice() -> void:
 	var pending: Array = Territory.zone_advice(world, BOURG)
 	_expect(not pending.is_empty() and pending[0].get("focus") == BOURG,
 		"Un ravitaillement en cours est signalé sans proposer un doublon")
-	_expect("La caravane livrera 30 vivres dans 1 min 26 s." in pending[0]["text"],
+	_expect("La caravane livrera 30 000 repas dans 1 min 26 s." in pending[0]["text"],
 		"Le bourg indique l’arrivée du ravitaillement en cours")
-	atlas["cities"][BOURG]["food"] = 0.1
+	atlas["cities"][BOURG]["food"] = 100.0
 	var late: Array = Territory.zone_advice(world, BOURG)
 	_expect("46 s" in late[0]["text"] and "1 min 26 s" in late[0]["text"] and "après" in late[0]["text"],
 		"Une caravane en retard indique le délai avant la pénurie et celui avant l’arrivée")
-	atlas["cities"][BOURG]["food"] = 150.0
+	atlas["cities"][BOURG]["food"] = 150_000.0
 	for id in ["2:0", "3:0"]:
 		atlas["tiles"][id] = _plot(BOURG)
 	var well_fed: Array = Territory.zone_advice(world, BOURG)
 	_expect(well_fed.any(func(item: Dictionary) -> bool: return item.get("order") == ["specialty", BOURG, "bois"]),
 		"Trois forêts riches et une réserve suffisante motivent la spécialité bois")
 	_expect(well_fed.any(func(item: Dictionary) -> bool:
-		return item.get("order") == ["specialty", BOURG, "bois"] and "+50 %" in item["text"] and "vivres/h" in item["text"]),
+		return item.get("order") == ["specialty", BOURG, "bois"] and "+50 %" in item["text"] and "repas/h" in item["text"]),
 		"Le conseil de spécialité bois chiffre son bénéfice et son bilan vivrier")
 	Territory.perform(world, ["specialty", BOURG, "vivres"])
-	atlas["cities"][BOURG]["food"] = 31.0
+	atlas["cities"][BOURG]["food"] = 31_000.0
 	var dependent_on_food: Array = Territory.zone_advice(world, BOURG)
 	_expect(not dependent_on_food.any(func(item: Dictionary) -> bool: return item.get("order") == ["specialty", BOURG, "bois"]),
 		"Le bois n’est pas conseillé si ce changement provoquerait une pénurie en moins de six heures")
@@ -175,15 +175,15 @@ func _check_local_supply_overflow() -> void:
 	_add_bourg(atlas, BOURG, "1")
 	var bourg: Dictionary = atlas["cities"][BOURG]
 	bourg["population"] = 0
-	bourg["food"] = 179.0
-	world.resources["vivres"] = 60.0
-	_expect(Territory.perform(world, ["supply", BOURG])["ok"] and world.resources["vivres"] == 30.0,
+	bourg["food"] = 179_000.0
+	world.resources["vivres"] = 60_000.0
+	_expect(Territory.perform(world, ["supply", BOURG])["ok"] and world.resources["vivres"] == 30_000.0,
 		"I03 · la caravane débite son chargement au départ")
 	var events := Territory.advance(world, START + 86)
-	_expect(bourg["food"] == 180.0 and is_equal_approx(world.resources["vivres"], 59.0 + 6.0 * 86.0 / 3600.0),
+	_expect(bourg["food"] == 180_000.0 and is_equal_approx(world.resources["vivres"], 59_000.0 + 6_000.0 * 86.0 / 3600.0),
 		"I03 · le bourg garde un vivre et la capitale récupère les vingt-neuf autres")
 	_expect(events.any(func(event: Dictionary) -> bool:
-		return "1 vivre livré" in event["detail"] and "29 rapportés à Pandagart" in event["detail"]),
+		return "1 000 repas livrés" in event["detail"] and "29 k rapportés à Pandagart" in event["detail"]),
 		"I03 · la chronique distingue les quantités livrées et rapportées")
 
 
@@ -198,18 +198,18 @@ func _check_bourg_farm() -> void:
 	Territory.advance(world, START + 120)
 	_expect(Territory.perform(world, ["build", farm, "ferme"])["ok"], "I04 · le Gué construit une ferme")
 	Territory.advance(world, START + 160)
-	_expect(Territory.perform(world, ["workers", farm, "1"])["ok"], "I04 · un habitant travaille à la ferme du Gué")
+	_expect(Territory.perform(world, ["workers", farm, "1000"])["ok"], "I04 · un habitant travaille à la ferme du Gué")
 	var bourg: Dictionary = atlas["cities"][BOURG]
-	bourg["food"] = 40.0
-	_expect(is_equal_approx(Territory.food(world, BOURG)["made"], 15.2)
-		and Territory.food(world, "0:0")["made"] == 18.0 and world.food_balance_per_hour() == 6.0,
+	bourg["food"] = 40_000.0
+	_expect(is_equal_approx(Territory.food(world, BOURG)["made"], 16_160.0)
+		and Territory.food(world, "0:0")["made"] == 18_000.0 and world.food_balance_per_hour() == 6_000.0,
 		"I04 · les douze vivres par heure de la ferme reviennent au Gué")
 	_expect(Territory.zone_report(world, BOURG)["food"]["hours"] == INF
 		and Territory.zone_advice(world, BOURG)[0].get("order") != ["supply", BOURG],
 		"I04 · le rapport et les conseils lisent le solde excédentaire du Gué")
 	var capital_stock: float = world.resources["vivres"]
 	Territory.advance(world, START + 1960)
-	_expect(is_equal_approx(bourg["food"], 42.08) and is_equal_approx(world.resources["vivres"], capital_stock + 3.0),
+	_expect(is_equal_approx(bourg["food"], 42_080.0) and is_equal_approx(world.resources["vivres"], capital_stock + 3_000.0),
 		"I04 · le rattrapage crédite chaque grenier de sa propre récolte")
 
 
@@ -359,7 +359,7 @@ func _check_fever_missed() -> void:
 	var atlas := Territory.map_state(world)
 	_add_bourg(atlas, BOURG, "1")
 	# Un bourg nourri garde ses habitants : sa production de vivres reste mesurable.
-	atlas["cities"][BOURG].merge({"specialty": "vivres", "food": 180.0}, true)
+	atlas["cities"][BOURG].merge({"specialty": "vivres", "food": 180_000.0}, true)
 	world.levels["academie"] = 3
 	Actions.advance(world, START + 60)
 	var coming := HeroEvents.scheduled_fever(world)
@@ -391,11 +391,11 @@ func _check_fever_missed() -> void:
 	# Un long rattrapage hors ligne applique la baisse à l’heure : même bilan qu’heure par heure.
 	var stepped := CityFixture.established(START)
 	_add_bourg(Territory.map_state(stepped), BOURG, "1")
-	Territory.map_state(stepped)["cities"][BOURG].merge({"specialty": "vivres", "food": 180.0}, true)
+	Territory.map_state(stepped)["cities"][BOURG].merge({"specialty": "vivres", "food": 180_000.0}, true)
 	stepped.levels["academie"] = 3
 	var offline := CityFixture.established(START)
 	_add_bourg(Territory.map_state(offline), BOURG, "1")
-	Territory.map_state(offline)["cities"][BOURG].merge({"specialty": "vivres", "food": 180.0}, true)
+	Territory.map_state(offline)["cities"][BOURG].merge({"specialty": "vivres", "food": 180_000.0}, true)
 	offline.levels["academie"] = 3
 	Actions.advance(stepped, START + 60)
 	Actions.advance(offline, START + 60)
@@ -443,8 +443,8 @@ func _titles(world: World, title: String) -> int:
 
 
 func _add_bourg(atlas: Dictionary, id: String, seat: String) -> void:
-	atlas["cities"][id] = {"name": "Bourg d’essai " + id, "seat": seat, "population": 12,
-		"food": 39.2, "specialty": "equilibre", "hungry": false}
+	atlas["cities"][id] = {"name": "Bourg d’essai " + id, "seat": seat, "population": 12_000,
+		"food": 39_200.0, "specialty": "equilibre", "hungry": false}
 	atlas["tiles"][id] = _plot(id, "prevot", 1)
 
 

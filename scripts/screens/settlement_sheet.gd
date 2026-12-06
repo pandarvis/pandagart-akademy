@@ -303,8 +303,8 @@ func _settlement_overview(id: String, capital: bool, report: Dictionary, seat: S
 		if seat == context.territory_seat() and rates.has("housing"):
 			census.text = Format.population(residents, rates["housing"])
 		if not report.is_empty():
-			census.text += " · %s postes occupés" % report["workers"]
-		granary.text = "Vivres : %s" % Format.decimal(stock)
+			census.text += " · %s postes occupés" % Format.grouped(report["workers"])
+		granary.text = "Repas · %s" % Format.resource_quantity("vivres", stock)
 		if rates.has("balance"):
 			granary.text += " · %s/h" % Format.signed(balance)
 		if balance < 0.0:
@@ -429,13 +429,13 @@ func _report_deposit(parent: VBoxContainer, id: String, site: Dictionary, data: 
 	var city: Dictionary = data["cities"].get(id, {})
 	details.add_child(Fiche.words(city.get("name", Map.title(id))))
 	var name: String = game_world.resource_name(resource)
-	details.add_child(Fiche.words("%s · Richesse %s par habitant et par heure" % [name, Format.decimal(site["richness"])], "caption", Fiche.GREEN if essence else Fiche.SECONDARY))
+	details.add_child(Fiche.words("%s · Rendement %s/h pour 1 000 travailleurs" % [name, Format.resource_quantity(site["resource"], site["richness"])], "caption", Fiche.GREEN if essence else Fiche.SECONDARY))
 	var owner: Dictionary = data["cities"].get(site["city"], {})
 	if not owner.is_empty() and owner["seat"] != data["seat"]:
 		details.add_child(Fiche.words("Terres de la cité de %s · production privée" % owner.name, "caption", Fiche.SECONDARY))
 	else:
-		details.add_child(Fiche.words("%s / %s postes · Production %s par heure" % [site["workers"], site["slots"],
-			Format.decimal(site["production"])], "caption", Fiche.GREEN))
+		details.add_child(Fiche.words("%s postes · Production %s par heure" % [Format.people_pair(site["workers"], site["slots"]),
+			Format.resource_quantity(site["resource"], site["production"])], "caption", Fiche.GREEN))
 
 
 func _show_threat(parent: VBoxContainer, threat: Dictionary) -> void:
@@ -516,16 +516,16 @@ func _supply_controls(id: String, data: Dictionary, parent: VBoxContainer) -> vo
 	var home: Dictionary = data["cities"][data["capital"]]
 	if data["supplies"].has(id):
 		var trip: Dictionary = data["supplies"][id]
-		context.shell.show_progress(_settlement_action, "Caravane de vivres", trip["start"], trip["end"])
+		context.shell.show_progress(_settlement_action, "Caravane de repas", trip["start"], trip["end"])
 	else:
 		var order := ["territoire", "supply", id]
-		var supply := Fiche.footer_button(_settlement_action, "Envoyer %s vivres" % Territory.SUPPLY_AMOUNT,
+		var supply := Fiche.footer_button(_settlement_action, "Envoyer %s repas" % Format.grouped(Territory.SUPPLY_AMOUNT),
 			context.submit_order.bind(order))
 		parent.add_child(Fiche.rule())
 		parent.add_child(Fiche.words("Ravitaillement", "section"))
 		parent.add_child(Fiche.words("Depuis le grenier de " + String(home["name"]), "caption", Fiche.SECONDARY))
 		parent.add_child(Fiche.words("Stock / requis", "caption", Fiche.SECONDARY))
-		var stock := Fiche.cost("vivres", "Vivres", home["food"], Territory.SUPPLY_AMOUNT)
+		var stock := Fiche.cost("vivres", "Repas", home["food"], Territory.SUPPLY_AMOUNT)
 		parent.add_child(stock)
 		var hint := Fiche.words("", "caption", Fiche.RED)
 		_settlement_action.add_child(hint)
@@ -534,7 +534,7 @@ func _supply_controls(id: String, data: Dictionary, parent: VBoxContainer) -> vo
 			Fiche.update_cost(stock, "vivres", amount, Territory.SUPPLY_AMOUNT)
 			var reason: String = context.shell.action_reason(order)
 			if reason.is_empty() and amount < Territory.SUPPLY_AMOUNT:
-				reason = "Vivres insuffisants à la capitale."
+				reason = "Repas insuffisants à la capitale."
 			Fiche.availability(supply, reason)
 			hint.text = reason
 			hint.visible = not reason.is_empty())

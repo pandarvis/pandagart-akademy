@@ -16,12 +16,18 @@ func _initialize() -> void:
 		_expect(false, "La cité expose sa population et son économie de vivres")
 		quit(failures)
 		return
+	var opening := World.new(START)
+	_expect(opening.population == 4_000 and opening.housing_capacity() == 10_000,
+		"La fondation compte 4 000 habitants et 10 000 logements")
+	_expect(opening.resources["vivres"] == 24_000.0 and opening.food_balance_per_hour() == -4_000.0,
+		"La fondation dispose de 24 000 repas et en consomme un par habitant et par heure")
 	_check_growth()
 	_check_hunger()
 	_check_workers()
 	_check_offline()
 	_check_fractional_food()
 	_check_legacy_save()
+	_check_population_migration()
 	_check_demo_city()
 	if failures == 0:
 		print("OK — population, vivres, main-d’œuvre et progression hors ligne")
@@ -35,7 +41,7 @@ func _check_growth() -> void:
 	city.advance_to(START + HOUR - 1)
 	_expect(city.population == initial, "La population attend une heure de surplus")
 	city.advance_to(START + HOUR)
-	_expect(city.population == initial + 1, "Un surplus et des réserves suffisantes attirent un habitant")
+	_expect(city.population == initial + 1_000, "Un surplus et des réserves suffisantes attirent un habitant")
 	city.advance_to(START + 7 * 24 * HOUR)
 	_expect(city.population == city.housing_capacity(), "La croissance s’arrête au logement disponible")
 	var housing: int = city.housing_capacity()
@@ -58,9 +64,9 @@ func _check_hunger() -> void:
 	city.advance_to(START + 8 * HOUR - 1)
 	_expect(city.population == initial and city.resources["vivres"] == 0.0, "Une pénurie de moins de six heures ne fait partir personne")
 	city.advance_to(START + 8 * HOUR)
-	_expect(city.population == initial - 1, "Six heures de pénurie déclenchent un premier départ")
+	_expect(city.population == initial - 1_000, "Six heures de pénurie déclenchent un premier départ")
 	city.advance_to(START + 7 * 24 * HOUR)
-	_expect(city.population == 2 and city.free_workers() == 0, "Les départs respectent le minimum et libèrent les postes excédentaires")
+	_expect(city.population == 2_000 and city.free_workers() == 0, "Les départs respectent le minimum et libèrent les postes excédentaires")
 
 	var recovery = CityFixture.established(START)
 	recovery.resources["vivres"] = 0.0
@@ -77,32 +83,32 @@ func _check_hunger() -> void:
 func _check_workers() -> void:
 	var city = CityFixture.established(START)
 	_expect(city.production_rates()["bois"] == 78.0 and city.production_rates()["herbes"] == 58.0 and city.production_rates()["cristaux"] == 12.0, "La main-d’œuvre de départ préserve les rendements de fondation")
-	_expect(city.release_workers("serre", 1), "Un poste de destination peut être libéré")
+	_expect(city.release_workers("serre", 1_000), "Un poste de destination peut être libéré")
 	var before: Dictionary = city.production_rates()
 	var free: int = city.free_workers()
-	_expect(city.release_workers("futaie", 1) and city.assign_workers("serre", 1), "Un habitant peut changer de bâtiment")
+	_expect(city.release_workers("futaie", 1_000) and city.assign_workers("serre", 1_000), "Un habitant peut changer de bâtiment")
 	var after: Dictionary = city.production_rates()
 	_expect(after["bois"] < before["bois"] and after["herbes"] > before["herbes"] and after["vivres"] > before["vivres"], "Le déplacement change les rendements des deux bâtiments")
 	_expect(city.free_workers() == free, "Un déplacement conserve le nombre d’habitants libres")
-	_expect(not city.assign_workers("serre", 1) and not city.assign_workers("clos", 1) and not city.release_workers("futaie", 2), "Les postes inexistants et les quantités excessives sont refusés")
+	_expect(not city.assign_workers("serre", 1_000) and not city.assign_workers("clos", 1_000) and not city.release_workers("futaie", 2_000), "Les postes inexistants et les quantités excessives sont refusés")
 
 	var staffed: Dictionary = city.snapshot()
-	staffed["population"] = 6
+	staffed["population"] = 6_000
 	staffed["levels"]["futaie"] = 2
 	var crowded = CityFixture.established(START)
-	_expect(crowded.restore(staffed) and crowded.free_workers() == 1, "Une cité peut avoir plus de postes ouverts que d’habitants")
+	_expect(crowded.restore(staffed) and crowded.free_workers() == 1_000, "Une cité peut avoir plus de postes ouverts que d’habitants")
 	var assignments: Dictionary = crowded.worker_assignments()
-	_expect(not crowded.assign_workers("futaie", 2) and crowded.worker_assignments() == assignments, "Une affectation dépassant les habitants libres est refusée en entier")
-	_expect(crowded.assign_workers("futaie", 1) and crowded.free_workers() == 0, "Le dernier habitant libre ne peut occuper qu’un poste")
+	_expect(not crowded.assign_workers("futaie", 2_000) and crowded.worker_assignments() == assignments, "Une affectation dépassant les habitants libres est refusée en entier")
+	_expect(crowded.assign_workers("futaie", 1_000) and crowded.free_workers() == 0, "Le dernier habitant libre ne peut occuper qu’un poste")
 	assignments = crowded.worker_assignments()
 	assignments["futaie"] = 99
-	_expect(crowded.worker_assignments()["futaie"] == 2, "La lecture des affectations ne permet pas de modifier les postes")
+	_expect(crowded.worker_assignments()["futaie"] == 2_000, "La lecture des affectations ne permet pas de modifier les postes")
 	var wood_per_hour: float = crowded.production_rates()["bois"]
 	for resource: String in crowded.upgrade_cost("futaie"):
 		crowded.resources[resource] = crowded.upgrade_cost("futaie")[resource]
 	_expect(crowded.start_upgrade("futaie"), "Une cité aux effectifs complets peut améliorer un bâtiment")
 	crowded.advance_to(crowded.jobs["construction"]["end"])
-	_expect(crowded.worker_assignments()["futaie"] == 2 and crowded.production_rates()["bois"] > wood_per_hour,
+	_expect(crowded.worker_assignments()["futaie"] == 2_000 and crowded.production_rates()["bois"] > wood_per_hour,
 		"Grâce au niveau supérieur, les mêmes ouvriers produisent davantage")
 
 
@@ -110,14 +116,14 @@ func _check_fractional_food() -> void:
 	var city := CityFixture.established(START)
 	city.population = city.housing_capacity()
 	var saved := city.snapshot()
-	# Le bonus de 6 % s'applique aux 18 vivres produits par la serre.
+	# Le bonus de 6 % s'applique aux 18 000 repas produits par la serre.
 	saved["acquired_technologies"] = ["sylviculture", "greffes_lunaires", "taille_de_carriere",
 		"distillation_des_prismes", "registres_de_foire", "chartes_des_bourgs", "ateliers_de_la_vallee",
 		"greniers_de_relais"]
 	_expect(city.restore(saved), "I05 · la cité possède le bonus de vivres des greniers")
 	var initial: float = city.resources["vivres"]
 	var advertised := city.food_balance_per_hour()
-	_expect(is_equal_approx(advertised, 19.08 - city.population), "I05 · le rendement affiché contient la fraction")
+	_expect(is_equal_approx(advertised, 19_080.0 - city.population), "I05 · le rendement affiché contient la fraction")
 	city.advance_to(START + HOUR)
 	_expect(is_equal_approx(city.resources["vivres"] - initial, advertised),
 		"I05 · le stock gagne le rendement décimal annoncé")
@@ -126,7 +132,7 @@ func _check_fractional_food() -> void:
 func _check_offline() -> void:
 	for shortage in [false, true]:
 		var direct = CityFixture.established(START)
-		direct.resources["vivres"] = 2.45 if shortage else 0.0
+		direct.resources["vivres"] = 2_450.0 if shortage else 0.0
 		if shortage:
 			direct.release_workers("serre", direct.worker_slots("serre"))
 		_expect(direct.start_upgrade("academie" if shortage else "serre"), "Un chantier peut modifier la simulation pendant l’absence")
@@ -149,7 +155,7 @@ func _check_offline() -> void:
 	var reopened = World.new(START)
 	_expect(reopened.restore(JSON.parse_string(JSON.stringify(hungry.snapshot()))), "Une pénurie en cours survit à la sérialisation")
 	reopened.advance_to(START + 6 * HOUR)
-	_expect(reopened.population == hungry.population - 1, "Le temps de pénurie reste acquis après chargement")
+	_expect(reopened.population == hungry.population - 1_000, "Le temps de pénurie reste acquis après chargement")
 
 
 func _check_legacy_save() -> void:
@@ -187,6 +193,44 @@ func _check_demo_city() -> void:
 	_expect(is_equal_approx(city.production_rates()["bois"], full_wood_rate), "La futaie et la scierie de démonstration démarrent à plein effectif")
 	city.advance_to(START + HOUR)
 	_expect(city.resources["vivres"] > food_before, "La ville de démonstration peut aussi simuler une heure de production")
+
+
+func _check_population_migration() -> void:
+	var legacy := World.new(START).snapshot()
+	legacy["population"] = 4
+	legacy["levels"]["serre"] = 1
+	legacy["worker_assignments"] = {"serre": 2}
+	legacy["resources"]["vivres"] = 27.125
+	legacy["population_progress"] = 3_900
+	legacy["strategy"]["story_quests"] = {"effects": [
+		{"kind": "growth", "percent": -10, "from": START - 3_900, "until": START + HOUR}]}
+	legacy["strategy"]["units"] = {"garde": 5}
+	var folder := "user://population-migration-%s" % Time.get_ticks_usec()
+	DirAccess.make_dir_recursive_absolute(folder)
+	var file := FileAccess.open(folder.path_join("a.json"), FileAccess.WRITE)
+	_expect(file != null, "Une sauvegarde v1 peuplée peut être écrite")
+	if file == null:
+		DirAccess.remove_absolute(folder)
+		return
+	file.store_string(JSON.stringify({"version": 1, "revision": 1, "world": legacy}))
+	file.close()
+	var store := Store.new(folder)
+	var city: World = store.load_world(START)
+	_expect(city.population == 4_000 and city.worker_assignments() == {"serre": 2_000}
+		and city.resources["vivres"] == 27_125.0 and city.resources["bois"] == legacy["resources"]["bois"],
+		"La reprise multiplie seulement les habitants, les postes et les repas")
+	_expect(city.snapshot()["population_progress"] == 3_900
+		and city.strategy_data.get("units", {}).get("garde") == 5, "Le temps de croissance acquis et les soldats sont conservés")
+	city.advance_to(START + 99)
+	_expect(city.population == 4_000, "Le palier de croissance attend sa dernière seconde après migration")
+	city.advance_to(START + 100)
+	_expect(city.population == 5_000 and store.save(city), "La reprise atteint le palier à l’échéance et enregistre la v2")
+	var reopened: World = Store.new(folder).load_world(START + 100)
+	_expect(reopened.population == city.population and reopened.resources == city.resources,
+		"La v2 ne convertit pas une deuxième fois les effectifs et les stocks")
+	for slot in ["a.json", "b.json"]:
+		DirAccess.remove_absolute(folder.path_join(slot))
+	DirAccess.remove_absolute(folder)
 
 
 func _expect(condition: bool, message: String) -> void:

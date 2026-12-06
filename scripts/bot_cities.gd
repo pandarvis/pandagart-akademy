@@ -18,6 +18,7 @@ extends RefCounted
 ##   de joueurs à leurs frontières, jamais contre un siège dont l’Académie n’atteint pas
 ##   HUMAN_THREAT_ACADEMY, ni contre un siège en difficulté (spared_reason).
 
+const PopulationUnits = preload("res://scripts/population_units.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
 const DAY := 86_400
@@ -35,10 +36,10 @@ const MAX_RANK := 5
 const RANK_STEP := 1
 ## Population visée : cette part de la population moyenne d’un siège (capitale et bourgs).
 const POPULATION_SHARE := 0.25
-const START_POPULATION := 12
-const MAX_POPULATION := 120
+const START_POPULATION := 12_000
+const MAX_POPULATION := 120_000
 ## Habitants gagnés ou perdus par jour au plus, vers la population visée.
-const DAILY_GROWTH := 3
+const DAILY_GROWTH := 3_000
 
 # --- Expansion modérée ------------------------------------------------------------------------------
 ## Terres hors capitale : LANDS_PER_RANK par rang, MAX_LAND au plus, et jamais au-delà de l’influence.
@@ -98,9 +99,9 @@ const DEFENSE_WEIGHT := 0.5
 ## Version des réglages de tempérament : une carte plus ancienne reçoit l’agressivité de sa faction.
 const TEMPER_KEY := "temper"
 const TEMPER_VERSION := 2
-const NEEDS := {"bois": 16.0, "herbes": 12.0, "cristaux": 4.0, "pierre": 16.0, "vivres": 24.0, "fer": 9.0}
+const NEEDS := {"bois": 16.0, "herbes": 12.0, "cristaux": 4.0, "pierre": 16.0, "vivres": 24_000.0, "fer": 9.0}
 ## Valeur de référence de chaque bien, en écus : elle guide le choix de la spécialité d’une cité bot.
-const PRICES := {"bois": 7, "herbes": 4, "cristaux": 9, "pierre": 6, "vivres": 2, "fer": 8}
+const PRICES := {"bois": 7, "herbes": 4, "cristaux": 9, "pierre": 6, "vivres": 0.002, "fer": 8}
 
 
 static func ensure(atlas: Dictionary) -> void:
@@ -189,7 +190,7 @@ static func pace_rank(atlas: Dictionary) -> int:
 
 ## Population visée par les cités du jeu d’après le rythme des sièges.
 static func pace_population(atlas: Dictionary) -> int:
-	return clampi(roundi(POPULATION_SHARE * float(pace(atlas)["population"])), START_POPULATION, MAX_POPULATION)
+	return clampi(roundi(POPULATION_SHARE * float(pace(atlas)["population"]) / PopulationUnits.COHORT) * PopulationUnits.COHORT, START_POPULATION, MAX_POPULATION)
 
 
 static func rank(bot: Dictionary) -> int:
@@ -341,7 +342,7 @@ static func market_balance(atlas: Dictionary, city: String, capital: String) -> 
 static func threat(bot: Dictionary, production: Dictionary, defenses: int) -> float:
 	var output := 0.0
 	for good: String in NEEDS:
-		output += maxf(0.0, float(production.get(good, 0.0)))
+		output += maxf(0.0, float(production.get(good, 0.0))) / PopulationUnits.resource_scale(good)
 	output += maxf(0.0, float(production.get("ecus", 0.0)))
 	var aggression := clampf(float(bot.get("aggressiveness", 0.0)), 0.0, 1.0)
 	return aggression / (1.0 + output / (ECONOMY_RESPECT * rank(bot)) + DEFENSE_WEIGHT * maxi(0, defenses))
@@ -489,7 +490,7 @@ static func _plan_expansion(atlas: Dictionary, capital: String, reserved: Dictio
 				continue
 			var deposit := Map.deposit(neighbor, Map.profile_of(atlas))
 			var resource: String = deposit["resource"]
-			var score := float(deposit["richness"]) * (1.5 if resource == bot["specialty"] else 1.0) \
+			var score := float(deposit["richness"]) / PopulationUnits.resource_scale(resource) * (1.5 if resource == bot["specialty"] else 1.0) \
 				* (1.25 if float(balance.get(resource, 0.0)) < 0.0 else 1.0)
 			if score > best:
 				best = score

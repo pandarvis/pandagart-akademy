@@ -74,7 +74,7 @@ func _run() -> void:
 		return
 	for client in [first, second]:
 		_expect(client.snapshot["levels"] == {"academie": 1, "futaie": 0, "serre": 0, "atelier": 0}
-			and client.snapshot["population"] == 4, "La cité alliée commence avec la seule Académie et quatre habitants")
+			and client.snapshot["population"] == 4_000, "La cité alliée commence avec la seule Académie et quatre habitants")
 	first.send_order("upgrade", ["futaie"])
 	second.send_order("upgrade", ["serre"])
 	await _wait(func() -> bool:
@@ -169,11 +169,11 @@ func _check_weekly_project() -> void:
 		atlas["cities"][placement[0]].merge({"name": "Bourg " + placement[0], "food": 0.0}, true)
 		atlas["tiles"][placement[0]] = {"city": placement[0], "building": "prevot", "level": 1}
 	var reports := {1: host._empty_report(), 2: host._empty_report()}
-	var first := host._caravan("petit", 1, "1:1", {"vivres": 1}, host.clock, host.clock)
+	var first := host._caravan("petit", 1, "1:1", {"vivres": 1_000}, host.clock, host.clock)
 	host._deliver_caravan(first, reports)
 	_expect(Project.view(host._worlds[1], host.clock)["contributions"].is_empty(),
 		"Une livraison symbolique ne valide aucun geste")
-	first.merge({"request_id": "premier", "cargo": {"vivres": 25}}, true)
+	first.merge({"request_id": "premier", "cargo": {"vivres": 25_000}}, true)
 	host._deliver_caravan(first, reports)
 	_expect(Project.view(host._worlds[1], host.clock)["contributions"].size() == 1,
 		"Le premier bourg ravitaillé valide seulement la contribution de l’expéditrice")
@@ -190,7 +190,7 @@ func _check_weekly_project() -> void:
 		_remove_save(folder)
 		return
 	host.clock += 7200
-	var second := host._caravan("second", 2, "-1:1", {"vivres": 25}, host.clock, host.clock)
+	var second := host._caravan("second", 2, "-1:1", {"vivres": 25_000}, host.clock, host.clock)
 	host._deliver_caravan(second, reports)
 	_expect(Project.view(host._worlds[1], host.clock)["contributions"].size() == 2,
 		"Les contributions se rejoignent même à deux heures d’intervalle")
@@ -229,23 +229,28 @@ func _check_partial_delivery(version: int, bourg: bool, space: float, qualifies:
 	Daily.open_day(sender.academy_goals, day, 1, ["caravan"])
 	var destination := "2:1" if bourg else "2:2"
 	var good := "vivres" if bourg else "fer"
-	var capacity := 180.0 if bourg else float(receiver.storage_capacity(good))
+	var scale := 1_000 if bourg else 1
+	space *= scale
+	var capacity := 180_000.0 if bourg else float(receiver.storage_capacity(good))
 	if bourg:
 		atlas["cities"][destination] = Territory._settlement("Bourg Lunaire", 0, capacity - space, "2")
 		atlas["tiles"][destination] = Territory._plot(destination, "prevot", 1)
 	else:
 		receiver.resources[good] = capacity - space
-	sender.resources[good] = 20.0
-	var order := host._exchange_order(1, [destination, {good: 20}, "seuil"], "seuil")
+	sender.resources[good] = 20.0 * scale
+	var order := host._exchange_order(1, [destination, {good: 20 * scale}, "seuil"], "seuil")
 	_expect(order.get("ok", false), "P2-03 · La livraison de 20 unités part")
 	if not order.get("ok", false):
 		host.free()
 		return
 	var due: int = order["due_at"]
 	host._order_requests["1"]["seuil"] = order.merged({"request_id": "seuil"})
-	var exchange := {"caravans": host._caravans}
-	var data := {"version": version, "map": atlas, "exchange": exchange,
-		"worlds": {"1": sender.snapshot(), "2": receiver.snapshot()}}
+	var caravans := host._caravans.duplicate(true)
+	if bourg:
+		caravans[0]["cargo"][good] = 20
+	var exchange := {"caravans": caravans}
+	var data := {"version": version, "map": CityFixture.legacy_atlas(atlas), "exchange": exchange,
+		"worlds": {"1": CityFixture.legacy_snapshot(sender), "2": CityFixture.legacy_snapshot(receiver)}}
 	if version == 4:
 		exchange["requests"] = host._order_requests
 	else:
@@ -268,8 +273,8 @@ func _check_partial_delivery(version: int, bourg: bool, space: float, qualifies:
 	restored._settle_caravan_returns()
 	var event: Dictionary = reports[1]["finished"][0]
 	var delivery: Dictionary = event["delivery"]
-	var status := "Livraison sous le seuil de 20"
-	var amount := "20" if qualifies else "19,99"
+	var status := "Livraison sous le seuil de " + ("20 000 repas" if bourg else "20 unités")
+	var amount := ("19 999,6" if qualifies else "19 994") if bourg else ("20" if qualifies else "19,99")
 	var detail: String = event["detail"]
 	var shared := Activity.delivery_text(event, restored.territory_map["cities"])
 	_expect(Goals.has_reward(restored._worlds[1]) == qualifies
@@ -279,7 +284,7 @@ func _check_partial_delivery(version: int, bourg: bool, space: float, qualifies:
 		and ("a livré " + amount + " ") in shared and (status in detail) != qualifies and (status in shared) != qualifies,
 		"P2-03 · La chronique et le bilan affichent la quantité et le résultat du seuil de façon cohérente")
 	_expect(is_equal_approx(float(delivery["delivered"][good]), space)
-		and is_equal_approx(float(delivery["returned"][good]), 20.0 - space) and restored._caravans.is_empty(),
+		and is_equal_approx(float(delivery["returned"][good]), 20.0 * scale - space) and restored._caravans.is_empty(),
 		"P2-03 · Le calcul du seuil préserve la livraison réelle et le retour du surplus")
 	restored.free()
 
@@ -362,10 +367,10 @@ func _check_invalid_bourgs() -> void:
 	var clock := 1_800_000_000
 	var atlas := Territory.new_map(clock, true)
 	atlas["cities"]["2:1"] = {"seat": "2", "name": "Bourg Lunaire",
-		"population": 12, "food": 150.5, "specialty": "equilibre"}
+		"population": 12_000, "food": 150_500.0, "specialty": "equilibre"}
 	atlas["tiles"]["2:1"] = {"city": "2:1", "building": "prevot", "level": 1}
-	var healthy := {"version": 2, "map": atlas, "worlds": {
-		"1": CityFixture.established(clock).snapshot(), "2": CityFixture.established(clock).snapshot()}}
+	var healthy := {"version": 2, "map": CityFixture.legacy_atlas(atlas), "worlds": {
+		"1": CityFixture.legacy_snapshot(CityFixture.established(clock)), "2": CityFixture.legacy_snapshot(CityFixture.established(clock))}}
 	_expect(DirAccess.make_dir_recursive_absolute(folder) == OK, "I10 · le dossier de test est créé")
 	_write_json(path + ".previous", healthy)
 	for values in [[-7, -4.0], [3.5, 150.5], [12, -4.0], [-7, 150.5]]:
@@ -399,7 +404,7 @@ func _check_recovered_valley(folder: String, port: int, clock: int, levels: Arra
 			if not bourg.is_empty():
 				var restored: Dictionary = client.territory_map.get("cities", {}).get("2:1", {})
 				_expect(restored.get("population") == bourg["population"] and restored.get("food") == bourg["food"],
-					"I10 · la cité %s reçoit les effectifs et les vivres de la génération saine" % seat)
+					"I10 · la cité %s reçoit les effectifs et les vivres de la génération saine (%s / %s)" % [seat, restored, bourg])
 			client.free()
 	host.free()
 
@@ -591,7 +596,7 @@ func _steady_city(at: int) -> World:
 	var city := CityFixture.established(at)
 	for site: String in city.worker_assignments():
 		city.release_workers(site, int(city.worker_assignments()[site]))
-	city.resources["vivres"] = 10000.0
+	city.resources["vivres"] = 10_000_000.0
 	Strategy.ensure(city)
 	return city
 
@@ -877,11 +882,11 @@ func _check_legacy_save(source: String) -> void:
 			var saved := CityFixture.established(now).snapshot()
 			saved["strategy"]["frontier_harvest"] = {"futaies_basses": now - 25}
 			saved["strategy"]["frontier"] = {"epoch": now, "claims": {}}
-			worlds[seat] = saved
+			worlds[seat] = CityFixture.legacy_world(saved)
 		atlas["tiles"]["1:0"] = occupied
 		# Reste lancé sous une ancienne règle (la règle actuelle donnerait 40) : il ne doit pas sauter.
 		atlas["seats"]["1"]["claims"]["0:0"] = {"tile": "1:-1", "start": now, "remaining": 58.0}
-		var old_save := {"version": 1, "map": atlas, "worlds": worlds}
+		var old_save := {"version": 1, "map": CityFixture.legacy_atlas(atlas), "worlds": worlds}
 		if source == "embedded":
 			old_save["frontier"] = legacy
 		_write_json(path, old_save)

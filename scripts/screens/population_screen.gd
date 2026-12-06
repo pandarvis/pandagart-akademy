@@ -1,5 +1,6 @@
 extends "res://scripts/screens/screen.gd"
 
+const PopulationUnits = preload("res://scripts/population_units.gd")
 const Format = preload("res://scripts/ui_format.gd")
 
 
@@ -49,28 +50,29 @@ func _add_summary(body: VBoxContainer) -> void:
 	var inhabitants := _words("", 16, "number")
 	housing.add_child(inhabitants)
 	var available := _metric(metrics, "Libres", Fiche.GREEN)
-	var balance := _metric(metrics, "Solde de vivres", Fiche.INK)
+	var balance := _metric(metrics, "Solde de repas", Fiche.INK)
 	var reserves := _words("", 13, "caption", Fiche.RED)
 	summary.add_child(reserves)
-	var warning := _words("Sans vivres, des habitants partent toutes les 6 h.", 13, "caption", Fiche.RED)
+	var warning := _words("Sans repas, des habitants partent toutes les 6 h.", 13, "caption", Fiche.RED)
 	summary.add_child(warning)
 	var wounded := _words("", 15)
-	var recovery := _words("Chaque heure, la cité accueille les blessés selon les places libres et les vivres disponibles, à raison d’une unité de vivres par personne.",
+	var recovery := _words("Chaque heure, la cité accueille les blessés selon les places libres et les repas disponibles, à raison d’un repas par personne.",
 		13, "caption", Fiche.SECONDARY)
 	summary.add_child(wounded)
 	summary.add_child(recovery)
 	context.live_updates.append(func() -> void:
-		inhabitants.text = Format.residents(game_world.population)
-		capacity.text = "%s places de logement" % game_world.housing_capacity()
+		inhabitants.text = Format.people_pair(game_world.population, game_world.housing_capacity())
+		inhabitants.accessibility_name = Format.population(game_world.population, game_world.housing_capacity())
+		capacity.text = "Logements"
 		var free := game_world.free_workers()
-		available.text = str(free)
+		available.text = Format.grouped(free)
 		available.accessibility_name = "%s libre%s" % [Format.residents(free), "" if free == 1 else "s"]
 		var net := game_world.food_balance_per_hour()
-		balance.text = "%s vivres/h" % Format.signed(net)
+		balance.text = "%s repas/h" % Format.signed(net)
 		var waiting := int(game_world.strategy_data.get("convalescence", {}).get("count", 0))
 		wounded.visible = waiting > 0
 		recovery.visible = wounded.visible
-		wounded.text = "1 blessé en convalescence" if waiting == 1 else "%s blessés en convalescence" % waiting
+		wounded.text = "1 blessé en convalescence" if waiting == 1 else "%s blessés en convalescence" % Format.grouped(waiting)
 		balance.add_theme_color_override("font_color", Fiche.RED if net < 0 else (Fiche.GREEN if net > 0 else Fiche.INK))
 		reserves.visible = net < 0
 		warning.visible = net < 0 and game_world.population > World.MIN_POPULATION
@@ -207,7 +209,7 @@ func take_scroll(fallback: int) -> int:
 func submit_staffing(order: Array) -> void:
 	var territorial: bool = order[0] == "territoire"
 	var site: String = order[2] if territorial else order[1]
-	var adding: bool = order[3] == "1" if territorial else order[0] == "assign_worker"
+	var adding: bool = int(order[3]) > 0 if territorial else order[0] == "assign_worker"
 	_staffing_focus = ("Ajouter_" if adding else "Retirer_") + site.replace(":", "_")
 	var focused := context.get_viewport().gui_get_focus_owner()
 	_staffing_had_focus = focused != null and focused.name == _staffing_focus
@@ -275,10 +277,10 @@ func _add_worker_row(body: VBoxContainer, site: String) -> void:
 	row.add_child(copy)
 	var heading := _inline_row(copy)
 	_inline_label(heading, spec["name"], 14, "action", Fiche.INK)
-	var full := _inline_label(heading, "· Complet", 13, "caption", Fiche.SECONDARY)
+	var staffing := _inline_label(heading, "", 12, "caption", Fiche.SECONDARY)
 	var detail := _inline_row(copy)
-	var staffing := _inline_label(detail, "", 13, "caption", Fiche.SECONDARY)
-	var output := _inline_label(detail, "", 13, "caption", Fiche.SECONDARY)
+	var output := _inline_label(detail, "", 12, "caption", Fiche.SECONDARY)
+	var full := _inline_label(detail, "· Complet", 13, "caption", Fiche.SECONDARY)
 	var reason := _words("", 13, "caption", Fiche.SECONDARY)
 	copy.add_child(reason)
 	var minus := _staffing_button(row, spec["name"], site, false)
@@ -289,7 +291,7 @@ func _add_worker_row(body: VBoxContainer, site: String) -> void:
 		var state := post_state(workers, slots, _worker_production(site, spec, workers, slots))
 		var complete: bool = workers >= slots
 		full.visible = complete
-		staffing.text = "%s/%s ·" % [workers, slots]
+		staffing.text = Format.people_pair(workers, slots) + " ·"
 		output.text = state.output
 		reason.text = state.reason
 		reason.visible = state.pending or (not complete and not reason.text.is_empty())
@@ -314,7 +316,9 @@ func _inline_label(row: HFlowContainer, value: String, points: int, role: String
 
 
 func _staffing_button(row: HBoxContainer, title: String, site: String, adding: bool) -> Button:
-	var button := Fiche.icon_button("+" if adding else "−", ("Affecter à " if adding else "Retirer de ") + title)
+	var caption := "Affecter à " if adding else "Retirer de "
+	var button := Fiche.icon_button("+" if adding else "−", caption + title)
+	button.accessibility_description = "Jusqu’à %d personnes par pression" % PopulationUnits.STAFFING_STEP
 	var order := ["assign_worker" if adding else "release_worker", site]
 	button.name = ("Ajouter_" if adding else "Retirer_") + site
 	button.custom_minimum_size = Vector2.ONE * _units(44)
@@ -348,8 +352,8 @@ func _worker_production(site: String, spec: Dictionary, workers: int, slots: int
 	if spec.has("resource"):
 		var id: String = spec["resource"]
 		var rate: float = context.city.production_rate(spec, game_world.building_level(site), float(workers) / slots, factor)
-		outputs.append("%s %s/h" % [Format.rate(rate), World.RESOURCE_NAMES[id].to_lower()])
+		outputs.append("%s %s/h" % [Format.rate(rate), game_world.resource_name(id).to_lower()])
 	if spec.has("food_per_worker"):
 		var bonus: float = game_world.production_multipliers().get("vivres", 1.0)
-		outputs.append("%s vivres/h" % Format.rate(workers * int(spec["food_per_worker"]) * factor * bonus))
+		outputs.append("%s repas/h" % Format.rate(workers * int(spec["food_per_worker"]) * factor * bonus))
 	return " · ".join(outputs)

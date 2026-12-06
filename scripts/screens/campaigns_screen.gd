@@ -700,7 +700,7 @@ func _evacuation_summary(effect: Dictionary) -> String:
 	var residents: Dictionary = effect.get("residents_saved", {})
 	for city: String in residents:
 		var count := int(residents[city])
-		saved.append("%s habitant%s vers %s" % [count, "s" if count != 1 else "", war_place(city)])
+		saved.append("%s vers %s" % [Format.residents(count), war_place(city)])
 	return "Bâtiments perdus · %s\nHabitants sauvés · %s" % [
 		", ".join(losses) if not losses.is_empty() else "Aucun",
 		", ".join(saved) if not saved.is_empty() else "Aucun"]

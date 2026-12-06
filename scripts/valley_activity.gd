@@ -1,6 +1,7 @@
 extends RefCounted
 ## Nouvelles partagées et libellés de livraison construits à partir des données du serveur.
 
+const PopulationUnits = preload("res://scripts/population_units.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Daily = preload("res://scripts/daily_goals.gd")
@@ -26,8 +27,9 @@ static func is_bourg(delivery: Dictionary) -> bool:
 
 static func _delivery_total(delivery: Dictionary) -> float:
 	var total := 0.0
-	for quantity: float in delivery.get("delivered", {}).values():
-		total += quantity
+	var delivered: Dictionary = delivery.get("delivered", {})
+	for resource: String in delivered:
+		total += float(delivered[resource]) / PopulationUnits.resource_scale(resource)
 	return total
 
 
@@ -40,7 +42,11 @@ static func delivery_status(delivery: Dictionary) -> String:
 	if delivery.get("delivered", {}).size() > 1:
 		lines.append("Total livré · %s unités." % Format.delivery_amount(_delivery_total(delivery)))
 	if not meets_delivery_threshold(delivery):
-		lines.append("Livraison sous le seuil de %d." % Daily.CARAVAN_MIN_DELIVERY)
+		var threshold := "%d unités de chargement" % Daily.CARAVAN_MIN_DELIVERY
+		var delivered: Dictionary = delivery.get("delivered", {})
+		if delivered.size() == 1 and delivered.has("vivres"):
+			threshold = "%s repas" % Format.grouped(Daily.CARAVAN_MIN_DELIVERY * PopulationUnits.COHORT)
+		lines.append("Livraison sous le seuil de %s." % threshold)
 	return " ".join(lines)
 
 

@@ -3,7 +3,7 @@ extends RefCounted
 ##
 ## Chaque ville (capitale ou bourg) tient gratuitement sa propre case, le cœur.
 ## Toute autre case contrôlée consomme une unité de capacité :
-##   capacité = ⌊habitants du siège / 2⌋ + 2 × niveau de l'Académie
+##   capacité = ⌊habitants du siège / 2 000⌋ + 2 × niveau de l'Académie
 ## Les habitants du siège sont ceux de la capitale et de ses bourgs. Les gisements
 ## gardent en plus leurs travailleurs : une case exploitée consomme de la capacité
 ## et occupe ses habitants.
@@ -19,7 +19,7 @@ extends RefCounted
 
 const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
-const RESIDENTS_PER_TILE := 2
+const RESIDENTS_PER_TILE := 2_000
 const TILES_PER_ACADEMY_LEVEL := 2
 const GRACE := 24 * 3600
 const WARNING_BEFORE := 3 * 3600
@@ -102,7 +102,7 @@ static func label(summary: Dictionary) -> String:
 
 ## Texte de la fiche d'une case instable.
 static func tile_status(plot: Dictionary, missing: int, now: int) -> String:
-	var text := "Instable : il manque %d habitant%s" % [missing, "s" if missing > 1 else ""]
+	var text := "Instable : il manque %s" % Format.residents(missing)
 	if is_unstable(plot):
 		var left := maxi(0, int(plot[SINCE]) + GRACE - now)
 		text += ". Production réduite de moitié. Perdue dans %s sans renfort." % Format.duration(left)
@@ -183,8 +183,8 @@ static func update(atlas: Dictionary, seat: String, capital_population: int, aca
 			plot[SINCE] = maxi(at, grace_from)
 			var missing: int = over[id]
 			events.append(_event("Case instable · " + Map.title(id, Map.profile_of(atlas)),
-				"Il manque %d habitant%s pour tenir cette case. Sa production baisse de moitié et elle redeviendra neutre dans 24 h." %
-				[missing, "s" if missing > 1 else ""], at))
+				"Il manque %s pour tenir cette case. Sa production baisse de moitié et elle redeviendra neutre dans 24 h." %
+				Format.residents(missing), at))
 			continue
 		var lost := int(plot[SINCE]) + GRACE
 		if at >= lost - WARNING_BEFORE and not plot.get(WARNED, false):

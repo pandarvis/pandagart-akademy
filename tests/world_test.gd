@@ -92,7 +92,7 @@ func _initialize() -> void:
 func _check_founding() -> void:
 	var city := World.new(START)
 	_expect(city.levels == {"academie": 1, "futaie": 0, "serre": 0, "atelier": 0}
-		and city.lot_levels.is_empty() and city.population == 4 and city.free_workers() == 4,
+		and city.lot_levels.is_empty() and city.population == 4_000 and city.free_workers() == 4_000,
 		"La fondation ne possède que l’Académie et loge quatre habitants sans poste")
 	_expect(city.housing_capacity() >= city.population and city.production_rates()["bois"] == 0.0,
 		"L’Académie loge les habitants et une parcelle vide ne produit rien")
@@ -117,8 +117,8 @@ func _check_founding() -> void:
 	var saved := World.new(START)
 	_expect(saved.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "Une cité vide avec chantier peut être rechargée")
 	saved.advance_to(START + 20)
-	_expect(saved.building_level("futaie") == 1 and saved.worker_assignments().get("futaie") == 1
-		and saved.production_rates()["bois"] > 0.0 and saved.assign_workers("futaie", 1),
+	_expect(saved.building_level("futaie") == 1 and saved.worker_assignments().get("futaie") == 1_000
+		and saved.production_rates()["bois"] > 0.0 and saved.assign_workers("futaie", 1_000),
 		"La Futaie livrée en 20 s emploie un bûcheron et garde un poste que le joueur peut pourvoir")
 	_expect(Actions.perform(saved, "upgrade", ["serre"])["ok"], "La Serre peut suivre immédiatement la Futaie")
 	saved.advance_to(START + 50)
@@ -216,7 +216,7 @@ func _expect_recovery(folder: String, damaged: Dictionary, label: String) -> voi
 
 
 func _write_revision(folder: String, state: Dictionary) -> void:
-	_write(folder.path_join("b.json"), JSON.stringify({"version": 1, "revision": 2, "world": state}))
+	_write(folder.path_join("b.json"), JSON.stringify({"version": Store.SAVE_VERSION, "revision": 2, "world": state}))
 
 
 func _check_write_lock() -> void:

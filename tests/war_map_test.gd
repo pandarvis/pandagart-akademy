@@ -184,10 +184,10 @@ func _test_bourg_wounded() -> void:
 	var atlas := Territory.map_state(city)
 	var site := "1:1"
 	atlas["tiles"][site] = _plot(site, "prevot")
-	atlas["cities"][site] = Territory._settlement("Bourg du Gué", 24, 180.0, "1")
+	atlas["cities"][site] = Territory._settlement("Bourg du Gué", 24_000, 180_000.0, "1")
 	var capital_population := city.population
 	WarMap._return_defenders(atlas, city, "1", site, {"survivors": {}, "wounded": {"garde": 2}})
-	_expect(atlas["cities"][site]["population"] == 24 and city.population == capital_population,
+	_expect(atlas["cities"][site]["population"] == 24_000 and city.population == capital_population,
 		"Deux blessés restent hors des 24 logements du bourg plein")
 	var restored := World.new(START)
 	_expect(restored.restore(JSON.parse_string(JSON.stringify(city.snapshot()))),
@@ -195,15 +195,15 @@ func _test_bourg_wounded() -> void:
 	var resumed := Territory.map_state(restored)
 	_expect(Territory.valid_map(resumed, ["1"]), "La carte restaure la convalescence du bourg")
 	Actions.advance(restored, START + HOUR)
-	_expect(resumed["cities"][site]["population"] == 24, "L’attente se poursuit tant que le bourg est plein")
-	resumed["cities"][site]["population"] = 23
+	_expect(resumed["cities"][site]["population"] == 24_000, "L’attente se poursuit tant que le bourg est plein")
+	resumed["cities"][site]["population"] = 23_999
 	Actions.advance(restored, START + 2 * HOUR)
-	_expect(resumed["cities"][site]["population"] == 24, "Un blessé occupe la place libérée dans son bourg")
+	_expect(resumed["cities"][site]["population"] == 24_000, "Un blessé occupe la place libérée dans son bourg")
 	resumed["tiles"][site]["level"] = 2
 	Actions.advance(restored, START + 3 * HOUR)
-	_expect(resumed["cities"][site]["population"] == 25, "Le second blessé rejoint son bourg agrandi")
+	_expect(resumed["cities"][site]["population"] == 24_001, "Le second blessé rejoint son bourg agrandi")
 	Actions.advance(restored, START + 4 * HOUR)
-	_expect(resumed["cities"][site]["population"] == 25, "La reprise ne réintègre aucun blessé deux fois")
+	_expect(resumed["cities"][site]["population"] == 24_001, "La reprise ne réintègre aucun blessé deux fois")
 
 
 func _test_preventive_reinforcement(late: bool) -> void:
@@ -319,7 +319,7 @@ func _test_defeat_return() -> void:
 	var world := World.new(START)
 	_prepare_army(world, 3)
 	world.population = world.housing_capacity()
-	world.resources["vivres"] = 2_000.0
+	world.resources["vivres"] = 2_000_000.0
 	var order := Actions.perform(world, "guerre", ["envoyer", "-3:1", {"garde": 3}])
 	_expect(order.get("ok", false), "Une petite armée peut prendre le risque d’attaquer le second repaire")
 	if not order.get("ok", false):
@@ -360,8 +360,8 @@ func _test_economic_deterrence() -> void:
 	_make_raider(atlas, {"1": quiet})
 	atlas["kingdoms"]["2:-2"]["aggressiveness"] = Bots.FACTION_AGGRESSIVENESS["humains"]
 	quiet.levels["futaie"] = 25
-	quiet.receive_wounded(50)
-	_expect(quiet.assign_workers("futaie", 40), "L’économie forte dispose des ouvriers de la futaie")
+	quiet.population = quiet.housing_capacity()
+	_expect(quiet.assign_workers("futaie", 40_000), "L’économie forte dispose des ouvriers de la futaie")
 	Actions.advance(quiet, RAID_AT)
 	var bot: Dictionary = atlas["kingdoms"]["2:-2"]
 	var danger := Bots.threat(bot, quiet.production_rates(true), 0)
@@ -650,8 +650,8 @@ func _test_bot_siege() -> void:
 	await _order(second, ["evacuer", id], false)
 	var people: int = first.snapshot["population"]
 	var evacuated := await _order(first, ["evacuer", id], true)
-	_expect(evacuated.get("evacuation", {}) == {"tile": "1:1", "buildings_lost": ["ferme"], "residents_saved": {"0:0": 5}}
-		and first.snapshot["population"] == people + 3 and not first.snapshot["worker_assignments"].has("1:1")
+	_expect(evacuated.get("evacuation", {}) == {"tile": "1:1", "buildings_lost": ["ferme"], "residents_saved": {"0:0": 5_000}}
+		and first.snapshot["population"] == people + 3_000 and not first.snapshot["worker_assignments"].has("1:1")
 		and first.territory_map["tiles"]["1:1"]["building"].is_empty(),
 		"L’évacuation rend les travailleurs et les résidents à la cité et détruit le bâtiment")
 	await _order(first, ["evacuer", id], false)
@@ -702,10 +702,10 @@ func _make_raider(atlas: Dictionary, worlds: Dictionary) -> void:
 func _add_frontier(atlas: Dictionary, world: World) -> void:
 	atlas["kingdoms"]["2:-2"]["aggressiveness"] = 1.0
 	atlas["bot_tiles"]["2:1"] = "2:-2"
-	atlas["tiles"]["1:1"] = _plot("0:0", "ferme").merged({"population": 3})
+	atlas["tiles"]["1:1"] = _plot("0:0", "ferme").merged({"population": 3_000})
 	atlas["tiles"]["2:0"] = _plot("0:0", "scierie")
-	world.resources["vivres"] = 2_000.0
-	_expect(world.assign_workers("1:1", 2) and world.assign_workers("2:0", 1),
+	world.resources["vivres"] = 2_000_000.0
+	_expect(world.assign_workers("1:1", 2_000) and world.assign_workers("2:0", 1_000),
 		"Les parcelles frontalières disposent de travailleurs")
 
 

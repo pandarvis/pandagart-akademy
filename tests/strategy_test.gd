@@ -309,10 +309,10 @@ func _test_ysee_caravans() -> void:
 	Actions.advance(city, int(route.get("trip_due_at", START + 60)))
 	_expect(HeroEvents.caravans(city) == 1, "Ysée · une caravane de route commerciale arrivée compte")
 	Actions.perform(city, "commerce", ["fermer", opened.get("route_id", "")])
-	atlas["cities"]["1:1"] = {"name": "Bourg du Gué", "seat": "1", "population": 12, "food": 30.0,
+	atlas["cities"]["1:1"] = {"name": "Bourg du Gué", "seat": "1", "population": 12_000, "food": 30_000.0,
 		"specialty": "equilibre", "hungry": false}
 	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
-	city.resources["vivres"] = 100.0
+	city.resources["vivres"] = 100_000.0
 	_expect(Territory.perform(city, ["supply", "1:1"])["ok"], "Ysée · un ravitaillement part vers le bourg")
 	Actions.advance(city, city.now + 3600)
 	_expect(HeroEvents.caravans(city) == 2, "Ysée · le ravitaillement arrivé compte aussi")

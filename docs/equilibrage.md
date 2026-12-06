@@ -107,8 +107,8 @@ Décision de Kévin du 2026-12-05 : certains héros se méritent par une **quêt
 
 | Choix | Conséquences |
 |---|---|
-| La dénoncer | Agathe quitte l’Académie : jamais obtenable dans cette partie (galerie : « A quitté l’Académie »). +2 habitants tout de suite (dans la limite des logements libres). Production de la cité +10 % pendant 24 h (toutes les ressources sauf les vivres, pour ne pas toucher à la croissance). |
-| L’engager | Agathe rejoint l’Académie, héroïne niveau 1, avec sa scène d’arrivée. Croissance de la population −10 % pendant 24 h : un habitant toutes les 66 min 40 s au lieu de 60 min (le départ par pénurie n’est pas touché). |
+| La dénoncer | Agathe quitte l’Académie (galerie « A quitté l’Académie »). Jusqu’à 2 000 habitants arrivent immédiatement, selon les logements libres. Production hors repas +10 % pendant 24 h. |
+| L’engager | Agathe rejoint l’Académie au niveau 1, avec sa scène d’arrivée. Pendant 24 h, le palier de croissance de 1 000 habitants passe de 60 min à 66 min 40 s. |
 
 - **Durée totale.** 1 h 30 min d’actions, plus le temps de lecture ; 40 herbes en tout.
 - **Effets temporaires.** Ils s’appliquent à la seconde près, même pendant un long rattrapage hors ligne (le calcul s’arrête à leur début et à leur fin), puis disparaissent de la sauvegarde. Plusieurs effets du même type s’additionnent.
@@ -130,7 +130,7 @@ Un seul chantier urbain avance à la fois. Les bâtiments emploient leurs durée
 
 L’académie commence par un chantier de 2 minutes. À partir du niveau 3, chaque amélioration demande aussi de la pierre et des écus. À partir du niveau 4, elle demande des cristaux. Ces suppléments sont calculés sur la durée de base du bâtiment et le multiplicateur de prix. Ils donnent du travail à la carrière, au marché et à l’atelier d’alchimie. Les meilleurs rendements libèrent ainsi des choix de dépense pendant les chantiers longs.
 
-La réserve de production d’une cité augmente d’un facteur 1,6 à chaque niveau d’académie. À la fondation, elle contient au maximum 3 000 bois, 2 400 herbes, 1 900 pierres, 1 400 écus, 600 cristaux, 750 vivres, 100 unités de fer et 16 unités de chaque essence. Ces plafonds freinent l’accumulation passive. Une ancienne partie garde ses bâtiments, ses stocks et les échéances des travaux payés. Les livraisons et le butin peuvent faire dépasser la réserve de production.
+La réserve de production d’une cité augmente d’un facteur 1,6 à chaque niveau d’académie. À la fondation, elle contient au maximum 3 000 bois, 2 400 herbes, 1 900 pierres, 1 400 écus, 600 cristaux, 750 000 repas, 100 unités de fer et 16 unités de chaque essence. Ces plafonds freinent l’accumulation passive. Une ancienne partie garde ses bâtiments, ses stocks et les échéances des travaux payés. Les livraisons et le butin peuvent faire dépasser la réserve de production.
 
 ## Dépenses et approvisionnement
 
@@ -205,7 +205,7 @@ Mesuré avec `tools/playtest/run_all.gd` (60 jours, ×1000), avant (comptoirs d�
 
 Chaque capitale dispose d’un maximum de huit crédits de butin. Un départ récompensé réserve un crédit. La capitale le récupère si l’expédition échoue. La recharge commence dès le premier départ depuis un seau plein et ajoute un crédit toutes les trois heures, y compris pendant une absence. Une expédition engagée sans crédit reste sans butin jusqu’à son terme. L’écran des expéditions affiche le délai avant le prochain butin.
 
-Au retour, les blessés occupent les logements disponibles. Le surplus reste hors main-d’œuvre et figure dans la chronique. La première échéance de convalescence arrive une heure après la mise en attente. Puis chaque échéance horaire admet autant de blessés que les places libres et les vivres le permettent, au coût d’un vivre par personne.
+Au retour, les blessés occupent les logements disponibles. Les autres attendent en convalescence et figurent dans la chronique. Chaque heure, la cité accueille autant de blessés que les places libres et la réserve le permettent, au coût d’un repas par personne.
 
 ## Recherche et forge
 
@@ -241,18 +241,46 @@ Au niveau 1, un héros vaut 20 à 40 % d’effectifs en plus, quelle que soit la
 
 - La ville ne rattache aucune case au-delà de sa capacité d’influence, rattachements en cours compris (voir ci-dessous).
 
+## Population en personnes et vivres en repas (P1)
+
+La fondation compte **4 000 habitants pour 10 000 logements**, avec **24 000 repas**. Chaque habitant consomme un repas par heure. Le logement ajoute 4 000 places par niveau d’Académie et une place par poste d’atelier. L’affectation manuelle déplace jusqu’à 500 personnes par pression, selon les places et les habitants libres.
+
+Avec un solde positif et au moins 12 000 repas en réserve, la capitale gagne 1 000 habitants par heure, dans la limite des logements. Après six heures de pénurie, le départ représente 7 % de la population, arrondis au millier supérieur, avec un minimum de 2 000 habitants dans la capitale. Les bourgs gardent leurs propres réserves et leur cadence horaire. Leurs jardins familiaux couvrent les 8 % que l’ancien calcul déduisait de la consommation.
+
+Une caravane alliée garde sa capacité de 100 unités de chargement, soit 100 000 repas si elle ne transporte que cette ressource. Un ravitaillement de bourg livre jusqu’à 30 000 repas. Les rendements à effectif équivalent des ressources non alimentaires, les revenus des routes commerciales, ainsi que les effectifs et les coûts militaires conservent leurs valeurs.
+
+Les sauvegardes passent en v2 pour le solo et en v6 pour la vallée. Le chargement convertit les habitants, les affectations et les repas, y compris les stocks des bourgs, les cités du jeu et les cargaisons en transit. La vallée échange ces nombres avec le protocole 12.
+
+### Mesures avant et après
+
+Les quatre scénarios du [protocole vallée v3](playtest/geographie-v3.md) ont été joués jusqu’à J45, à ×1000, avec `tools/playtest/carte_v2.gd`. Les dates ci-dessous sont les durées exactes depuis le départ et sont identiques avant et après. Les populations relevées sont celles des capitales. Les absences commencent à J7 et s’achèvent avec une reprise du serveur à J30.
+
+| Scénario et siège | Académie II avant et après | Académie V avant et après | Maître avant et après | Habitants J7 avant → après | Habitants J14 avant → après | Habitants J30 avant → après |
+|---|---:|---:|---:|---:|---:|---:|
+| Miroir · Pandagart | 14 h 02 | 12 j 15 h 18 min 24 s | 12 j 08 h | 68 → 68 000 | 89 → 89 000 | 106 → 106 000 |
+| Miroir · Lunargent | 1 j 06 h 02 | 12 j 16 h 18 min 24 s | 12 j 09 h | 68 → 68 000 | 88 → 88 000 | 106 → 106 000 |
+| Pandagart absent · Pandagart | 14 h 02 | 35 j 15 h 18 min 24 s | 35 j 08 h | 68 → 68 000 | 68 → 68 000 | 68 → 68 000 |
+| Pandagart absent · Lunargent | 1 j 06 h 02 | 12 j 16 h 18 min 24 s | 12 j 09 h | 68 → 68 000 | 88 → 88 000 | 106 → 106 000 |
+| Lunargent absent · Pandagart | 14 h 02 | 12 j 15 h 18 min 24 s | 12 j 08 h | 68 → 68 000 | 89 → 89 000 | 106 → 106 000 |
+| Lunargent absent · Lunargent | 1 j 06 h 02 | 35 j 16 h 18 min 24 s | 35 j 09 h | 68 → 68 000 | 68 → 68 000 | 68 → 68 000 |
+| Solo · Pandagart | 1 j 00 h 02 | 12 j 15 h 18 min 24 s | 11 j 19 h | 68 → 68 000 | 89 → 89 000 | 106 → 106 000 |
+
+Aucun écart de règles sur les huit parties. Les capacités et le nombre de cases instables concordent aux relevés J7, J14 et J30. Les robots attendent leurs visites programmées. Dans la recette des premières minutes de `tests/balance_test.gd`, l’Académie II s’achève à **3 min 35 s** avant et après.
+
+Les [captures 430 × 932](captures/population-reelle/) montrent le bandeau, la Serre lunaire et la Prairie des Halles.
+
 ## Capacité d’influence
 
 Un territoire immense sans habitants ne tient pas. Valeurs retenues ([territory_influence.gd](../scripts/territory_influence.gd)) :
 
-- capacité = ⌊habitants du siège / 2⌋ + 2 × niveau de l’Académie. Les habitants comptent la capitale et ses bourgs ;
+- capacité = ⌊habitants du siège / 2 000⌋ + 2 × niveau de l’Académie. Les habitants comptent la capitale et ses bourgs.
 - le cœur de chaque ville (capitale, bourg) est gratuit ; chaque autre case tenue consomme une unité. Un gisement occupe en plus ses travailleurs ;
 - au-delà, les cases en excès, les plus lointaines de leur ville d’abord (puis q et r décroissants), deviennent instables : production × 0,5, contour en tirets hachuré sur la carte, « Instable : il manque N habitants » dans la fiche ;
 - alerte dans la Chronique à l’entrée en instabilité et 3 h avant la perte ; perte (case neutre, chantier abandonné, travailleurs rendus) après 24 h de jeu ; retour à la stabilité si la population remonte avant ;
 - une ancienne sauvegarde déjà en excès reçoit le délai complet de 24 h à partir du chargement ; une case assiégée attend l’issue du siège ;
 - les cités bots suivent la même formule avec leur rang à la place de l’Académie. Le rang suit l’Académie moyenne des joueurs et la population une part de la leur (voir [Cités du jeu](#cités-du-jeu-bots--une-base-saine)). Elles ne rattachent pas au-delà de leur capacité ; des terres en excès (prises par un raid, population en baisse) deviennent instables puis neutres, comme chez les joueurs.
 
-Exemples : la fondation (4 habitants, Académie 1) tient 4 cases ; 12 habitants à l’Académie 1 en tiennent 8 ; 106 habitants et un bourg de 26 à l’Académie 5 en tiennent 76.
+À l’Académie I, 4 000 habitants tiennent 4 cases et 12 000 en tiennent 8. À l’Académie V, 106 000 habitants et un bourg de 26 000 en tiennent 76.
 
 Conséquence sur l’audit : sans la règle, le joueur simulé rattachait une case à chaque visite jusqu’à 180 cases (quatre visites) ou 260 (six visites) à J120 avec 132 habitants. Ces rattachements gratuits comblaient les temps morts. Avec la règle, il plafonne à 76 cases vers J30–J60, et ses attentes sans action utile, influence pleine comprise, montent à environ 19 jours en fin de partie (attente de la dernière recherche). Le test d’équilibrage borne donc à 8 h les attentes hors influence pleine et rapporte les autres.
 
@@ -264,8 +292,8 @@ Consignes de Kévin (2026-12-06) : pas de bots hyper expansionnistes ; ils **év
 
 ### Comportement
 
-- **Rythme.** Chaque jour, l’horloge de la carte relève l’Académie des sièges (`observe_players`). Le **rang** de chaque cité (son niveau, qui tient lieu d’Académie) vise l’Académie moyenne des sièges, arrondie, et monte d’un rang par jour au plus. La **population** vise 25 % de la population moyenne d’un siège (capitale et bourgs), à 3 habitants par jour au plus, entre 12 et 120. Plus de calendrier propre : avec des joueurs lents, les cités restent petites.
-- **Influence.** Même règle que les joueurs : capacité = ⌊habitants / 2⌋ + 2 × rang. Des terres en excès (prises par un raid, population en baisse) deviennent instables, produisent moitié moins, puis redeviennent neutres après 24 h.
+- **Rythme.** Chaque jour, l’horloge de la carte relève l’Académie des sièges (`observe_players`). Le **rang** de chaque cité vise l’Académie moyenne des sièges, arrondie, et monte d’un rang par jour au plus. La **population** vise 25 % de la population moyenne d’un siège (capitale et bourgs), arrondie au millier et bornée entre 12 000 et 120 000. Elle évolue de 3 000 habitants par jour au plus.
+- **Influence.** Les bots calculent leur capacité avec ⌊habitants / 2 000⌋ + 2 × rang. Les terres en excès deviennent instables, produisent moitié moins, puis redeviennent neutres après 24 h.
 - **Expansion modérée.** Une case tous les 2 jours au plus ; 2 cases par rang, 10 au plus, jamais au-delà de la capacité. La cité avance d’abord vers l’essence libre la plus proche (8 pas au plus). Sinon, elle prend le meilleur gisement à 3 pas de sa capitale : sa spécialité, puis les biens qui lui manquent.
 - **Aube et Cendres (Clairval, Val-du-Cerf, Cendrecime, Brumelac).** Agressivité 0 : elles ne déclarent jamais de guerre. Marché de niveau II au départ ; chaque jour, leur trésor paie le niveau suivant (1 500, 4 000 puis 8 000 écus), jusqu’à rang + 1 (V au plus). Une route par niveau : une vers un marché de joueur quand il y en a un à portée (30 cases), les autres vers les marchés les plus rentables par heure (leurs voisines). Elles se défendent avec leur garnison.
 - **Humains (Haut-Regain, Silexbourg).** Agressivité 0,8 ; marché de niveau I (une route). Garnison et escortes × 1,5, plus 2 fusiliers par rang. Un raid vise la case de joueur la plus menacée qui **touche** leurs terres. Il part de 6 gardes et 2 fusiliers par rang. Une case prise devient humaine (influence comprise).
@@ -309,7 +337,7 @@ Même protocole que [Vallée v3](playtest/geographie-v3.md) : 45 jours à ×1000
 |---|---:|---|
 | `PACE_MARGIN` | 0 | Rang = Académie moyenne des sièges + marge (négatif : cités en retrait). |
 | `RANK_STEP` | 1 | Rangs gagnés par jour au plus. |
-| `POPULATION_SHARE` · `DAILY_GROWTH` | 0,25 · 3 | Part de la population d’un siège visée ; habitants gagnés ou perdus par jour. |
+| `POPULATION_SHARE` · `DAILY_GROWTH` | 0,25 · 3 000 | Part de la population d’un siège visée et variation journalière maximale en habitants. |
 | `LANDS_PER_RANK` · `MAX_LAND` | 2 · 10 | Terres hors capitale par rang ; plafond. |
 | `EXPANSION_DAYS` | 2 | Jours entre deux nouvelles cases. |
 | `HOME_RADIUS` · `ESSENCE_RADIUS` | 3 · 8 | Portée des cases ordinaires ; des essences convoitées. |

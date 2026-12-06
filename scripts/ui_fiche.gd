@@ -534,7 +534,7 @@ static func post(id: String, title: String, release: Array, assign: Array, submi
 	row.add_child(plus)
 	var update := func() -> void:
 		var state: Dictionary = read_state.call()
-		staffing.text = "%s / %s postes" % [state.used, state.slots]
+		staffing.text = Format.people_pair(state.used, state.slots) + " postes"
 		output.text = state.output
 		output.visible = not output.text.is_empty()
 		reason.text = state.reason

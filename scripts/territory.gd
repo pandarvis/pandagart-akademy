@@ -1,6 +1,7 @@
 extends RefCounted
 ## Territorial orders and economy for a map with one or two player seats.
 
+const PopulationUnits = preload("res://scripts/population_units.gd")
 const World = preload("res://scripts/world.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
@@ -15,11 +16,11 @@ const KEY := Map.SOLO_KEY
 const POPULATION_STEP := 3600
 const RAID_DELAY := 12 * 3600
 const FOLLOW_UP_RAID := 36 * 3600
-const SUPPLY_AMOUNT := 30
+const SUPPLY_AMOUNT := 30_000
 const ZONE_RADIUS := 2
 const LOW_FOOD_HOURS := 6.0
 const RICH_GRADE := 3
-const SPECIALTIES := {"equilibre": "Équilibre", "vivres": "Vivres", "bois": "Bois", "recherche": "Recherche"}
+const SPECIALTIES := {"equilibre": "Équilibre", "vivres": "Repas", "bois": "Bois", "recherche": "Recherche"}
 const BUILDINGS := {
 	"scierie": {"name": "Scierie", "terrains": ["foret"], "icon": "bois",
 		"detail": "Ouvre des postes sur le gisement et renforce la frontière alentour.", "price": {"bois": 18, "herbes": 5}, "seconds": 40},
@@ -111,7 +112,7 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 		var population: Variant = settlement.get("population")
 		var food: Variant = settlement.get("food")
 		if not World.valid_number(population) or population < 0 or floorf(population) != population \
-				or not World.valid_number(food) or food < 0.0 or food > World.MAX_SAVED_STOCK \
+				or not World.valid_number(food) or food < 0.0 or food > World.MAX_SAVED_FOOD \
 				or not settlement.get("hungry", false) is bool:
 			push_warning("Carte territoriale · effectifs ou réserves invalides pour %s." % city_id)
 			return false
@@ -306,13 +307,15 @@ static func prepare_deposit_workers(world: World, atlas: Dictionary, seat: Strin
 			var settlement: Dictionary = atlas["cities"][plot["city"]]
 			if settlement["seat"] != seat or plot["building"] != building or plot.get("damaged", false):
 				continue
-			var old_jobs := clampf(int(settlement["population"]) / (22.0 if plot["city"] == player["capital"] else 12.0), 0.0, 1.45)
+			var old_jobs := clampf(int(settlement["population"]) / (22_000.0 if plot["city"] == player["capital"] else 12_000.0), 0.0, 1.45)
 			var grade := Map.quality(Map.coordinates(id), geography)
 			var old_rate: float = LEGACY_YIELDS[building] * (0.68 + 0.16 * grade) * pow(int(plot["level"]), 0.78) * old_jobs
+			if building == "ferme":
+				old_rate *= PopulationUnits.COHORT
 			var richness := float(Map.deposit(id, geography).get("richness", 0.0))
 			if richness > 0.0 and old_rate > 0.0:
 				var already: int = world.worker_assignments().get(id, 0)
-				var wanted := mini(world.worker_slots(id), maxi(1, roundi(old_rate / richness))) - already
+				var wanted := mini(world.worker_slots(id), maxi(1, roundi(old_rate / richness)) * PopulationUnits.COHORT) - already
 				world.assign_workers(id, mini(world.free_workers(), wanted))
 	atlas["cities"][player["capital"]]["population"] = world.population
 	atlas["cities"][player["capital"]]["food"] = world.resources["vivres"]
@@ -373,7 +376,7 @@ static func _pressure(data: Dictionary, world: World, city_id: String, id: Strin
 	if settlement.is_empty():
 		return 0.0
 	var rank := _city_level(data, world, city_id, academy)
-	var value := 0.64 + float(settlement["population"]) * 0.015 + rank * 0.14
+	var value := 0.64 + float(settlement["population"]) * 0.000015 + rank * 0.14
 	var target := Map.coordinates(id)
 	for step: Vector2i in Map.NEIGHBORS:
 		var neighbor: Dictionary = data["tiles"].get(Map.key(target + step), {})
@@ -718,7 +721,7 @@ static func zone_advice(world: World, city_id: String, data := {}) -> Array[Dict
 			rich_distance = distance
 
 	if unassigned > 0:
-		var idle := "%d habitant%s sans poste" % [unassigned, "s" if unassigned > 1 else ""]
+		var idle := "%s sans poste" % Format.residents(unassigned)
 		if hires > 0:
 			advice.append({"text": "%s. Affectez-en %d à %s." % [idle, hires, Map.title(work_site, Map.profile_of(data))],
 				"order": ["workers", work_site, str(hires)]})
@@ -738,7 +741,7 @@ static func zone_advice(world: World, city_id: String, data := {}) -> Array[Dict
 			var cost := float(reserve["balance"]) - float(forecast["balance"])
 			var bonus := roundi((Map.SPECIALTY_BONUS - 1.0) * 100.0)
 			advice.append({"text": ("La spécialité Bois donne +%d %% de production aux gisements de bois du bourg. " +
-				"Elle coûte %s vivres/h et laisse un solde de %s vivres/h.") %
+				"Elle coûte %s repas/h et laisse un solde de %s repas/h.") %
 				[bonus, Format.decimal(cost), _signed_rate(forecast["balance"])],
 				"order": ["specialty", city_id, "bois"]})
 	if advice.is_empty():
@@ -750,36 +753,36 @@ static func _food_advice(world: World, city_id: String, data: Dictionary, report
 	var reserve: Dictionary = report["food"]
 	var name: String = report["name"]
 	var seconds_left: float = reserve["hours"] * World.SECONDS_PER_HOUR
-	var warning := "Il reste %s vivres à %s." % [Format.decimal(reserve["stock"]), name]
+	var warning := "Il reste %s repas à %s." % [Format.resource_quantity("vivres", reserve["stock"]), name]
 	if reserve["stock"] <= 0.0:
 		warning = "Le grenier de %s est vide." % name
 	elif is_finite(seconds_left):
-		warning = "Il reste %s de vivres à %s." % [Format.duration(ceili(seconds_left)), name]
+		warning = "Il reste %s de réserve à %s." % [Format.duration(ceili(seconds_left)), name]
 	var capital: String = data["cities"][data["capital"]]["name"]
 	if data["supplies"].has(city_id):
 		var remaining := maxi(0, int(data["supplies"][city_id]["end"]) - world.now)
-		var text := "%s La caravane livrera %d vivres dans %s." % [warning, SUPPLY_AMOUNT, Format.duration(remaining)]
+		var text := "%s La caravane livrera %s repas dans %s." % [warning, Format.grouped(SUPPLY_AMOUNT), Format.duration(remaining)]
 		if remaining > seconds_left and reserve["stock"] > 0.0:
 			text += " Elle arrivera après l’épuisement des réserves."
 		return {"text": text, "focus": city_id}
 	if world.resources["vivres"] >= SUPPLY_AMOUNT:
 		var duration := _supply_duration(world, data, city_id)
-		var text := "%s Envoyez %d vivres depuis %s. Arrivée dans %s." % [warning, SUPPLY_AMOUNT, capital, Format.duration(duration)]
+		var text := "%s Envoyez %s repas depuis %s. Arrivée dans %s." % [warning, Format.grouped(SUPPLY_AMOUNT), capital, Format.duration(duration)]
 		if duration > seconds_left and reserve["stock"] > 0.0:
 			text += " La caravane arrivera après l’épuisement des réserves."
 		return {"text": text, "order": ["supply", city_id]}
 	var missing := SUPPLY_AMOUNT - float(world.resources["vivres"])
-	warning += " Il manque %s vivres à %s pour envoyer la caravane." % [Format.decimal(missing), capital]
+	warning += " Il manque %s repas à %s pour envoyer la caravane." % [Format.resource_quantity("vivres", missing), capital]
 	if reserve["balance"] < 0.0 and report["specialty"] != "vivres" and report["population"] > 0:
 		var forecast := _forecast_bourg_food(world, data, city_id, "vivres")
 		var gain := float(forecast["balance"]) - float(reserve["balance"])
-		return {"text": warning + " La spécialité Vivres donne %s vivres/h, pour un solde de %s vivres/h." %
+		return {"text": warning + " La spécialité Repas donne %s repas/h, pour un solde de %s repas/h." %
 			[_signed_rate(gain), _signed_rate(forecast["balance"])], "order": ["specialty", city_id, "vivres"]}
 	return {"text": warning + " Surveillez le grenier du bourg.", "focus": city_id}
 
 
 static func _signed_rate(rate: float) -> String:
-	return ("+" if rate > 0.0 else "") + Format.decimal(rate)
+	return Format.signed(rate)
 
 
 static func _supply_duration(world: World, data: Dictionary, id: String) -> int:
@@ -815,7 +818,7 @@ static func _research_rate(data: Dictionary) -> float:
 	for id: String in data["cities"]:
 		var settlement: Dictionary = data["cities"][id]
 		if settlement["seat"] == data["seat"] and settlement["specialty"] == "recherche":
-			result += 0.045 * int(settlement["population"]) * Map.production_multiplier(data, id)
+			result += 0.000045 * int(settlement["population"]) * Map.production_multiplier(data, id)
 	return result
 
 
@@ -947,7 +950,7 @@ static func worker_assignment_blocker(world: World, id: String, count: int) -> S
 	if world.free_workers() <= 0:
 		return "Personne n'est disponible. Dans Population, touchez − sur un autre lieu pour libérer un habitant."
 	if count > free_slots:
-		return "Il ne reste que %d poste(s) ici. Affectez moins d’habitants ou choisissez un autre lieu de travail." % free_slots
+		return "Il ne reste que %s poste(s) ici. Affectez moins d’habitants ou choisissez un autre lieu de travail." % Format.grouped(free_slots)
 	if count > world.free_workers():
 		return "Il ne reste pas assez d’habitants libres. Dans Population, touchez − sur un autre lieu pour en libérer."
 	return ""
@@ -1213,7 +1216,7 @@ static func _finish_building(data: Dictionary, city_id: String, job: Dictionary,
 				while _name_taken(data, name):
 					name = "%s (%d)" % [base_name, suffix]
 					suffix += 1
-				data["cities"][id] = _settlement(name, 12, 150.0, data["seat"])
+				data["cities"][id] = _settlement(name, 12_000, 150_000.0, data["seat"])
 				events.append(_event("Bourg fondé · " + name, "Le prévôt peut diriger sa propre expansion.", current))
 				return
 			if id in Map.raid_sites(Map.profile_of(data)) and kind in ["scierie", "ferme", "carriere"]:
@@ -1233,14 +1236,14 @@ static func _change_population(data: Dictionary, economy: Dictionary, current: i
 		var settlement: Dictionary = data["cities"][id]
 		var rates: Dictionary = economy[id]
 		var population := int(settlement["population"])
-		var hungry := float(settlement["food"]) <= 0.00001 and float(rates["balance"]) < 0.0
+		var hungry := float(settlement["food"]) <= 0.01 and float(rates["balance"]) < 0.0
 		if hungry and population > 0:
-			var departures := maxi(1, ceili(population * 0.07))
+			var departures := PopulationUnits.departures(population, World.DEPARTURE_RATIO)
 			settlement["population"] = maxi(0, population - departures)
 			if not settlement.get("hungry", false):
 				events.append(_event("Pénurie · " + String(settlement["name"]), "Le manque de vivres pousse des habitants à partir.", current))
-		elif population < int(rates["housing"]) and float(settlement["food"]) >= 11.99999 and (population == 0 or float(rates["balance"]) >= 1.25):
-			settlement["population"] = population + 1
+		elif population < int(rates["housing"]) and float(settlement["food"]) >= World.GROWTH_FOOD_RESERVE - 0.01 and (population == 0 or float(rates["balance"]) >= 1_250.0):
+			settlement["population"] = mini(int(rates["housing"]), population + PopulationUnits.COHORT)
 		if settlement.get("hungry", false) and not hungry:
 			events.append(_event("Reprise · " + String(settlement["name"]), "Les habitants disposent à nouveau de vivres.", current))
 		settlement["hungry"] = hungry
@@ -1312,27 +1315,29 @@ static func _forecast_bourg_food(world: World, data: Dictionary, id: String, spe
 static func _bourg_food_flow(data: Dictionary, id: String, specialty: String, deposit_food: float,
 		factor := 1.0) -> Dictionary:
 	var population := int(data["cities"][id]["population"])
-	var production := 3.2
+	var production := 3_200.0
 	if specialty == "vivres":
-		production += 5.0 + Map.quality(Map.coordinates(id), Map.profile_of(data)) * 3.0
-	var made := (production * clampf(population / 12.0, 0.0, 1.45) * Map.production_multiplier(data, id) + deposit_food) * factor
-	var used := population * 0.92
+		production += 5_000.0 + Map.quality(Map.coordinates(id), Map.profile_of(data)) * 3_000.0
+	var made := (production * clampf(population / 12_000.0, 0.0, 1.45) * Map.production_multiplier(data, id) + deposit_food) * factor
+	# Les jardins familiaux couvrent la part auparavant déduite de la consommation.
+	made += population * 0.08
+	var used := population * World.FOOD_PER_RESIDENT
 	return {"made": made, "used": used, "balance": made - used}
 
 
 static func _food_capacity(rank: int) -> float:
-	return 144.0 + rank * 36.0
+	return 144_000.0 + rank * 36_000.0
 
 
 static func deliver_bourg_food(sender: World, data: Dictionary, origin: String, destination: String, amount: float) -> String:
 	var stored := store_bourg_food(data, destination, amount)
 	var returned := amount - stored
-	var detail := "%s %s à %s" % [Format.decimal(stored), "vivre livré" if stored == 1.0 else "vivres livrés",
+	var detail := "%s %s à %s" % [Format.resource_quantity("vivres", stored), "repas livré" if stored == 1.0 else "repas livrés",
 		data["cities"][destination]["name"]]
 	if returned > 0.0:
 		sender.resources["vivres"] += returned
 		data["cities"][origin]["food"] = sender.resources["vivres"]
-		detail += ", %s %s à %s" % [Format.decimal(returned), "rapporté" if returned == 1.0 else "rapportés",
+		detail += ", %s %s à %s" % [Format.resource_quantity("vivres", returned), "rapporté" if returned == 1.0 else "rapportés",
 			data["cities"][origin]["name"]]
 	return detail + "."
 

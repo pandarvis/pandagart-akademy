@@ -211,8 +211,8 @@ func _verify_portrait_recipe(portrait: Vector2i, folder: String) -> void:
 	var long_capital := "Pandagart-sur-Brume-Ardente"
 	atlas_data["cities"]["0:0"]["name"] = long_capital
 	atlas_data["tiles"]["-1:1"] = {"city": "-1:1", "building": "prevot", "level": 2}
-	atlas_data["cities"]["-1:1"] = {"name": "Les Jardins du Pont-aux-Lanternes", "seat": "1", "population": 4,
-		"food": 30.0, "specialty": "vivres", "hungry": false}
+	atlas_data["cities"]["-1:1"] = {"name": "Les Jardins du Pont-aux-Lanternes", "seat": "1", "population": 4_000,
+		"food": 30_000.0, "specialty": "vivres", "hungry": false}
 	game.navigate("territoires")
 	for frame in 4:
 		await process_frame
@@ -407,7 +407,7 @@ func _verify_unstable_tile(folder: String) -> void:
 		"L’influence reste lisible à côté de ⚙ dans le bandeau de la carte")
 	game.map.select_cell("3:-1")
 	var status := game.shell.options.find_child("CaseInstable", true, false) as Label
-	_expect(status != null and status.visible and status.text.begins_with("Instable : il manque 2 habitants"),
+	_expect(status != null and status.visible and status.text.begins_with("Instable : il manque 2 000 habitants"),
 		"La fiche de la case indique les habitants manquants")
 	_press(game, "Fermer")
 	game.map.select_cell("3:0")
@@ -579,7 +579,7 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 		root.size = Vector2i(390, 844)
 		await process_frame
 	var seeded := CityFixture.established(int(Time.get_unix_time_from_system()) - 1200)
-	seeded.resources["vivres"] = 68.0
+	seeded.resources["vivres"] = 68_000.0
 	Territory.prepare(seeded, seeded.now)
 	_expect(Territory.perform(seeded, ["claim", "1:0", "0:0"])["ok"], "L’influence peut partir avant la fermeture")
 	_expect(Store.new(folder).save(seeded), "L’ordre territorial est sauvegardé")
@@ -630,15 +630,15 @@ func _verify_territory_game(folder: String, screenshot_dir: String) -> void:
 	game.render(true)
 	_press(game, "Recherche")
 	_expect(Territory.city(game.world, "1:1").get("specialty") == "recherche", "Le panneau fixe la spécialité du bourg")
-	var supply := _find_button(game, "Envoyer 30 vivres")
+	var supply := _find_button(game, "Envoyer 30 000 repas")
 	_expect_touch_style(supply)
 	_expect(_find_label(game, "Depuis le grenier de Pandagart") != null, "La fiche du bourg indique la provenance des vivres")
 	_expect_touch_style(_find_button(game, "Recherche"))
 	await _capture(screenshot_dir, "mobile-bourg")
 	var food_before: float = game.world.resources["vivres"]
-	_press(game, "Envoyer 30 vivres")
+	_press(game, "Envoyer 30 000 repas")
 	_expect(Territory.state(game.world)["supplies"].has("1:1")
-		and is_equal_approx(game.world.resources["vivres"], food_before - 30.0), "Le ravitaillement débite le grenier de la cité")
+		and is_equal_approx(game.world.resources["vivres"], food_before - 30_000.0), "Le ravitaillement débite le grenier de la cité")
 	_press(game, "Fermer")
 	_press(game, "Cité")
 	_press_site(game, "academie")
@@ -669,10 +669,10 @@ func _verify_bourg_sheet(folder: String, screenshot_dir: String) -> void:
 	root.size = Vector2i(390, 844)
 	root.content_scale_size = Vector2i(390, 844)
 	var seeded := World.new(int(Time.get_unix_time_from_system()))
-	seeded.resources["vivres"] = 68.0
+	seeded.resources["vivres"] = 68_000.0
 	var atlas := Territory.map_state(seeded)
-	atlas["cities"]["1:1"] = {"name": "Bourg du Gué", "seat": "1", "population": 12,
-		"food": 12.0, "specialty": "equilibre", "hungry": false}
+	atlas["cities"]["1:1"] = {"name": "Bourg du Gué", "seat": "1", "population": 12_000,
+		"food": 12_000.0, "specialty": "equilibre", "hungry": false}
 	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
 	atlas["tiles"]["1:0"] = {"city": "1:1", "building": "", "level": 0}
 	atlas["tiles"]["7:-6"] = {"city": "1:1", "building": "", "level": 0}
@@ -703,8 +703,8 @@ func _verify_bourg_sheet(folder: String, screenshot_dir: String) -> void:
 	_expect(scroll != null and scroll.get_child(0).get_combined_minimum_size().x <= scroll.size.x,
 		"Le contenu tient en largeur sans défilement horizontal")
 	var granary := sheet.find_child("VivresBourg", true, false) as Label
-	_expect(granary != null and granary.text.begins_with("Vivres : ")
-		and granary.text.contains("−7,8/h · vide dans") and _find_label(sheet, "12 habitants · 24 places · 0 postes occupés") != null,
+	_expect(granary != null and granary.text.begins_with("Repas · ")
+		and granary.text.contains("−7 840/h · vide dans") and _find_label(sheet, "12 000 habitants · 24 000 places · 0 postes occupés") != null,
 		"La fiche indique la population, le solde des vivres et leur autonomie")
 	_expect(_find_label(sheet, "Rapport de zone") != null and _find_label(sheet, "Gisements") != null
 		and _find_label(sheet, "Bois des Lanternes") != null

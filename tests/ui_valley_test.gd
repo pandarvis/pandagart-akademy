@@ -120,17 +120,17 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	var seat_world := CityFixture.established(game.world.now)
 	Strategy.ensure(seat_world)
 	seat_world.levels["academie"] = 2
-	seat_world.resources["vivres"] = 68.0
+	seat_world.resources["vivres"] = 68_000.0
 	var atlas := Territory.new_map(seat_world.now, true)
 	var cities: Dictionary = atlas["cities"]
 	var tiles: Dictionary = atlas["tiles"]
 	cities["-1:1"] = cities["0:0"].duplicate()
 	cities["-1:1"]["name"] = "Bourg de la Source"
-	cities["-1:1"]["population"] = 24
+	cities["-1:1"]["population"] = 24_000
 	tiles["-1:1"] = {"city": "-1:1", "building": "prevot", "level": 1}
 	cities["1:1"] = cities["2:2"].duplicate()
 	cities["1:1"]["name"] = "Bourg du Gué"
-	cities["1:1"]["food"] = 12.0
+	cities["1:1"]["food"] = 12_000.0
 	cities["2:2"]["food"] = seat_world.resources["vivres"]
 	tiles["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
 	tiles["2:1"] = {"city": "2:2", "building": "", "level": 0}
@@ -138,7 +138,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	valley.state = "connecting"
 	var neighbor := {"seat": 1, "online": true, "level": 1}
 	var report := {"finished": [], "rivals": []}
-	seat_world.population = 11
+	seat_world.population = 11_000
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
 	_press(game, "Chronique")
 	_expect(game.capital_name() == "Lunargent" and _find_label(game, "Fondation de Lunargent") == null
@@ -146,18 +146,18 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 		"La Chronique du siège 2 montre ses quêtes, sans journal des événements")
 	_press(game, "Cité")
 	_press(game, "Population")
-	_expect(_find_label(game, "11 habitants") != null and _find_label(game, "20 places de logement") != null,
+	_expect(_find_label(game, "11 000 / 20 000") != null and _find_label(game, "Logements") != null,
 		"La fiche Population affiche la cité du joueur connecté")
 	_press_worker(game, "Retirer_serre")
-	_expect(valley.orders == [["release_worker", ["serre"]]] and game.world.worker_assignments()["serre"] == 2,
+	_expect(valley.orders == [["release_worker", ["serre"]]] and game.world.worker_assignments()["serre"] == 2_000,
 		"Le retrait passe par la vallée et attend la réponse du serveur")
 	var release_result := Actions.perform(seat_world, "release_worker", ["serre"])
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, release_result)
-	_expect(release_result.get("ok", false) and _find_label(game, "−2 vivres/h") != null,
+	_expect(release_result.get("ok", false) and _find_label(game, "+2 500 repas/h") != null,
 		"La réponse du serveur actualise la production et le solde de la cité")
 	_press_worker(game, "Ajouter_serre")
 	_expect(valley.orders == [["release_worker", ["serre"]], ["assign_worker", ["serre"]]]
-		and game.world.worker_assignments()["serre"] == 1,
+		and game.world.worker_assignments()["serre"] == 1_500,
 		"L’affectation utilise le même chemin serveur")
 	var assign_result := Actions.perform(seat_world, "assign_worker", ["serre"])
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, assign_result)
@@ -215,7 +215,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	game.map.select_cell("-1:1")
 	var bourg_sheet := game.find_child("FicheBourg", true, false) as Control
 	_expect(bourg_sheet != null and bourg_sheet.visible and _find_label(game, "Bourg de la Source") != null
-		and _find_label(game, "24 habitants") != null and _find_button(game, "Renommer") == null
+		and _find_label(game, "24 000 habitants") != null and _find_button(game, "Renommer") == null
 		and _find_label(game, "Conseils") == null and _find_label(game, "Rapport de zone") == null,
 		"La fiche d’un bourg allié permet de le consulter sans y donner d’ordre")
 	game.map.select_cell("0:0")
@@ -225,23 +225,23 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	game.map.select_cell("2:1")
 	var free_before: int = game.world.free_workers()
 	_press_worker(game, "Ajouter_2_1")
-	_expect(valley.orders == [["territoire", ["workers", "2:1", "1"]]] and game.world.free_workers() == free_before,
+	_expect(valley.orders == [["territoire", ["workers", "2:1", "500"]]] and game.world.free_workers() == free_before,
 		"L’ordre gisement passe par la vallée et attend sa réponse")
-	var deposit_result := Territory.perform_on_map(seat_world, atlas, "2", ["workers", "2:1", "1"])
+	var deposit_result := Territory.perform_on_map(seat_world, atlas, "2", ["workers", "2:1", "500"])
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, deposit_result)
-	_expect(deposit_result["ok"] and game.world.free_workers() == free_before - 1
-		and _find_label(game, "1 / 3 postes") != null and _find_label(game, "12 vivres/h") != null,
+	_expect(deposit_result["ok"] and game.world.free_workers() == free_before - 500
+		and _find_label(game, "500 / 3 000 postes") != null and _find_label(game, "6 000 repas/h") != null,
 		"La carte reçue lie l’affectation au bon siège et actualise la fiche")
 	# La carte épurée n’a plus la barre des compteurs : Population s’ouvre depuis un autre écran.
 	_press(game, "Cité")
 	_press(game, "Population")
-	_expect(_find_label(game, "Prairie Lunaire") != null and _find_label(game, "12 vivres/h") != null
-		and _find_label(game, "+19 vivres/h") != null, "Population compte les vivres produits par le gisement de vallée")
+	_expect(_find_label(game, "Prairie Lunaire") != null and _find_label(game, "6 000 repas/h") != null
+		and _find_label(game, "+13 k repas/h") != null, "Population compte les vivres produits par le gisement de vallée")
 	_press_worker(game, "Retirer_2_1")
 	var workers_refusal := "Le gisement a changé de propriétaire."
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": false, "message": workers_refusal})
-	_expect(not valley.orders.is_empty() and valley.orders.back() == ["territoire", ["workers", "2:1", "-1"]]
-		and _find_label(game, workers_refusal) != null and _find_label(game, "1 / 3 postes") != null,
+	_expect(not valley.orders.is_empty() and valley.orders.back() == ["territoire", ["workers", "2:1", "-500"]]
+		and _find_label(game, workers_refusal) != null and _find_label(game, "500 / 3 000 postes") != null,
 		"Population affiche le refus du serveur sans retirer l’habitant")
 	var canvas := root.content_scale_size
 	var window := root.size
@@ -251,7 +251,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	await process_frame
 	for id in ["3:0", "3:-1", "3:4"]:
 		tiles[id] = {"city": "1:1", "building": "", "level": 0}
-		_expect(Territory.perform_on_map(seat_world, atlas, "2", ["workers", id, "1"])["ok"],
+		_expect(Territory.perform_on_map(seat_world, atlas, "2", ["workers", id, "1000"])["ok"],
 			"Le bourg exploite la case " + id)
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
 	_expect(_find_label(game, "Vigie des Saules") != null, "Population actualise aussi les gisements du bourg")
@@ -292,7 +292,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_press(game, "Recherche")
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": true})
 	_expect(_find_label(game, "Depuis le grenier de Lunargent") != null, "Le ravitaillement part de la capitale du siège 2")
-	_press(game, "Envoyer 30 vivres")
+	_press(game, "Envoyer 30 000 repas")
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": true})
 	game.map.select_cell("2:2")
 	_press(game, "Financer la recherche")
@@ -400,11 +400,11 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	valley._deliver(seat_world.snapshot(), neighbor, refreshed, report, {})
 	_expect(_find_label(game, "Bourg de la Source agrandi") != null and game.map.atlas == atlas_view,
 		"Un changement chez l’alliée actualise la fiche et conserve la caméra")
-	var ally_population := _find_label(game, "24 habitants")
+	var ally_population := _find_label(game, "24 000 habitants")
 	var tick := refreshed.duplicate(true)
-	tick["cities"]["-1:1"]["food"] = 91.0
+	tick["cities"]["-1:1"]["food"] = 91_000.0
 	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {})
-	_expect(ally_population != null and _find_label(game, "24 habitants") == ally_population,
+	_expect(ally_population != null and _find_label(game, "24 000 habitants") == ally_population,
 		"Un rafraîchissement du grenier ne remplace pas les contrôles de la fiche en lecture seule")
 	_press(game, "Fermer")
 	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {"ok": false, "message": refusal})
@@ -454,14 +454,14 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	var city := CityFixture.established(game.world.now)
 	Strategy.ensure(city)
 	city.resources["bois"] = 150.0
-	city.resources["vivres"] = 150.0
+	city.resources["vivres"] = 150_000.0
 	city.strategy_data["units"]["garde"] = 10
 	var atlas := Territory.new_map(city.now, true)
 	atlas["cities"]["1:1"] = atlas["cities"]["2:2"].duplicate()
-	atlas["cities"]["1:1"].merge({"name": "Bourg du Gué", "population": 10, "food": 19.6}, true)
+	atlas["cities"]["1:1"].merge({"name": "Bourg du Gué", "population": 10_000, "food": 19_600.0}, true)
 	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
-	atlas["bourg_food"] = {"1:1": {"stock": 19.6, "balance": -6.5333333, "at": city.now, "capacity": 180.0,
-		"housing": 24}}
+	atlas["bourg_food"] = {"1:1": {"stock": 19_600.0, "balance": -6_533.3333, "at": city.now, "capacity": 180_000.0,
+		"housing": 24_000}}
 	var neighbor := {"seat": 2, "online": true, "level": 1}
 	neighbor["project"] = {"ends_at": city.now + 86400, "contributions": {
 		"2": {"at": city.now - 3600, "text": "Bourg du Gué ravitaillé."}}}
@@ -545,12 +545,12 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		for i in range(3):
 			_press(wood, "+25")
 		var food: Node = game.find_child("Caravane_vivres", true, false)
-		_press(food, "+25")
-		var more_food := _find_button(food, "+10")
+		_press(food, "+25 k")
+		var more_food := _find_button(food, "+10 k")
 		_expect(_find_label(game, "100 / 100") != null and more_food != null and more_food.disabled,
 			"Les raccourcis respectent le plafond commun de 100")
 		_press(food, "−")
-		_press(food, "+10")
+		_press(food, "+10 k")
 		_expect(_find_label(game, "100 / 100") != null, "Un raccourci se limite à la dernière place disponible")
 		await _capture(screenshot_dir, "mobile-caravane-envoi")
 		var submit := _find_button(game, "Envoyer")
@@ -565,7 +565,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 				var order: Array = valley.orders.front()
 				var request_id: String = order[1][2]
 				_expect(order[0] == "caravane" and order[1][0] == "2:2"
-					and order[1][1] == {"bois": 75, "vivres": 25} and not request_id.is_empty(),
+					and order[1][1] == {"bois": 75, "vivres": 25_000} and not request_id.is_empty(),
 					"L’ordre contient la destination, le chargement entier et l’identifiant client")
 				valley.state = "failed"
 				valley.status_changed.emit()
@@ -609,32 +609,32 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Envoyer une caravane")
 	destinations = game.find_child("DestinationCaravane", true, false) as OptionButton
 	_expect(destinations != null and destinations.selected == 1
-		and _find_label(game, "Le Bourg du Gué a 3 h de vivres") != null
+		and _find_label(game, "Le Bourg du Gué a 3 h de réserve") != null
 		and _find_label(game, "Trajet estimé") != null and _find_label(game, "1 min 26 s") != null,
 		"La fiche du bourg présélectionne sa destination, son autonomie et sa durée")
 	_expect(game.find_child("Caravane_bois", true, false) == null
 		and game.find_child("Caravane_vivres", true, false) != null, "Un bourg reçoit uniquement les vivres")
-	game.caravan._adjust_caravan_cargo("vivres", 100)
-	_expect(_find_label(game, "Le Bourg du Gué a 3 h de vivres\nAprès livraison, environ 18 h 16 min de réserve.") != null,
+	game.caravan._adjust_caravan_cargo("vivres", 100_000)
+	_expect(_find_label(game, "Le Bourg du Gué a 3 h de réserve\nAprès livraison, environ 18 h 16 min de réserve.") != null,
 		"C08 · le chargement annonce le sursis estimé après le trajet")
-	game.caravan._adjust_caravan_cargo("vivres", -100)
+	game.caravan._adjust_caravan_cargo("vivres", -100_000)
 	await _capture(screenshot_dir, "mobile-caravane-bourg")
 	var incoming := {"request_id": "arrivee", "from_seat": 2, "to_seat": 1,
-		"origin": "2:2", "destination": "0:0", "cargo": {"bois": 30, "vivres": 20},
+		"origin": "2:2", "destination": "0:0", "cargo": {"bois": 30, "vivres": 20_000},
 		"started_at": city.now - 59, "due_at": city.now + 45}
 	var outgoing := {"request_id": "depart", "from_seat": 1, "to_seat": 2,
-		"origin": "0:0", "destination": "1:1", "cargo": {"vivres": 25},
+		"origin": "0:0", "destination": "1:1", "cargo": {"vivres": 25_000},
 		"started_at": city.now - 24, "due_at": city.now + 62}
 	var data := city.snapshot()
 	data["caravans"] = [incoming, outgoing]
 	var food_row: Node = game.find_child("Caravane_vivres", true, false)
 	if food_row != null:
-		_press(food_row, "+25")
+		_press(food_row, "+25 k")
 		_press(game, "Envoyer")
 	var send := valley.orders.back() as Array if not valley.orders.is_empty() else []
 	if send.size() == 2 and send[0] == "caravane" and send[1][0] == "1:1":
 		outgoing["request_id"] = send[1][2]
-		_expect(send[1][1] == {"vivres": 25} and outgoing["request_id"] != valley.orders.front()[1][2],
+		_expect(send[1][1] == {"vivres": 25_000} and outgoing["request_id"] != valley.orders.front()[1][2],
 			"Un nouvel envoi au bourg possède son propre identifiant")
 		valley._deliver(data, neighbor, atlas, report, {"ok": true, "request_id": outgoing["request_id"],
 			"message": "Caravane en route vers Bourg du Gué.", "due_at": outgoing["due_at"]})
@@ -646,7 +646,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		valley._deliver(data, neighbor, atlas, report, {})
 	_expect(_find_label(game, "Caravanes en route") != null
 		and _find_label(game, "En route vers votre capitale") != null
-		and _find_label(game, "30 bois, 20 vivres") != null
+		and _find_label(game, "30 bois, 20 k repas") != null
 		and _find_label(game, "Arrivée dans 45 s") != null
 		and _find_label(game, "Envoyée · Bourg du Gué") != null,
 		"Le suivi montre les trajets reçus et envoyés, leur destination, leur contenu et leur échéance")
@@ -663,11 +663,11 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game, "Arrivée dans 44 s") != null, "Le compte à rebours suit l’horloge du serveur")
 	city.now += 44
 	var arrival := city.record("commerce", "Caravane arrivée · Pandagart",
-		"Livraison depuis Lunargent · 30 × Bois, 20 × Vivres.")
+		"Livraison depuis Lunargent · 30 × Bois, 20 000 × Repas.")
 	data = city.snapshot()
 	data["caravans"] = [outgoing]
 	valley._deliver(data, neighbor, atlas, {"finished": [arrival], "rivals": []}, {})
-	_expect(_find_label(game, "Caravane de Lunargent arrivée : 30 bois, 20 vivres") != null
+	_expect(_find_label(game, "Caravane de Lunargent arrivée : 30 bois, 20 000 repas") != null
 		and _find_label(game, "En route vers votre capitale") == null,
 		"L’arrivée retire le trajet et prévient le destinataire")
 	await _capture(screenshot_dir, "mobile-caravane-arrivee")
@@ -725,10 +725,10 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	var bourg_delivery := city.record("commerce", "Caravane arrivée · Bourg de la Rive",
 		"Ancien libellé de livraison")
 	bourg_delivery["delivery"] = {"from_seat": 2, "to_seat": 1, "origin": "2:2", "destination": "0:1",
-		"request_id": "bourg-rive", "bourg": true, "delivered": {"vivres": 100.0}, "returned": {}}
+		"request_id": "bourg-rive", "bourg": true, "delivered": {"vivres": 100_000.0}, "returned": {}}
 	game.caravan._caravan_arrival_until = 0
 	valley._deliver(city.snapshot(), neighbor, atlas, {"finished": [bourg_delivery], "rivals": []}, {})
-	var delivery_text := "Lunargent a livré 100 vivres au Bourg de la Rive."
+	var delivery_text := "Lunargent a livré 100 000 repas au Bourg de la Rive."
 	_expect(_find_label(game.caravan.arrival_notice, delivery_text) != null
 		and _find_label(game.shell.options, "• " + delivery_text) != null,
 		"C08 · la livraison du bourg utilise les quantités structurées dans l’annonce et la fiche")
@@ -736,14 +736,14 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_expect(game.map.selected_cell == "0:1" and game.settlement.is_open(), "L’annonce ouvre le bourg ravitaillé")
 	_press(game, "Fermer")
 	_verify_activity_pages(game, valley, city, neighbor, atlas)
-	atlas["bourg_food"]["1:1"].merge({"stock": 12.0, "balance": 16.16, "at": city.now}, true)
+	atlas["bourg_food"]["1:1"].merge({"stock": 12_000.0, "balance": 16_160.0, "at": city.now}, true)
 	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
 	_press(game, "Retour aux territoires")
 	game.map.select_cell("1:1")
-	_expect(_find_label(game, "Vivres : 12 · +16,2/h") != null,
+	_expect(_find_label(game, "Repas · 12 k · +16,2 k/h") != null,
 		"C04 · la fiche alliée prend à la fois le stock et le solde de l’instantané")
 	_press(game, "Envoyer une caravane")
-	_expect(_find_label(game, "Les réserves se reconstituent : +16,2 vivres/h.") != null,
+	_expect(_find_label(game, "Les réserves se reconstituent : +16,2 k repas/h.") != null,
 		"C04 · le formulaire ne calcule pas avec les travailleurs de l’expéditrice")
 	valley.last_received_time = "21:14:00"
 	valley.state = "retrying"
@@ -751,7 +751,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		"C04 · le formulaire conserve une estimation datée hors ligne")
 	_press(game, "Fermer")
 	game.map.select_cell("1:1")
-	_expect(_find_label(game, "Vivres : 12 · +16,2/h\nDernière estimation reçue à 21 h 14.") != null,
+	_expect(_find_label(game, "Repas · 12 k · +16,2 k/h\nDernière estimation reçue à 21 h 14.") != null,
 		"C04 · la fiche du bourg affiche la même estimation hors ligne")
 	DirAccess.remove_absolute(valley.connection_path + ".activity")
 	DirAccess.remove_absolute(valley.connection_path)

@@ -277,7 +277,7 @@ static func _staff(city: World, atlas: Dictionary, seat: String) -> void:
 		return
 	var rates := city.production_rates(true)
 	var assignments := city.worker_assignments()
-	var food_target := maxi(city.population, city.housing_capacity()) + 2
+	var food_target := maxi(city.population, city.housing_capacity()) + 2_000
 	var candidates: Array[Dictionary] = []
 	for site: String in PRODUCTION:
 		var good: String = PRODUCTION[site]
@@ -327,7 +327,7 @@ static func _expand(city: World, atlas: Dictionary, seat: String, reserve: Dicti
 				Territory.perform_on_map(city, atlas, seat, ["research"])
 		var flow := Territory.food(city, bourg, data)
 		if flow["balance"] < 0 and flow.get("stock", atlas["cities"][bourg]["food"]) < -float(flow["balance"]) * 6.0:
-			if city.food_balance_per_hour() > 0.0 and city.resources["vivres"] > 180:
+			if city.food_balance_per_hour() > 0.0 and city.resources["vivres"] > 180_000:
 				Territory.perform_on_map(city, atlas, seat, ["supply", bourg])
 	for owner: String in owners:
 		if not data["claims"].has(owner):
@@ -415,7 +415,7 @@ static func _expedition(city: World, reserve: Dictionary, stats: Dictionary) -> 
 	if city.resources["cristaux"] >= target or city.resources["herbes"] >= city.storage_capacity("herbes") * 0.95:
 		return
 	var price := city.expedition_cost("foret")
-	if not _affords(city, price, reserve) or city.resources["vivres"] < 20:
+	if not _affords(city, price, reserve) or city.resources["vivres"] < 20_000:
 		return
 	if Strategy.selected_hero(city).is_empty():
 		if _affords(city, Strategy.HEROES["flamme"]["cost"], reserve):
@@ -730,7 +730,7 @@ static func _probe_offline() -> Dictionary:
 		if not Actions.perform(city, "upgrade", ["futaie"])["ok"]:
 			return {}
 		Actions.advance(city, int(city.jobs["construction"]["end"]))
-		city.assign_workers("futaie", 1)
+		city.assign_workers("futaie", 1_000)
 		if not Actions.perform(city, "upgrade", ["serre"])["ok"]:
 			return {}
 		due = city.jobs["construction"]["end"]

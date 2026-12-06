@@ -134,8 +134,8 @@ func _steps(city: World) -> Dictionary:
 		and buttons[1]["label"] == "L’engager", "Choix · deux options : la dénoncer ou l’engager")
 	var choice := _copy(resumed.snapshot())
 	_expect(StoryQuests.story(choice).get("key") == "cachot/choix", "Choix · la reprise garde le choix à faire")
-	choice.population = mini(choice.population, choice.housing_capacity() - 4)
-	choice.resources["vivres"] = 400.0
+	choice.population = mini(choice.population, choice.housing_capacity() - 4_000)
+	choice.resources["vivres"] = 400_000.0
 	choice.resources["bois"] = 0.0
 	return choice.snapshot()
 
@@ -148,7 +148,7 @@ func _denounce(city: World) -> void:
 	var result := Actions.perform(city, "story_quest", [QUEST, "denoncer"])
 	_expect(result["ok"] and StoryQuests.is_done(city, QUEST) and StoryQuests.outcome(city, QUEST) == "denoncer",
 		"Dénoncer · la quête se termine")
-	_expect(city.population == population + 2, "Dénoncer · deux habitants arrivent")
+	_expect(city.population == population + 2_000, "Dénoncer · deux habitants arrivent")
 	var after := city.production_rates(true)
 	_expect(is_equal_approx(after["bois"], before["bois"] * 1.1) and is_equal_approx(after["herbes"], before["herbes"] * 1.1)
 		and is_equal_approx(after["vivres"], before["vivres"]), "Dénoncer · production +10 % (sauf vivres)")
@@ -180,7 +180,7 @@ func _denounce(city: World) -> void:
 ## L’engager : Agathe rejoint l’Académie (niveau 1, scène d’arrivée), croissance −10 % pendant 24 h.
 func _engage(city: World) -> void:
 	# Serre de la cité de test : 18 vivres par heure ; 14 habitants laissent un excédent pour grandir.
-	city.population = city.housing_capacity() - 10
+	city.population = city.housing_capacity() - 10_000
 	var at := city.now
 	var result := Actions.perform(city, "story_quest", [QUEST, "engager"])
 	Strategy.ensure(city)
@@ -198,18 +198,18 @@ func _engage(city: World) -> void:
 	city.advance_to(at + 3600)
 	_expect(city.population == population, "Engager · pas d’habitant après une heure pendant le malus")
 	city.advance_to(at + 4000)
-	_expect(city.population == population + 1, "Engager · un habitant après 66 min 40 s")
+	_expect(city.population == population + 1_000, "Engager · un habitant après 66 min 40 s")
 	var saved := _copy(city.snapshot())
 	saved.advance_to(at + DAY - 100)
 	# Au rythme du malus, la cité a rattrapé ses vivres : on la remet en excédent pour la mesure.
-	saved.population = saved.housing_capacity() - 10
-	saved.resources["vivres"] = 400.0
+	saved.population = saved.housing_capacity() - 10_000
+	saved.resources["vivres"] = 400_000.0
 	saved._population_progress = 3800
 	population = saved.population
 	saved.advance_to(at + DAY - 1)
 	_expect(saved.population == population, "Engager · encore le malus juste avant 24 h")
 	saved.advance_to(at + DAY + 1)
-	_expect(saved.population == population + 1 and saved.growth_period() == 3600,
+	_expect(saved.population == population + 1_000 and saved.growth_period() == 3600,
 		"Engager · à 24 h, le malus s’arrête et la croissance reprend son rythme")
 	Actions.advance(saved, saved.now + 10)
 	_expect(StoryQuests.effects(saved).is_empty() and Strategy.hero_status(saved, "agathe")["trained"]

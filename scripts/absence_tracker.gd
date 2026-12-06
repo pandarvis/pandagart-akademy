@@ -1,7 +1,9 @@
 extends RefCounted
 ## Relie le bilan à la sauvegarde solo et au dernier instantané reçu en vallée.
 
+const PopulationMigration = preload("res://scripts/population_migration.gd")
 const Report = preload("res://scripts/absence_report.gd")
+const Influence = preload("res://scripts/territory_influence.gd")
 const World = preload("res://scripts/world.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Map = preload("res://scripts/territory_map.gd")
@@ -11,6 +13,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const SAVE_KEY := "last_absence_report"
 const VALLEY_FILE := "absence_vallee.cfg"
 const CHECKPOINT_INTERVAL := 15
+const CHECKPOINT_VERSION := 2
 
 var last_report: Dictionary = {}
 var pending := false
@@ -41,7 +44,7 @@ func valley(folder: String, key: String, after: Dictionary, wall: int, finished:
 	if not fresh.is_empty():
 		last_report = fresh
 		pending = true
-	_checkpoint = {"wall": wall, "state": after, "report": last_report}
+	_checkpoint = {"version": CHECKPOINT_VERSION, "wall": wall, "state": after, "report": last_report}
 	if pending or wall - _saved_at >= CHECKPOINT_INTERVAL:
 		flush_valley(folder)
 
@@ -99,6 +102,7 @@ static func _claimable_objectives(world: World) -> Array:
 static func snapshot(world: World, atlas: Dictionary, seat: String, routes := [], wars := {},
 		in_valley := false, objectives: Variant = null) -> Dictionary:
 	var result := world.absence_snapshot()
+	result["population"] = Influence.seat_population(atlas, seat, world.population)
 	result["battle_result"] = battle_result(Strategy.battle(world))
 	if result["battle_result"].is_empty():
 		result["battle_result"] = last_battle_result(world)
@@ -174,6 +178,9 @@ static func _load_checkpoint(folder: String, key: String) -> Dictionary:
 		return {}
 	var checkpoint: Variant = file.get_value(key, "checkpoint", {})
 	if checkpoint is Dictionary and checkpoint.get("wall") is int and checkpoint.get("state") is Dictionary:
+		if not checkpoint.has("version"):
+			PopulationMigration.absence_state(checkpoint["state"])
+			PopulationMigration.absence_report(checkpoint.get("report"))
 		return checkpoint
 	return {}
 

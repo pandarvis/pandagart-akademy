@@ -1,5 +1,6 @@
 extends RefCounted
 
+const PopulationUnits = preload("res://scripts/population_units.gd")
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const RelicCatalog = preload("res://scripts/relic_catalog.gd")
 const TerritoryMap = preload("res://scripts/territory_map.gd")
@@ -22,7 +23,7 @@ const OPENING_DURATIONS := {"futaie": 20, "serre": 30, "jardin": 35}
 const OPENING_MARGIN := {"bois": 16, "herbes": 6}
 ## Clé de strategy_data où l’Académie note l’heure de son passage au niveau II.
 const FIRST_STEPS_KEY := "first_steps"
-const LEGACY_FOOD_STOCK := 24.0
+const LEGACY_FOOD_STOCK := 24_000.0
 const RESOURCE_STOCK := {"bois": 0.0, "herbes": 0.0, "cristaux": 0.0, "pierre": 0.0, "ecus": 0.0, "vivres": 0.0, "fer": 0.0}
 # La barre de ressources actuelle lit cette liste. Les vivres, le fer et les essences sont exposés par le modèle.
 const RESOURCE_NAMES := {"bois": "Bois", "herbes": "Herbes", "cristaux": "Cristaux", "pierre": "Pierre", "ecus": "Écus"}
@@ -39,19 +40,20 @@ const FOOD_RATE_SCALE := 1000
 # À cette borne, le stock en millièmes de vivres-secondes reste exact
 # en entier et dans la plage de précision du nombre JSON.
 const MAX_SAVED_STOCK := 1_000_000_000.0
-const STARTING_POPULATION := 4
-const LEGACY_POPULATION := 12
-const MIN_POPULATION := 2
-const LEGACY_FREE_RESIDENTS := 6
-const BASE_HOUSING := 6
-const HOUSING_PER_ACADEMY_LEVEL := 4
+const MAX_SAVED_FOOD := MAX_SAVED_STOCK * PopulationUnits.COHORT
+const STARTING_POPULATION := 4 * PopulationUnits.COHORT
+const LEGACY_POPULATION := 12 * PopulationUnits.COHORT
+const MIN_POPULATION := 2 * PopulationUnits.COHORT
+const LEGACY_FREE_RESIDENTS := 6 * PopulationUnits.COHORT
+const BASE_HOUSING := 6 * PopulationUnits.COHORT
+const HOUSING_PER_ACADEMY_LEVEL := 4 * PopulationUnits.COHORT
 const HOUSING_PER_PRODUCTION_POST := 1
-const WORKER_SLOTS_PER_LEVEL := 2
+const WORKER_SLOTS_PER_LEVEL := 2 * PopulationUnits.COHORT
 const PRODUCTION_LEVEL_EXPONENT := 0.9
 const PRODUCTION_STAFFING_EXPONENT := 0.8
 const FOOD_PER_RESIDENT := 1
 const STARTING_FOOD_STOCK := float(STARTING_POPULATION * FOOD_PER_RESIDENT * 6)
-const GROWTH_FOOD_RESERVE := 12
+const GROWTH_FOOD_RESERVE := 12 * PopulationUnits.COHORT
 const POPULATION_STEP := SECONDS_PER_HOUR
 const SHORTAGE_STEP := 6 * SECONDS_PER_HOUR
 const DEPARTURE_RATIO := 0.07
@@ -211,7 +213,7 @@ func production_multipliers() -> Dictionary:
 	return bonuses
 
 
-## Délai d’arrivée d’un habitant quand la cité grandit : une heure, plus long pendant un malus de
+## Délai d’arrivée de 1 000 habitants quand la cité grandit : une heure, plus long pendant un malus de
 ## croissance d’une quête (quest_effects.gd).
 func growth_period() -> int:
 	return maxi(1, roundi(POPULATION_STEP / QuestEffects.growth_factor(self, now)))
@@ -222,7 +224,7 @@ func resource_name(id: String) -> String:
 		return TechCatalog.ESSENCES[id]["name"]
 	if id == "fer":
 		return "Fer"
-	return "Vivres" if id == "vivres" else RESOURCE_NAMES.get(id, "")
+	return "Repas" if id == "vivres" else RESOURCE_NAMES.get(id, "")
 
 
 func acquired_technologies() -> Array[String]:
@@ -343,7 +345,7 @@ func receive_wounded(count: int) -> int:
 
 
 static func bourg_housing_capacity(level: int) -> int:
-	return 12 + 12 * level
+	return (12 + 12 * level) * PopulationUnits.COHORT
 
 
 func receive_bourg_wounded(count: int, settlement: Dictionary, level: int) -> void:
@@ -549,7 +551,8 @@ static func build_duration(id: String) -> int:
 
 func storage_capacity(id: String) -> int:
 	var rank := clampi(building_level("academie"), 1, MAX_BUILDING_LEVEL)
-	return ceili(BASE_STORAGE.get(id, ESSENCE_STORAGE) * pow(STORAGE_GROWTH, rank - 1))
+	var capacity := ceili(BASE_STORAGE.get(id, ESSENCE_STORAGE) * pow(STORAGE_GROWTH, rank - 1))
+	return capacity * PopulationUnits.resource_scale(id)
 
 
 static func store_cargo(stock: Dictionary, key: String, capacity: float, amount: float) -> float:
@@ -903,7 +906,8 @@ func restore(data: Dictionary) -> bool:
 		if id == "vivres":
 			fallback = LEGACY_FOOD_STOCK
 		var stock: Variant = data["resources"].get(id, fallback)
-		if not valid_number(stock) or stock < 0.0 or stock > MAX_SAVED_STOCK:
+		var maximum := MAX_SAVED_FOOD if id == "vivres" else MAX_SAVED_STOCK
+		if not valid_number(stock) or stock < 0.0 or stock > maximum:
 			return false
 		restored_resources[id] = float(stock)
 	for essence in TechCatalog.ESSENCES:
@@ -998,7 +1002,9 @@ func restore(data: Dictionary) -> bool:
 			return false
 		if maxi(0, int(residents) - housing) != int(unhoused):
 			return false
-		if not _integer_in_range(progress, 1 - SHORTAGE_STEP, POPULATION_STEP - 1):
+		var longest_growth := roundi(POPULATION_STEP / QuestEffects.MIN_GROWTH_FACTOR)
+		# Un malus peut avoir pris fin à l’instant de la sauvegarde, avant le prochain calcul.
+		if not _integer_in_range(progress, 1 - SHORTAGE_STEP, longest_growth - 1):
 			return false
 		restored_population = int(residents)
 		restored_progress = int(progress)
@@ -1175,9 +1181,9 @@ static func _seconds_to_threshold(distance: int, speed: int) -> int:
 
 func _change_population(trend: int) -> void:
 	if trend > 0:
-		population += 1
+		population = mini(housing_capacity(), population + PopulationUnits.COHORT)
 		return
-	var departures := maxi(1, ceili(population * DEPARTURE_RATIO))
+	var departures := PopulationUnits.departures(population, DEPARTURE_RATIO)
 	population = maxi(MIN_POPULATION, population - departures)
 	var surplus := -free_workers()
 	if surplus <= 0:
@@ -1232,7 +1238,7 @@ func _finish(category: String, id: String) -> Dictionary:
 			if first_build and id in FIRST_BUILDINGS:
 				# Un bûcheron et un serriste : le bois arrive dès la livraison, la fondation
 				# est nourrie, et des bras restent libres pour les autres chantiers.
-				assign_workers(site, mini(1, free_workers()))
+				assign_workers(site, mini(PopulationUnits.COHORT, free_workers()))
 			else:
 				_staff_new_posts(site, previous_slots)
 			if first_build:

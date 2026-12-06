@@ -326,8 +326,8 @@ func _show_project() -> void:
 			content.add_child(Fiche.words("%s · %02d/%02d à %02d h %02d" % [city, stamp["day"], stamp["month"], stamp["hour"], stamp["minute"]], "caption", Fiche.GREEN))
 			content.add_child(Fiche.words(contribution["text"], "caption"))
 	if contributions.size() < 2:
-		content.add_child(Fiche.words("Chaque cité peut livrer au moins %s vivres à un bourg de l’autre cité ou mener une expédition commune à la victoire."
-			% Project.SUPPLY_MIN, "caption", Fiche.SECONDARY))
+		content.add_child(Fiche.words("Chaque cité peut livrer au moins %s repas à un bourg de l’autre cité ou mener une expédition commune à la victoire."
+			% Format.grouped(Project.SUPPLY_MIN), "caption", Fiche.SECONDARY))
 
 
 func _show_ally_activity() -> void:
