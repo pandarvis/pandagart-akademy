@@ -244,8 +244,10 @@ func _check_interface(picture: Image) -> void:
 	_press(feedback_view, "Fermer")
 	game.settings.close()
 	game.navigate("cité")
+	# Écran Cité épuré : plus de « ? » sur la cité ; l’aide contextuelle reste dans ses fiches.
+	game.city.select_site("academie")
 	await process_frame
-	_press(game, "?")
+	_press(game.shell.options, "?")
 	var help: Node = game.get_node("Grimoire")
 	if DisplayServer.get_name() == "headless":
 		game.tutorial._feedback_draft["image"] = picture
