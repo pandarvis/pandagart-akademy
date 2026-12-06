@@ -83,7 +83,7 @@ Décision de Kévin du 2026-12-05. Une partie des héros se forme à l’Académ
 |---|---|---|
 | Izel Lieverre | Une fièvre frappe un bourg : 60 herbes livrées depuis la capitale avant la fin de la fièvre (12 h). | Fièvre en cours et délai restant. |
 | Bastien Rivet | Première victoire contre la Garnison du Voile (expédition de la tour) ou contre une case ou une cité d’un royaume humain (Haut-Regain, Silexbourg). Une victoire sur un repaire, les esprits des Lanternes ou les pillards ne compte pas. | — |
-| Ysée Courteplume | 10 caravanes du joueur arrivées sans perte, en cumul : retours du marché, ravitaillements de bourg, livraisons à l’autre cité (un surplus renvoyé n’est pas une perte), herbes contre la fièvre. | « Caravanes sans perte : 6 / 10 ». |
+| Ysée Courteplume | 10 caravanes du joueur arrivées sans perte, en cumul : voyages des routes commerciales, ravitaillements de bourg, livraisons à l’autre cité (un surplus renvoyé n’est pas une perte), herbes contre la fièvre. | « Caravanes sans perte : 6 / 10 ». |
 | Constance Delorme | Évacuation d’une case attaquée (ordre `evacuer`) qui met au moins un villageois à l’abri : l’évacuation rend tous les résidents et travailleurs à leur cité. | — |
 
 - **Fièvre.** Rare : au plus tôt au niveau III de l’Académie, quand la cité a au moins un bourg. Elle frappe 8 à 24 h plus tard (tirage fixe par cité), le bourg le plus peuplé. La Chronique l’annonce et une notification prévient à son début, puis 3 h avant sa fin si les herbes ne sont pas parties. La caravane d’herbes suit le trajet d’un ravitaillement (environ une minute et demie pour un bourg voisin) : un envoi qui arriverait après la fin est refusé.
@@ -137,7 +137,7 @@ La réserve de production d’une cité augmente d’un facteur 1,6 à chaque ni
 | Ressource | Dépenses principales |
 |---|---|
 | Bois et herbes | Bâtiments de la capitale, exploitations, troupes et expéditions |
-| Pierre et écus | Travaux urbains à partir du niveau 3, exploitations avancées et recherches. Les écus servent aussi à financer les achats au marché. |
+| Pierre et écus | Travaux urbains à partir du niveau 3, exploitations avancées et recherches. Les écus viennent surtout des routes commerciales. |
 | Cristaux | Académie, travaux urbains à partir du niveau 4 et recherches |
 | Vivres | Consommation des habitants, ravitaillement des bourgs, Signaux de lisière et Chartes des bourgs |
 | Fer | Pavois de scories, Cadence des batteries et modernisation des fortins |
@@ -147,9 +147,58 @@ L’affectation aux fermes et à la serre passe en premier, avec une marge de vi
 
 Sur la carte, les améliorations de niveau 3 et plus ajoutent de la pierre et des écus. Leur coût croît comme le carré du niveau en cours. Les fortins de niveau 4 et 5 utilisent du fer et le niveau 5 demande aussi 3 givres. Les tours de guet de niveau 4 et 5 demandent de l’ambre, avec 2 foudres au niveau 5.
 
-Les six comptoirs ajustent leurs prix au stock et à la production des cités bots. Après arrondi, le prix d’achat est au moins égal à la référence du bien et le prix de vente est compris entre un écu et la référence moins un. Les références sont de 7 écus pour le bois, 4 pour les herbes, 9 pour les cristaux, 6 pour la pierre, 2 pour les vivres et 8 pour le fer. Un aller-retour du même bien coûte au moins un écu par unité.
+Les écus viennent désormais surtout des routes commerciales (voir [Commerce](#commerce)) et du Marché des Halles. Les anciens comptoirs d’achat et de vente ont été retirés le 2026-12-06.
 
-L’achat débite le total au départ. La vente prélève la marchandise au départ et verse les écus à l’arrivée de la caravane. Une caisse vide permet donc de vendre ses surplus. Le marché affiche les deux totaux et le temps avant l’encaissement. Un comptoir conquis ferme aux nouveaux ordres et honore les livraisons déjà acceptées.
+## Commerce
+
+Règles validées par Kévin le 2026-12-06 ; réglages dans [commerce.gd](../scripts/commerce.gd). Le Marché d’achat et de vente aux comptoirs est retiré.
+
+- **Marchés.** Le Marché des Halles de la cité (famille « marché ») et le marché bâti sur une case tenue (34 bois, 12 herbes, 55 s ; améliorations comme les autres bâtiments de case) sont des marchés de niveau I à V. Chaque cité du jeu a un marché de niveau II à son cœur. Une ancienne partie garde son Marché des Halles comme marché de capitale.
+- **Routes tenues** = somme des niveaux des marchés du joueur (Halles I + marché de case II : trois routes). Une route relie la capitale à un marché : un des siens, le Marché des Halles de l’autre cité ou une cité du jeu, à 30 cases au plus. Une seule route par marché.
+- **Voyage.** Une caravane fait l’aller-retour en boucle, sans rien transporter : chaque voyage rapporte **14 × distance^1,5 écus** (distance en cases entre la capitale et le marché, fixée au départ), sans dépenser de ressource. Le voyage dure **2 × (1 h de chargement + temps du chemin)**. Le chemin est le plus court en temps ; une case coûte la moitié du temps d’une armée (plaine 30 min, lande 37 min 30, forêt 45 min, colline 1 h, montagne 1 h 30). Comme le chargement est fixe et le gain plus que proportionnel à la distance, une route plus longue rapporte plus par voyage **et** par heure.
+- **Terres étrangères.** Une case tenue par une autre civilisation (cité du jeu ou autre joueur) se traverse sans péage, **deux fois moins vite**. Point d’accroche des contrats de passage : `Commerce.passage_multiplier` lit `passage_contracts["hôte>invité"].speed` (1,0 rendra la vitesse normale, jusqu’à 0,5 plus rapide) ; la séance sur les accords le remplira.
+- **Pillards.** Chaque case du chemin hors de ses terres expose la caravane : 1 en terre neutre, 0,5 en terre étrangère, 3 sur un repaire, multiplié par (1 + distance à ses terres / 6). Probabilité d’attaque = 1 − e^(−0,01 × exposition), au plus 50 %. La bande compte 2 fusiliers + 1 par 10 points d’exposition (12 au plus) et 1 tirailleur + 1 par 20 points (6 au plus).
+- **Guerre.** Une civilisation en guerre contre le propriétaire (campagne en cours, ou terminée depuis moins de 24 h) intercepte sur ses terres et à une case de ses armées : 30 % par case concernée, au plus 95 %. Sa patrouille : 4 gardes + 2 par case et 2 fusiliers + 1 par case (10 cases comptées au plus).
+- **Interception.** La caravane prise perd l’or de son voyage ; la route reprend **6 h** plus tard. Aucune perte définitive. Le tirage est déterministe (même résultat en solo, sur le serveur et hors ligne).
+- **Escorte.** Des soldats de la réserve sont affectés à une route ; ils quittent la réserve (indisponibles pour les expéditions, campagnes et renforts) et la rejoignent à la fermeture de la route. Attaquée, l’escorte combat les assaillants avec le moteur de bataille (72 tours au plus, avec les technologies et armes de la cité) : victoire ou combat indécis, la caravane passe ; défaite, elle est prise. Les morts sont perdus, les blessés rentrent en convalescence à la capitale. Les cités du jeu escortent leurs caravanes de 4 gardes, remis à niveau chaque jour.
+- **Cités du jeu.** Chaque jour, une cité trace les routes que son marché peut tenir vers le marché le plus rentable par heure, risque compris ; leurs écus vont à leur trésor.
+- **Absence.** Les voyages sont réglés à leur seconde exacte, même hors ligne. Le bilan d’absence résume les voyages, les écus gagnés, les caravanes défendues et interceptées (ces dernières parmi les menaces). Chaque interception, défense, route fermée ou bloquée a sa ligne dans la Chronique ; les voyages ordinaires n’y figurent pas.
+
+### Repères (carte historique, depuis Pandagart)
+
+| Route | Distance | Aller-retour | Gain d’un voyage | Écus par heure | Risque (pillards) | Après risque |
+|---|---:|---:|---:|---:|---:|---:|
+| Marché de case en plaine | 2 | 4 h | 40 | 10,0 | 0 % | 10,0 |
+| Cendrecime | 2 | 6 h | 40 | 6,7 | 1 % | 6,6 |
+| Clairval | 3 | 7 h 30 | 73 | 9,7 | 2 % | 9,5 |
+| Haut-Regain | 12 | 19 h | 582 | 30,6 | 20 % | 24,6 |
+| Silexbourg | 16 | 26 h 18 | 896 | 34,1 | 30 % | 24,1 |
+| Val-du-Cerf | 19 | 23 h 30 | 1 159 | 49,3 | 35 % | 31,9 |
+| Vallée v2 : Brumelac | 22 | 30 h | 1 445 | 48,2 | 45 % | 26,6 |
+
+« Après risque » retire seulement l’or des caravanes prises, sans les 6 h d’arrêt. Une escorte d’une douzaine de gardes repousse la bande qui guette Haut-Regain (`tests/balance_test.gd`). Une route longue escortée rapporte donc 3 à 5 fois une route courte interne ; sans escorte, encore 2,5 à 3 fois en moyenne. Cendrecime, à 2 cases mais dont la halle est en terre étrangère (ralentie), rapporte moins qu’un marché de case à la même distance. Le coût de l’escorte est l’immobilisation des soldats et leurs pertes éventuelles.
+
+Réglages à ajuster : `GAIN_BASE`, `GAIN_EXPONENT`, `LOAD_SECONDS`, `STEP_SECONDS`, `FOREIGN_SLOWDOWN`, `BANDIT_RATE`, `BANDIT_MAX`, `BANDIT_DISTANCE`, `WAR_TILE_CHANCE`, `HALT_SECONDS`, `BOT_MARKET_LEVEL`, `BOT_ESCORT`.
+
+### Test grandeur nature (2026-12-06)
+
+Mesuré avec `tools/playtest/run_all.gd` (60 jours, ×1000), avant (comptoirs d’achat et de vente) et après (routes commerciales), sur la même version par ailleurs. Les robots ouvrent la route la plus rentable par heure, risque compris, dès qu’un marché a une place libre ; le commerçant escorte ses routes exposées de 4 gardes. [Résultats complets](playtest/resultats.md)
+
+| Profil | Maître avant | Maître après | Académie V avant | Académie V après | Routes à J60 | Voyages · écus · prises |
+|---|---:|---:|---:|---:|---:|---|
+| Prudent | J22,46 | J22,46 | J12,64 | J12,64 | 5 | 267 · 21 371 · 56 |
+| Bâtisseur pressé | J10,67 | J10,67 | J6,64 | J5,93 | 5 | 256 · 26 154 · 47 |
+| Guerrier | J13,25 | J13,25 | J6,64 | J6,64 | 5 | 231 · 22 572 · 67 |
+| Commerçant | J17,75 | J17,75 | J6,22 | J6,22 | 5 | 261 · 29 356 · 53 |
+| Couple, cité 1 | J11,50 | J11,50 | J12,64 | J12,64 | 5 | 141 · 26 993 · 66 |
+| Couple, cité 2 | J10,50 | J10,50 | J12,68 | J12,68 | 5 | 101 · 18 542 · 76 |
+| Joueur occasionnel | J28,25 | J28,25 | J15,18 | J15,18 | 5 | 256 · 24 732 · 55 |
+| 24 h/24 | J2,87 | J3,05 | J9,66 | J7,11 | 5 | 267 · 32 134 · 57 |
+
+- Le titre de Maître ne recule que pour le profil 24 h/24 (+6 %, sous la limite de 15 %) ; l’Académie V arrive au même jour ou plus tôt. Les écus ne limitaient pas ces paliers : le Marché des Halles et les routes en fournissent assez.
+- Sur 60 jours, une cité gagne 18 500 à 32 000 écus par ses routes, soit 13 à 22 écus par heure en moyenne pour cinq routes (Marché des Halles V). Le manque d’écus du profil 24 h/24 passe de 2 775 à 1 234 relevés.
+- Environ une caravane sur cinq est prise sans escorte (une sur deux pour la seconde cité du couple, dont les routes sont plus longues et plus exposées). L’escorte de 4 gardes du commerçant a toujours perdu : il en faut une douzaine contre une bande de route longue (voir les repères ci-dessus). Piste de réglage : plus de gardes pour le robot, ou une bande plus petite.
+- Effet sur l’audit économique (`tests/balance_test.gd`) : sans vente de surplus, le bois n’a plus de débouché. Les ouvriers du bois passent plus tôt aux filons d’ambre et le Prisme arrive vers J8 au lieu de J16 ; la capitale complète garde ses dates (J50,68 et J47,68). Les repères du test suivent : première arme entre J7 et J16, et seule la pierre est exigée des gisements de fin de partie.
 
 ## Expéditions et blessés
 
@@ -187,7 +236,7 @@ Au niveau 1, un héros vaut 20 à 40 % d’effectifs en plus, quelle que soit la
 - La ville rattache des cases proches, fonde le bourg du Gué et cherche le chemin libre le plus court vers le fer et les essences. Elle exploite un gisement par ressource rare avec un ouvrier, en fonction des études et des recettes accessibles ou sur le point de l’être. Les deux centres développent des exploitations utiles quand leurs files sont libres. Les habitants libres renforcent en particulier les scieries et les carrières les plus riches.
 - Les études initiales abordables passent en premier, économie puis militaire. Pour les études avancées, le joueur suit l’ordre des rangs du catalogue dès que les prérequis sont acquis et attend d’avoir le budget de la prochaine étude. La visite lance au plus une étude et forge au plus un objet, avec le budget qui reste après le chantier prioritaire.
 - Le joueur vise d’abord le Prisme d’ambre pour ses arcanistes, puis le Sceau des Lanternes pour Flamme. Il continue avec l’Arc de brume des éclaireurs, l’Estoc du relais des gardes et les artefacts compatibles, selon leur prix et leur disponibilité. Flamme passe du Sceau à la Montre des passes, puis au Vitrail des serments, à la Cuirasse ou à l’Étendard lorsqu’ils sont disponibles. Le joueur attend le retour du héros avant de changer son artefact.
-- Au marché, la ville comble un manque ponctuel sur un chantier ou vend un surplus. Aux Lanternes, une expédition mobilise six éclaireurs quand les cristaux peuvent servir et que la réserve de vivres permet d’accueillir les blessés.
+- Chaque place libre de ses marchés reçoit la route la plus rentable par heure, risque compris. Aux Lanternes, une expédition mobilise six éclaireurs quand les cristaux peuvent servir et que la réserve de vivres permet d’accueillir les blessés.
 
 - La ville ne rattache aucune case au-delà de sa capacité d’influence, rattachements en cours compris (voir ci-dessous).
 

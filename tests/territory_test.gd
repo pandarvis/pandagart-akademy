@@ -655,11 +655,11 @@ func _check_v2_rules() -> void:
 	var strays: Array = atlas["bot_tiles"].keys().filter(func(id: String) -> bool:
 		return Map.distance(Map.coordinates(id), Map.coordinates(atlas["bot_tiles"][id])) > Bots.ESSENCE_RADIUS)
 	_expect(not atlas["bot_tiles"].is_empty() and strays.is_empty(), "v2 · les royaumes s’étendent autour de leurs capitales")
-	var Strategy: GDScript = load("res://scripts/strategy.gd")
+	var Commerce: GDScript = load("res://scripts/commerce.gd")
 	_expect(not Bots.market_balance(atlas, "aube", Map.kingdom_tile("aube")).is_empty(),
 		"v2 · le marché de Clairval retrouve sa cité sur la carte")
-	_expect(Strategy.CITIES.keys().all(func(city: String) -> bool: return not Map.kingdom_tile(city, V2).is_empty()),
-		"v2 · chaque marché a son royaume dans la géographie")
+	_expect(atlas["kingdoms"].keys().all(func(capital: String) -> bool: return Commerce.markets(atlas).get(capital, {}).get("kind") == "cite"),
+		"v2 · chaque royaume de la géographie tient un marché")
 	var report: Dictionary = Territory.seat_view(atlas, "1")
 	_expect(Territory.claim_sources_in(report, "1:0") == ["0:0"], "v2 · Pandagart rattache le Bois des Lanternes")
 	var Route: GDScript = load("res://scripts/tutorial/route.gd")

@@ -18,6 +18,7 @@ const FirstSteps = preload("res://scripts/first_steps.gd")
 const GeographyAudit = preload("res://tools/playtest/geography_audit.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const DAY := 86_400
 const HOUR := 3600
 var failures := 0
@@ -28,9 +29,7 @@ func _initialize() -> void:
 	_check_construction_curve()
 	_check_storage()
 	_check_fortifications()
-	_check_market_spread()
-	_check_conquered_market()
-	_check_market_round_trips()
+	_check_commerce()
 	_check_forest_wins()
 	_check_expedition_recharge()
 	_check_convalescence()
@@ -43,7 +42,7 @@ func _initialize() -> void:
 	_check_hero_saves()
 	_check_map_geographies()
 	if failures == 0:
-		print("OK — premières minutes, plancher de durée, marchés, expéditions, progression jusqu’à J120, forge et poids des héros")
+		print("OK — premières minutes, plancher de durée, routes commerciales, expéditions, progression jusqu’à J120, forge et poids des héros")
 	quit(failures)
 
 
@@ -139,7 +138,9 @@ func _check_playthroughs() -> void:
 		"Les dernières recherches se terminent entre J90 et J120")
 	var first_weapon: int = model["first_weapon"]
 	var first_artifact: int = model["first_artifact"]
-	_expect(first_weapon >= 10 * DAY and first_weapon < 17 * DAY, "La première arme est forgée vers J10–J16")
+	# Sans vente de surplus (marché retiré le 2026-12-06), le bois n’a plus de débouché : ses ouvriers passent
+	# plus tôt à l’ambre et le Prisme arrive vers J8 au lieu de J16 (docs/equilibrage.md, « Commerce »).
+	_expect(first_weapon >= 7 * DAY and first_weapon < 17 * DAY, "La première arme est forgée vers J7–J16")
 	_expect(first_artifact >= 20 * DAY and first_artifact < 26 * DAY, "Le premier artefact est forgé vers J20–J25")
 	_expect(day_30["weapons"].get("arcaniste") == Audit.FIRST_WEAPON and day_30["artifact"] == Audit.FIRST_ARTIFACT,
 		"La cité équipe sa première arme et son premier artefact")
@@ -165,7 +166,7 @@ func _check_playthroughs() -> void:
 			_expect(result["spent"][resource] > result["samples"][1]["spent"][resource],
 				"%s finance encore une action après J60" % resource)
 		var deposits: Dictionary = result["samples"].back()["deposit_rates"]
-		_expect(deposits["bois"] > 0 and deposits["pierre"] > 0, "Les chantiers de carte alimentent aussi les stocks de bois et de pierre")
+		_expect(deposits["pierre"] > 0, "Les chantiers de carte alimentent aussi le stock de pierre")
 
 
 func _check_fortifications() -> void:
@@ -190,59 +191,33 @@ func _check_fortifications() -> void:
 			_expect(city.resources[resource] == 0, "%s est débité au départ du chantier" % resource)
 
 
-func _check_market_spread() -> void:
-	for level in [0, 5]:
-		var city := World.new(Audit.START)
-		if level > 0:
-			city.lots["porte"] = "marche"
-			city.lot_levels["porte"] = level
-		var atlas := Territory.map_state(city)
-		for day in [0, 18]:
-			for phase in Strategy.SUPPLY_SWING.size():
-				Actions.advance(city, Audit.START + day * DAY + phase * Strategy.MARKET_PERIOD, atlas)
-				for partner: String in Strategy.CITIES:
-					var market: Dictionary = city.strategy_data["markets"][partner]
-					var storage: int = Strategy.CITIES[partner]["storage"]
-					for good: String in Strategy.MARKET_GOODS:
-						var price: int = Bots.PRICES[good]
-						var nominal: int = market["stock"][good]
-						for stock in [0, nominal, storage, storage + 29]:
-							market["stock"][good] = stock
-							var quote := Strategy.trade_quote(city, partner, good)
-							_expect(quote["buy"] >= price and quote["sell"] >= 1 and quote["sell"] < price,
-								"Écart commun · %s %s J%d phase %d stock %d marché %d" % [partner, good, day, phase, stock, level])
-						market["stock"][good] = nominal
-
-
-func _check_conquered_market() -> void:
+## Routes commerciales (commerce.gd, docs/equilibrage.md « Commerce ») : une route courte vers son propre
+## marché rapporte peu, une longue route vers une cité bot rapporte bien plus par heure même après le
+## risque, et une escorte de gardes suffit à repousser les pillards qui la guettent.
+func _check_commerce() -> void:
 	var city := World.new(Audit.START)
+	Strategy.ensure(city)
 	var atlas := Territory.map_state(city)
-	Actions.advance(city, city.now, atlas)
-	var order := Strategy.dispatch_trade(city, "aube", "bois", "sell", 1)
-	_expect(order["ok"] and city.resources["ecus"] == 0, "La vente de surplus fonctionne sans écus et paie à l’arrivée")
-	if not order["ok"]:
-		return
-	atlas["kingdoms"].erase(Strategy.Map.kingdom_tile("aube"))
-	var saved := World.new(city.now)
-	_expect(saved.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "Le contrat reste en cours après la conquête")
-	var before := saved.resources.duplicate()
-	_expect(not Strategy.dispatch_trade(saved, "aube", "bois", "sell", 1)["ok"] and saved.resources == before,
-		"Le comptoir conquis refuse un nouvel ordre sans débit")
-	Actions.advance(saved, int(order["due_at"]))
-	Actions.advance(saved, int(order["due_at"]) + 1)
-	_expect(saved.resources["ecus"] == order["total"] and saved.strategy_data["shipments"].is_empty(),
-		"Le comptoir conquis honore le contrat existant une seule fois")
-
-
-func _check_market_round_trips() -> void:
-	var circuits := Perfect._probe_market()
-	_expect(circuits.size() == 4, "Les quatre circuits de trois unités sont rejoués")
-	for result: Dictionary in circuits.values():
-		_expect(result["best_margin_per_unit"] <= -1 and result["gain_12"] <= -36,
-			"Chaque unité perd au moins un écu sur les circuits entre comptoirs")
-	var volume := Perfect._probe_market_volume()
-	_expect(volume.get("quantity") == 26 and volume.get("gain_12", 0) <= -312,
-		"Les lots de 26 revendus au même comptoir perdent aussi au moins un écu par unité")
+	city.lots["porte"] = "marche"
+	city.lot_levels["porte"] = 1
+	atlas["tiles"]["-1:2"] = {"city": "0:0", "building": "marche", "level": 1}
+	var short := Commerce.estimate(atlas, "1", "-1:2", city.now)
+	var long := Commerce.estimate(atlas, "1", "-12:10", city.now)
+	print("Commerce · route courte %.1f écus/h · Haut-Regain %.1f écus/h brut, %.1f après risque (%d %%)" % [
+		short["gain_per_hour"], long["gain_per_hour"], long["expected_per_hour"], roundi(long["risk"]["total"] * 100)])
+	_expect(short["gain_per_hour"] >= 3.0 and short["gain_per_hour"] <= 12.0, "Une route courte interne rapporte quelques écus par heure")
+	_expect(long["gain_per_hour"] >= 3.0 * short["gain_per_hour"] and long["expected_per_hour"] > 2.0 * short["gain_per_hour"],
+		"Une longue route vers une cité bot rapporte bien plus par heure, même après le risque")
+	_expect(float(long["risk"]["total"]) > float(short["risk"]["total"]) and float(long["risk"]["total"]) <= Commerce.BANDIT_MAX,
+		"La longue route est plus exposée, sans que les pillards la rendent inutile")
+	_expect(Commerce.capacity(atlas, "1", city) == 2, "Halles I et marché de case I tiennent deux routes")
+	city.lot_levels["porte"] = World.MAX_BUILDING_LEVEL
+	atlas["tiles"]["-1:2"]["level"] = World.MAX_BUILDING_LEVEL
+	_expect(Commerce.capacity(atlas, "1", city) == 10, "Deux marchés au niveau V tiennent dix routes")
+	# Coût de l’escorte : une douzaine de gardes repousse la bande qui guette Haut-Regain.
+	var raiders := Commerce.bandit_force(float(long["risk"]["exposure"]))
+	var fight := Commerce._defend({"escort": {"garde": 12}}, city, raiders, "plaine")
+	_expect(fight["saved"], "Douze gardes défendent la caravane de Haut-Regain contre %s" % raiders)
 
 
 func _check_forest_wins() -> void:
@@ -387,7 +362,7 @@ func _check_perfect_playthroughs() -> void:
 		if scenario.begins_with("duo"):
 			_expect(run["caravans"] > 0, "Le duo utilise les caravanes entre cités")
 		if scenario.begins_with("marche"):
-			_expect(run["sales"] + run["buys"] > 0, "Le parcours marchand utilise les comptoirs")
+			_expect(run["routes"] > 0, "Le parcours marchand ouvre des routes commerciales")
 
 
 

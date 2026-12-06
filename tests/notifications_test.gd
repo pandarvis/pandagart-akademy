@@ -7,6 +7,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const World = preload("res://scripts/world.gd")
+const Actions = preload("res://scripts/city_actions.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const Game = preload("res://main.tscn")
 
@@ -120,18 +121,18 @@ func _check_study_rank() -> void:
 
 func _check_caravans_and_stock() -> void:
 	var city := _city()
-	city.strategy_data["shipments"].append({"city": "aube", "good": "bois", "side": "sell", "quantity": 5, "total": 20,
-		"unit_price": 4, "started_at": city.now, "due_at": city.now + 700})
-	var events := Notifications.deadlines(city, city.now, NOON)
-	_expect(events.size() == 1 and events[0]["titre"] == "Retour de Clairval", "La caravane du comptoir est annoncée")
-	city.strategy_data["shipments"].clear()
+	# Les routes commerciales tournent en boucle : leurs retours ne sont pas annoncés.
+	city.lots["porte"] = "marche"
+	city.lot_levels["porte"] = 1
+	_expect(Actions.perform(city, "commerce", ["ouvrir", "2:-2"])["ok"] and Notifications.deadlines(city, city.now, NOON).is_empty(),
+		"Une route commerciale n’ajoute aucune notification")
 	# Production de bois connue : l’entrepôt se remplit dans 2 h.
 	city.assign_workers("futaie", city.worker_slots("futaie"))
 	var rate := float(city.production_rates(true)["bois"])
 	city.resources["bois"] = city.storage_capacity("bois") - rate * 2
 	for id in ["herbes", "pierre", "cristaux", "ecus"]:
 		city.resources[id] = float(city.storage_capacity(id))
-	events = Notifications.deadlines(city, city.now, NOON)
+	var events := Notifications.deadlines(city, city.now, NOON)
 	_expect(events.size() == 1 and events[0]["kind"] == "entrepot" and absi(int(events[0]["date"]) - (NOON + 7200)) <= 1,
 		"L’entrepôt de bois plein est prévu dans 2 h")
 	_expect(String(events[0]["texte"]).begins_with("Le bois atteint la limite"), "Le texte nomme la ressource : %s" % events[0]["texte"])

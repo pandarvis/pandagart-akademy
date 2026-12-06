@@ -10,6 +10,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Army = preload("res://scripts/army_catalog.gd")
 const Map = preload("res://scripts/territory_map.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const START := 1_800_000_000
 const DAY := 86_400
 
@@ -42,7 +43,8 @@ func _check_factions() -> void:
 		var faction: String = bot.get("faction", "")
 		_expect(Army.FACTIONS.has(faction), "%s relève d’une faction connue" % bot["name"])
 		counts[faction] = int(counts.get(faction, 0)) + 1
-		_expect(Strategy.CITIES.has(bot["id"]), "%s propose un marché" % bot["name"])
+		_expect(Commerce.markets(atlas).values().any(func(market: Dictionary) -> bool: return market["kind"] == "cite" and market["name"] == bot["name"]),
+			"%s tient un marché ouvert aux routes commerciales" % bot["name"])
 	_expect(atlas["kingdoms"]["-3:0"].get("faction") == "aube"
 		and atlas["kingdoms"]["2:-2"].get("faction") == "cendres"
 		and counts == {"aube": 2, "cendres": 2, "humains": 2}, "Deux cités représentent chaque faction")
@@ -59,17 +61,9 @@ func _check_specialty_and_market() -> void:
 	Actions.advance(world, START)
 	var bot: Dictionary = atlas["kingdoms"]["-9:4"]
 	_expect(bot.get("specialty") == "bois", "Une cité entourée de forêts se spécialise en bois")
-	var wood := Strategy.trade_quote(world, "aube", "bois")
-	var iron := Strategy.trade_quote(world, "aube", "fer")
-	_expect(float(wood.get("balance", 0)) > 0 and float(iron.get("balance", 0)) < 0,
+	var balance := Bots.market_balance(atlas, "aube", "-9:4")
+	_expect(float(balance.get("bois", 0)) > 0 and float(balance.get("fer", 0)) < 0,
 		"La production forestière laisse un surplus de bois et un manque de fer")
-	_expect(int(wood.get("stock", 0)) > int(iron.get("stock", 0))
-		and int(wood.get("demand", 0)) < int(iron.get("demand", 0)), "Le marché offre le surplus et recherche la ressource manquante")
-	var original := World.new(START)
-	Strategy.ensure(original)
-	var other := Strategy.trade_quote(original, "aube", "bois")
-	_expect(wood["buy"] == Bots.PRICES["bois"] and wood["buy"] <= other["buy"],
-		"Un fort surplus peut ramener le bois au prix de référence")
 	Actions.advance(world, START + DAY)
 	_expect(bot.get("specialty") == "bois", "La cité conserve une spécialité rentable")
 
@@ -78,11 +72,11 @@ func _check_market_deposit_control() -> void:
 	var world := CityFixture.established(START)
 	var atlas := Territory.map_state(world)
 	Strategy.ensure(world)
-	var before := Strategy.trade_quote(world, "aube", "bois")
+	var before := Bots.market_balance(atlas, "aube", "-3:0")
 	atlas["tiles"]["-2:0"] = _plot()
-	var after := Strategy.trade_quote(world, "aube", "bois")
-	_expect(after["balance"] < before["balance"] and after["buy"] > before["buy"],
-		"Un gisement de bois passé sous contrôle du joueur n’alimente plus le prix de Clairval")
+	var after := Bots.market_balance(atlas, "aube", "-3:0")
+	_expect(float(after["bois"]) < float(before["bois"]),
+		"Un gisement de bois passé sous contrôle du joueur n’alimente plus la production de Clairval")
 
 
 func _check_expansion() -> void:
@@ -103,8 +97,8 @@ func _check_expansion() -> void:
 		"Les cases occupées ou réservées par le joueur sont préservées")
 	_expect(map_offline.get("bot_tiles") == map_online.get("bot_tiles")
 		and map_offline["kingdoms"] == map_online["kingdoms"]
-		and offline.strategy_data["markets"] == online.strategy_data["markets"],
-		"Trois jours hors ligne reproduisent les territoires, les économies et les marchés")
+		and map_offline.get(Commerce.KEY) == map_online.get(Commerce.KEY),
+		"Trois jours hors ligne reproduisent les territoires, les économies et les routes des cités bots")
 	for id: String in plots:
 		var sources := Territory.claim_sources(offline, id)
 		_expect(sources.is_empty(), "Un joueur ne peut réclamer une case bot")
@@ -169,8 +163,12 @@ func _check_valley() -> void:
 	var plots: Dictionary = session.territory_map.get("bot_tiles", {})
 	_expect(plots.size() == 6 and not plots.has("2:2") and not plots.has("2:3"),
 		"Un seul tour bot s’applique à la carte partagée et préserve le deuxième siège")
-	_expect(Strategy.trade_quote(first, "silex", "bois") == Strategy.trade_quote(second, "silex", "bois"),
-		"Les deux sièges reçoivent la même offre pour une économie identique")
+	var bot_routes := 0
+	for capital: String in session.territory_map["kingdoms"]:
+		bot_routes += Commerce.routes_of(session.territory_map, capital).size()
+	_expect(bot_routes > 0 and Commerce.route_options(session.territory_map, "1", START + DAY, first).size()
+		== Commerce.route_options(session.territory_map, "2", START + DAY, second).size(),
+		"Les cités bots tracent leurs routes sur la carte partagée, ouvertes aux deux sièges")
 	var folder := "res://.godot/bot-valley-%s" % Time.get_ticks_usec()
 	_expect(DirAccess.make_dir_recursive_absolute(folder) == OK, "Le dossier de sauvegarde du test est créé")
 	var path := folder.path_join(Session.SAVE_FILE)
@@ -182,8 +180,8 @@ func _check_valley() -> void:
 		reopened._advance_cities(START + DAY)
 		_expect(reopened.territory_map["bot_tiles"] == plots,
 			"Le serveur retrouve les possessions bots et ne rejoue pas le tour enregistré")
-		_expect(Strategy.trade_quote(reopened._worlds[2], "silex", "bois") == Strategy.trade_quote(second, "silex", "bois"),
-			"Le second siège retrouve ses conditions de marché au redémarrage")
+		_expect(JSON.parse_string(JSON.stringify(reopened.territory_map.get(Commerce.KEY))) == JSON.parse_string(JSON.stringify(session.territory_map.get(Commerce.KEY))),
+			"Le serveur retrouve les routes commerciales au redémarrage")
 	else:
 		_expect(false, "Le serveur relit sa sauvegarde avec les bots")
 	reopened.free()
@@ -261,12 +259,12 @@ func _check_legacy_save() -> void:
 	_expect(world.restore(JSON.parse_string(JSON.stringify(legacy))), "Une sauvegarde antérieure au modèle des bots se charge")
 	Strategy.ensure(world)
 	Actions.advance(world, START + 28)
-	_expect(world.resources["ecus"] == 14 and world.strategy_data["shipments"].is_empty(),
-		"La caravane historique est livrée au prix convenu")
-	_expect(Strategy.trade_quote(world, "aube", "bois")["stock"] == 18,
-		"Le stock historique est conservé pendant son cycle")
-	_expect(Strategy.dispatch_trade(world, "regain", "herbes", "sell", 1)["ok"],
-		"Une ancienne partie peut envoyer une caravane vers une nouvelle cité")
+	_expect(world.resources["ecus"] == 14 and not world.strategy_data.has("shipments") and not world.strategy_data.has("markets"),
+		"La caravane historique est livrée au prix convenu et les comptoirs ferment")
+	world.lots["porte"] = "marche"
+	world.lot_levels["porte"] = 1
+	_expect(Actions.perform(world, "commerce", ["ouvrir", "-12:10"])["ok"],
+		"Une ancienne partie peut ouvrir une route vers une nouvelle cité")
 
 
 ## Un bot sans habitants croît d'un habitant par jour : sa capacité ⌊n / 2⌋ + 4 le

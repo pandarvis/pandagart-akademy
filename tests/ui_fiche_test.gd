@@ -332,23 +332,11 @@ func _verify_world_pages(game: Control, width: int, destination: String) -> void
 	await _verify_sheet(game, "cité rivale", 1, "", width)
 	game.navigate("marché")
 	await _verify_sheet(game, "marche", 1, destination, width)
-	var money: float = game.world.resources["ecus"]
-	game.world.resources["ecus"] = 0.0
-	var purchase := _find_button(game.shell.options, "Achat")
-	if purchase != null:
-		purchase.grab_focus()
-	_press(game.shell.options, "Achat")
-	await _verify_sheet(game, "marché · achat", 1, "", width)
-	var buy := _find_button(game.shell.footer, "Acheter")
-	var missing := game.shell.options.find_child("Manque", true, false) as Label
-	var amount := missing.get_parent().find_child("Valeur", true, false) as Label if missing != null else null
-	_expect(buy != null and buy.disabled and missing != null and missing.visible
-		and amount != null and amount.get_theme_color("font_color") == Fiche.RED,
-		"Un achat trop cher indique le manque en garance")
-	_expect(root.gui_get_focus_owner() == _find_button(game.shell.options, "Achat"),
-		"La sélection Achat garde le focus après la mise à jour du devis")
-	game.world.resources["ecus"] = money
-	_press(game.shell.options, "Vente")
+	# Sans marché, l’action principale reste visible et dit pourquoi aucune route ne s’ouvre.
+	var open := _find_button(game.shell.footer, "Ouvrir la route")
+	_expect(open != null and open.disabled and _find_label(game.shell.footer,
+		"Construisez un marché, dans la capitale ou sur une case, pour ouvrir une route.") != null,
+		"Sans marché, l’ouverture d’une route indique le bâtiment manquant")
 	game.world.strategy_data["heroes"]["flamme"] = true
 	Strategy.select_hero(game.world, "flamme")
 	game.world.strategy_data["units"]["garde"] = 3

@@ -485,6 +485,15 @@ func building(p: Vector2, cell: Dictionary, flag: Color) -> void:
 			_plinth(p + Vector2(0, 10), 37, 25, 4, Color("#b9a991"))
 			_tower(p + Vector2(-3, 12), 11, 29, Color("#735c72"), Color("#c8a58a"))
 			_banner(p + Vector2(-3, -25), accent)
+		"marche":
+			# Marché de case (routes commerciales) : halle sous auvent rayé et étals.
+			_plinth(p + Vector2(-1, 6), 47, 27, 3, Color("#b8a587"))
+			_house(p + Vector2(-12, 6), 21, 12, 12, Color("#c8385e"), Color("#d8b48c"))
+			for i in 4:
+				var stall := p + Vector2(4 + i * 5.5, 3 - i * 1.2)
+				_poly(stall, [Vector2(-3, 0), Vector2(3, -1), Vector2(3, 6), Vector2(-3, 7)],
+					Color("#e9d6b0") if i % 2 == 0 else Color("#c8385e"))
+			_banner(p + Vector2(18, -10), accent)
 	if level > 1:
 		for i in level - 1:
 			_canvas.draw_circle(p + Vector2(-10 + i * 7, 22), 2.25, accent, true, -1, true)

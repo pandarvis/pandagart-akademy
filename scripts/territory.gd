@@ -10,6 +10,7 @@ const Battle = preload("res://scripts/battle_engine.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const KEY := Map.SOLO_KEY
 const POPULATION_STEP := 3600
 const RAID_DELAY := 12 * 3600
@@ -33,6 +34,10 @@ const BUILDINGS := {
 	"prevot": {"name": "Maison du prévôt", "terrains": ["plaine", "colline"], "icon": "cité",
 		"detail": "Fonde un bourg, une petite ville qui peut rattacher ses propres terrains. Elle possède ses logements et sa réserve de vivres.",
 		"price": {"bois": 36, "herbes": 8}, "seconds": 56},
+	# Routes commerciales (commerce.gd) : chaque niveau du marché tient une route de plus depuis la capitale.
+	"marche": {"name": "Marché", "terrains": ["colline", "montagne", "plaine", "foret", "lande"], "icon": "marché",
+		"detail": "Ouvre une route commerciale par niveau. Les caravanes d’autres cités peuvent aussi venir y commercer.",
+		"price": {"bois": 34, "herbes": 12}, "seconds": 55},
 }
 const RESEARCH_PRICE := {"bois": 12, "cristaux": 3}
 const RESEARCH_EFFORT := 240.0
@@ -997,6 +1002,7 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 	if current == timestamp:
 		advance_seats.call(timestamp)
 		return
+	Commerce.ensure(atlas)
 	while current < timestamp:
 		var bot_tick := Bots.next_tick(atlas)
 		var next := WarMap.next_boundary(atlas, current, maxi(current, mini(timestamp, bot_tick)))
@@ -1006,10 +1012,11 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 		WarMap.advance(atlas, worlds, current, next, events)
 		if atlas.has("wars"):
 			atlas["war_effects"] = WarMap.production_effects(atlas)
+		# Les voyages arrivés sont réglés à leur seconde exacte, sans découper l’horloge des cités.
+		Commerce.advance(atlas, worlds, next, events)
 		if next >= bot_tick:
 			Bots.advance(atlas, bot_tick)
-			for world: World in worlds.values():
-				Strategy.sync_markets(world, atlas, next)
+			Commerce.plan_bots(atlas, bot_tick)
 			WarMap.launch_bot_raids(atlas, worlds, next, events)
 		current = next
 

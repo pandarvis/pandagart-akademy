@@ -16,6 +16,7 @@ const Influence = preload("res://scripts/territory_influence.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 
 class TestHost extends Session:
 	var clock := 1_800_000_000
@@ -131,6 +132,8 @@ func _run() -> void:
 	_expect(first.snapshot.get("levels", {}).get("futaie") == 1 and not first.snapshot.get("jobs", {}).has("construction"),
 		"La Futaie achevée est retrouvée sur le serveur après relance")
 	_expect(_tile_seat(first.territory_map, "1:0") == "1", "La case reste contrôlée après redémarrage")
+	_expect(first.territory_map.get(Commerce.KEY, {}).get("routes", {}).values().any(func(route: Dictionary) -> bool:
+		return route["owner"] == "1" and route["market"] == "-3:0"), "Vallée · la route commerciale survit au redémarrage du serveur")
 	var saved_strategy: Dictionary = first.snapshot.get("strategy", {})
 	_expect(saved_strategy.get("hero_artifacts", {}).get("runes") == ["sceau_des_lanternes"]
 		and saved_strategy.get("equipped_weapons", {}).get("arcaniste") == "prisme_ambre",
@@ -670,22 +673,19 @@ func _check_refusals(host: TestHost, client: Session) -> void:
 		"Il vous manque 25 bois à la capitale. Réduisez le chargement avec −.")
 	await _city_order(client, "territoire", ["rename", "0:0", "Lunargent"], false,
 		"Ce nom est déjà utilisé. Choisissez-en un autre.")
-	var quote := Strategy.trade_quote(city, "aube", "bois")
-	var stock: Dictionary = city.strategy_data["markets"]["aube"]["stock"]
-	stock["bois"] = 34
-	await _city_order(client, "trade", ["aube", "bois", "sell", 3], false,
-		"Clairval accepte jusqu'à 2 unités. Réduisez la quantité avec −.")
-	stock["bois"] = 36
-	await _city_order(client, "trade", ["aube", "bois", "sell", 3], false,
-		"Clairval n'en achète plus pour le moment. Choisissez une autre ressource ou une autre cité.")
-	var shipments: Array = city.strategy_data["shipments"]
-	for index in int(quote["route_limit"]):
-		shipments.append({"city": "aube", "good": "bois", "side": "sell", "quantity": 1,
-			"total": 1, "unit_price": 1, "started_at": city.now, "due_at": city.now + 35 + index * 10})
-	shipments.reverse()
-	await _city_order(client, "trade", ["aube", "bois", "sell", 3], false,
-		"Une caravane revient dans 35 s. Vous pourrez en envoyer une autre à son retour.")
-	shipments.clear()
+	# Routes commerciales : le serveur refuse avec un motif précis, puis ouvre la route ; l’instantané la montre.
+	await _city_order(client, "trade", ["aube", "bois", "sell", 3], false, "Ordre de cité inconnu.")
+	await _city_order(client, "commerce", ["ouvrir", "-3:0"], false,
+		"Construisez un marché, dans la capitale ou sur une case, pour ouvrir une route.")
+	city.lots["porte"] = "marche"
+	city.lot_levels["porte"] = 1
+	await _city_order(client, "commerce", ["ouvrir", "-3:0"], true)
+	await _city_order(client, "commerce", ["ouvrir", "2:-2"], false,
+		"Vos marchés tiennent déjà 1 route. Améliorez-les ou bâtissez-en un autre.")
+	var routes: Dictionary = client.territory_map.get(Commerce.KEY, {}).get("routes", {})
+	var mine := routes.values().filter(func(route: Dictionary) -> bool: return route["owner"] == "1")
+	_expect(mine.size() == 1 and mine[0]["market"] == "-3:0" and int(mine[0]["trip_due_at"]) > city.now,
+		"Vallée · la route ouverte par le serveur apparaît dans l’instantané de la carte")
 
 
 ## Une vallée créée dans `geography` garde sa géographie, ses exploitations et sa

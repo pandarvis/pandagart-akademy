@@ -655,7 +655,7 @@ func detail_key() -> String:
 	match context.view:
 		"cité": return context.city.selected_site + "/" + context.city.academy_mode
 		"territoires": return "caravane" if context.caravan.opened else ("vallée" if context.valley_screen.opened else context.map.selected_cell)
-		"marché": return context.view + "/" + context.market.market_city
+		"marché": return context.view + "/" + context.market.focus_market
 		"expéditions": return context.view + "/" + context.expedition.selected_expedition
 	return context.view
 
@@ -1390,8 +1390,6 @@ func _next_activity() -> Dictionary:
 	for training in game_world.strategy_data["training"]:
 		jobs.append({"category": training["kind"], "id": training["id"],
 			"start": training["started_at"], "end": training["due_at"]})
-	for trip in game_world.strategy_data["shipments"]:
-		jobs.append({"category": "caravane", "id": trip["city"], "start": trip["started_at"], "end": trip["due_at"]})
 	jobs.append_array(Territory.activity_rows(game_world, Territory.seat_view(context.territory_map(), context.territory_seat())))
 	var earliest := {}
 	for job in jobs:
@@ -1419,7 +1417,7 @@ func _open_next_activity() -> void:
 			context.units.selected = job["id"]
 			context.city.visit_site("academie", "unités")
 		"caravane":
-			context.market.market_city = job["id"]
+			context.market.focus_market = job["id"]
 			context.navigate("marché")
 		"expédition", "battle":
 			context.expedition.selected_expedition = job["id"]

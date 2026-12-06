@@ -23,7 +23,7 @@ const GROUPS := {
 	"Cité et réserves": ["city", "population", "resource", "research", "chronicle"],
 	"Territoires et bourgs": ["map", "tile", "deposit", "settlement", "bot"],
 	"Armée et combats": ["heroes", "units", "expedition", "battle", "campaigns", "forge", "armory"],
-	"Marché et vallée à deux": ["market", "valley", "caravan"],
+	"Commerce et vallée à deux": ["market", "valley", "caravan"],
 }
 
 var layout: VBoxContainer

@@ -64,16 +64,18 @@ func _run() -> void:
 	var before := Tracker.snapshot(game.world, game.territory_map(), "1")
 	var initial: int = game.world.now
 	var coins: int = floori(game.world.resources["ecus"])
-	game.submit_order(["trade", "aube", "bois", "sell", 4])
-	var trips: Array = game.world.strategy_data["shipments"]
-	_expect(trips.size() == 1, "Contrat de quatre bois accepté")
-	if trips.size() != 1:
+	game.world.lots["porte"] = "marche"
+	game.world.lot_levels["porte"] = 1
+	game.submit_order(["commerce", "ouvrir", "2:-2"])
+	var routes: Dictionary = game.territory_map().get("commerce", {}).get("routes", {})
+	_expect(routes.size() == 1, "Route commerciale ouverte vers Cendrecime")
+	if routes.size() != 1:
 		game.free()
 		await _finish("gestion", ["gestion"])
 		return
-	var contract: Dictionary = trips[0]
-	var due := int(contract["due_at"])
-	print("CONTRAT ", contract)
+	var contract: Dictionary = routes.values()[0]
+	var due := int(contract["trip_due_at"])
+	print("ROUTE ", contract)
 	await _wait(9)
 	await _film("gestion-caravane", 66, func(i: int) -> void:
 		if i >= 8 and i <= 45 and i % 2 == 0:
@@ -86,7 +88,7 @@ func _run() -> void:
 			game._advance_world(due)
 			game.render(true)
 			game.shell.select_reserve("ecus", false))
-	_expect(floori(game.world.resources["ecus"]) == coins + int(contract["total"]), "Le stock reçoit le montant exact à livraison")
+	_expect(floori(game.world.resources["ecus"]) >= coins, "Le retour de la caravane verse les écus du voyage")
 	print("LIVRAISON ", coins, " → ", floori(game.world.resources["ecus"]), " / ", game.world.storage_capacity("ecus"))
 	await _photo("gestion-stock")
 	game.shell.close_reserve()

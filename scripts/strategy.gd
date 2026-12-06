@@ -5,7 +5,6 @@ const ArmyLoadout = preload("res://scripts/army_loadout.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const RelicCatalog = preload("res://scripts/relic_catalog.gd")
-const Bots = preload("res://scripts/bot_cities.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const DailyGoals = preload("res://scripts/daily_goals.gd")
 const Map = preload("res://scripts/territory_map.gd")
@@ -102,32 +101,19 @@ const UNITS := {
 		"level": 5, "seconds": 180, "cost": {"cristaux": 40, "foudre_de_veine": 8}},
 }
 
-const TRADE_GOODS := ["bois", "herbes", "cristaux", "pierre"]
-# Les vivres et le fer sont cotés par le modèle. La liste de l’interface
-# actuelle reste limitée aux ressources qu’elle sait afficher.
-const MARKET_GOODS := ["bois", "herbes", "cristaux", "pierre", "vivres", "fer"]
-const CITIES := {
-	"aube": {"name": "Clairval", "seconds": 28, "tax": 0.08, "storage": 36, "offset": 0},
-	"cendres": {"name": "Cendrecime", "seconds": 42, "tax": 0.13, "storage": 42, "offset": 2},
-	"regain": {"name": "Haut-Regain", "seconds": 100, "tax": 0.09, "storage": 42, "offset": 1},
-	"silex": {"name": "Silexbourg", "seconds": 138, "tax": 0.10, "storage": 44, "offset": 3},
-	"brume": {"name": "Brumelac", "seconds": 160, "tax": 0.12, "storage": 38, "offset": 4},
-	"cerf": {"name": "Val-du-Cerf", "seconds": 154, "tax": 0.08, "storage": 36, "offset": 5},
-}
-
-const MARKET_PERIOD := 90
-const SUPPLY_SWING := [0, 3, 6, 2, -4, -2]
-const TRADE_SPREAD := 0.10
+## Ancien marché (achat et vente aux comptoirs des cités bots), retiré le 2026-12-06 au profit des routes
+## commerciales (commerce.gd). Ses livraisons en cours se terminent au chargement d’une ancienne
+## sauvegarde : marchandises d’un achat déjà réglé, écus d’une vente déjà prélevée.
+const LEGACY_SHIPMENT_GOODS := ["bois", "herbes", "cristaux", "pierre", "vivres", "fer"]
 
 
 static func ensure(world) -> void:
 	var data: Dictionary = world.strategy_data
-	for key in ["heroes", "units", "markets"]:
+	for key in ["heroes", "units"]:
 		if not data.get(key) is Dictionary:
 			data[key] = {}
-	for key in ["training", "shipments"]:
-		if not data.get(key) is Array:
-			data[key] = []
+	if not data.get("training") is Array:
+		data["training"] = []
 	for id in UNITS:
 		var count: Variant = data["units"].get(id, 0)
 		data["units"][id] = maxi(int(count), 0) if _number(count) else 0
@@ -136,15 +122,40 @@ static func ensure(world) -> void:
 		data["selected_hero"] = ""
 	_ensure_progress(world)
 	data["training"] = data["training"].filter(_valid_training)
-	data["shipments"] = data["shipments"].filter(_valid_shipment)
-	for queue in ["training", "shipments"]:
-		for job in data[queue]:
-			var started: Variant = job.get("started_at")
-			var finish := int(job["due_at"])
-			if not _number(started) or int(started) <= 0 or int(started) >= finish:
-				job["started_at"] = maxi(1, mini(world.now, finish - 1))
-	sync_markets(world, world._deposit_map(), world.now)
+	for job in data["training"]:
+		var started: Variant = job.get("started_at")
+		var finish := int(job["due_at"])
+		if not _number(started) or int(started) <= 0 or int(started) >= finish:
+			job["started_at"] = maxi(1, mini(world.now, finish - 1))
+	_close_legacy_market(world)
 	_migrate_combat(world)
+
+
+## Les comptoirs ferment : chaque livraison valide arrive tout de suite et les stocks des comptoirs
+## disparaissent. Une seule entrée de chronique résume ce qui a été reçu.
+static func _close_legacy_market(world) -> void:
+	var data: Dictionary = world.strategy_data
+	data.erase("markets")
+	var pending: Variant = data.get("shipments")
+	data.erase("shipments")
+	if not pending is Array:
+		return
+	var received := PackedStringArray()
+	for job: Variant in pending:
+		if not job is Dictionary or job.get("good") not in LEGACY_SHIPMENT_GOODS or job.get("side") not in ["buy", "sell"] \
+				or not _number(job.get("quantity")) or not _number(job.get("total")) \
+				or int(job["quantity"]) < 1 or int(job["total"]) < 0:
+			continue
+		if job["side"] == "buy":
+			var good: String = job["good"]
+			world.resources[good] = float(world.resources.get(good, 0.0)) + int(job["quantity"])
+			received.append("%d %s" % [int(job["quantity"]), String(world.resource_name(good)).to_lower()])
+		else:
+			world.resources["ecus"] = float(world.resources["ecus"]) + int(job["total"])
+			received.append("%d écus" % int(job["total"]))
+	if not received.is_empty():
+		world.record("commerce", "Comptoirs fermés",
+			"Le marché devient un réseau de routes commerciales. Dernières livraisons reçues : %s." % ", ".join(received))
 
 
 static func selected_hero(world) -> String:
@@ -651,90 +662,22 @@ static func train_units(world, id: String, quantity: int = 1) -> Dictionary:
 	return {"ok": true, "message": "Formation lancée pour %s × %s." % [quantity, spec["name"]], "due_at": due_at}
 
 
-static func trade_quote(world, city: String, good: String, quantity: int = 1) -> Dictionary:
-	if not CITIES.has(city) or not MARKET_GOODS.has(good):
-		return _failure("Destination ou marchandise inconnue.")
-	var spec: Dictionary = CITIES[city]
-	var market := _update_market(world, city, world._deposit_map(), world.now)
-	if market.is_empty():
-		return _failure("Le comptoir de %s est fermé depuis la conquête du royaume." % spec["name"])
-	var stock := int(market["stock"][good])
-	var market_level := clampi(world.building_level("marche"), 0, 10)
-	var storage := int(spec["storage"])
-	var demand := maxi(0, storage - stock)
-	var balance := float(market["balance"][good])
-	var cycle := int(market["cycle"])
-	var season := float(SUPPLY_SWING[posmod(cycle + int(spec["offset"]) + MARKET_GOODS.find(good), SUPPLY_SWING.size())])
-	var scarcity := clampf(-balance / 100.0, -0.3, 0.3)
-	var priced_stock := mini(stock, storage)
-	var reference := float(Bots.PRICES[good]) * (1.0 + scarcity + 0.6 * (0.5 - float(priced_stock) / storage) - season * 0.025)
-	var tax := maxf(0.03, float(spec["tax"]) - 0.01 * market_level)
-	var prices := Bots.trade_prices(good, ceili(reference * (1.0 + TRADE_SPREAD + tax)),
-		floori(reference * (1.0 - TRADE_SPREAD - tax)))
-	var buy := prices.x
-	var sell := prices.y
-	var capacity := 6 + 4 * market_level
-	var route_limit := 1 + mini(market_level, 3)
-	var open_routes: int = world.strategy_data["shipments"].size()
-	var available_capacity := capacity if open_routes < route_limit else 0
-	var max_buy := _affordable_quantity(world, "ecus", buy, mini(available_capacity, stock))
-	var max_sell := _affordable_quantity(world, good, 1, mini(available_capacity, demand))
-	var seconds := _faster(int(spec["seconds"]), world.building_level("ecurie"), 0.10)
-	var valid_quantity := quantity >= 1 and quantity <= capacity
-	var priced_quantity := quantity if valid_quantity else 0
-	var message := ""
-	if not valid_quantity:
-		message = "Une caravane peut transporter de 1 à %s unités." % capacity
-	elif available_capacity == 0:
-		message = "Toutes les caravanes sont en route."
-	return {"ok": valid_quantity, "message": message, "city": city, "good": good, "quantity": quantity,
-		"buy": buy, "sell": sell, "buy_total": buy * priced_quantity, "sell_total": sell * priced_quantity,
-		"stock": stock, "demand": demand, "balance": balance, "capacity": capacity, "seconds": seconds, "tax": tax,
-		"max_buy": max_buy, "max_sell": max_sell, "open_routes": open_routes, "route_limit": route_limit}
-
-
-static func dispatch_trade(world, city: String, good: String, side: String, quantity: int = 1) -> Dictionary:
-	if side != "buy" and side != "sell":
-		return _failure("Choisissez un achat ou une vente.")
-	var quote := trade_quote(world, city, good, quantity)
-	if not quote["ok"] or quote["open_routes"] >= quote["route_limit"]:
-		return _failure(quote["message"])
-	var is_buy := side == "buy"
-	var total := int(quote[side + "_total"])
-	var stock_limit := int(quote["stock"] if is_buy else quote["demand"])
-	if quantity > stock_limit:
-		return _failure("Le partenaire n’a que %s unités en stock." % stock_limit if is_buy else "Le partenaire n’accepte que %s unités." % stock_limit)
-	var due_at: int = world.now + int(quote["seconds"])
-	var shipment := {"city": city, "good": good, "side": side, "quantity": quantity,
-		"total": total, "unit_price": int(quote[side]), "started_at": world.now, "due_at": due_at}
-	if not _valid_shipment(shipment):
-		return _failure("Ce contrat ne peut pas être enregistré. Demandez une nouvelle cotation.")
-	var payment := {"ecus": total} if is_buy else {good: quantity}
-	if not world.spend(payment):
-		return _failure("Écus insuffisants." if is_buy else "Marchandises insuffisantes.")
-	var market: Dictionary = world.strategy_data["markets"][city]
-	market["stock"][good] = int(quote["stock"]) + (-quantity if is_buy else quantity)
-	world.strategy_data["shipments"].append(shipment)
-	return {"ok": true, "message": "Caravane en route vers %s." % CITIES[city]["name"], "due_at": due_at, "total": total}
-
-
 static func advance(world, _since: int) -> Array:
 	var data: Dictionary = world.strategy_data
 	var ready: Array = []
-	for queue in ["training", "shipments"]:
-		var pending: Array = []
-		for job in data[queue]:
-			if int(job["due_at"]) <= world.now:
-				ready.append(job.merged({"kind": "shipment"}, true) if queue == "shipments" else job)
-			else:
-				pending.append(job)
-		data[queue] = pending
+	var pending: Array = []
+	for job in data["training"]:
+		if int(job["due_at"]) <= world.now:
+			ready.append(job)
+		else:
+			pending.append(job)
+	data["training"] = pending
 	ready.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["due_at"]) < int(b["due_at"]))
 	var events: Array = []
 	for job in ready:
 		var due_at := int(job["due_at"])
 		var quantity := int(job["quantity"])
-		match job.get("kind", "shipment"):
+		match job["kind"]:
 			"hero":
 				var id: String = job["id"]
 				data["heroes"][id] = true
@@ -746,20 +689,7 @@ static func advance(world, _since: int) -> Array:
 				var id: String = job["id"]
 				data["units"][id] = int(data["units"][id]) + quantity
 				events.append(world.record("académie", "Une troupe rejoint l’armée", "%s × %s disponibles pour les expéditions." % [quantity, UNITS[id]["name"]], due_at))
-			"shipment":
-				HeroEvents.note_caravan(world, due_at)
-				var good: String = job["good"]
-				var total := int(job["total"])
-				var detail: String
-				if job["side"] == "buy":
-					world.resources[good] = float(world.resources[good]) + quantity
-					detail = "Livraison de %s × %s pour %s écus réglés au départ." % [quantity, good, total]
-				else:
-					world.resources["ecus"] = float(world.resources["ecus"]) + total
-					detail = "Vente de %s × %s pour %s écus." % [quantity, good, total]
-				events.append(world.record("commerce", "Retour de %s" % CITIES[job["city"]]["name"], detail, due_at))
 	events.append_array(_accrue_study(world))
-	sync_markets(world, world._deposit_map(), world.now)
 	return events
 
 
@@ -1012,53 +942,6 @@ static func _faster(seconds: int, level: int, benefit: float) -> int:
 	return ceili(seconds * maxf(0.4, 1.0 - maxi(0, level) * benefit))
 
 
-## Les villes des joueurs conservent leurs stocks et leurs contrats par siège.
-## Leurs marchés lisent tous le même solde de production de chaque cité bot.
-static func sync_markets(world, atlas: Dictionary, timestamp: int) -> void:
-	if not world.strategy_data.get("markets") is Dictionary:
-		return
-	for city: String in CITIES:
-		_update_market(world, city, atlas, timestamp)
-
-
-static func _update_market(world, city: String, atlas: Dictionary, timestamp: int) -> Dictionary:
-	var markets: Dictionary = world.strategy_data["markets"]
-	var spec: Dictionary = CITIES[city]
-	var cycle := floori(float(timestamp) / MARKET_PERIOD)
-	var market: Variant = markets.get(city)
-	var balance: Variant
-	if not atlas.is_empty():
-		balance = Bots.market_balance(atlas, city, Map.kingdom_tile(city))
-		if balance.is_empty():
-			markets.erase(city)
-			return {}
-	if not market is Dictionary or not market.get("stock") is Dictionary or not _number(market.get("cycle")):
-		market = {"cycle": cycle, "stock": {}}
-		markets[city] = market
-	# Un client de vallée reçoit les soldes avec les stocks, sans lier sa carte
-	# au monde local. Les anciennes sauvegardes recalculent ces soldes.
-	if atlas.is_empty():
-		balance = market.get("balance")
-		if not balance is Dictionary or MARKET_GOODS.any(func(good: String) -> bool: return not _number(balance.get(good))):
-			balance = Bots.market_balance(atlas, city, Map.kingdom_tile(city))
-	market["balance"] = balance
-	var changes := mini(maxi(0, cycle - int(market["cycle"])), 30)
-	var storage := int(spec["storage"])
-	for good: String in MARKET_GOODS:
-		# Une petite réserve garde les achats d’appoint possibles, même en déficit.
-		var target := clampi(10 + roundi(float(balance[good]) * 0.5), 1, storage - 2)
-		var old: Variant = market["stock"].get(good)
-		var result := target
-		if _number(old):
-			# Les anciens marchés pouvaient gagner 29 places avec leur rang.
-			result = clampi(int(old), 0, storage + 29)
-			var adjustment := clampi(target - result, -changes * 3, changes * 3)
-			result += adjustment
-		market["stock"][good] = result
-	market["cycle"] = maxi(int(market["cycle"]), cycle)
-	return market
-
-
 static func _failure(message: String) -> Dictionary:
 	return {"ok": false, "message": message}
 
@@ -1075,15 +958,3 @@ static func _valid_training(job: Variant) -> bool:
 	var quantity := int(job["quantity"])
 	return (job.get("kind") == "hero" and HEROES.has(job.get("id")) and quantity == 1) or (
 		job.get("kind") == "unit" and UNITS.has(job.get("id")) and quantity >= 1 and quantity <= 50)
-
-
-static func _valid_shipment(job: Variant) -> bool:
-	if not job is Dictionary or not CITIES.has(job.get("city")) or not MARKET_GOODS.has(job.get("good")):
-		return false
-	if not _number(job.get("due_at")) or not _number(job.get("quantity")) or not _number(job.get("unit_price")) or not _number(job.get("total")):
-		return false
-	if int(job["due_at"]) <= 1:
-		return false
-	var quantity := int(job["quantity"])
-	var price := int(job["unit_price"])
-	return job.get("side") in ["buy", "sell"] and quantity >= 1 and quantity <= 46 and price >= 1 and price <= 100 and int(job["total"]) == price * quantity

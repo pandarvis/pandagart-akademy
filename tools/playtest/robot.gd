@@ -9,6 +9,7 @@ const Map = preload("res://scripts/territory_map.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 
 const HOUR := 3600
 const DAY := 24 * HOUR
@@ -31,6 +32,10 @@ const AID_REQUEST_LIFETIME := 6 * HOUR
 const FRONTIER_PLOTS := 8
 const PREPARATION_INTERVAL := 8 * HOUR
 const TRADE_INTERVAL := HOUR
+## Le commerçant escorte ses routes exposées avec quelques gardes.
+const ESCORT_RISK := 0.15
+const ESCORT_GUARDS := 4
+const ROUTE_SEARCH := 6 * HOUR
 
 var profile: String
 var seat: String
@@ -42,6 +47,8 @@ var _last_campaign := -DAY
 var _last_expedition := -DAY
 var _last_preparation := -DAY
 var _last_trade := -DAY
+var _last_route_search := -DAY
+var _route_choice := ""
 var _claim_map_signature: Array = []
 var _claim_routes := {}
 
@@ -81,7 +88,7 @@ func candidate(channel: String, city: World, atlas: Dictionary, ally_request: Di
 		"research": return _research(city)
 		"forge": return _forge(city)
 		"army": return _army(city, atlas)
-		"trade": return _trade(city)
+		"trade": return _trade(city, atlas)
 		"aid": return _aid(city, atlas, ally_request)
 		"preparation": return _preparation(city, Territory.seat_view(atlas, seat, false))
 	return {}
@@ -93,7 +100,7 @@ func note_success(order: Dictionary, now: int) -> void:
 	match order["command"]:
 		"guerre": _last_campaign = now
 		"start_battle": _last_expedition = now
-		"trade": _last_trade = now
+		"commerce": _last_trade = now
 
 
 func _goals(city: World) -> Dictionary:
@@ -428,39 +435,36 @@ func _room_for_loot(city: World, site: String) -> bool:
 	return true
 
 
-func _trade(city: World) -> Dictionary:
-	# Entre deux visites, conserver de la place pour la cargaison et la production.
-	if not city.strategy_data["shipments"].is_empty() or city.now - _last_trade < TRADE_INTERVAL:
+## Routes commerciales (commerce.gd) : chaque place libre des marchés reçoit la route la plus rentable
+## par heure, risque compris. Le commerçant escorte en plus ses routes exposées de quelques gardes.
+## La recherche des routes possibles parcourt la carte : au plus une fois toutes les ROUTE_SEARCH.
+func _trade(city: World, atlas: Dictionary) -> Dictionary:
+	if city.now - _last_trade < TRADE_INTERVAL:
 		return {}
-	var construction := _construction(city)
-	var wanted: Array = construction.get("missing", []).duplicate()
-	if profile == "commercant":
-		wanted.append_array(["fer", "pierre"])
-	var enough_coins: bool = city.resources["ecus"] >= city.storage_capacity("ecus") * (0.85 if profile == "commercant" else 0.40)
-	if wanted.is_empty() and enough_coins:
+	var held := Commerce.routes_of(atlas, seat)
+	if held.size() < Commerce.capacity(atlas, seat, city):
+		# Les sondes entre les visites lisent aussi ce choix : il reste en mémoire jusqu’à la prochaine recherche.
+		var stale := city.now - _last_route_search >= ROUTE_SEARCH
+		if stale or (not _route_choice.is_empty() and not Commerce.open_blocker(atlas, seat, _route_choice, city).is_empty()):
+			_last_route_search = city.now
+			_route_choice = ""
+			var best := -1.0
+			for row: Dictionary in Commerce.route_options(atlas, seat, city.now, city):
+				if row["blocker"].is_empty() and float(row["expected_per_hour"]) > best:
+					best = float(row["expected_per_hour"])
+					_route_choice = row["market"]
+		if not _route_choice.is_empty():
+			return _order("commerce", ["ouvrir", _route_choice])
+	if profile != "commercant":
 		return {}
-	var rate := city.production_rates(true)
-	for good: String in wanted:
-		if good not in Strategy.MARKET_GOODS:
-			continue
-		var quote := Strategy.trade_quote(city, "aube", good)
-		var room := floori(city.storage_capacity(good) - city.resources[good] - rate[good])
-		var needed: int = construction.get("deficits", {}).get(good, 50)
-		var quantity := mini(needed, mini(room, int(quote.get("max_buy", 0))))
-		if quantity >= mini(5, needed):
-			return _order("trade", ["aube", good, "buy", quantity])
-	if enough_coins:
-		return {}
-	for good: String in ["bois", "herbes", "pierre"]:
-		var surplus := floori(city.resources[good] - city.storage_capacity(good) * 0.35)
-		if surplus <= 0:
-			continue
-		var quote := Strategy.trade_quote(city, "cendres", good)
-		var room := city.storage_capacity("ecus") - float(city.resources["ecus"]) - float(rate["ecus"])
-		var quantity := mini(surplus, mini(int(quote.get("max_sell", 0)),
-			floori(room / maxi(1, int(quote.get("sell", 0))))))
-		if quantity >= 5:
-			return _order("trade", ["cendres", good, "sell", quantity])
+	var guards := int(Strategy.army(city).get("garde", 0))
+	for id: String in held:
+		var view := Commerce.route_view(atlas, id, city.now)
+		var danger: float = view["estimate"].get("risk", {}).get("total", 0.0)
+		var escort: Dictionary = view["escort"].duplicate()
+		if guards > 0 and danger >= ESCORT_RISK and int(escort.get("garde", 0)) < ESCORT_GUARDS:
+			escort["garde"] = mini(ESCORT_GUARDS, int(escort.get("garde", 0)) + guards)
+			return _order("commerce", ["escorte", id, escort])
 	return {}
 
 

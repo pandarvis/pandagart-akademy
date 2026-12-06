@@ -156,7 +156,7 @@ Le jeu prévient le joueur quand un travail se termine, même quand l’app est 
 - les formations de mages, de héros et de troupes ;
 - la recherche en cours ;
 - le retour d’une expédition ;
-- l’arrivée d’une caravane envoyée par le joueur (comptoir en solo, caravane de la vallée envoyée par **sa** cité) ;
+- l’arrivée d’une caravane de la vallée envoyée par **sa** cité (les routes commerciales tournent en boucle et ne sont pas annoncées) ;
 - l’entrepôt plein d’une ressource clé (bois, herbes, pierre, cristaux, écus), s’il est prévisible dans les 12 h avec la production actuelle.
 
 Règles de confort :

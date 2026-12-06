@@ -9,8 +9,9 @@ const Goals = preload("res://scripts/academy_goals.gd")
 const FirstSteps = preload("res://scripts/first_steps.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const StoryQuests = preload("res://scripts/story_quests.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const ARITY := {"upgrade": 1, "build": 2, "train_mage": 0, "pledge": 1, "patrol": 1,
-	"train_hero": 1, "select_hero": 1, "study_hero": 1, "recall_hero": 1, "train_unit": 1, "trade": 4,
+	"train_hero": 1, "select_hero": 1, "study_hero": 1, "recall_hero": 1, "train_unit": 1,
 	"start_battle": 1, "battle_reinforce": 2, "end_battle": 0, "assign_worker": 1, "release_worker": 1,
 	"research": 1, "forge": 1, "equip_artifact": 2, "equip_weapon": 2,
 	"goal_claim": 2, "academy_quest": 1, "academy_ceremony": 0, "story_quest": 2}
@@ -53,11 +54,10 @@ static func advance_map(worlds: Dictionary, timestamp: int, atlas: Dictionary) -
 static func _next_strategy_event(from: int, limit: int, worlds: Dictionary) -> int:
 	var next := limit
 	for world: World in worlds.values():
-		for queue in ["training", "shipments"]:
-			for job: Dictionary in world.strategy_data[queue]:
-				var at := int(job["due_at"])
-				if at > from:
-					next = mini(next, at)
+		for job: Dictionary in world.strategy_data["training"]:
+			var at := int(job["due_at"])
+			if at > from:
+				next = mini(next, at)
 	return next
 
 
@@ -89,16 +89,16 @@ static func _advance_seat(world: World, timestamp: int, atlas: Dictionary, seat:
 static func perform(world: World, command: String, args: Array) -> Dictionary:
 	if command == "guerre":
 		return WarMap.perform(Territory.map_state(world), {"1": world}, "1", args)
+	if command == "commerce":
+		# Routes commerciales (commerce.gd) : ouvrir, fermer, escorter.
+		return Commerce.perform(Territory.map_state(world), {"1": world}, "1", args)
 	if not ARITY.has(command):
 		return _failure("Ordre de cité inconnu.")
 	var custom_army := command == "start_battle" and args.size() == 2
 	if not custom_army and args.size() != ARITY[command]:
 		return _failure("Nombre d’arguments incorrect pour cet ordre.")
 	for index in args.size():
-		if command == "trade" and index == 3:
-			if not args[index] is int or args[index] < 1 or args[index] > 1024:
-				return _failure("La quantité à échanger doit être un entier de 1 à 1 024.")
-		elif custom_army and index == 1:
+		if custom_army and index == 1:
 			if not args[index] is Dictionary or args[index].size() > Strategy.UNITS.size():
 				return _failure("Effectifs de l’expédition invalides.")
 		elif command == "battle_reinforce" and index == 1:
@@ -124,7 +124,6 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 		"study_hero": return Strategy.start_study(world, args[0])
 		"recall_hero": return Strategy.recall_study(world, args[0])
 		"train_unit": return Strategy.train_units(world, args[0], 1)
-		"trade": return Strategy.dispatch_trade(world, args[0], args[1], args[2], args[3])
 		"start_battle", "patrol":
 			return Strategy.start_battle(world, args[0], args[1] if custom_army else Strategy.garrison(world))
 		"battle_reinforce": return Strategy.reinforce_battle(world, args[0], args[1])

@@ -135,8 +135,8 @@ func _navigation(portrait: Vector2i) -> void:
 	_expect(root.gui_get_focus_owner() == entry,"Le retour restitue le contrôle appelant")
 	var siege: String = game.territory_map().kingdoms.keys()[0]
 	game.map.select_cell(siege)
-	_expect(game.map._inspection.active_cell == siege and _find_button(game.shell.options,"Commercer") != null,
-		"La fiche de royaume conserve le commerce")
+	_expect(game.map._inspection.active_cell == siege and _find_button(game.shell.options,"Tracer une route commerciale") != null,
+		"La fiche de royaume propose une route commerciale")
 	game.navigate("chronique")
 	await process_frame
 	_expect(not is_instance_valid(game.map._inspection), "Changer d’onglet libère la seule maquette")
