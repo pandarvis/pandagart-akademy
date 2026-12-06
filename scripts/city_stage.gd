@@ -140,6 +140,13 @@ var _atmosphere: Environment
 var climate := preload("res://scripts/city_climate.gd").new()
 ## Prépare les shaders et matériaux de la fête et des veillées au chargement (rendu passe 2).
 var festival_warmup := true
+## Démarrage : caméra de générique (écran titre, title_flight.gd · Director) ; func(camera) -> distance.
+## Tant qu’elle est posée, elle remplace le cadrage de la cité et les aides interactives restent cachées.
+var camera_director := Callable()
+## Démarrage : la première pose du réseau et des quartiers passe par la file des préparations (une case
+## de quartier, une rue par étape) au lieu d’occuper une seule image ; l’écran de chargement l’avance
+## (advance_builds) puis remet ce drapeau à false. En jeu, rien ne change.
+var progressive_build := false
 const Festival = preload("res://scripts/city_festival.gd")
 var festival: Festival
 var age_ribbon: Rewards.Ribbon
@@ -542,6 +549,11 @@ func _notification(what: int) -> void:
 		climate.next_read = 0
 
 
+## Avance les préparations en attente pendant budget_usec au plus (écran de chargement).
+func advance_builds(budget_usec: int) -> void:
+	_advance_jobs(budget_usec)
+
+
 ## Termine sur-le-champ les préparations en attente.
 func flush_builds() -> void:
 	while not _jobs.is_empty():
@@ -814,7 +826,7 @@ func _sync_network() -> void:
 	steps.append(Streets.bake_sectors.bind(paving))
 	# Bordures, seuils, réverbères et mobilier : cuits au kit partagé (une surface par matériau et par secteur).
 	_kit.bake_sectors_into(steps, masonry)
-	if _unlocking and _network != null:
+	if (_unlocking and _network != null) or progressive_build:
 		# Le réseau du nouvel anneau se prépare hors de l’arbre, sur plusieurs images ; l’ancien reste
 		# à l’image le temps de la préparation.
 		_queue_job("reseau", steps, _install_network.bind(network), network)
@@ -848,8 +860,22 @@ func _sync_network() -> void:
 	_field.add_child(_district)
 	var cells := _district_cells(level)
 	for cell: Vector2i in cells:
-		_bake_cell(_district, cell, cells[cell])
+		if progressive_build:
+			# Démarrage : chaque case se cuit dans la file des préparations, que l’écran de chargement avance.
+			var group := _cell_group(cell)
+			_queue_job("quartier:%d:%d" % [cell.x, cell.y], _cell_steps(group, cells[cell]),
+				_install_cell.bind(_district, group), group)
+		else:
+			_bake_cell(_district, cell, cells[cell])
 	_invalidate_visibility()
+
+
+func _install_cell(district: Node3D, group: Node3D) -> void:
+	if is_instance_valid(district) and district.is_inside_tree():
+		district.add_child(group)
+		_invalidate_visibility()
+	else:
+		group.free()
 
 
 func _install_network(network: Node3D) -> void:
@@ -1267,6 +1293,8 @@ func estimated_draw_calls() -> int:
 
 ## Oriente la caméra sur un centre et un zoom ; renvoie sa distance au sol visé.
 func _orient_camera(center: Vector3, zoom: float) -> float:
+	if camera_director.is_valid():
+		return float(camera_director.call(camera))
 	camera.size = zoom
 	# Plongée d’environ 44° près des rues ; en reculant, la vue se redresse vers le plan.
 	var width := visible_width()
@@ -2199,8 +2227,9 @@ func _create_marker(id: String) -> void:
 
 
 func _place_markers() -> void:
-	# Hors de l’arbre (scène mise de côté, changement de parent) : rien à projeter.
-	if camera == null or not camera.is_inside_tree() or _viewport.size.x < 2 or _viewport.size.y < 2:
+	# Hors de l’arbre (scène mise de côté, changement de parent) : rien à projeter. Pendant un survol de
+	# générique, les aides interactives restent cachées.
+	if camera_director.is_valid() or camera == null or not camera.is_inside_tree() or _viewport.size.x < 2 or _viewport.size.y < 2:
 		return
 	var safe := SafeArea.bounds(size, safe_insets)
 	# Repères et étiquettes restent sous le bandeau : rien ne dépasse entre ses compteurs.
