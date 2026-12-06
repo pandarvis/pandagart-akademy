@@ -161,9 +161,6 @@ var _reserve_panel: PanelContainer
 var _reserve_id := ""
 var _reserve_caller: Button
 var _update_reserve: Callable
-var _chronicle_badge: TextureRect
-var _chronicle_seen: Array
-var _chronicle_world_id := 0
 ## Bouton ⚙ du bandeau : ouvre l’écran Réglages (settings_screen.gd).
 var settings_button: Button
 ## Rangée des unités qui accueille ⚙ hors de la carte (l’écran Territoires l’installe dans son bandeau).
@@ -340,15 +337,6 @@ func mount() -> void:
 		nav.add_child(button)
 		button.pressed.connect(context.navigate.bind(id))
 		_tab_buttons[id] = button
-		if id == "chronique":
-			_chronicle_badge = Ui.texture_icon(Ui.NOTIFICATION, 14)
-			_chronicle_badge.name = "NouvelleChronique"
-			button.add_child(_chronicle_badge)
-			_chronicle_badge.offset_left = 4
-			_chronicle_badge.offset_right = 18
-			_chronicle_badge.offset_top = 3
-			_chronicle_badge.offset_bottom = 17
-			_chronicle_badge.hide()
 	context.move_child(_reserve_layer, -1)
 	context.settlement.mount()
 	_gain_layer = Control.new()
@@ -1578,7 +1566,7 @@ func refresh_motion_preference() -> void:
 
 
 func refresh_live(passive := false) -> void:
-	_update_chronicle_badge()
+	context.goals._sync_badge()
 	if context._resource_open == "population":
 		var ids = context.population._exploited_deposits().keys()
 		ids.sort()
@@ -1618,19 +1606,6 @@ func refresh_live(passive := false) -> void:
 	context.caravan.update_time()
 	context.campaigns.update_notices()
 	_update_activity()
-
-
-func _update_chronicle_badge() -> void:
-	var entries := game_world.chronicle
-	var renames: Array = context.chronicle.valley_renames
-	var latest := [entries.front() if not entries.is_empty() else {}, renames.front() if not renames.is_empty() else {}]
-	var source := game_world.get_instance_id()
-	var reading: bool = context.view == "chronique" and context._resource_open.is_empty() and context.goals._page.is_empty()
-	if source != _chronicle_world_id or reading:
-		_chronicle_world_id = source
-		_chronicle_seen = latest
-	_chronicle_badge.visible = not reading and latest != _chronicle_seen
-	context.goals._sync_badge()
 
 
 func update_status() -> void:

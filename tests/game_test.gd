@@ -158,8 +158,11 @@ func _verify_absence(screenshot_dir: String) -> void:
 	_expect(game.world.jobs["construction"]["id"] == "clos/jardin", "La carte permet de choisir le terrain d’une nouvelle construction")
 	_press(game, "Fermer")
 	_press(game, "Chronique")
-	_expect(_find_label(game.shell.options, "Pendant votre absence") != null
-		and _find_label(game.shell.options, "Événements récents") != null, "La chronique montre le bilan avant les événements")
+	_expect(_find_label(game.shell.options, "Quêtes des héros") != null
+		and _find_label(game.shell.options, "Quêtes du serveur") != null
+		and _find_label(game.shell.options, "Événements récents") == null
+		and game.shell.options.find_child("RevoirBilan", true, false) != null,
+		"La chronique montre les quêtes, sans journal, et garde l’accès au bilan")
 	await _capture(screenshot_dir, "mobile-chronique")
 	_press(game, "Voir le bilan d’absence")
 	_expect(game.chronicle.report_view.visible, "Le dernier bilan peut être rouvert depuis la chronique")
