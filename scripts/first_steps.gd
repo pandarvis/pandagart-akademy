@@ -84,7 +84,7 @@ static func pillagers_tile(atlas: Dictionary, seat: String) -> String:
 	for offset: Vector2i in Map.NEIGHBORS:
 		var cell := Map.coordinates(capital) + offset
 		var id := Map.key(cell)
-		if not Map.valid(id) or Map.terrain(cell) == "eau" or reserved.has(id) or id in lairs \
+		if not Map.valid(id) or Map.terrain(cell, Map.profile_of(atlas)) == "eau" or reserved.has(id) or id in lairs \
 				or atlas["tiles"].has(id) or atlas.get("kingdoms", {}).has(id) or atlas.get("bot_tiles", {}).has(id):
 			continue
 		return id

@@ -303,3 +303,39 @@ Recette jouée sur une nouvelle partie en vallée v2, en 430 × 932 et 390 × 84
 - **mise à jour (Kévin, 2026-12-06, écran épuré)** : « Jouer à deux », Lieux, « ? » et les trois bascules ont quitté la carte. La recette vérifie maintenant ⚙ (au bout du bandeau), « Ma capitale » et le sélecteur d’échelle ; les barres des compteurs sont masquées sur la carte ; armées et caravanes apparaissent en vue régionale et locale, les gisements en vue locale (`hex_atlas.gd`, `filters_state`).
 
 Les textes du jeu ne nomment plus l’autre joueur « votre alliée » : bilan d’absence, objectif de caravane, aide, messages de caravane et d’expédition commune parlent de « l’autre cité ».
+
+## Vallée v3 — vraie géographie
+
+Décision de Kévin (2026-12-06) : une vraie géographie et une île plus grande pour les nouvelles parties ; les parties à deux repartiront de zéro. **Aucun coefficient n’a changé** : cette section consigne les écarts mesurés entre la vallée v2 (`vallee-2`, parties existantes) et la vallée v3 (`vallee-3`, nouvelles parties). Tableaux complets : [Vallée v3 — vraie géographie comparée à la vallée v2](playtest/geographie-v3.md). Captures : [docs/captures/geographie-v3](captures/geographie-v3/README.md).
+
+```text
+Godot … --script res://tools/playtest/carte_v2.gd -- --only=vallee-3:miroir           # une partie
+Godot … --script res://tools/playtest/carte_v2.gd -- --report --pair=vallee-2:vallee-3 # le rapport
+Godot … --script res://tools/geography/valley_v3_bake.gd                                # refige la carte
+```
+
+**Protocole.** Les huit parties v2 et v3 rejouées sur le même code (45 jours à ×1000, miroir, absent-1, absent-2, solo), audit statique `geography_audit.gd` sur une carte neuve à deux sièges. 0 écart de règles sur les huit parties ; la reprise du serveur à J30 restitue un état identique et garde `vallee-3`.
+
+### La géographie
+
+- **Île.** 3 585 → **5 344 cases de terre (+49 %)**, rayon des cases valides 42 → 52 (l’historique et la v2 n’ont que de l’eau au-delà de 42). Côte à au moins 3 cases du bord, haute mer autour, treize îlots au large.
+- **Régions.** 90 % → **95 %** des cases de terre ont au moins 3 voisines du même terrain. Plus grande forêt : 506 cases ; plus longue chaîne : 120 cases de montagne ; huit chaînes d’au moins 12 cases ; six rivières continues (6 à 34 cases) jusqu’à la mer ou un lac ; sept lacs. Parts de terrain (plaine / forêt / colline / montagne / lande) : 37 / 27 / 14 / 8 / 13 % en v2, **33 / 27 / 17 / 9 / 14 %** en v3. Qualités 1 / 2 / 3 : 31 / 49 / 20 % → 25 / 56 / 19 %.
+- **Engagements gardés.** Mêmes cases pour Pandagart, Lunargent (11 cases), leurs fermes et les six royaumes (22–35 cases des deux sièges) ; option 1A (forêt et colline au premier anneau, fer au deuxième) ; option 6B (ambre q1, givre et foudre q2) ; pillards sur la forêt `1:0` / `-7:-3` (même terrain, même qualité, effort 40) ; repaire 3, ambre 5, foudre 6, givre 7 pas pour les deux sièges. Sites des royaumes recalculés sur le nouveau terrain : rôles gardés, 21 sur 24 aux pas exacts, les autres à 1 ou 2 pas d’écart (ambre de Silexbourg et de Val-du-Cerf à 7 pas, givre de Brumelac à 8), tous dans le rayon de convoitise des cités du jeu.
+- **Équité.** Le berceau (trois anneaux) et les sites des deux sièges sont en symétrie centrale, chacun dans son arrière-pays. À 3 pas ou moins, les deux sièges ont exactement les mêmes gisements : bois 15, pierre 7, vivres 7, fer 4, herbes 2 ; cristaux à 4 pas pour les deux (v2 : 4 et 9 pas). Marche entre les sièges **12 h 30 dans les deux sens** (v2 : 12 h 30 / 13 h 30) ; avec fortin 21 h 30 dans les deux sens (v2 : 18 h 30 / 23 h 30).
+
+### Écarts mesurés (v2 → v3)
+
+| Sujet | Vallée v2 → vallée v3 | Lecture |
+|---|---|---|
+| Titre de Maître | J11,5 / J10,5 → **J12,3 / J12,4** (solo J11,8 → J11,8) ; absent de J7 à J30 : J34,5 / J33,8 → J35,3 / J35,4 | Recul de 0,8 et 1,9 jour, et les deux sièges arrivent ensemble (écart 1,0 → 0,1 jour). Va dans le sens de l’écart n° 6 sans le fermer (cible J18). |
+| Académie V | J12,6 / J12,7 → **J12,6 / J12,7** | Inchangée. Recherches 12 / 15 à J30 / J45 dans les deux cartes. |
+| Accès aux essences | Givre J7,0 / J7,6 → J7,6 / J7,5 ; ambre J9,4 / J10,5 → J10,0 / J10,3 ; foudre J9,6 / **J7,3** → J10,2 / **J10,5** | Les dates des deux sièges se rejoignent. La foudre de Lunargent arrive 3,2 jours plus tard (alerte du rapport) : en v2 elle était plus près de lui (8 h 30 de marche) que celle de Pandagart (9 h). Stocks et production J30 d’essences inchangés (0,04 / 0,24 / 0,24 /h). |
+| Trajets vers les sites | Marche vers repaire / ambre / foudre / givre : +1 h à +3 h (ex. givre de Pandagart 10 h 15 → 13 h, foudre 9 h → 12 h) ; Lunargent givre 11 h 15 → 12 h | Même nombre de pas, mais les sites des sièges sont dans la forêt et la chaîne du nord : entrées en colline et en montagne plus lentes. Il reste 1 h d’écart entre les deux sièges sur la foudre et le givre (12 h / 11 h, 13 h / 12 h) : le miroir couvre trois anneaux, pas tout le chemin. |
+| Fer | Production J30 10 / 10 → **40 / 25 /h** ; premier fer J3,0 / J1,3 → J1,0 / J0,5 | Quatre gisements de fer à 3 pas pour chaque siège (v2 : 4 et 1). Le fer n’est plus le goulet du début ; stock J30 plafonné dans les deux cartes. |
+| Pierre, cristaux, vivres | Pierre J30 269 / 324 → 306 / 269 /h ; cristaux 90 / 85 → 78 / 90 ; vivres 192 / 200 → 180 / 210 | Écarts de ±5 à ±17 % qui s’échangent entre les sièges selon les cases que les robots rattachent ; stocks J30 identiques (plafonds). |
+| Terres et influence | Cases tenues J30 33 / 28 → 26 / 33 ; aucune case instable ; 4 bourgs partout | Pas de tension d’influence. Premier bourg J1,0 / J2,5 → J1,6 / J2,1. |
+| Fermes construites | Première ferme J6,0 / J8,3 → jamais (siège 1) / J5,5 | Politique des robots : Pandagart rattache d’autres prés avant d’y bâtir ; vivres J30 −6 %, stocks plafonnés. |
+| Cités du jeu | Cité la plus proche par marche : Brumelac 26 h → 28 h 30 (Pandagart), Haut-Regain 29 h → 36 h (Lunargent) ; chacune tient 18 terres et 3 essences à J30 dans les deux cartes | Toujours aucun contact de frontière ni raid avant J45 (écart n° 5 de la carte v2 inchangé). |
+| Caravanes, rattachement | Aller 167 s, premier anneau à 40 (41 s) | Inchangés (mêmes sièges, même règle d’effort). |
+
+Aucun écart n’appelle de réglage immédiat. **Kévin tranche** s’il veut aussi égaliser la dernière heure de marche vers la foudre et le givre (étendre le miroir au-delà du troisième anneau) ou rapprocher la foudre de Lunargent de sa date v2.

@@ -59,9 +59,9 @@ Clairval et le Val-du-Cerf rejoignent le Cercle de l’Aube, entre lumière et b
 
 Les prix et le réapprovisionnement d’un comptoir suivent les gisements que le royaume exploite sur la carte. La conquête de sa capitale ferme le comptoir et le retire des destinations du marché. Les caravanes déjà parties honorent leur contrat une seule fois à l’échéance, au prix convenu au départ.
 
-Le serveur écrit `carte-vallee.json` au format `SAVE_VERSION = 5` et lit aussi les versions 1 à 4. Une écriture atomique enregistre la carte (`map`), les deux cités (`worlds`), les caravanes (`exchange`) et les reçus d’ordres (`requests`). Les clients et le serveur utilisent `PROTOCOL = 9`. Les deux constantes de la vallée sont définies dans [valley_session.gd](scripts/valley_session.gd). La sauvegarde solo utilise `SAVE_VERSION = 1`, défini dans [world_store.gd](scripts/world_store.gd).
+Le serveur écrit `carte-vallee.json` au format `SAVE_VERSION = 5` et lit aussi les versions 1 à 4. Une écriture atomique enregistre la carte (`map`), les deux cités (`worlds`), les caravanes (`exchange`) et les reçus d’ordres (`requests`). Les clients et le serveur utilisent `PROTOCOL = 10`. Les deux constantes de la vallée sont définies dans [valley_session.gd](scripts/valley_session.gd). La sauvegarde solo utilise `SAVE_VERSION = 1`, défini dans [world_store.gd](scripts/world_store.gd).
 
-La carte porte sa géographie dans la clé `geography`, en solo comme dans `map` et dans l’instantané envoyé aux clients. Sans cette clé, la carte garde la géographie historique pendant toute sa vie (Lunargent en `2:2`). Une nouvelle partie solo et une nouvelle vallée à deux reçoivent la vallée v2 (`vallee-2`) : Lunargent en `-8:-3`, à 11 cases de Pandagart, six cités du jeu à 22–35 cases des deux capitales, et pour chacune des huit capitales un repaire à 3 pas, un ambre à 5 pas, un givre à 7 pas et une foudre à 6 pas, tous les filons en qualité 2. Le relief est le même dans les deux géographies. Une carte ou un instantané d’une géographie inconnue est refusé. Les profils sont définis dans [territory_map.gd](scripts/territory_map.gd).
+La carte porte sa géographie dans la clé `geography`, en solo comme dans `map` et dans l’instantané envoyé aux clients. Sans cette clé, la carte garde la géographie historique pendant toute sa vie (Lunargent en `2:2`). Les parties créées entre le lot 5 de la carte v2 et la vallée v3 gardent la vallée v2 (`vallee-2`) : le relief historique, Lunargent en `-8:-3`, à 11 cases de Pandagart, six cités du jeu à 22–35 cases des deux capitales, et pour chacune des huit capitales un repaire à 3 pas, un ambre à 5 pas, un givre à 7 pas et une foudre à 6 pas. Une nouvelle partie solo et une nouvelle vallée à deux reçoivent la vallée v3 (`vallee-3`) : mêmes capitales, mêmes distances et mêmes rôles de sites, sur une île environ 50 % plus grande faite de régions naturelles (forêts, chaînes de montagnes et collines en bandes, plaines, landes, lacs et rivières continues). Son terrain et sa qualité sont figés dans [territory_v3_relief.gd](scripts/territory_v3_relief.gd), écrit par `tools/geography/valley_v3_bake.gd` à partir du générateur `tools/geography/valley_v3_generator.gd` ; `tests/territory_test.gd` vérifie que les deux concordent. Les cases valides vont jusqu’au rayon 52 ; au-delà du rayon 42, l’historique et la v2 ne portent que de l’eau. Une carte ou un instantané d’une géographie inconnue est refusé. Les profils sont définis dans [territory_map.gd](scripts/territory_map.gd).
 
 L’ordre réseau `send_order("caravane", [destination, cargo, request_id])` débite la capitale du siège authentifié dès le départ. `destination` est l’identifiant hexagonal `q:r` de la capitale ou d’un bourg de l’autre cité. `cargo` associe des clés de `world.resources` à des quantités de type `int` strictement positives, avec un plafond de 100 unités au total. Un bourg accepte uniquement `vivres`. Le trajet dure 68 secondes plus 9 secondes par case de distance hexagonale entre la capitale de départ et la destination. Le serveur vérifie la place disponible à l’arrivée et renvoie le surplus. Il livre aussi quand le destinataire est hors ligne et inscrit le détail dans les deux chroniques.
 
@@ -203,11 +203,21 @@ pour changer le seuil de signalement des périodes sans action utile.
 godot --headless --audio-driver Dummy --path . --script res://tools/playtest/carte_v2.gd
 ```
 
-Ce protocole compare la géographie historique et la vallée v2 sur 45 jours :
+Ce protocole joue les trois géographies sur 45 jours :
 partie à deux, absence d’un siège de J7 à J30 avec relecture du serveur, solo.
-Il écrit `docs/playtest/carte-v2.md` (relevés J1, J7, J14, J30, J45 par siège
-et par matière). `-- --only=vallee-2:miroir` joue une seule partie et
-`-- --report` relit les journaux de `build/playtest/carte-v2/`.
+Il écrit `docs/playtest/carte-v2.md` (historique → vallée v2) et
+`docs/playtest/geographie-v3.md` (vallée v2 → vallée v3), relevés J1, J7, J14,
+J30, J45 par siège et par matière. `-- --only=vallee-3:miroir` joue une seule
+partie, `-- --report` relit les journaux de `build/playtest/carte-v2/` et
+`-- --pair=vallee-2:vallee-3` n’écrit que le rapport de cette paire.
+
+```text
+godot --headless --audio-driver Dummy --path . --script res://tools/geography/valley_v3_bake.gd
+```
+
+Cet outil refige la vallée v3 après un changement du générateur et propose les
+sites des royaumes sur le nouveau terrain (`-- --check` vérifie seulement que la
+carte figée est à jour).
 
 Les deux robots du couple partagent leurs demandes au moment de leurs visites.
 La vallée traite ensuite leurs envois comme les autres caravanes. Le profil

@@ -29,7 +29,7 @@ func display(parent:Node2D, cells:Array[Vector2i], detail:int, extent:int, paint
 		for r in range(key.y*extent,(key.y+1)*extent):
 			for q in range(key.x*extent,(key.x+1)*extent):
 				var tile:=Vector2i(q,r)
-				if Map.distance(tile)<=Map.RADIUS: members.append(tile)
+				if Map.distance(tile)<=Map.radius(): members.append(tile)
 		paint.call(rid,members,detail)
 	for key:Vector3i in shown:
 		if not next.has(key): RenderingServer.canvas_item_set_visible(batches[key],false)
