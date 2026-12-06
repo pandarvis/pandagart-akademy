@@ -256,7 +256,7 @@ func _verify_pages(game: Control, width: int, destination: String) -> void:
 	game.world.resources["ecus"] = 6.0
 	game.world.resources["ambre_de_lisiere"] = 12.25
 	game.world.resources["givre_de_scories"] = 12.0
-	game.world.release_workers("futaie", 1)
+	game.world.release_workers("futaie", 1_000)
 	game.city.visit_site("academie", "bâtiment")
 	await _verify_sheet(game, "academie", 1, destination, width)
 	_press(game.shell.options, "Formation et ateliers")
@@ -301,7 +301,7 @@ func _verify_pages(game: Control, width: int, destination: String) -> void:
 	if assign != null and not assign.disabled:
 		var before: int = game.world.worker_assignments()["futaie"]
 		_touch_at(assign.get_global_transform_with_canvas() * (assign.size - Vector2(3, 3)))
-		_expect(game.world.worker_assignments()["futaie"] == before + 1,
+		_expect(game.world.worker_assignments()["futaie"] == before + 500,
 			"%s · le bord de la cible affecte un habitant à la Futaie" % width)
 	else:
 		_expect(false, "Un poste libre est accessible à la Futaie")
@@ -319,8 +319,8 @@ func _verify_world_pages(game: Control, width: int, destination: String) -> void
 	game.map.select_cell("0:0")
 	await _verify_surface(game.settlement._settlement_view, game.settlement._settlement_scroll, "capitale", 1, width)
 	var atlas := Territory.map_state(game.world)
-	atlas["cities"]["1:1"] = {"name": "Bourg du Gué", "seat": "1", "population": 12,
-		"food": 12.0, "specialty": "equilibre", "hungry": false}
+	atlas["cities"]["1:1"] = {"name": "Bourg du Gué", "seat": "1", "population": 12_000,
+		"food": 12_000.0, "specialty": "equilibre", "hungry": false}
 	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
 	game.map.select_cell("1:1")
 	await _verify_surface(game.settlement._settlement_view, game.settlement._settlement_scroll, "bourg", 1, width)
@@ -340,7 +340,7 @@ func _verify_world_pages(game: Control, width: int, destination: String) -> void
 	game.world.strategy_data["heroes"]["flamme"] = true
 	Strategy.select_hero(game.world, "flamme")
 	game.world.strategy_data["units"]["garde"] = 3
-	game.world.resources["vivres"] = 90.0
+	game.world.resources["vivres"] = 90_000.0
 	game.navigate("expéditions")
 	await _verify_sheet(game, "expedition", 1, destination, width)
 	game.campaigns._open_campaigns("")

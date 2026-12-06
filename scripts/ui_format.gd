@@ -6,7 +6,7 @@ const TechCatalog = preload("res://scripts/tech_catalog.gd")
 
 
 static func decimal(value: float) -> String:
-	if value >= 10000.0:
+	if absf(value) >= 10_000.0:
 		return number(value)
 	if value > 0.0 and value < 0.001:
 		return "< 0,001"
@@ -22,10 +22,18 @@ static func delivery_amount(value: float) -> String:
 	return "< 0,01" if value > 0.0 and quantity == 0.0 else decimal(quantity)
 
 
+static func delivery_resource_amount(id: String, value: float) -> String:
+	if id != "vivres" or absf(value) < 1_000.0:
+		return delivery_amount(value)
+	var whole := floori(delivery_quantity(value))
+	var fraction := delivery_quantity(value) - whole
+	return grouped(whole) + (decimal(fraction).trim_prefix("0") if fraction > 0.000001 else "")
+
+
 static func delivery_cargo(values: Dictionary) -> String:
 	var parts := PackedStringArray()
 	for id: String in values:
-		parts.append("%s %s" % [delivery_amount(values[id]), _resource_caption(id)])
+		parts.append("%s %s" % [delivery_resource_amount(id, values[id]), _resource_caption(id)])
 	return " · ".join(parts)
 
 
@@ -40,14 +48,20 @@ static func cost(values: Dictionary) -> String:
 
 
 static func resource_amount(id: String, amount: float) -> String:
-	return "%s %s" % [decimal(amount), _resource_caption(id)]
+	return "%s %s" % [resource_quantity(id, amount), _resource_caption(id)]
+
+
+static func resource_quantity(id: String, amount: float) -> String:
+	if id == "vivres" and absf(amount) >= 1_000.0 and absf(amount) < 10_000.0:
+		return grouped(roundi(amount))
+	return decimal(amount)
 
 
 static func cost_stock(id: String, held: float, required: float) -> String:
 	var stock := number(held)
 	if TechCatalog.ESSENCES.has(id) or required != floorf(required):
 		stock = decimal(held)
-	return "%s : %s / %s" % [_resource_name(id), stock, decimal(required)]
+	return "%s : %s / %s" % [_resource_name(id), stock, resource_quantity(id, required)]
 
 
 static func cost_shortage(values: Dictionary) -> String:
@@ -62,7 +76,7 @@ static func _resource_name(id: String) -> String:
 	if id == "fer":
 		return "Fer"
 	if id == "vivres":
-		return "Vivres"
+		return "Repas"
 	return TechCatalog.ESSENCES.get(id, {}).get("name", World.RESOURCE_NAMES.get(id, id))
 
 
@@ -82,7 +96,11 @@ static func missing_cost(price: Dictionary, stock: Dictionary) -> Dictionary:
 static func rate(value: float) -> String:
 	if absf(value) < 0.1 or absf(value) >= 10000.0:
 		return decimal(value)
-	return ("%.1f" % value).trim_suffix(".0").replace(".", ",")
+	var rounded := ("%.1f" % value).trim_suffix(".0")
+	if absf(value) >= 1_000.0:
+		var whole := rounded.get_slice(".", 0)
+		rounded = grouped(int(whole)) + rounded.trim_prefix(whole)
+	return rounded.replace(".", ",")
 
 
 static func signed(value: float) -> String:
@@ -100,11 +118,24 @@ static func depletion(stock: float, rate: float) -> String:
 
 
 static func population(habitants: int, housing: int) -> String:
-	return "%s · %s %s" % [residents(habitants), number(housing), "place" if housing == 1 else "places"]
+	return "%s · %s %s" % [residents(habitants), grouped(housing), "place" if housing == 1 else "places"]
 
 
 static func residents(count: int) -> String:
-	return "%s %s" % [number(count), "habitant" if count == 1 else "habitants"]
+	return "%s %s" % [grouped(count), "habitant" if count == 1 else "habitants"]
+
+
+static func grouped(value: int) -> String:
+	var digits := str(absi(value))
+	var result := ""
+	while digits.length() > 3:
+		result = " " + digits.right(3) + result
+		digits = digits.left(-3)
+	return ("−" if value < 0 else "") + digits + result
+
+
+static func people_pair(used: int, capacity: int) -> String:
+	return "%s / %s" % [grouped(used), grouped(capacity)]
 
 
 static func expedition_reward_notice(wait: int) -> String:
@@ -112,10 +143,10 @@ static func expedition_reward_notice(wait: int) -> String:
 
 
 static func number(value: float, round_up := false) -> String:
-	if value >= 1000000.0:
-		return ("%.1f M" % (value / 1000000.0)).replace(".", ",")
-	if value >= 10000.0:
-		return ("%.1f k" % (value / 1000.0)).replace(".", ",")
+	if absf(value) >= 999_950.0:
+		return _compact(value / 1_000_000.0, "M")
+	if absf(value) >= 10_000.0:
+		return _compact(value / 1_000.0, "k")
 	return str(roundi(value) if round_up else floori(value + 0.000001))
 
 
@@ -127,6 +158,10 @@ static func countdown(value: int) -> String:
 	if seconds >= 3600:
 		return "%s h %02d" % [floori(seconds / 3600.0), floori((seconds % 3600) / 60.0)]
 	return "%s:%02d" % [floori(seconds / 60.0), seconds % 60]
+
+
+static func _compact(value: float, suffix: String) -> String:
+	return ("%.1f" % value).trim_suffix(".0").replace(".", ",") + " " + suffix
 
 
 static func duration(value: int) -> String:

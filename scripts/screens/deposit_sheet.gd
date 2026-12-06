@@ -1,13 +1,14 @@
 extends "res://scripts/screens/screen.gd"
 
+const PopulationUnits = preload("res://scripts/population_units.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
 
 
-## Explique le « 0 / 3 » de la fiche : un poste, un habitant libre qui quitte la cité pour le gisement.
+## Explique le « 0 / 3 000 » de la fiche : un poste, un habitant libre qui quitte la cité pour le gisement.
 static func posts_help(slots: int) -> String:
-	return "%d %s : chaque poste occupe un habitant libre, qui travaille ici au lieu de la cité. Plus de travailleurs, plus de production." \
-		% [slots, "poste" if slots == 1 else "postes"]
+	return "%s %s : chaque poste occupe un habitant libre, qui travaille ici au lieu de la cité. Plus de travailleurs, plus de production." \
+		% [Format.grouped(slots), "poste" if slots == 1 else "postes"]
 
 
 func refresh(id: String, site: Dictionary, in_population := false, ally_slots := -1) -> void:
@@ -30,19 +31,29 @@ func refresh(id: String, site: Dictionary, in_population := false, ally_slots :=
 		title.add_child(caption)
 		context.tutorial.add_deposit_help(title)
 		body.add_child(title)
-		body.add_child(Fiche.words("Richesse · %s par habitant et par heure" % Format.decimal(site["richness"]),
+		body.add_child(Fiche.words("Rendement · %s/h pour 1 000 travailleurs" % Format.resource_quantity(resource, site["richness"]),
 			"caption", Fiche.SECONDARY))
 	if ally_slots >= 0:
-		body.add_child(Fiche.words("%s postes · Effectif et production privés" % ally_slots, "caption", Fiche.SECONDARY))
+		body.add_child(Fiche.words("%s postes · Effectif et production privés" % Format.grouped(ally_slots), "caption", Fiche.SECONDARY))
 		return
 	if site["slots"] > 0:
 		var read_state := func() -> Dictionary:
 			var current := Territory.deposit(game_world, id, territory_data())
 			return context.population.post_state(current["workers"], current["slots"],
-				"%s %s/h" % [Format.decimal(current["production"]), resource_name.to_lower()])
-		var submit: Callable = context.population.submit_staffing if in_population else context.submit_order
+				"%s %s/h" % [Format.resource_quantity(resource, current["production"]), resource_name.to_lower()])
+		var step := PopulationUnits.STAFFING_STEP
+		var submit := func(order: Array) -> void:
+			var state := read_state.call() as Dictionary
+			var count := mini(step, state.used) * -1 if int(order[3]) < 0 \
+				else mini(step, mini(game_world.free_workers(), state.slots - state.used))
+			if count != 0:
+				var staffing := ["territoire", "workers", id, str(count)]
+				if in_population:
+					context.population.submit_staffing(staffing)
+				else:
+					context.submit_order(staffing)
 		body.add_child(Fiche.post(id, cell_name,
-			["territoire", "workers", id, "-1"], ["territoire", "workers", id, "1"],
+			["territoire", "workers", id, str(-step)], ["territoire", "workers", id, str(step)],
 			submit, read_state, context.live_updates, Ui.RESOURCE_EMBLEMS[resource] if in_population else null))
 		if not in_population:
 			var help := Fiche.words(posts_help(int(site["slots"])), "caption", Fiche.SECONDARY)
@@ -65,7 +76,7 @@ func refresh(id: String, site: Dictionary, in_population := false, ally_slots :=
 			var workers: int = current["workers"]
 			var free_slots := maxi(0, int(current["slots"]) - workers)
 			staffing.text = "%s · %s/h · %s %s" % [Format.residents(workers), Format.decimal(current["production"]),
-				free_slots, "poste libre" if free_slots == 1 else "postes libres"]
+				Format.grouped(free_slots), "poste libre" if free_slots == 1 else "postes libres"]
 			var free := game_world.free_workers()
-			free_workers.text = "1 habitant libre" if free == 1 else "%s habitants libres" % free
+			free_workers.text = Format.residents(free) + (" libre" if free == 1 else " libres")
 			empty.visible = workers == 0 and current["slots"] > 0)

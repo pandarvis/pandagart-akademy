@@ -1,6 +1,7 @@
 extends RefCounted
 ## A policy reads the visible city and map. Only the simulator can submit its orders.
 
+const PopulationUnits = preload("res://scripts/population_units.gd")
 const Audit = preload("res://tools/economy_audit.gd")
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
@@ -26,8 +27,8 @@ const RESOURCES := {"vivres": "ferme", "pierre": "carriere", "bois": "scierie"}
 const ECONOMY := ["serre", "futaie", "clos", "rives", "porte", "estacade", "atelier", "coteau"]
 const TRANSFER_SITES := {"futaie": "bois", "rives": "pierre", "porte": "ecus", "atelier": "cristaux"}
 const RESEARCH_ORDER := ["economie", "militaire"]
-const AID_GOALS := {"1": {"bois": 150, "herbes": 95}, "2": {"vivres": 95, "pierre": 75}}
-const AID_RESERVES := {"bois": 55, "herbes": 40, "vivres": 35, "pierre": 30}
+const AID_GOALS := {"1": {"bois": 150, "herbes": 95}, "2": {"vivres": 95_000, "pierre": 75}}
+const AID_RESERVES := {"bois": 55, "herbes": 40, "vivres": 35_000, "pierre": 30}
 const AID_REQUEST_LIFETIME := 6 * HOUR
 const FRONTIER_PLOTS := 8
 const PREPARATION_INTERVAL := 8 * HOUR
@@ -138,8 +139,9 @@ func share_needs(city: World) -> void:
 	for good: String in goals:
 		var stock := float(city.resources[good])
 		var room := city.storage_capacity(good) - stock - float(rate[good]) * 6.0
-		var quantity := floori(minf(room, goals[good] - stock))
-		if quantity >= 5:
+		var scale := PopulationUnits.resource_scale(good)
+		var quantity := floori(minf(room, goals[good] - stock) / scale) * scale
+		if quantity >= 5 * scale:
 			aid_request["goods"][good] = quantity
 
 
@@ -168,7 +170,7 @@ func staffing_orders(city: World, atlas: Dictionary) -> Array[Dictionary]:
 				free -= count
 	for site: String in ECONOMY:
 		var count := mini(free, city.worker_slots(site) - int(assignments.get(site, 0)))
-		for index in count:
+		for index in ceili(float(count) / PopulationUnits.STAFFING_STEP):
 			orders.append(_order("assign_worker", [site]))
 		free -= count
 	for good: String in ["vivres", "pierre", "bois", "cristaux", "herbes"]:
@@ -195,8 +197,15 @@ func _transfer_workers(city: World, assignments: Dictionary, sites: Dictionary, 
 					continue
 				if city.resources[output] < 0.8 * city.storage_capacity(output):
 					continue
-				var release := _order("territoire", ["workers", origin, "-1"]) if ":" in origin else _order("release_worker", [origin])
-				return [release, _order("territoire", ["workers", id, "1"])]
+				var count := mini(PopulationUnits.COHORT, mini(int(assignments[origin]), city.worker_slots(id) - int(assignments.get(id, 0))))
+				var orders: Array[Dictionary] = []
+				if ":" in origin:
+					orders.append(_order("territoire", ["workers", origin, str(-count)]))
+				else:
+					for index in ceili(float(count) / PopulationUnits.STAFFING_STEP):
+						orders.append(_order("release_worker", [origin]))
+				orders.append(_order("territoire", ["workers", id, str(count)]))
+				return orders
 	return []
 
 
@@ -280,7 +289,7 @@ func _territory(city: World, data: Dictionary) -> Dictionary:
 		bourgs.append(id)
 		if data["cities"][id]["specialty"] == "equilibre":
 			return _order("territoire", ["specialty", id, "vivres"])
-		if (not data["supplies"].has(id) and data["cities"][id]["food"] < 35
+		if (not data["supplies"].has(id) and data["cities"][id]["food"] < 35_000
 				and city.resources["vivres"] >= Territory.SUPPLY_AMOUNT + World.GROWTH_FOOD_RESERVE):
 			return _order("territoire", ["supply", id])
 	var needs_bourgs := bourgs.size() < Goals.BOURGS_REQUIRED
@@ -478,8 +487,9 @@ func _aid(city: World, atlas: Dictionary, request: Dictionary) -> Dictionary:
 		if good == "vivres":
 			kept += maxf(0.0, -city.food_balance_per_hour()) * 4.0
 		var surplus := minf(city.available_stock(good), float(city.resources[good]) - kept)
-		var quantity := mini(100, mini(request["goods"][good], floori(surplus)))
-		if quantity >= 5:
+		var scale := PopulationUnits.resource_scale(good)
+		var quantity := mini(100 * scale, mini(request["goods"][good], floori(surplus / scale) * scale))
+		if quantity >= 5 * scale:
 			return _order("caravane", [target, {good: quantity}])
 	return {}
 

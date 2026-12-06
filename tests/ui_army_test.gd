@@ -331,7 +331,7 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 	city.strategy_data["heroes"]["runes"] = true
 	Strategy.select_hero(city, "runes")
 	var atlas := Territory.new_map(city.now, true)
-	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "fortin", "level": 1, "population": 3}
+	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "fortin", "level": 1, "population": 3_000}
 	var neighbor := {"seat": 2, "online": true, "level": 1}
 	var report := {"finished": [], "rivals": []}
 	var snapshot := city.snapshot()
@@ -439,7 +439,7 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 		_press(game, "Évacuer")
 		var confirmation := _find_confirmation(game)
 		_expect(valley.orders.size() == before and confirmation != null
-			and confirmation.dialog_text.contains("Fortin") and confirmation.dialog_text.contains("3 habitants"),
+			and confirmation.dialog_text.contains("Fortin") and confirmation.dialog_text.contains("3 000 habitants"),
 			"Évacuer annonce le bâtiment perdu et les habitants sauvés avant l’ordre")
 		if confirmation != null:
 			confirmation.confirmed.emit()

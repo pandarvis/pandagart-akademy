@@ -443,6 +443,8 @@ func _add_resource_counter(parent: HBoxContainer, id: String, title: String, uni
 	counter.clip_text = true
 	counter.clip_contents = true
 	counter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if id == "population":
+		counter.size_flags_stretch_ratio = 1.28
 	for state in Ui.BUTTON_TEXT_STATES:
 		counter.add_theme_color_override(state, Color.TRANSPARENT)
 	parent.add_child(counter)
@@ -483,7 +485,7 @@ func _add_resource_counter(parent: HBoxContainer, id: String, title: String, uni
 		values.alignment = BoxContainer.ALIGNMENT_CENTER
 		values.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		face.add_child(values)
-	if Ui.RESOURCE_EMBLEMS.has(id):
+	if id != "population" and Ui.RESOURCE_EMBLEMS.has(id):
 		emblem = Ui.texture_icon(Ui.RESOURCE_EMBLEMS[id], 16)
 		emblem.name = "ResourceEmblem"
 		values.add_child(emblem)
@@ -1534,7 +1536,11 @@ func _sync_counters(passive: bool) -> void:
 		var shown := exact
 		var falling := false
 		if id == "population":
-			shown = "%d/%d" % [game_world.population, game_world.housing_capacity()]
+			shown = Format.people_pair(game_world.population, game_world.housing_capacity())
+			var width := button.size.x - 4.0
+			if stock.text_width(shown) > width:
+				shown = "%s/%s" % [context.resource.compact_amount(game_world.population).replace(" ", ""),
+					context.resource.compact_amount(game_world.housing_capacity()).replace(" ", "")]
 			exact = Format.population(game_world.population, game_world.housing_capacity())
 		elif not summary.has(id):
 			falling = context.resource.net[id] < 0.0

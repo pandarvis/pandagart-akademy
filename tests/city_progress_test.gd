@@ -458,7 +458,7 @@ func _check_legacy_save() -> void:
 	legacy["lots"] = {"clos": "", "belvedere": "jardin"}
 	_expect(world.restore(legacy), "Une sauvegarde d’origine demeure compatible")
 	_expect(world.levels == {"academie": 1, "futaie": 1, "serre": 1, "atelier": 1}
-		and world.population == 12 and world.resources["bois"] == 105.0,
+		and world.population == 12_000 and world.resources["bois"] == 105.0,
 		"La reprise conserve les bâtiments, la population et les stocks de l’ancienne cité")
 	_expect(world.lot_unlocked("belvedere") and world.building_level("belvedere") == 1 and world.resources["pierre"] == 0.0, "Un ancien terrain bâti reste accessible")
 	legacy["lots"]["belvedere"] = ""

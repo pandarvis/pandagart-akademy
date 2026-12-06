@@ -21,14 +21,17 @@ const FeedbackTransfer = preload("res://scripts/feedback_transfer.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const PopulationMigration = preload("res://scripts/population_migration.gd")
+const PopulationUnits = preload("res://scripts/population_units.gd")
 const PORT := 24422
 ## 10 : la vallée v3 (géographie inconnue des versions précédentes).
 ## 11 : routes commerciales permanentes (retrait du marché d’achat et de vente).
-const PROTOCOL := 11
+## 12 : habitants, postes et vivres comptés en personnes et en repas.
+const PROTOCOL := 12
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
-const SAVE_VERSION := 5
+const SAVE_VERSION := 6
 const CONNECTION_FILE := "connexion-vallee.cfg"
 const OFFLINE_ORDER := "Vallée hors ligne, nouvel essai en cours."
 const INVALID_SEAT := "Le serveur refuse ce siège. Relancez le déploiement sur le Mac mini pour relier cet iPhone à sa cité."
@@ -36,6 +39,7 @@ const REFRESH_MS := 1000
 const CODE_LIMIT := 128
 const DEVICE_ID_LENGTH := 32
 const CARAVAN_CAPACITY := 100
+const CARAVAN_MEAL_CAPACITY := CARAVAN_CAPACITY * PopulationUnits.COHORT
 const CARAVAN_BASE_SECONDS := 68
 const CARAVAN_SECONDS_PER_HEX := 9
 const SAVE_ERROR := "Le serveur n’a pas pu enregistrer cet ordre."
@@ -228,12 +232,21 @@ func _restore_save(data: Variant, folder: String, now: int) -> bool:
 	if not World.valid_number(saved_version) or floorf(saved_version) != saved_version:
 		return false
 	var version := int(saved_version)
-	if version not in [1, 2, 3, 4, SAVE_VERSION] or not Territory.valid_map(data.get("map"), ["1", "2"]):
+	if version not in [1, 2, 3, 4, 5, SAVE_VERSION]:
+		return false
+	if version < SAVE_VERSION:
+		data = data.duplicate(true)
+		PopulationMigration.atlas(data.get("map"))
+	if not Territory.valid_map(data.get("map"), ["1", "2"]):
 		return false
 	for seat in [1, 2]:
 		var saved: Variant = data["worlds"].get(str(seat))
 		var world := World.new(now)
-		if not saved is Dictionary or not world.restore(saved):
+		if not saved is Dictionary:
+			return false
+		if version < SAVE_VERSION:
+			PopulationMigration.world(saved)
+		if not world.restore(saved):
 			return false
 		_worlds[seat] = world
 	var wall_at: Variant = data.get("clock_wall_msec", 0)
@@ -246,7 +259,9 @@ func _restore_save(data: Variant, folder: String, now: int) -> bool:
 		var exchange: Variant = data.get("exchange")
 		if not exchange is Dictionary:
 			return false
-		var requests: Variant = data.get("requests") if version == SAVE_VERSION else exchange.get("requests")
+		var requests: Variant = data.get("requests") if version >= 5 else exchange.get("requests")
+		if version < SAVE_VERSION:
+			PopulationMigration.exchange(exchange.get("caravans"), requests)
 		return _load_requests(requests) and _load_caravans(exchange.get("caravans"))
 	if version == 2:
 		return true
@@ -798,6 +813,11 @@ static func _valid_device_id(id: Variant) -> bool:
 	return id is String and id.length() == DEVICE_ID_LENGTH and id.is_valid_hex_number(false)
 
 
+## Charge exprimée en équivalents repas pour garder la limite des chargements mixtes.
+static func cargo_weight(resource: String) -> int:
+	return 1 if resource == "vivres" else PopulationUnits.COHORT
+
+
 static func _cargo_error(world: World, cargo: Variant, to_bourg: bool, from_save := false, returning := false) -> String:
 	if not cargo is Dictionary or cargo.is_empty() or cargo.size() > world.resources.size():
 		return "Le chargement doit contenir au moins une ressource."
@@ -810,13 +830,11 @@ static func _cargo_error(world: World, cargo: Variant, to_bourg: bool, from_save
 		var amount: Variant = cargo[resource]
 		if not (amount is int or (from_save and World.valid_number(amount))) or amount <= 0:
 			return "Chaque quantité doit être un entier positif."
-		if amount > CARAVAN_CAPACITY:
-			return "Une caravane peut transporter au plus %s unités." % CARAVAN_CAPACITY
 		if not returning and int(amount) != amount:
 			return "Chaque quantité doit être un entier positif."
-		total += float(amount)
-	if total > CARAVAN_CAPACITY:
-		return "Une caravane peut transporter au plus %s unités." % CARAVAN_CAPACITY
+		total += float(amount) * cargo_weight(resource)
+	if total > CARAVAN_MEAL_CAPACITY + 0.000001:
+		return "Une caravane peut transporter au plus %s unités, soit %s repas." % [CARAVAN_CAPACITY, Format.grouped(CARAVAN_MEAL_CAPACITY)]
 	return ""
 
 
@@ -965,12 +983,11 @@ static func _delivery_detail(world: World, cargo: Dictionary, delivery: Dictiona
 	for resource: String in cargo:
 		var stored: float = delivery["delivered"].get(resource, 0.0)
 		var returned: float = delivery["returned"].get(resource, 0.0)
-		var amount := Format.delivery_amount(stored)
+		var amount := Format.delivery_resource_amount(resource, stored)
 		var singular := Format.delivery_quantity(stored) == 1.0
-		if bourg:
-			var article := "au " if destination.begins_with("Bourg ") else "à "
-			lines.append("%s a livré %s %s %s%s." % [origin, amount,
-				"vivre" if singular else "vivres", article, destination])
+		if resource == "vivres":
+			var article := "au " if bourg and destination.begins_with("Bourg ") else "à "
+			lines.append("%s a livré %s repas %s%s." % [origin, amount, article, destination])
 		else:
 			var count := "unité" if singular else "unités"
 			var verb := "livrée" if singular else "livrées"
@@ -982,9 +999,9 @@ static func _delivery_detail(world: World, cargo: Dictionary, delivery: Dictiona
 			if returned == 1.0:
 				lines.append("L’autre unité vous revient." if sent else "L’autre unité revient à %s." % origin)
 			elif sent:
-				lines.append("Les %s autres vous reviennent." % Format.decimal(returned))
+				lines.append("Les %s autres vous reviennent." % Format.delivery_resource_amount(resource, returned))
 			else:
-				lines.append("Les %s autres reviennent à %s." % [Format.decimal(returned), origin])
+				lines.append("Les %s autres reviennent à %s." % [Format.delivery_resource_amount(resource, returned), origin])
 	var status := Activity.delivery_status(delivery)
 	if not status.is_empty():
 		lines.append(status)

@@ -17,7 +17,7 @@ static func recommend(world: World, data: Dictionary, tutorial_active: bool, foo
 		return {}
 	if world.building_level("futaie") > 0 and world.building_level("atelier") == 0 \
 			and int(workers.get("futaie", 0)) == 0 and world.free_workers() > 0:
-		return _advice("population", "Ouvrir Population", "Affectez un habitant au camp de bûcherons pour produire du bois.")
+		return _advice("population", "Ouvrir Population", "Affectez des travailleurs au camp de bûcherons pour produire du bois.")
 	if not world.jobs.has("construction"):
 		for site: String in World.FIRST_BUILDINGS:
 			if world.building_level(site) == 0 and world.can_afford(world.upgrade_cost(site), site):
@@ -30,10 +30,10 @@ static func recommend(world: World, data: Dictionary, tutorial_active: bool, foo
 			var assigned := 0
 			for count: int in workers.values():
 				assigned += count
-			instruction = "Affectez un habitant à la serre." if assigned < world.population \
-				else "Réaffectez un habitant à la serre."
+			instruction = "Affectez des travailleurs à la serre." if assigned < world.population \
+				else "Réaffectez des travailleurs à la serre."
 		return _advice("population", "Ouvrir Population",
-			"Vos vivres baissent de %s par heure. %s" % [Format.decimal(-food_balance), instruction])
+			"Votre réserve baisse de %s repas par heure. %s" % [Format.resource_quantity("vivres", -food_balance), instruction])
 
 	var wait := world.expedition_reward_wait()
 	var purpose := _victory_purpose(world) if wait > 0 else ""

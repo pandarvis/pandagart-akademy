@@ -159,7 +159,7 @@ func _check_essence_rivalry(rival: String) -> void:
 func _check_threat() -> void:
 	var world := CityFixture.established(START)
 	var atlas := Territory.map_state(world)
-	atlas["cities"]["1:1"] = {"name": "Le Gué", "seat": "1", "population": 12, "food": 30.0, "specialty": "equilibre"}
+	atlas["cities"]["1:1"] = {"name": "Le Gué", "seat": "1", "population": 12_000, "food": 30_000.0, "specialty": "equilibre"}
 	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
 	atlas["tiles"]["2:0"] = {"city": "1:1", "building": "", "level": 0}
 	atlas["kingdoms"]["2:-2"]["aggressiveness"] = 0.9
@@ -375,9 +375,9 @@ func _check_pace() -> void:
 		"Académies V et III : les cités s’arrêtent au rang IV, la moyenne des sièges")
 	_expect(Bots.pace_population(atlas) == Bots.START_POPULATION, "Sièges peu peuplés : population de départ")
 	for seat: String in atlas["seats"]:
-		atlas["cities"][atlas["seats"][seat]["capital"]]["population"] = 200
+		atlas["cities"][atlas["seats"][seat]["capital"]]["population"] = 200_000
 	var target := Bots.pace_population(atlas)
-	_expect(target == roundi(Bots.POPULATION_SHARE * 200), "Sièges de 200 habitants : population visée %d" % target)
+	_expect(target == roundi(Bots.POPULATION_SHARE * 200_000), "Sièges de 200 000 habitants : population visée %d" % target)
 	var before := int(atlas["kingdoms"][CLAIRVAL]["population"])
 	Bots.advance(atlas, START + 41 * DAY)
 	_expect(int(atlas["kingdoms"][CLAIRVAL]["population"]) == before + Bots.DAILY_GROWTH,

@@ -131,7 +131,7 @@ func _check_refusals() -> void:
 func _check_bourg() -> void:
 	var checkpoint := AbsenceTracker.snapshot(host._worlds[2], host.territory_map, "2", [], {}, true)
 	var due := host.clock + 68 + 3 * 9
-	var accepted := await _order(first, "caravane", ["2:1", {"vivres": 12}, "vivres"])
+	var accepted := await _order(first, "caravane", ["2:1", {"vivres": 12_000}, "vivres"])
 	if not _expect(accepted.get("ok") == true and accepted.get("due_at") == due,
 			"Le bourg allié peut recevoir des vivres et détermine la durée du trajet"):
 		return
@@ -151,15 +151,15 @@ func _check_bourg() -> void:
 	DirAccess.remove_absolute(staged)
 	await _refresh(second)
 	var after := float(second.territory_map["cities"]["2:1"]["food"])
-	_expect(absf(after - before - 12) < 0.02 and _arrival_count(second, due) == 1,
+	_expect(absf(after - before - 12_000.0) < 20.0 and _arrival_count(second, due) == 1,
 		"Les vivres de la caravane sont ajoutés une fois au stock local du bourg")
-	_expect(absf(float(second.snapshot["resources"]["vivres"]) - capital) < 0.02,
+	_expect(absf(float(second.snapshot["resources"]["vivres"]) - capital) < 20.0,
 		"Le grenier de la capitale alliée suit son évolution ordinaire")
 	var event: Dictionary = second.snapshot["chronicle"][0]
 	var delivery: Dictionary = event.get("delivery", {})
 	_expect(delivery.get("origin") == "0:0" and delivery.get("destination") == "2:1"
-		and delivery.get("delivered") == {"vivres": 12.0} and delivery.get("returned") == {}
-		and event["detail"] == "Pandagart a livré 12 vivres au Bourg Lunaire. Livraison sous le seuil de 20.",
+		and delivery.get("delivered") == {"vivres": 12_000.0} and delivery.get("returned") == {}
+		and event["detail"] == "Pandagart a livré 12 000 repas au Bourg Lunaire. Livraison sous le seuil de 20 000 repas.",
 		"C08 · la livraison identifie les deux cités et les quantités réellement livrées ou rendues")
 	var returned_to_game := AbsenceTracker.snapshot(host._worlds[2], second.territory_map, "2", [], {}, true)
 	var report := AbsenceReport.build(checkpoint, returned_to_game, 8 * 3600)
@@ -177,41 +177,41 @@ func _check_bourg() -> void:
 func _check_bourg_overflow() -> void:
 	var bourg: Dictionary = host.territory_map["cities"]["2:1"]
 	bourg["population"] = 0
-	bourg["food"] = 179.0
+	bourg["food"] = 179_000.0
 	await _refresh(first)
 	var before := float(first.snapshot["resources"]["vivres"])
-	var accepted := await _order(first, "caravane", ["2:1", {"vivres": 30}, "surplus"])
-	if not _expect(accepted.get("ok") == true and is_equal_approx(first.snapshot["resources"]["vivres"], before - 30.0),
+	var accepted := await _order(first, "caravane", ["2:1", {"vivres": 30_000}, "surplus"])
+	if not _expect(accepted.get("ok") == true and is_equal_approx(first.snapshot["resources"]["vivres"], before - 30_000.0),
 			"I03 · la capitale débite trente vivres pour la livraison au bourg allié"):
 		return
 	var due: int = accepted["due_at"]
 	host.clock = due
 	await _refresh(second)
 	await _refresh(first)
-	_expect(second.territory_map["cities"]["2:1"]["food"] == 180.0
-		and is_equal_approx(first.snapshot["resources"]["vivres"], before - 1.0 + 6.0 * 95.0 / 3600.0),
+	_expect(second.territory_map["cities"]["2:1"]["food"] == 180_000.0
+		and is_equal_approx(first.snapshot["resources"]["vivres"], before - 1_000.0 + 6_000.0 * 95.0 / 3600.0),
 		"I03 · le grenier allié est plafonné dès l’arrivée et le surplus revient à l’expéditeur")
 	for client in [first, second]:
 		_expect(client.snapshot["chronicle"].any(func(event: Dictionary) -> bool:
-			return (event["at"] == due and "Pandagart a livré 1 vivre au Bourg Lunaire." in event["detail"]
-				and event.get("delivery", {}).get("returned") == {"vivres": 29.0})),
+			return (event["at"] == due and "Pandagart a livré 1 000 repas au Bourg Lunaire." in event["detail"]
+				and event.get("delivery", {}).get("returned") == {"vivres": 29_000.0})),
 			"I03 · les deux chroniques indiquent les vivres livrés et rendus")
 
 
 func _check_bourg_balance() -> void:
 	var bourg: Dictionary = host.territory_map["cities"]["2:1"]
-	bourg.merge({"population": 12, "food": 12.0, "specialty": "recherche"}, true)
+	bourg.merge({"population": 12_000, "food": 12_000.0, "specialty": "recherche"}, true)
 	host.territory_map["tiles"]["1:1"] = {"city": "2:1", "building": "ferme", "level": 1}
 	var owner: World = host._worlds[2]
-	_expect(owner.assign_workers("1:1", 2), "C04 · deux travailleurs de la propriétaire à la ferme")
+	_expect(owner.assign_workers("1:1", 2_000), "C04 · deux travailleurs de la propriétaire à la ferme")
 	var data := Territory.seat_view(host.territory_map, "2")
-	_expect(is_equal_approx(Territory.food(owner, "2:1", data)["balance"], 16.16)
-		and is_equal_approx(Territory.food(host._worlds[1], "2:1", data)["balance"], -7.84),
+	_expect(is_equal_approx(Territory.food(owner, "2:1", data)["balance"], 16_160.0)
+		and is_equal_approx(Territory.food(host._worlds[1], "2:1", data)["balance"], -7_840.0),
 		"C04 · calculer avec les travailleurs de l’expéditrice inverse le solde horaire")
 	for client in [first, second]:
 		await _refresh(client)
 		var estimate: Dictionary = client.territory_map.get("bourg_food", {}).get("2:1", {})
-		_expect(estimate.get("stock") == 12.0 and is_equal_approx(estimate.get("balance", 0.0), 16.16)
+		_expect(estimate.get("stock") == 12_000.0 and is_equal_approx(estimate.get("balance", 0.0), 16_160.0)
 			and estimate.get("at") == host.clock, "C04 · les deux sièges reçoivent le solde de la propriétaire daté")
 
 
@@ -262,15 +262,15 @@ func _seed_valley() -> bool:
 		return false
 	var sender := CityFixture.established(START)
 	sender.resources["fer"] = 50.0
-	sender.resources["vivres"] = 60.0
+	sender.resources["vivres"] = 60_000.0
 	var atlas := Territory.new_map(START, true)
-	atlas["cities"]["2:1"] = {"seat": "2", "name": "Bourg Lunaire", "population": 12, "food": 150.0, "specialty": "equilibre"}
+	atlas["cities"]["2:1"] = {"seat": "2", "name": "Bourg Lunaire", "population": 12_000, "food": 150_000.0, "specialty": "equilibre"}
 	atlas["tiles"]["2:1"] = {"city": "2:1", "building": "prevot", "level": 1}
 	var file := FileAccess.open(folder.path_join(Session.SAVE_FILE), FileAccess.WRITE)
 	if not _expect(file != null, "Une sauvegarde version 2 sans échanges est créée"):
 		return false
-	file.store_string(JSON.stringify({"version": 2, "map": atlas,
-		"worlds": {"1": sender.snapshot(), "2": CityFixture.established(START).snapshot()}}))
+	file.store_string(JSON.stringify({"version": 2, "map": CityFixture.legacy_atlas(atlas),
+		"worlds": {"1": CityFixture.legacy_snapshot(sender), "2": CityFixture.legacy_snapshot(CityFixture.established(START))}}))
 	file.close()
 	return true
 
@@ -319,6 +319,12 @@ func _save_as_version_4() -> bool:
 	if not _expect(data is Dictionary and data.has("requests"), "La sauvegarde contient les reçus"):
 		return false
 	data["version"] = 4
+	data["map"] = CityFixture.legacy_atlas(data["map"])
+	for seat: String in data["worlds"]:
+		data["worlds"][seat] = CityFixture.legacy_world(data["worlds"][seat])
+	for trip: Dictionary in data["exchange"]["caravans"]:
+		if trip["cargo"].has("vivres"):
+			trip["cargo"]["vivres"] /= 1_000.0
 	data["exchange"]["requests"] = data["requests"]
 	data.erase("requests")
 	var file := FileAccess.open(path, FileAccess.WRITE)

@@ -4,6 +4,7 @@ const RouteDrawing = preload("res://scripts/screens/route_illustration.gd")
 const HexMap = preload("res://scripts/territory_map.gd")
 const CARAVAN_ARRIVAL_TITLE := "Caravane arrivée · "
 const CARAVAN_DELIVERY_PREFIX := "Livraison depuis "
+const PopulationUnits = preload("res://scripts/population_units.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Activity = preload("res://scripts/valley_activity.gd")
 
@@ -141,13 +142,13 @@ func _caravan_food_reserve(id: String, travel_seconds: int) -> String:
 	var caption := city_name(id)
 	var text: String
 	if balance > 0.0:
-		text = "Les réserves se reconstituent : %s vivres/h." % Format.signed(snappedf(balance, 0.1))
+		text = "Les réserves se reconstituent : %s repas/h." % Format.signed(snappedf(balance, 0.1))
 	elif balance == 0.0:
 		text = "Les réserves de %s se maintiennent" % caption
 	else:
 		var hours := Format.decimal(snappedf(stock / -balance, 0.1))
 		var subject := "Le " + caption if caption.begins_with("Bourg ") else caption
-		text = "%s a %s h de vivres" % [subject, hours]
+		text = "%s a %s h de réserve" % [subject, hours]
 		var cargo := int(_caravan_cargo.get("vivres", 0))
 		if cargo > 0:
 			var on_arrival := maxf(0.0, stock + balance * travel_seconds / World.SECONDS_PER_HOUR)
@@ -176,20 +177,21 @@ func _add_caravan_resource(resource: String) -> void:
 	var row := Ui.row(4)
 	row.name = "Caravane_" + resource
 	section.add_child(row)
-	var less := _caravan_step(row, "−", resource, -1)
+	var step := PopulationUnits.resource_scale(resource)
+	var less := _caravan_step(row, "−", resource, -step)
 	var quantity := Fiche.words("", "body", Fiche.GREEN)
 	quantity.custom_minimum_size.x = 34
 	quantity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quantity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	quantity.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(quantity)
-	var more := _caravan_step(row, "+", resource, 1)
-	var ten := _caravan_step(row, "+10", resource, 10)
-	var twenty_five := _caravan_step(row, "+25", resource, 25)
+	var more := _caravan_step(row, "+", resource, step)
+	var ten := _caravan_step(row, "+10" if step == 1 else "+10 k", resource, 10 * step)
+	var twenty_five := _caravan_step(row, "+25" if step == 1 else "+25 k", resource, 25 * step)
 	context.live_updates.append(func() -> void:
 		var amount: int = _caravan_cargo.get(resource, 0)
-		stock.get_node("Valeur").text = Format.decimal(game_world.resources.get(resource, 0.0)) + " en stock"
-		quantity.text = str(amount)
+		stock.get_node("Valeur").text = Format.resource_quantity(resource, game_world.resources.get(resource, 0.0)) + " en stock"
+		quantity.text = Format.grouped(amount)
 		quantity.accessibility_name = "%s unités de %s" % [amount, resource_name.to_lower()]
 		var locked := not _caravan_manifest.is_empty()
 		less.disabled = locked or amount == 0
@@ -200,7 +202,7 @@ func _add_caravan_resource(resource: String) -> void:
 
 func _caravan_step(parent: Container, caption: String, resource: String, step: int) -> Button:
 	var button := Fiche.button(caption)
-	button.set_meta("guide_cargo", step == 1)
+	button.set_meta("guide_cargo", step == PopulationUnits.resource_scale(resource))
 	button.add_theme_font_size_override("font_size", 14)
 	button.accessibility_name = "%s %s · %s" % [
 		"Retirer" if step < 0 else "Ajouter", absi(step), game_world.resource_name(resource)]
@@ -211,14 +213,15 @@ func _caravan_step(parent: Container, caption: String, resource: String, step: i
 
 func _caravan_load() -> int:
 	var total := 0
-	for amount: int in _caravan_cargo.values():
-		total += amount
+	for resource: String in _caravan_cargo:
+		total += int(_caravan_cargo[resource]) * Valley.cargo_weight(resource)
 	return total
 
 
 func _caravan_room(resource: String) -> int:
 	var available := floori(game_world.available_stock(resource) + 0.000001) - int(_caravan_cargo.get(resource, 0))
-	return maxi(0, mini(available, Valley.CARAVAN_CAPACITY - _caravan_load()))
+	var room := floori(float(Valley.CARAVAN_MEAL_CAPACITY - _caravan_load()) / Valley.cargo_weight(resource))
+	return maxi(0, mini(available, room))
 
 
 func _adjust_caravan_cargo(resource: String, step: int) -> void:
@@ -319,7 +322,7 @@ func _show_caravans() -> void:
 		var goods := PackedStringArray()
 		var cargo: Dictionary = route["cargo"]
 		for resource: String in cargo:
-			goods.append("%s %s" % [Format.decimal(cargo[resource]), game_world.resource_name(resource).to_lower()])
+			goods.append("%s %s" % [Format.resource_quantity(resource, cargo[resource]), game_world.resource_name(resource).to_lower()])
 		words.add_child(Fiche.words(", ".join(goods), "caption", Fiche.SECONDARY))
 		if not route.get("returning", false):
 			var clock := Fiche.words("", "caption", Fiche.GREEN)
@@ -414,7 +417,11 @@ func _caravan_feedback_text() -> String:
 func update_footer() -> void:
 	if not footer.visible:
 		return
-	_caravan_total.text = "%s / %s" % [_caravan_load(), Valley.CARAVAN_CAPACITY]
+	if game_world.resources.has("vivres") and _caravan_destination != context._remote_territory.get("seats", {}).get(str(3 - context._valley_seat), {}).get("capital", ""):
+		_caravan_total.text = Format.people_pair(_caravan_load(), Valley.CARAVAN_MEAL_CAPACITY) + " repas"
+	else:
+		var weight := Valley.cargo_weight("bois")
+		_caravan_total.text = "%s / %s" % [Format.decimal(float(_caravan_load()) / weight), Valley.CARAVAN_CAPACITY]
 	_caravan_total.accessibility_name = "Chargement · " + _caravan_total.text
 	_caravan_submit.text = "Renvoyer le même chargement" if not _caravan_manifest.is_empty() and not _caravan_waiting else "Envoyer"
 	_caravan_submit.accessibility_name = _caravan_submit.text

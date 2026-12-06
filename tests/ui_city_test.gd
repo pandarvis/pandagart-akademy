@@ -121,7 +121,7 @@ func _verify_opening(screenshot_dir: String) -> void:
 			"Le bâtiment remplace le chantier à l’échéance · " + site)
 		_press(game, "Fermer")
 		if site == "futaie":
-			_expect(game.world.assign_workers(site, 1), "Un habitant rejoint le Camp de bûcherons")
+			_expect(game.world.assign_workers(site, 1_000), "Un habitant rejoint le Camp de bûcherons")
 			game.render(true)
 		stage.reset_camera()
 		await _capture(screenshot_dir, "cite-apres-%s-430x932" % site)
@@ -616,7 +616,7 @@ func _verify_compact_hud(folder: String) -> void:
 	var units := bar.find_child("BarreUnites", true, false) as Control
 	var inhabitants: Ui.Motion.RollingCounter = game.shell._counter_values["population"]
 	_expect(bar.size.y <= 96.0 and units != null and units.is_ancestor_of(inhabitants)
-		and inhabitants.is_visible_in_tree() and inhabitants.text == "12/16"
+		and inhabitants.is_visible_in_tree() and inhabitants.text in ["12 000 / 16 000", "12k/16k"]
 		and bar.find_child("BarreProduction", true, false) != null,
 		"Deux barres fines affichent les unités (population 12/16) et la production")
 	_touch_button(game.shell._stock_buttons["bois"])
@@ -689,7 +689,7 @@ func _verify_absence_layout() -> void:
 	game.set_process(false)
 	game.tutorial.state = {"phase": "guided", "step": 1, "visits": {}}
 	CityFixture.develop(game.world)
-	game.world.release_workers("futaie", 1)
+	game.world.release_workers("futaie", 1_000)
 	var objectives := [
 		{"earned_id": "1/bois", "title": "Ancien libellé de prime", "detail": "Produisez 200 bois",
 			"action": {"label": "Voir cette prime", "route": "objective", "target": "bois"}},
@@ -730,7 +730,7 @@ func _verify_absence_layout() -> void:
 				and is_equal_approx(button.get_global_rect().end.x, view._rows.get_global_rect().end.x),
 				"Le bouton %s est encadré, sur une ligne, aligné à droite et tactile" % button.text)
 		_expect(not view._scroll.get_v_scroll_bar().visible and paper.size.y < viewport.y * 0.75
-			and view._primary.text == "Affecter un habitant à la futaie",
+			and view._primary.text == "Affecter des travailleurs à la futaie",
 			"Le bilan court s’ajuste au contenu et donne l’action précise d’Iris")
 	if _find_button(view._rows, "Voir les primes") != null:
 		_press(view._rows, "Voir les primes")
@@ -793,7 +793,7 @@ func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int
 		"La Cité ne montre pas de bandeau de bilan derrière le panneau de reprise")
 	if seconds >= 1200:
 		var report = game.chronicle.report_view
-		var guide_action := "Affecter un habitant au gisement" if seconds == 1200 else "Former les gardes"
+		var guide_action := "Affecter des travailleurs au gisement" if seconds == 1200 else "Former les gardes"
 		_expect(report.visible and report._primary.text == guide_action,
 			"Le bilan s’ouvre avec l’étape actuelle d’Iris en première action")
 		_expect(_find_button(report._rows, "Voir") != null, "La ligne du chantier a un bouton Voir")
@@ -859,9 +859,9 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 	_expect_no_floating_iris(game, "cité neuve")
 	game.tutorial.skip()
 	CityFixture.develop(game.world)
-	game.world.release_workers("serre", 1)
-	game.world.population = 15
-	game.world.resources["vivres"] = 18.0
+	game.world.release_workers("serre", 1_000)
+	game.world.population = 15_000
+	game.world.resources["vivres"] = 18_000.0
 	game.render(true)
 	await process_frame
 	await process_frame
@@ -871,22 +871,22 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 	var dock := game.find_child("NavigationRail", true, false) as Control
 	_expect(dock.global_position.y - game.shell.stage_space.get_global_rect().end.y <= 12.0,
 		"La cité regagne la hauteur de l’ancienne carte de conseil en portrait 390 × 844")
-	_expect(game.shell._counter_values["population"].text == "15/16", "Le compteur affiche le rapport population/logement")
-	_expect(game.shell._counter_values["vivres"].text == "18" and game.shell._stock_alerts["vivres"].visible
-		and _find_label(game.shell._resource_bar, "−6/h") == null,
+	_expect(game.shell._counter_values["population"].text in ["15 000 / 16 000", "15k/16k"], "Le compteur affiche le rapport population/logement")
+	_expect(game.shell._counter_values["vivres"].text in ["18 k", "18k", "18 000"] and game.shell._stock_alerts["vivres"].visible
+		and _find_label(game.shell._resource_bar, "−6 000/h") == null,
 		"Le bandeau affiche la réserve avec une alerte en cas de déficit")
 	await _capture(screenshot_dir, "mobile-cite-penurie")
 	game.shell._counter_buttons["population"].pressed.emit()
 	_expect(game._resource_open == "population", "Le compteur Habitants ouvre la fiche Population")
 	_press(game, "Fermer")
-	_press(game, "Vivres")
+	_press(game, "Repas")
 	var detail: Control = game.shell._reserve_panel
-	var balance := _find_label(detail, "−6/h")
+	var balance := _find_label(detail, "−6 000/h")
 	_expect(balance != null and balance.get_theme_color("font_color") == Ui.ALERT,
 		"Le solde négatif des réserves est en couleur d’alerte")
-	_expect(_find_label(detail, "18 / 750") != null and _find_label(detail, "Vide dans 3 h") != null
-		and _find_label(detail, "Base · +9/h") != null
-		and _find_label(detail, "Consommation · −15/h") != null,
+	_expect(_find_label(detail, "18 000 / 750 k") != null and _find_label(detail, "Vide dans 3 h") != null
+		and _find_label(detail, "Base · +9 000/h") != null
+		and _find_label(detail, "Consommation · −15 k/h") != null,
 		"La fiche détaille la production, la consommation et l’autonomie réelle")
 	await _capture(screenshot_dir, "mobile-reserves-vivres")
 	game.world.resources["fer"] = 5.0
@@ -907,7 +907,7 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 		and Format.duration(45) == "45 s", "Les débits et les durées gardent une précision lisible")
 	var atlas: Dictionary = game.territory_map()
 	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "scierie", "level": 1}
-	_expect(game.world.assign_workers("1:0", 1), "Un habitant exploite le gisement de bois")
+	_expect(game.world.assign_workers("1:0", 1_000), "Un habitant exploite le gisement de bois")
 	game.world._acquired_technologies.append("sylviculture")
 	_press(game, "Bois")
 	_expect(_find_label(detail, "Base · +78/h") != null
@@ -2285,13 +2285,13 @@ func _verify_lot5(folder: String) -> void:
 	_expect(life.walkers.size() == CityLife.count_for_population(world.population) and life.walkers.size() > 0,
 		"Lot 5 · %d passants pour %d habitants" % [life.walkers.size(), world.population])
 	var counts: Array[int] = []
-	for people: int in [32, 192, 64]:
+	for people: int in [32_000, 192_000, 64_000]:
 		stage.population = people
 		stage.synchronize()
 		counts.append(life.walkers.size())
-	_expect(counts[0] == CityLife.count_for_population(32) and counts[1] == CityLife.count_for_population(192)
-		and counts[2] == CityLife.count_for_population(64) and counts[0] < counts[2] and counts[2] < counts[1],
-		"Lot 5 · la densité suit la population (32 → %d, 192 → %d, 64 → %d)" % counts)
+	_expect(counts[0] == CityLife.count_for_population(32_000) and counts[1] == CityLife.count_for_population(192_000)
+		and counts[2] == CityLife.count_for_population(64_000) and counts[0] < counts[2] and counts[2] < counts[1],
+		"Lot 5 · la densité suit la population (32 000 → %d, 192 000 → %d, 64 000 → %d)" % counts)
 	stage.population = 0
 	stage.synchronize()
 	_expect(life.walkers.is_empty(), "Lot 5 · aucune population, aucun passant")

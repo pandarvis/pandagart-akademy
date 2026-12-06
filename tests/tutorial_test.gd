@@ -15,6 +15,7 @@ const Ui = preload("res://scripts/ui.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 const FirstSteps = preload("res://scripts/first_steps.gd")
 const Link = preload("res://scripts/valley_link.gd")
+const WhatsNewCard = preload("res://scripts/screens/whats_new_card.gd")
 
 const EXPECTED_RULES := {
 	"expedition": ["1 crédit de butin réservé au départ", "8 crédits par capitale", "1 crédit toutes les 3 h",
@@ -25,7 +26,7 @@ const EXPECTED_RULES := {
 		"Le jeu vous avertit si le renfort arrivera après l’assaut.",
 		"Reprendre une case à un bot ne coûte aucun crédit de butin."],
 	"population": ["Les blessés de retour entrent en capitale ou au bourg selon les places libres.",
-		"Les autres attendent en convalescence.", "Chaque heure", "1 unité de vivres par blessé admis"],
+		"Les autres attendent en convalescence.", "Chaque heure", "1 repas par blessé admis"],
 }
 
 
@@ -72,7 +73,7 @@ func _run() -> void:
 	work = game.world.jobs["construction"]
 	game._advance_world(int(work["end"]))
 	game.render(true)
-	_expect(game.world.worker_assignments().get("futaie", 0) == 1 and game.world.production_rates()["bois"] > 0.0,
+	_expect(game.world.worker_assignments().get("futaie", 0) == 1_000 and game.world.production_rates()["bois"] > 0.0,
 		"Le bois arrive dès la livraison de la Futaie")
 	_expect(guide.resume_action_label() == "Améliorer la futaie", "La Chronique propose la première amélioration")
 	game.city.visit_site("futaie")
@@ -234,6 +235,11 @@ func _verify_title_valley() -> void:
 			title.launch_mode = {"kind": mode, "link": _test_link() if mode == "vallee" else {}}
 		root.add_child(title)
 		await _settle_layout()
+		# La modale de nouveautés peut s’ouvrir avec un profil de test neuf.
+		for child: Node in title.get_children():
+			if child is WhatsNewCard:
+				child.confirmed.emit()
+				await _settle_layout()
 		var buttons := title.find_children("*", "Button", true, false).filter(func(button: Button) -> bool:
 			return button.is_visible_in_tree())
 		var captions := buttons.map(func(button: Button) -> String: return button.text)

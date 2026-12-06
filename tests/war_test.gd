@@ -138,8 +138,8 @@ func _test_evacuation() -> void:
 	siege.advance(state, HOUR)
 	_expect(siege.evacuate(state, "rouge").is_empty(), "Seul le propriétaire évacue ses villageois")
 	var outcome: Dictionary = siege.evacuate(state, "bleu")
-	_expect(outcome == {"tile": "1:0", "buildings_lost": ["scierie"], "residents_saved": {"capitale-bleue": 17}}
-		and tiles["1:0"]["building"] == "scierie" and tiles["1:0"]["population"] == 17,
+	_expect(outcome == {"tile": "1:0", "buildings_lost": ["scierie"], "residents_saved": {"capitale-bleue": 17_000}}
+		and tiles["1:0"]["building"] == "scierie" and tiles["1:0"]["population"] == 17_000,
 		"L’évacuation déclare les pertes et les habitants rendus à leur cité")
 	_expect(siege.evacuate(_reload(state), "bleu").is_empty() and state["evacuation"] == outcome,
 		"Une évacuation est comptée une seule fois, même après reprise")
@@ -239,7 +239,7 @@ func _front() -> Dictionary:
 	target["defender"] = _army("bleu", 10)
 	target["defender"]["allies"] = ["vert"]
 	target["defender"]["fortifications"] = [{"flat": {"defense": 1.0}}]
-	target["population"] = 17
+	target["population"] = 17_000
 	return {
 		"0:0": _tile("plaine", "rouge", "0:0"), "1:0": target,
 		"2:0": _tile("plaine", "bleu", "capitale-bleue"),

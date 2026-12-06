@@ -16,6 +16,8 @@ func update_rates() -> void:
 
 func amount_text(id: String) -> String:
 	var amount: float = game_world.resources[id]
+	if id == "vivres":
+		return Format.grouped(floori(amount + 0.000001))
 	if TechCatalog.ESSENCES.has(id):
 		return Format.decimal(amount) if amount < 10000.0 else ("%.3f" % amount).rstrip("0").trim_suffix(".").replace(".", ",")
 	return str(floori(amount + 0.000001))
@@ -26,7 +28,7 @@ func compact_amount(amount: float) -> String:
 	for suffix in ["k", "M", "Md", "T"]:
 		var scaled := amount / divisor
 		if absf(scaled) < 999.5 or suffix == "T":
-			var rounded := roundf(scaled * 10) / 10 if absf(scaled) < 9.95 else roundf(scaled)
+			var rounded := roundf(scaled * 10) / 10 if absf(scaled) < 100.0 else roundf(scaled)
 			return Format.decimal(rounded) + " " + suffix
 		divisor *= 1000.0
 	return Format.number(amount)

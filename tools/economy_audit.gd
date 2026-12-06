@@ -275,7 +275,7 @@ static func _affords_both(city: World, price: Dictionary, reserve: Dictionary) -
 static func _staff(city: World, atlas: Dictionary, needs: Dictionary) -> void:
 	var assignments := city.worker_assignments()
 	var food_rate := float(city.production_rates(true)["vivres"])
-	var target_food := maxi(city.housing_capacity(), city.population) + 2
+	var target_food := maxi(city.housing_capacity(), city.population) + 2_000
 	var deposits := _owned_deposits(atlas)
 	for resource: String in ["vivres"] + DEPOSIT_GOALS:
 		var target := float(needs.get(resource, 0))
@@ -287,13 +287,13 @@ static func _staff(city: World, atlas: Dictionary, needs: Dictionary) -> void:
 					if staffed > 0:
 						Territory.perform(city, ["workers", site, str(-staffed)])
 				elif staffed == 0 and city.free_workers() > 0:
-					Territory.perform(city, ["workers", site, "1"])
+					Territory.perform(city, ["workers", site, "1000"])
 				continue
 			var rate: float = _deposit(site)["richness"]
-			var wanted := mini(city.worker_slots(site) - staffed, ceili(maxf(0.0, target_food - food_rate) / rate))
+			var wanted := mini(city.worker_slots(site) - staffed, ceili(maxf(0.0, target_food - food_rate) / rate) * 1_000)
 			var count := mini(wanted, city.free_workers())
 			if count > 0 and Territory.perform(city, ["workers", site, str(count)])["ok"]:
-				food_rate += count * rate
+				food_rate += float(count) / 1_000.0 * rate
 
 	for site: String in ["serre", "estacade", "rives", "porte", "atelier", "futaie", "coteau", "clos"]:
 		var count := mini(city.free_workers(), city.worker_slots(site) - int(assignments.get(site, 0)))
@@ -301,7 +301,7 @@ static func _staff(city: World, atlas: Dictionary, needs: Dictionary) -> void:
 			city.assign_workers(site, count)
 	# Les exploitations de la carte complètent la carrière et la futaie.
 	# Garder des bras libres évite de retarder les nouveaux postes et les gisements rares.
-	var available := city.free_workers() - 4
+	var available := city.free_workers() - 4_000
 	for resource: String in ["pierre", "bois"]:
 		if available <= 0:
 			break
@@ -535,7 +535,7 @@ static func _expedition_worthwhile(city: World) -> bool:
 	# Le butin complète une réserve de cristaux entamée. On laisse une marge
 	# de vivres pour les blessés qui pourraient rester à la capitale.
 	return float(city.resources["cristaux"]) < city.storage_capacity("cristaux") * 0.8 \
-		and (city.food_balance_per_hour() >= 3.0 or city.food_reserve_hours() >= 24.0 and city.resources["vivres"] >= 120)
+		and (city.food_balance_per_hour() >= 3_000.0 or city.food_reserve_hours() >= 24.0 and city.resources["vivres"] >= 120_000)
 
 
 ## Routes commerciales (commerce.gd) : chaque place libre des marchés reçoit la route la plus rentable

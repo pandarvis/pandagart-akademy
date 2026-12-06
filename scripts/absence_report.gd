@@ -37,6 +37,7 @@ static func build(before: Dictionary, after: Dictionary, elapsed: int, finished:
 	for event: Dictionary in events:
 		_add_event(groups, before, after, event)
 	_add_valley_routes(groups, before, after, events)
+	_add_population_change(groups, before, after)
 	_add_commerce(groups, before, after)
 	var already_earned := {}
 	for objective: Dictionary in before.get("objectives", []):
@@ -453,6 +454,17 @@ static func _add_valley_routes(groups: Dictionary, before: Dictionary, after: Di
 
 static func _caravan_key(route: Dictionary) -> String:
 	return "%s|%s" % [int(route.get("from_seat", 0)), route.get("request_id", "")]
+
+
+static func _add_population_change(groups: Dictionary, before: Dictionary, after: Dictionary) -> void:
+	if not before.has("population") or not after.has("population"):
+		return
+	var residents := int(after["population"])
+	var change := residents - int(before["population"])
+	if change != 0:
+		var direction := "Population en hausse" if change > 0 else "Population en baisse"
+		_add(groups, "population", direction, "%s%s" % ["+" if change > 0 else "−", Format.grouped(absi(change))]
+			+ " · " + Format.residents(residents) + " au retour", _action("population", "Voir Population"))
 
 
 static func _add_stock_changes(groups: Dictionary, before: Dictionary, after: Dictionary) -> Dictionary:

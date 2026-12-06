@@ -13,6 +13,7 @@ extends RefCounted
 ## sa carte (profile_of) ; l’affichage lit le profil actif, posé par use_map au
 ## chargement d’une partie et à chaque instantané de vallée.
 
+const PopulationUnits = preload("res://scripts/population_units.gd")
 const Relief3 = preload("res://scripts/territory_v3_relief.gd")
 
 ## Rayon des cases valides, celui de la plus grande géographie (la vallée v3).
@@ -459,7 +460,7 @@ static func _relief_quality(cell: Vector2i) -> int:
 	return 3 if richness > 0.95 else (1 if richness < -0.45 else 2)
 
 
-## Richesse par homme et par heure. Les essences remplacent le gisement ordinaire.
+## Richesse horaire par tranche de 1 000 travailleurs. Les essences remplacent le gisement ordinaire.
 static func deposit(id: String, profile := "") -> Dictionary:
 	if not valid(id):
 		return {}
@@ -478,7 +479,7 @@ static func deposit(id: String, profile := "") -> Dictionary:
 		"montagne": resource = "cristaux" if grade == 3 else "fer"
 		"plaine": resource = "herbes" if grade == 1 else "vivres"
 		"lande": resource = "herbes"
-	return {"resource": resource, "richness": DEPOSIT_RICHNESS[resource][grade - 1]}
+	return {"resource": resource, "richness": DEPOSIT_RICHNESS[resource][grade - 1] * PopulationUnits.resource_scale(resource)}
 
 
 ## Filons d’essence et leur gisement. Sans profil, le dictionnaire suit le profil actif.
@@ -501,7 +502,7 @@ static func deposit_slots(id: String, plot: Dictionary, profile := "") -> int:
 	if plot.is_empty() or deposit(id, profile).is_empty():
 		return 0
 	var level := maxi(0, int(plot["level"])) if plot["building"] in ["ferme", "scierie", "carriere"] else 0
-	return quality(coordinates(id), profile) + level
+	return (quality(coordinates(id), profile) + level) * PopulationUnits.COHORT
 
 
 static func deposit_output(id: String, plot: Dictionary, specialty: String, workers: int, profile := "") -> Dictionary:
@@ -510,7 +511,8 @@ static func deposit_output(id: String, plot: Dictionary, specialty: String, work
 		return {}
 	var resource: String = site["resource"]
 	var bonus := SPECIALTY_BONUS if resource == specialty else 1.0
-	return {resource: mini(workers, deposit_slots(id, plot, profile)) * float(site["richness"]) * bonus}
+	var staffing := float(mini(workers, deposit_slots(id, plot, profile))) / PopulationUnits.COHORT
+	return {resource: staffing * float(site["richness"]) * bonus}
 
 
 static func deposit_assignment_blocker(plot: Dictionary) -> String:
