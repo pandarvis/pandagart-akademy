@@ -20,6 +20,8 @@ const TITLE := "Réglages"
 const NOTE := "Son, affichage, vallée, aide et version"
 const REDUCE_MOTION := "Réduire les animations"
 const OPEN_BOOK := "Ouvrir le Grimoire"
+## Entrée du mode photo (retirée du bandeau de la cité épurée), sous son interrupteur.
+const TAKE_PHOTO := "Prendre une photo de la cité"
 ## Cinq touchers sur la version, en moins de BENCH_WINDOW ms, lancent le banc de mesure de la cité.
 const BENCH_TAPS := 5
 const BENCH_WINDOW := 4000
@@ -155,10 +157,14 @@ func _add_display() -> void:
 	var photo := Fiche.switch("Mode photo de la cité", Ui.Motion.preferences.photo)
 	photo.name = "ModePhotoCite"
 	section.add_child(photo)
+	var shoot := Fiche.link(TAKE_PHOTO, take_photo, true)
+	shoot.name = "PrendrePhotoCite"
+	shoot.visible = Ui.Motion.preferences.photo
+	section.add_child(shoot)
 	photo.toggled.connect(func(on: bool) -> void:
 		Ui.Motion.preferences.photo = on
 		Ui.Motion.preferences.save()
-		game.city.sync_bar())
+		shoot.visible = on)
 	var weather := Fiche.switch("Météo de la cité", Ui.Motion.preferences.weather)
 	weather.name = "MeteoCite"
 	section.add_child(weather)
@@ -171,6 +177,15 @@ func _add_display() -> void:
 		DisplaySettings.set_reduce_motion(path, on)
 		game.shell.refresh_motion_preference()
 		_update_motion_status())
+
+
+## « Prendre une photo de la cité » : les Réglages se ferment, la cité s’affiche et le mode photo s’ouvre ;
+## à sa fermeture, le focus revient sur ⚙.
+func take_photo() -> void:
+	close()
+	if game.view != "cité":
+		game.navigate("cité")
+	game.city.open_photo(game.shell.settings_button)
 
 
 ## Notifications locales iOS (scripts/notifications.gd).

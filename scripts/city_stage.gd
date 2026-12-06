@@ -3,7 +3,10 @@ extends Control
 signal site_selected(id: String)
 signal market_selected
 signal ground_selected
-## Le cadrage a changé (geste, trajet, plan) : le bandeau de la cité met à jour son titre.
+## Double toucher sur un endroit vide : la caméra rejoint le parvis de l’Académie (go_home) ; l’écran
+## de la cité range la fiche ouverte.
+signal home_requested
+## Le cadrage a changé (geste, trajet, plan) : le mode photo se recadre.
 signal framing_changed
 
 const Ui = preload("res://scripts/ui.gd")
@@ -53,19 +56,9 @@ const MIN_ZOOM := 9.5
 const MAX_ZOOM := 126.0
 ## Recul possible à chaque niveau de l’Académie : le territoire ouvert reste lisible.
 const LEVEL_ZOOM := [32.0, 62.0, 80.0, 110.0, MAX_ZOOM]
-## Lot 4 · raccourcis du plan : quartiers ouverts par le rang de l’Académie, point visé et largeur de
-## sol cadrée (ville/plan.gd, DISTRICT_VIEWS, recalés sur le tracé du jeu).
-const QUARTERS := {
-	"marche": {"name": "Place du marché", "rank": 2, "center": Vector3(14.0, 0, 5.0), "width": 10.8},
-	"forges": {"name": "Les Forges", "rank": 3, "center": Vector3(-16.0, 0, 10.0), "width": 11.0},
-	"cultures": {"name": "Les Cultures", "rank": 4, "center": Vector3(-14.55, 0, -24.8), "width": 14.4},
-	"hauts": {"name": "Hauts-du-Val", "rank": 5, "center": Vector3(0.67, 0, 35.0), "width": 16.0},
-}
-const PARVIS_NAME := "Parvis des Veilleurs"
-const PLAN_TITLE := "Plan de la cité"
 ## La vue est « le plan » au-delà de 90 % du recul permis au rang de l’Académie.
 const PLAN_SHARE := 0.9
-## Trajets de caméra (Plan, quartier, Académie) et recentrage au cran du feuillet, en secondes.
+## Trajets de caméra (retour au parvis, site choisi) et recentrage au cran du feuillet, en secondes.
 ## Mouvement réduit : Ui.Motion.FADE_REDUCED.
 const GLIDE := 0.42
 const RECENTER := 0.26
@@ -184,13 +177,10 @@ var _city_changed := false
 var _area_pending := false
 ## Cadrage voulu, rejoué quand la zone visible change : {"kind", "point", "zoom"} (vide : cadrage manuel).
 var _intent: Dictionary = {}
-## Cadrage d’avant le plan, retrouvé en touchant de nouveau Plan.
-var _before_plan: Dictionary = {}
 ## Arrivée du trajet de caméra en cours : [centre, zoom].
 var _glide_target: Array = []
 var _limits_key := ""
 var _limits := Rect2()
-var _quarter_buttons: Dictionary = {}
 var _chooser: PanelContainer
 ## Préparations hors de l’image de transition : {clé: {"steps": [Callable], "next": int, "finish": Callable}}.
 ## Au déblocage d’un anneau, les nouveaux modules (Académie, réseau) se construisent ici, hors de
@@ -273,7 +263,6 @@ func _ready() -> void:
 		_sync_site(site, id)
 		_create_marker(id)
 	lap = _lap("sites (modèles)", lap)
-	_create_quarter_shortcuts()
 	_life = CityLife.new()
 	_life.name = "Habitants"
 	_field.add_child(_life)
@@ -1348,9 +1337,9 @@ func reset_camera() -> void:
 	_frame(_home_intent(), false)
 
 
-## Bouton « Académie » du bandeau : retour au parvis par un trajet doux.
+## Retour au parvis de l’Académie par un trajet doux (double toucher sur un endroit vide de la cité) ;
+## bref avec « Réduire les animations » (_glide).
 func go_home() -> void:
-	_before_plan = {}
 	_frame(_home_intent(), true)
 
 
@@ -1563,62 +1552,11 @@ func is_plan_view() -> bool:
 	return camera != null and camera.size >= max_zoom() * PLAN_SHARE - 0.01
 
 
-## Bouton « Plan » : vue d’ensemble, puis retour au cadrage d’avant au second toucher.
-func toggle_plan() -> void:
-	if is_plan_view():
-		if _before_plan.is_empty():
-			go_home()
-			return
-		var saved := _before_plan
-		_before_plan = {}
-		if (saved["intent"] as Dictionary).has("point"):
-			_frame(saved["intent"], true)
-			return
-		var zoom: float = clampf(saved["zoom"], MIN_ZOOM, max_zoom())
-		_glide(CityCamera.clamp_to(saved["offset"], _bounds(visible_width() * zoom / camera.size)), zoom, true)
-		return
-	_before_plan = {"offset": _offset, "zoom": camera.size, "intent": _intent.duplicate()}
-	show_plan()
-
-
+## Vue d’ensemble par un trajet doux (captures, tests) ; le joueur y vient au pincement : l’écran Cité
+## épuré n’a plus de bouton « Plan ».
 func show_plan() -> void:
 	var focus := _plan_focus(_open_limits())
 	_frame({"kind": "plan", "point": Vector3(focus.x, 0, focus.y), "zoom": max_zoom()}, true)
-
-
-## Raccourci du plan : rejoint un quartier ouvert.
-func visit_quarter(id: String) -> void:
-	_before_plan = {}
-	var quarter: Dictionary = QUARTERS[id]
-	_frame({"kind": "quarter", "quarter": id, "point": quarter["center"], "zoom": zoom_for_width(quarter["width"])}, true)
-
-
-## Quartiers ouverts au rang de l’Académie, dans l’ordre du plan.
-func open_quarters() -> Array[String]:
-	var open: Array[String] = []
-	for id: String in QUARTERS:
-		if int(QUARTERS[id]["rank"]) <= academy_level():
-			open.append(id)
-	return open
-
-
-## Nom du lieu cadré, pour le bandeau : le plan, le parvis ou le quartier le plus proche.
-func view_title() -> String:
-	if is_plan_view():
-		return PLAN_TITLE
-	if not _measurable():
-		return PARVIS_NAME
-	var seen := _ground_point(city_area().get_center())
-	var here := Vector2(seen.x, seen.z)
-	var title := PARVIS_NAME
-	var nearest := here.distance_to(Vector2(Layout.PLAZA.x, Layout.PLAZA.z))
-	for id in open_quarters():
-		var at: Vector3 = QUARTERS[id]["center"]
-		var distance := here.distance_to(Vector2(at.x, at.z))
-		if distance < nearest:
-			nearest = distance
-			title = QUARTERS[id]["name"]
-	return title
 
 
 ## Relit la zone visible ; un changement (cran du feuillet, bandeau, rotation) sera traité au repos.
@@ -1690,46 +1628,12 @@ func _bounds(width := -1.0) -> Rect2:
 	return Rect2(open.position.lerp(tight.position, weight), open.size.lerp(tight.size, weight))
 
 
-func _create_quarter_shortcuts() -> void:
-	for id: String in QUARTERS:
-		var shortcut := Ui.button(QUARTERS[id]["name"])
-		shortcut.name = "Quartier_" + id
-		shortcut.custom_minimum_size = Vector2(0, 44)
-		_keep_touch(shortcut)
-		shortcut.add_theme_font_size_override("font_size", 14)
-		shortcut.accessibility_name = "Rejoindre " + String(QUARTERS[id]["name"])
-		shortcut.pressed.connect(visit_quarter.bind(id))
-		shortcut.hide()
-		add_child(shortcut)
-		_quarter_buttons[id] = shortcut
-
-
-## Étiquettes des quartiers ouverts, posées sur le plan, dans la zone visible.
-func _place_quarter_shortcuts(area: Rect2) -> void:
-	var plan := is_plan_view() and selected.is_empty() and _chooser == null
-	var inner := area.grow(-6.0)
-	for id: String in _quarter_buttons:
-		var shortcut: Button = _quarter_buttons[id]
-		var shown := plan and int(QUARTERS[id]["rank"]) <= academy_level()
-		if shown:
-			shortcut.size = shortcut.get_combined_minimum_size()
-			var spot := screen_point(QUARTERS[id]["center"]) - shortcut.size * 0.5
-			shortcut.position = Vector2(clampf(spot.x, inner.position.x, maxf(inner.position.x, inner.end.x - shortcut.size.x)),
-				clampf(spot.y, inner.position.y, maxf(inner.position.y, inner.end.y - shortcut.size.y))).round()
-			shown = inner.encloses(shortcut.get_rect())
-		shortcut.visible = shown
-
-
 ## Un toucher remonte aux parents même à travers un bouton : celui-ci le garde, sans quoi la cité dessous
 ## le prendrait aussi pour un tap ou un geste.
 func _keep_touch(button: Button) -> void:
 	button.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventScreenTouch or event is InputEventScreenDrag:
 			button.accept_event())
-
-
-func quarter_shortcut(id: String) -> Button:
-	return _quarter_buttons.get(id)
 
 
 ## Liste des noms quand un toucher hésite entre plusieurs sites voisins (site exigu, vue lointaine).
@@ -2301,7 +2205,6 @@ func _place_markers() -> void:
 	var safe := SafeArea.bounds(size, safe_insets)
 	# Repères et étiquettes restent sous le bandeau : rien ne dépasse entre ses compteurs.
 	var top := maxf(68.0, framing_area().position.y + 4.0)
-	_place_quarter_shortcuts(framing_area())
 	for id in _markers:
 		var marker: Button = _markers[id]
 		var point: Vector3 = SITES[id]["position"] + Vector3.UP * float(SITES[id]["size"]) * 0.48
@@ -2539,9 +2442,6 @@ func _end_pan(at: Vector2) -> void:
 		return
 	if safe_insets != Vector4i.ZERO and not SafeArea.bounds(size, safe_insets).has_point(at):
 		return
-	if _double_tap:
-		go_home()
-		return
 	var landmark := _landmark_at(at)
 	if landmark == "comptoir":
 		market_selected.emit()
@@ -2550,7 +2450,11 @@ func _end_pan(at: Vector2) -> void:
 		site_selected.emit(landmark)
 		return
 	var candidates := sites_near(at)
-	if candidates.is_empty():
+	if candidates.is_empty() and _double_tap:
+		# Bandeau de la cité épuré : plus de bouton « Académie », le double toucher ramène au parvis.
+		home_requested.emit()
+		go_home()
+	elif candidates.is_empty():
 		ground_selected.emit()
 	elif candidates.size() > 1:
 		_show_choices(candidates, at)

@@ -990,7 +990,7 @@ func _check_v3_frozen_map() -> void:
 		and first["river"] == second["river"], "v3 · le générateur rend deux fois la même vallée")
 	# Les fins de ligne du clone (CRLF sous Windows) ne comptent pas.
 	var frozen := FileAccess.get_file_as_string("res://scripts/territory_v3_relief.gd").replace("\r\n", "\n")
-	_expect(Bake.source(Bake.rows(first)) == frozen,
+	_expect(Bake.source(Bake.rows(first)).replace("\r\n", "\n") == frozen,
 		"v3 · la carte figée du jeu est celle du générateur (relancer valley_v3_bake.gd)")
 	_expect(Map.Relief3.RADIUS == Map.RADIUS and Map.Relief3.TERRAIN.size() == 2 * Map.RADIUS + 1,
 		"v3 · la carte figée couvre tout le rayon %d" % Map.RADIUS)

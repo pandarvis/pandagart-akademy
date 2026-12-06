@@ -207,7 +207,6 @@ func mount() -> void:
 
 	_build_resource_bar(shell)
 	context.map.mount_header(shell)
-	context.city.mount_bar(shell)
 
 	_status = Ui.label("Ville de démonstration" if context.demo_city else "", 12, Ui.MUTED if context.demo_city else Ui.ALERT, false, true)
 	_status.name = "EtatVallee"
@@ -410,7 +409,7 @@ func _counter_row(parent: VBoxContainer, title: String) -> HBoxContainer:
 
 
 ## Bouton ⚙ des Réglages, au bout de la rangée des unités : en haut à droite du bandeau sur tous les
-## écrans principaux, dans les marges sûres de la coque, au-dessus des boutons Académie / Plan.
+## écrans principaux, dans les marges sûres de la coque (seule commande au-dessus de la cité épurée).
 ## La rangée des unités lui laisse sa place (voir fit_safe_area).
 func _build_settings_button(slot: Control) -> void:
 	settings_button = Ui.button("", false, "réglages")
@@ -743,7 +742,6 @@ func fit_safe_area() -> void:
 	_paper_emblem.custom_minimum_size = Vector2.ONE * _points(28)
 	_paper_close.custom_minimum_size = Vector2.ONE * ceilf(_points(44))
 	_paper_close.add_theme_font_size_override("font_size", roundi(_points(18)))
-	context.city.fit_bar(_points(44), roundi(_points(14)))
 	_place_nav_background()
 	_place_reserve_panel()
 	queue_sheet_fit()
@@ -1363,7 +1361,6 @@ func sync_navigation() -> void:
 	_sync_nav_cursor.call_deferred()
 	_sync_top_bars()
 	context.map.sync_header()
-	context.city.sync_bar()
 
 
 func _sync_stock_buttons() -> void:
