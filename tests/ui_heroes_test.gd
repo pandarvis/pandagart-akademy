@@ -917,9 +917,9 @@ func _verify_event_heroes(folder: String, screenshot_dir: String) -> void:
 	city.strategy_data["selected_hero"] = "flamme"
 	Strategy.ensure(city)
 	city.resources["herbes"] = 150.0
-	city.resources["vivres"] = 100.0
+	city.resources["vivres"] = 100_000.0
 	var atlas := Territory.map_state(city)
-	atlas["cities"][BOURG] = {"name": "Bourg du Gué", "seat": "1", "population": 12, "food": 120.0,
+	atlas["cities"][BOURG] = {"name": "Bourg du Gué", "seat": "1", "population": 12_000, "food": 120_000.0,
 		"specialty": "vivres", "hungry": false}
 	atlas["tiles"][BOURG] = {"city": BOURG, "building": "prevot", "level": 1}
 	for i in 6:
@@ -1063,7 +1063,7 @@ func _verify_agathe_quest(folder: String, screenshot_dir: String) -> void:
 	city.strategy_data["selected_hero"] = "flamme"
 	Strategy.ensure(city)
 	city.resources["herbes"] = 150.0
-	city.resources["vivres"] = 200.0
+	city.resources["vivres"] = 200_000.0
 	_expect(Store.new(folder).save(city), "Quête · sauvegarde à l’Académie II")
 	var previous_size := root.size
 	var previous_canvas := root.content_scale_size
@@ -1211,7 +1211,7 @@ func _verify_agathe_quest(folder: String, screenshot_dir: String) -> void:
 	_press(story, "La dénoncer")
 	await _settle()
 	_expect(game.quests.story_open() and story.page.get("key") == "cachot/fin" and _find_label(story, "Agathe dénoncée") != null
-		and game.world.population == population + 2 and StoryQuests.is_lost(game.world, "agathe"),
+		and game.world.population == population + 2_000 and StoryQuests.is_lost(game.world, "agathe"),
 		"Dénoncer · récit de fin, deux habitants de plus, Agathe partie")
 	await _capture(screenshot_dir, "10-fin-denoncer")
 	_press(story, "Continuer")

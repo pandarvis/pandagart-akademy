@@ -82,7 +82,7 @@ func _check_distribution() -> void:
 		if essence == "givre_de_scories":
 			_expect(pairs[0].has(8) and is_equal_approx(pairs[0].get(8, 0.0), 0.08),
 				"Chaque capitale a un filon de givre lent à huit cases.")
-	_expect(Map.essence_deposits() == rare and Map.deposit("0:1") == {"resource": "vivres", "richness": 10.0},
+	_expect(Map.essence_deposits() == rare and Map.deposit("0:1") == {"resource": "vivres", "richness": 10_000.0},
 		"Le gisement est stable et sa richesse dépend de la qualité")
 
 
@@ -95,7 +95,7 @@ func _check_v2_deposits() -> void:
 		# Écart n° 6, option B : l’ambre en qualité 1, givre et foudre en qualité 2.
 		var grade := 1 if rare[id]["resource"] == "ambre_de_lisiere" else 2
 		_expect(rare[id]["richness"] == grade * Map.ESSENCE_RATE, "v2 · le filon %s a la richesse de la qualité %d" % [id, grade])
-	_expect(Map.deposit("-8:-2", v2) == {"resource": "vivres", "richness": 10.0}
+	_expect(Map.deposit("-8:-2", v2) == {"resource": "vivres", "richness": 10_000.0}
 		and Map.deposit("0:1", v2) == Map.deposit("0:1", Map.HISTORIC), "v2 · les deux fermes de départ sont des plaines de qualité 2")
 	var world := CityFixture.established(START)
 	world.strategy_data[Map.SOLO_KEY] = Territory.new_map(START, false, v2)
@@ -104,8 +104,8 @@ func _check_v2_deposits() -> void:
 	# Une scierie posée sur le filon d’ambre du bassin de Pandagart.
 	atlas["tiles"]["-5:1"] = {"city": "0:0", "building": "scierie", "level": 1}
 	var site := Territory.deposit(world, "-5:1")
-	_expect(site["resource"] == "ambre_de_lisiere" and site["slots"] == 2, "v2 · qualité 1 + scierie I = 2 postes sur l’ambre")
-	_expect(world.assign_workers("-5:1", 2) and is_equal_approx(Territory.yield_rates(world).get("ambre_de_lisiere", 0.0), 0.08),
+	_expect(site["resource"] == "ambre_de_lisiere" and site["slots"] == 2_000, "v2 · qualité 1 + scierie I = 2 postes sur l’ambre")
+	_expect(world.assign_workers("-5:1", 2_000) and is_equal_approx(Territory.yield_rates(world).get("ambre_de_lisiere", 0.0), 0.08),
 		"v2 · deux postes donnent 0,08 ambre par heure")
 	_expect(Map.active == Map.HISTORIC and Territory.deposit(world, "8:-7")["resource"] == "bois",
 		"v2 · la règle lit la géographie de la carte même quand l’affichage est historique")
@@ -118,7 +118,7 @@ func _check_historic_solo_reload() -> void:
 	Strategy.ensure(world)
 	var atlas := Territory.map_state(world)
 	_expect(not atlas.has(Map.GEOGRAPHY_KEY), "Historique · la carte solo existante n’a pas d’identifiant")
-	_expect(world.release_workers("serre", 1) and world.assign_workers("0:1", 1), "Historique · la ferme est exploitée")
+	_expect(world.release_workers("serre", 1_000) and world.assign_workers("0:1", 1_000), "Historique · la ferme est exploitée")
 	var store := Store.new(folder)
 	store.load_world(START)
 	_expect(store.save(world), "Historique · la partie s’enregistre")
@@ -126,7 +126,7 @@ func _check_historic_solo_reload() -> void:
 	var loaded: Dictionary = reloaded.strategy_data.get(Map.SOLO_KEY, {})
 	_expect(not loaded.has(Map.GEOGRAPHY_KEY) and loaded["kingdoms"].has("-3:0")
 		and loaded["tiles"].get("0:1", {}).get("city") == "0:0", "Historique · la reprise garde la carte historique")
-	_expect(reloaded.worker_assignments().get("0:1") == 1 and is_equal_approx(reloaded.resources["vivres"], world.resources["vivres"]),
+	_expect(reloaded.worker_assignments().get("0:1") == 1_000 and is_equal_approx(reloaded.resources["vivres"], world.resources["vivres"]),
 		"Historique · l’exploitation et les stocks sont intacts")
 	for slot in ["a.json", "b.json"]:
 		DirAccess.remove_absolute(folder.path_join(slot))
@@ -139,34 +139,34 @@ func _check_workers() -> void:
 	var farm := "0:1"
 	var atlas := Territory.map_state(world)
 	var view := Territory.deposit(world, farm)
-	_expect(view["slots"] == 3 and view["workers"] == 0 and view["production"] == 0.0,
+	_expect(view["slots"] == 3_000 and view["workers"] == 0 and view["production"] == 0.0,
 		"La ferme augmente les postes et reste inactive sans habitants")
-	_expect(Territory.deposit(world, "1:0")["slots"] == 0 and not world.assign_workers("1:0", 1),
+	_expect(Territory.deposit(world, "1:0")["slots"] == 0 and not world.assign_workers("1:0", 1_000),
 		"Une case neutre a un gisement visible et aucun poste accessible")
-	_expect(world.production_rates()["vivres"] == 18.0, "Les deux serristes produisent 18 vivres")
-	_expect(world.release_workers("serre", 1) and world.assign_workers(farm, 1),
+	_expect(world.production_rates()["vivres"] == 18_000.0, "Les deux serristes produisent 18 vivres")
+	_expect(world.release_workers("serre", 1_000) and world.assign_workers(farm, 1_000),
 		"Un serriste peut être envoyé à la ferme")
-	_expect(world.production_rates()["vivres"] == 9.0 and Territory.yield_rates(world)["vivres"] == 10.0,
+	_expect(world.production_rates()["vivres"] == 9_000.0 and Territory.yield_rates(world)["vivres"] == 10_000.0,
 		"Le départ réduit la production en ville et augmente celle du gisement")
-	_expect(world.assign_workers(farm, 2) and Territory.deposit(world, farm)["production"] == 30.0,
+	_expect(world.assign_workers(farm, 2_000) and Territory.deposit(world, farm)["production"] == 30_000.0,
 		"Trois hommes produisent trois fois la richesse de la case")
-	_expect(not world.assign_workers(farm, 1), "On ne dépasse pas les trois postes de la ferme")
+	_expect(not world.assign_workers(farm, 1_000), "On ne dépasse pas les trois postes de la ferme")
 	var stock: float = world.resources["vivres"]
 	Actions.advance(world, START + HOUR)
-	_expect(is_equal_approx(world.resources["vivres"], stock + 9.0 + 30.0 - 12.0),
+	_expect(is_equal_approx(world.resources["vivres"], stock + 9_000.0 + 30_000.0 - 12_000.0),
 		"Les vivres du gisement alimentent une fois le stock de la cité")
 	_expect(Territory.exploited_deposits(world, "0:0").keys() == [farm], "La cité expose les gisements occupés")
 	var available := world.free_workers()
 	atlas["tiles"].erase(farm)
-	_expect(not world.release_workers(farm, 1), "Une case perdue a déjà libéré son effectif")
-	_expect(world.free_workers() == available + 3 and not world.worker_assignments().has(farm),
+	_expect(not world.release_workers(farm, 1_000), "Une case perdue a déjà libéré son effectif")
+	_expect(world.free_workers() == available + 3_000 and not world.worker_assignments().has(farm),
 		"La perte de la case libère les trois hommes")
-	_expect(not world.assign_workers(farm, 1) and Territory.exploited_deposits(world, "0:0").is_empty(),
+	_expect(not world.assign_workers(farm, 1_000) and Territory.exploited_deposits(world, "0:0").is_empty(),
 		"La case perdue ne peut plus être exploitée")
 	var crowded := CityFixture.established(START)
 	Territory.map_state(crowded)
-	crowded.population = 7
-	_expect(not crowded.assign_workers(farm, 2) and crowded.assign_workers(farm, 1),
+	crowded.population = 7_000
+	_expect(not crowded.assign_workers(farm, 2_000) and crowded.assign_workers(farm, 1_000),
 		"Le nombre d’habitants libres limite l’affectation même si la ferme a des postes")
 
 
@@ -174,23 +174,23 @@ func _check_damaged_assignment() -> void:
 	var world := CityFixture.established(START)
 	var farm := "0:1"
 	var atlas := Territory.map_state(world)
-	_expect(Territory.perform(world, ["workers", farm, "1"])["ok"], "M03 · la ferme accueille un habitant avant le raid")
+	_expect(Territory.perform(world, ["workers", farm, "1000"])["ok"], "M03 · la ferme accueille un habitant avant le raid")
 	atlas["tiles"][farm]["damaged"] = true
 	var available := world.free_workers()
-	var result := Territory.perform(world, ["workers", farm, "1"])
+	var result := Territory.perform(world, ["workers", farm, "1000"])
 	var message := "Cette exploitation est endommagée. Réparez-la avant d'y affecter un habitant."
 	_expect(not result["ok"] and result["message"] == message and world.free_workers() == available,
 		"M03 · le site endommagé refuse une nouvelle affectation avec le motif de réparation")
 	var city_result := Actions.perform(world, "assign_worker", [farm])
 	_expect(not city_result["ok"] and city_result.get("message") == message,
 		"M03 · l’ordre d’affectation de la cité applique le même refus au gisement")
-	_expect(Territory.deposit(world, farm)["workers"] == 1 and Territory.deposit(world, farm)["production"] == 0.0,
+	_expect(Territory.deposit(world, farm)["workers"] == 1_000 and Territory.deposit(world, farm)["production"] == 0.0,
 		"M03 · l’effectif précédent reste visible pendant l’arrêt de la production")
-	_expect(Territory.perform(world, ["workers", farm, "-1"])["ok"] and world.free_workers() == available + 1,
+	_expect(Territory.perform(world, ["workers", farm, "-1000"])["ok"] and world.free_workers() == available + 1_000,
 		"M03 · retirer l’habitant du site endommagé reste possible")
 	_expect(Territory.perform(world, ["repair", farm])["ok"], "M03 · la réparation de la ferme démarre")
 	Territory.advance(world, START + 120)
-	_expect(Territory.perform(world, ["workers", farm, "1"])["ok"] and Territory.deposit(world, farm)["production"] == 10.0,
+	_expect(Territory.perform(world, ["workers", farm, "1000"])["ok"] and Territory.deposit(world, farm)["production"] == 10_000.0,
 		"M03 · la ferme réparée accepte de nouveau un habitant et produit")
 
 
@@ -200,9 +200,9 @@ func _check_offline() -> void:
 	var atlas := Territory.map_state(large)
 	for id in ["2:0", "14:-14", "-5:-10"]:
 		atlas["tiles"][id] = {"city": "0:0", "building": "", "level": 0}
-	_expect(large.assign_workers("2:0", 2) and large.assign_workers("14:-14", 1)
-		and large.assign_workers("-5:-10", 1), "La cité ouvre une forêt, une mine de fer et un gisement d’essence")
-	_expect(large.assign_workers("0:1", 2), "La cité envoie aussi des ouvriers aux vivres")
+	_expect(large.assign_workers("2:0", 2_000) and large.assign_workers("14:-14", 1_000)
+		and large.assign_workers("-5:-10", 1_000), "La cité ouvre une forêt, une mine de fer et un gisement d’essence")
+	_expect(large.assign_workers("0:1", 2_000), "La cité envoie aussi des ouvriers aux vivres")
 	_expect(Territory.perform(large, ["build", "2:0", "scierie"])["ok"], "Une scierie démarre avant l’absence")
 	_expect(large.start_research("sylviculture")["ok"], "La recherche économique démarre avant l’absence")
 	var small := CityFixture.established(START)
@@ -226,7 +226,7 @@ func _check_offline() -> void:
 	var boosted := CityFixture.established(START)
 	Strategy.ensure(boosted)
 	Territory.map_state(boosted)["tiles"]["1:0"] = {"city": "0:0", "building": "", "level": 0}
-	_expect(boosted.assign_workers("1:0", 1) and boosted.start_research("sylviculture")["ok"],
+	_expect(boosted.assign_workers("1:0", 1_000) and boosted.start_research("sylviculture")["ok"],
 		"Un bûcheron est en poste avant la recherche")
 	Actions.advance(boosted, START + 180)
 	_expect(is_equal_approx(Territory.deposit(boosted, "1:0")["production"], 14.3),
@@ -240,10 +240,10 @@ func _check_legacy_save() -> void:
 	Strategy.ensure(world)
 	var atlas := Territory.map_state(world)
 	atlas["seats"]["1"].erase("deposit_staffing")
-	atlas["cities"]["0:0"]["population"] = 24
+	atlas["cities"]["0:0"]["population"] = 24_000
 	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "scierie", "level": 1}
 	atlas["tiles"]["-1:0"] = {"city": "0:0", "building": "carriere", "level": 1}
-	var saved := world.snapshot()
+	var saved := CityFixture.legacy_snapshot(world)
 	saved["resources"].erase("fer")
 	var folder := "res://deposit-legacy-%s.tmp" % Time.get_ticks_usec()
 	_expect(DirAccess.make_dir_absolute(folder) == OK, "Le dossier de sauvegarde historique est créé")
@@ -257,13 +257,13 @@ func _check_legacy_save() -> void:
 	var store := Store.new(folder)
 	var restored: World = store.load_world(START + HOUR)
 	var workers := restored.worker_assignments()
-	_expect(workers.get("1:0") == 3 and workers.get("-1:0") == 3 and workers.get("futaie") == 2,
+	_expect(workers.get("1:0") == 3_000 and workers.get("-1:0") == 3_000 and workers.get("futaie") == 2_000,
 		"Les places libres rétablissent l’essentiel du rendement historique sans retirer de citadins")
 	_expect(restored.resources["fer"] == 0.0, "La sauvegarde sans fer charge un stock nul")
 	Actions.advance(restored, START + HOUR)
 	_expect(is_equal_approx(restored.resources["bois"], 222.0) and is_equal_approx(restored.resources["pierre"], 30.0),
 		"Le premier rattrapage crédite les cases de l’ancienne sauvegarde")
-	_expect(restored.release_workers("1:0", 3) and store.save(restored), "Le retrait de la scierie est sauvegardé")
+	_expect(restored.release_workers("1:0", 3_000) and store.save(restored), "Le retrait de la scierie est sauvegardé")
 	var reopened: World = Store.new(folder).load_world(restored.now)
 	_expect(not reopened.worker_assignments().has("1:0"), "La migration ne réaffecte pas après un retrait volontaire")
 	for slot in ["a.json", "b.json"]:
@@ -280,11 +280,11 @@ func _check_legacy_frost_sites() -> void:
 		var id: String = sites[seat]
 		atlas["tiles"][id] = Territory._plot(atlas["seats"][str(seat)]["capital"])
 		city.bind_deposit_map(atlas, str(seat))
-		_expect(city.assign_workers(id, 1), "P2-06 · Un habitant exploite " + id)
-		worlds[str(seat)] = city.snapshot()
+		_expect(city.assign_workers(id, 1_000), "P2-06 · Un habitant exploite " + id)
+		worlds[str(seat)] = CityFixture.legacy_snapshot(city)
 	for version in [4, 5]:
 		var requests := {"1": {}, "2": {}}
-		var data := {"version": version, "map": atlas, "worlds": worlds, "exchange": {"caravans": []}}
+		var data := {"version": version, "map": CityFixture.legacy_atlas(atlas), "worlds": worlds, "exchange": {"caravans": []}}
 		if version == 4:
 			data["exchange"]["requests"] = requests
 		else:
@@ -301,7 +301,7 @@ func _check_legacy_frost_sites() -> void:
 				var deposit := Territory.deposit(city, id, view)
 				var resource := "pierre" if seat == 1 else "herbes"
 				var rate := 6.0 if seat == 1 else 5.0
-				_expect(deposit.get("workers") == 1 and deposit.get("resource") == resource and deposit.get("production") == rate
+				_expect(deposit.get("workers") == 1_000 and deposit.get("resource") == resource and deposit.get("production") == rate
 					and city.resources["givre_de_scories"] == 0.0,
 					"P2-06 · La case %s garde son gisement et son débit en v%d" % [id, version])
 		host.free()
@@ -322,28 +322,28 @@ func _check_valley() -> void:
 		await _wait(func() -> bool: return client.state == "connected")
 		_expect(client.state == "connected", "Le client du siège 2 reçoit la carte")
 		if client.state == "connected":
-			await _valley_order(client, ["workers", "0:1", "1"], false)
-			await _valley_order(client, ["workers", "2:3", "9"], false)
-			await _valley_order(client, ["workers", "2:3", "2"], true)
-			_expect(client.snapshot["worker_assignments"].get("2:3") == 2
+			await _valley_order(client, ["workers", "0:1", "1000"], false)
+			await _valley_order(client, ["workers", "2:3", "9000"], false)
+			await _valley_order(client, ["workers", "2:3", "2000"], true)
+			_expect(client.snapshot["worker_assignments"].get("2:3") == 2_000
 				and not client.snapshot["worker_assignments"].has("0:1"), "Seule la ferme du siège 2 reçoit des habitants")
 			var restored := World.new(START)
 			_expect(restored.restore(client.snapshot), "Le client recharge les affectations du serveur sans carte parallèle")
 			var staged := folder.path_join(Session.SAVE_FILE + ".next")
 			_expect(DirAccess.make_dir_absolute(staged) == OK, "Le test rend l’écriture serveur temporairement impossible")
-			await _valley_order(client, ["workers", "2:3", "-1"], false)
-			_expect(client.snapshot["worker_assignments"].get("2:3") == 2, "Un échec d’écriture conserve l’effectif précédent")
+			await _valley_order(client, ["workers", "2:3", "-1000"], false)
+			_expect(client.snapshot["worker_assignments"].get("2:3") == 2_000, "Un échec d’écriture conserve l’effectif précédent")
 			DirAccess.remove_absolute(staged)
-			await _valley_order(client, ["workers", "2:3", "-1"], true)
-			_expect(client.snapshot["worker_assignments"].get("2:3") == 1, "L’ordre permet aussi le rappel des habitants")
+			await _valley_order(client, ["workers", "2:3", "-1000"], true)
+			_expect(client.snapshot["worker_assignments"].get("2:3") == 1_000, "L’ordre permet aussi le rappel des habitants")
 			var stock: float = client.snapshot["resources"]["vivres"]
 			host.clock += HOUR
 			client.refresh()
 			await _wait(func() -> bool: return client.snapshot["now"] == host.clock)
-			_expect(is_equal_approx(client.snapshot["resources"]["vivres"], stock + 18.0),
+			_expect(is_equal_approx(client.snapshot["resources"]["vivres"], stock + 18_000.0),
 				"Le serveur crédite les vivres du gisement à la bonne cité")
 			var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join(Session.SAVE_FILE)))
-			_expect(saved["worlds"]["2"]["worker_assignments"].get("2:3") == 1,
+			_expect(saved["worlds"]["2"]["worker_assignments"].get("2:3") == 1_000,
 				"L’effectif figure dans la sauvegarde du serveur")
 	client.free()
 	host.free()

@@ -27,7 +27,7 @@ func _initialize() -> void:
 
 func _test_timing_and_production() -> void:
 	var city = CityFixture.established(START)
-	city.release_workers("futaie", 1)
+	city.release_workers("futaie", 1_000)
 	var before: Dictionary = city.resources.duplicate()
 	var rates: Dictionary = city.production_rates()
 	for essence in TechCatalog.ESSENCES:
@@ -99,7 +99,7 @@ func _test_refusal(city: World, id: String, reason: String) -> void:
 func _test_stacked_bonuses() -> void:
 	var city := CityFixture.established(START)
 	city.resources.merge({"bois": 500.0, "herbes": 300.0, "cristaux": 55.0, "pierre": 410.0,
-		"ecus": 320.0, "vivres": 200.0, "givre_de_scories": 5.0, "foudre_de_veine": 7.0}, true)
+		"ecus": 320.0, "vivres": 200_000.0, "givre_de_scories": 5.0, "foudre_de_veine": 7.0}, true)
 	var rates := city.production_rates()
 	for id in [ECONOMY, "greffes_lunaires", "taille_de_carriere", "distillation_des_prismes", "registres_de_foire", "chartes_des_bourgs"]:
 		var result := city.start_research(id)
@@ -136,7 +136,7 @@ func _test_save() -> void:
 	var legacy_path := folder.path_join("a.json")
 	var old_city = CityFixture.established(START)
 	old_city.resources["bois"] = 42.0
-	var legacy: Dictionary = old_city.snapshot()
+	var legacy: Dictionary = CityFixture.legacy_snapshot(old_city)
 	legacy.erase("acquired_technologies")
 	legacy.erase("research")
 	for essence in TechCatalog.ESSENCES:

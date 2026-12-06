@@ -378,7 +378,7 @@ func sync_influence() -> void:
 	if over > 0:
 		_influence_label.text += " · %d case%s instable%s" % [over, "s" if over > 1 else "", "s" if over > 1 else ""]
 	_influence_label.add_theme_color_override("font_color", Ui.ALERT if over > 0 else Ui.MUTED)
-	_influence_label.tooltip_text = "Une case pour 2 habitants, plus 2 par niveau de l’Académie. Le cœur de chaque ville est gratuit."
+	_influence_label.tooltip_text = "Une case pour 2 000 habitants, plus 2 par niveau de l’Académie. Le cœur de chaque ville est gratuit."
 
 
 func sync_header() -> void:

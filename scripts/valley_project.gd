@@ -6,7 +6,8 @@ const Daily = preload("res://scripts/daily_goals.gd")
 const KEY := "valley_project"
 const WEEK := 7 * Daily.DAY
 const MONDAY := 4 * Daily.DAY # Le premier lundi après l’époque Unix.
-const SUPPLY_MIN := Daily.CARAVAN_MIN_DELIVERY
+const PopulationUnits = preload("res://scripts/population_units.gd")
+const SUPPLY_MIN := Daily.CARAVAN_MIN_DELIVERY * PopulationUnits.COHORT
 const TITLE := "Rétablir la route du Gué"
 const REWARD := "Projet de la semaine accompli"
 

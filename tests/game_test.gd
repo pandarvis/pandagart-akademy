@@ -127,8 +127,8 @@ func _verify_absence(screenshot_dir: String) -> void:
 	seeded.start_training()
 	seeded.start_expedition("foret")
 	seeded.resources["ecus"] = 20
-	seeded.resources["vivres"] = 8
-	seeded.release_workers("serre", 2)
+	seeded.resources["vivres"] = 8_000
+	seeded.release_workers("serre", 2_000)
 	_expect(seeded.start_research("manoeuvres_de_place")["ok"], "Une recherche est en cours au départ")
 	var sample_folder := _test_folder.path_join("absence")
 	_expect(Store.new(sample_folder).save(seeded), "La sauvegarde d’absence est créée")

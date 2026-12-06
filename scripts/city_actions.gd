@@ -1,6 +1,7 @@
 extends RefCounted
 ## Shared command handling for the local game and the hosted valley.
 
+const PopulationUnits = preload("res://scripts/population_units.gd")
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
@@ -136,7 +137,8 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 		"story_quest": return StoryQuests.perform(world, args[0], args[1])
 		"equip_weapon": return Strategy.equip_weapon(world, args[0], args[1])
 		"release_worker":
-			if world.release_workers(args[0], 1):
+			var count := mini(PopulationUnits.STAFFING_STEP, int(world.worker_assignments().get(args[0], 0)))
+			if world.release_workers(args[0], count):
 				return {"ok": true}
 			return {"ok": false, "message": "Aucun habitant affecté ici."}
 		"end_battle":
@@ -175,9 +177,10 @@ static func _failure(message: String) -> Dictionary:
 
 
 static func _assign_worker(world: World, site: String) -> Dictionary:
-	var blocker := Territory.worker_assignment_blocker(world, site, 1)
+	var count := mini(PopulationUnits.STAFFING_STEP, mini(world.free_workers(), world.worker_slots(site) - int(world.worker_assignments().get(site, 0))))
+	var blocker := Territory.worker_assignment_blocker(world, site, maxi(1, count))
 	if not blocker.is_empty():
 		return _failure(blocker)
-	if world.assign_workers(site, 1):
+	if world.assign_workers(site, count):
 		return {"ok": true}
 	return _failure("Impossible d’affecter un habitant ici.")

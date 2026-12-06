@@ -1,5 +1,6 @@
 extends "res://tests/support/muted_scene_tree.gd"
 
+const CityFixture = preload("res://tests/support/city_fixture.gd")
 const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const Map = preload("res://scripts/territory_map.gd")
@@ -81,8 +82,8 @@ func _check_old_hex_save() -> void:
 		"research": {}, "surveyed": false,
 		"work": {"1:1": {"tile": "1:0", "kind": "scierie", "action": "build", "start": START, "end": START + 40}},
 		"cities": {
-			"0:0": {"name": "Pandagart", "population": 24, "food": 68.0, "specialty": "equilibre", "hungry": false},
-			"1:1": {"name": "Bourg du Gué", "population": 12, "food": 150.0, "specialty": "equilibre", "hungry": false},
+			"0:0": {"name": "Pandagart", "population": 24_000, "food": 68_000.0, "specialty": "equilibre", "hungry": false},
+			"1:1": {"name": "Bourg du Gué", "population": 12_000, "food": 150_000.0, "specialty": "equilibre", "hungry": false},
 		},
 		"tiles": {
 			"0:0": {"city": "0:0", "building": "academie", "level": 1},
@@ -182,7 +183,7 @@ func _write_legacy_solo(saved: Dictionary) -> String:
 	if file == null:
 		_expect(false, "Le test peut écrire la sauvegarde solo historique")
 	else:
-		file.store_string(JSON.stringify({"version": 1, "revision": 1, "world": saved}))
+		file.store_string(JSON.stringify({"version": 1, "revision": 1, "world": CityFixture.legacy_world(saved)}))
 		file.close()
 	return folder
 
@@ -196,7 +197,7 @@ func _remove_solo_save(folder: String) -> void:
 func _fixture() -> World:
 	var world := World.new(START)
 	for id in world.resources:
-		world.resources[id] = 10000.0
+		world.resources[id] = 10_000_000.0 if id == "vivres" else 10_000.0
 	Territory.prepare(world, START)
 	return world
 
@@ -212,7 +213,7 @@ func _check_hex_expansion() -> void:
 	_expect(not Territory.perform(world, ["build", "1:0", "mine"])["ok"], "Une forêt ne reçoit pas une mine")
 	_build(world, "1:0", "scierie")
 	_expect(Territory.pressure(world, "0:0", "1:-1") > before, "La scierie émet de l’influence sur un hexagone voisin")
-	_expect(world.assign_workers("1:0", 1), "La scierie accueille un bûcheron")
+	_expect(world.assign_workers("1:0", 1_000), "La scierie accueille un bûcheron")
 	var wood: float = world.resources["bois"]
 	var hourly: float = world.production_rates()["bois"] + Territory.yield_rates(world)["bois"]
 	_tick(world, 60)
@@ -234,7 +235,7 @@ func _check_damage() -> void:
 	_claim(world, "1:0")
 	_claim(world, "2:0")
 	_build(world, "2:0", "scierie")
-	_expect(world.assign_workers("2:0", 1), "La scierie accueille un bûcheron avant le raid")
+	_expect(world.assign_workers("2:0", 1_000), "La scierie accueille un bûcheron avant le raid")
 	var raid := int(Territory.tile(world, "2:0")["raid_at"])
 	_tick(world, raid - world.now + 1)
 	_expect(Territory.tile(world, "2:0").get("damaged", false), "Un raid annoncé peut endommager une exploitation")
@@ -294,7 +295,7 @@ func _check_offline_clock() -> void:
 	var offline := _fixture()
 	_claim(offline, "1:0")
 	_build(offline, "1:0", "scierie")
-	_expect(offline.assign_workers("1:0", 1), "La scierie livre du bois pendant l’absence")
+	_expect(offline.assign_workers("1:0", 1_000), "La scierie livre du bois pendant l’absence")
 	_expect(Territory.perform(offline, ["claim", "1:-1", "0:0"])["ok"], "Le prochain rattachement peut rester en cours")
 	var resumed := World.new(offline.now)
 	_expect(resumed.restore(offline.snapshot().duplicate(true)), "Le reste du chantier et ses dates se rechargent")
@@ -328,9 +329,9 @@ func _titles(events: Array) -> Array:
 
 
 func _check_influence_capacity() -> void:
-	_expect(Influence.capacity(4, 1) == 4 and Influence.capacity(12, 1) == 8 and Influence.capacity(13, 1) == 8,
+	_expect(Influence.capacity(4_000, 1) == 4 and Influence.capacity(12_000, 1) == 8 and Influence.capacity(13_000, 1) == 8,
 		"Une case pour deux habitants, plus deux par niveau d’Académie")
-	_expect(Influence.capacity(12, 3) == 12 and Influence.capacity(30, 5) == 25,
+	_expect(Influence.capacity(12_000, 3) == 12 and Influence.capacity(30_000, 5) == 25,
 		"Le niveau de l’Académie majore la capacité d’influence")
 	var world := _influence_fixture()
 	var atlas: Dictionary = Territory.map_state(world)
@@ -338,10 +339,10 @@ func _check_influence_capacity() -> void:
 	_expect(summary["used"] == 5 and summary["capacity"] == 4 and summary["excess"] == 1,
 		"La capitale et son cœur sont gratuits : 5 cases tenues pour une capacité de 4")
 	_expect(Influence.label(summary) == "Influence 5 / 4", "L’écran des territoires affiche « Influence 5 / 4 »")
-	atlas["cities"]["1:1"] = {"name": "Le Gué", "seat": "1", "population": 12, "food": 30.0, "specialty": "equilibre", "hungry": false}
+	atlas["cities"]["1:1"] = {"name": "Le Gué", "seat": "1", "population": 12_000, "food": 30_000.0, "specialty": "equilibre", "hungry": false}
 	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
 	summary = Influence.report(atlas, "1", world.population, world.building_level("academie"))
-	_expect(summary["population"] == 16 and summary["capacity"] == 10 and summary["used"] == 5,
+	_expect(summary["population"] == 16_000 and summary["capacity"] == 10 and summary["used"] == 5,
 		"Les habitants des bourgs comptent et le cœur du bourg est gratuit")
 	atlas["tiles"].erase("1:1")
 	atlas["cities"].erase("1:1")
@@ -354,7 +355,7 @@ func _check_unstable_order_and_yield() -> void:
 	var world := _influence_fixture()
 	var atlas: Dictionary = Territory.map_state(world)
 	atlas["tiles"]["3:-2"] = {"city": "0:0", "building": "", "level": 0}
-	_expect(world.assign_workers("3:-1", 1) and world.assign_workers("2:-1", 1), "Deux gisements de pierre sont exploités")
+	_expect(world.assign_workers("3:-1", 1_000) and world.assign_workers("2:-1", 1_000), "Deux gisements de pierre sont exploités")
 	var before: float = Territory.deposit(world, "3:-1")["production"]
 	var near_before: float = Territory.deposit(world, "2:-1")["production"]
 	var events: Array = Territory.advance(world, START + 1)
@@ -365,7 +366,7 @@ func _check_unstable_order_and_yield() -> void:
 		"Les cases plus proches restent stables")
 	_expect(_titles(events).has("Case instable · Affleurement des Silex"), "La Chronique annonce l’entrée en instabilité")
 	var summary := Influence.report(atlas, "1", world.population, 1)
-	_expect(summary["missing"] == {"3:-1": 4, "3:-2": 2} or summary["missing"] == {"3:-2": 4, "3:-1": 2},
+	_expect(summary["missing"] == {"3:-1": 4_000, "3:-2": 2_000} or summary["missing"] == {"3:-2": 4_000, "3:-1": 2_000},
 		"La fiche indique les habitants manquants pour chaque case instable")
 	var after: float = Territory.deposit(world, "3:-1")["production"]
 	_expect(before > 0.0 and is_equal_approx(after, before * 0.5), "Une case instable produit moitié moins")
@@ -377,7 +378,7 @@ func _check_unstable_order_and_yield() -> void:
 func _check_unstable_loss() -> void:
 	var world := _influence_fixture()
 	var atlas: Dictionary = Territory.map_state(world)
-	_expect(world.assign_workers("3:-1", 1), "Un habitant exploite la case lointaine")
+	_expect(world.assign_workers("3:-1", 1_000), "Un habitant exploite la case lointaine")
 	Actions.advance(world, START + 1)
 	var since := int(atlas["tiles"]["3:-1"].get(Influence.SINCE, 0))
 	_expect(since == START + 1, "La case lointaine devient instable")
@@ -404,7 +405,7 @@ func _check_unstable_recovery() -> void:
 	var atlas: Dictionary = Territory.map_state(world)
 	Territory.advance(world, START + 1)
 	_expect(atlas["tiles"]["3:-1"].has(Influence.SINCE), "La case est instable avant la croissance")
-	world.population = 6
+	world.population = 6_000
 	var events: Array = Territory.advance(world, START + 3600)
 	_expect(not atlas["tiles"]["3:-1"].has(Influence.SINCE), "Deux habitants de plus stabilisent la case")
 	_expect(_titles(events).has("Case stabilisée · Affleurement des Silex"), "La Chronique annonce le retour à la stabilité")
@@ -412,7 +413,7 @@ func _check_unstable_recovery() -> void:
 	_expect(atlas["tiles"].has("3:-1") and not atlas["tiles"]["3:-1"].has(Influence.SINCE),
 		"Une case stabilisée n’est plus menacée")
 	# Un bourg fondé sur une case instable en fait un cœur de ville, toujours tenu.
-	world.population = 4
+	world.population = 4_000
 	Territory.advance(world, world.now + 3600)
 	_expect(atlas["tiles"]["3:-1"].has(Influence.SINCE), "La case redevient instable quand la population baisse")
 	_expect(Territory.perform(world, ["build", "3:-1", "prevot"])["ok"], "Un prévôt peut s’installer sur la case instable")
@@ -763,7 +764,7 @@ func _check_v2_terrain_in_existing_game() -> void:
 	var atlas: Dictionary = Territory.map_state(world)
 	_expect(Map.profile_of(atlas) == V2, "v2 · la partie solo de test est en vallée v2")
 	# Une sauvegarde d’avant : un fortin et un habitant sur la lande devenue colline.
-	atlas["tiles"]["-7:-4"] = {"city": "0:0", "building": "fortin", "level": 1, "population": 2}
+	atlas["tiles"]["-7:-4"] = {"city": "0:0", "building": "fortin", "level": 1, "population": 2_000}
 	atlas["tiles"]["-9:-3"] = {"city": "0:0", "building": "", "level": 0}
 	_expect(store.save(world), "v2 · la partie avec des cases sur les anciennes landes s’enregistre")
 	var reloaded: World = Store.new(folder).load_world(START + 600)
@@ -797,14 +798,14 @@ func _check_v2_essence_quality() -> void:
 				"v2 · %s (%s) rend %.2f /h par poste" % [id, essence, grade * Map.ESSENCE_RATE])
 			_expect(Map.quality(cell, V2) == grade and Map.landmarks(V2)[id][2] == grade,
 				"v2 · le lieu %s porte la qualité %d (trouvé %d)" % [id, grade, Map.quality(cell, V2)])
-			_expect(Map.deposit_slots(id, empty, V2) == grade,
+			_expect(Map.deposit_slots(id, empty, V2) == grade * 1_000,
 				"v2 · %s offre %d poste(s) sans bâtiment" % [id, grade])
 			_expect(Map.quality(cell, Map.HISTORIC) == Map._relief_quality(cell),
 				"Historique · %s garde la qualité du relief" % id)
 	_expect(counted == {1: 8, 2: 16}, "v2 · 8 filons de qualité 1 et 16 de qualité 2 (%s)" % counted)
 	var scierie := {"city": "0:0", "building": "scierie", "level": 1}
-	_expect(Map.deposit_slots("-5:1", scierie, V2) == 2
-		and is_equal_approx(Map.deposit_output("-5:1", scierie, "equilibre", 3, V2)["ambre_de_lisiere"], 0.08),
+	_expect(Map.deposit_slots("-5:1", scierie, V2) == 2_000
+		and is_equal_approx(Map.deposit_output("-5:1", scierie, "equilibre", 3_000, V2)["ambre_de_lisiere"], 0.08),
 		"v2 · ambre qualité 1 + scierie I : deux postes et 0,08 /h")
 	for id: String in Map.essence_sites(Map.HISTORIC)["ambre_de_lisiere"]:
 		_expect(Map.quality(Map.coordinates(id), Map.HISTORIC) == 2
@@ -828,26 +829,26 @@ func _check_v2_amber_in_existing_game() -> void:
 	_expect(Map.profile_of(atlas) == V2, "v2 · la partie solo de test est en vallée v2")
 	atlas["tiles"]["-5:1"] = {"city": "0:0", "building": "", "level": 0}
 	for site: String in world.worker_assignments():
-		if world.free_workers() >= 2:
+		if world.free_workers() >= 2_000:
 			break
-		world.release_workers(site, mini(2 - world.free_workers(), int(world.worker_assignments()[site])))
+		world.release_workers(site, mini(2_000 - world.free_workers(), int(world.worker_assignments()[site])))
 	var free_before := world.free_workers()
-	_expect(free_before >= 2, "v2 · deux habitants sont libres")
-	_expect(world.worker_slots("-5:1") == 1 and world.assign_workers("-5:1", 1) and not world.assign_workers("-5:1", 1),
+	_expect(free_before >= 2_000, "v2 · deux habitants sont libres")
+	_expect(world.worker_slots("-5:1") == 1_000 and world.assign_workers("-5:1", 1_000) and not world.assign_workers("-5:1", 1_000),
 		"v2 · un filon d’ambre sans bâtiment n’offre qu’un poste")
 	_expect(store.save(world), "v2 · la partie avec un habitant sur l’ambre s’enregistre")
 	# Sauvegarde d’avant l’option B : deux habitants sur le filon (deux postes en qualité 2).
 	var path := folder.path_join("a.json")
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
-	saved["world"]["worker_assignments"]["-5:1"] = 2
+	saved["world"]["worker_assignments"]["-5:1"] = 2_000
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify(saved, "", false, true))
 	file.close()
 	var reloaded: World = Store.new(folder).load_world(START + 600)
-	_expect(reloaded.worker_slots("-5:1") == 1 and reloaded.worker_assignments().get("-5:1") == 1,
+	_expect(reloaded.worker_slots("-5:1") == 1_000 and reloaded.worker_assignments().get("-5:1") == 1_000,
 		"v2 · le filon d’ambre garde un seul habitant (%s)" % reloaded.worker_assignments().get("-5:1"))
-	_expect(reloaded.free_workers() == free_before - 1,
-		"v2 · l’habitant en trop redevient libre (%d libres, attendu %d)" % [reloaded.free_workers(), free_before - 1])
+	_expect(reloaded.free_workers() == free_before - 1_000,
+		"v2 · l’habitant en trop redevient libre (%d libres, attendu %d)" % [reloaded.free_workers(), free_before - 1_000])
 	_expect(is_equal_approx(float(Territory.yield_rates(reloaded).get("ambre_de_lisiere", 0.0)), Map.ESSENCE_RATE),
 		"v2 · l’ambre de la partie existante rend 0,04 /h")
 	Map.use(Map.HISTORIC)

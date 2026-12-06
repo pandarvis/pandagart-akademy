@@ -96,7 +96,7 @@ func _check_reconnect() -> void:
 	var ally_job := await _order(ally, "upgrade", ["futaie"], "chantier")
 	_expect(first_job.get("ok", false) and ally_job.get("ok", false), "Chaque siège lance son chantier avec le même identifiant")
 	var receipt := await _order(client, "release_worker", ["futaie"], "ouvrier")
-	_expect(receipt.get("ok", false) and client.snapshot.get("worker_assignments", {}).get("futaie") == 1,
+	_expect(receipt.get("ok", false) and client.snapshot.get("worker_assignments", {}).get("futaie") == 1_500,
 		"La cité libère l’un de ses deux bûcherons")
 	var route := await _order(client, "caravane", ["0:0", {"bois": 8}, "livraison"])
 	_expect(route.get("ok", false), "Une caravane est en route")
@@ -140,7 +140,7 @@ func _check_reconnect() -> void:
 	_expect(game.get_viewport_rect().size.x == 390.0 and game.shell._status.is_visible_in_tree()
 		and game.get_viewport_rect().encloses(game.shell._status.get_global_rect()), "L’indicateur est visible à 390 px")
 	_expect(await _order(client, "release_worker", ["futaie"], "ouvrier") == receipt
-		and client.snapshot.get("worker_assignments", {}).get("futaie") == 1, "Le serveur retrouve le reçu sans libérer le deuxième bûcheron")
+		and client.snapshot.get("worker_assignments", {}).get("futaie") == 1_500, "Le serveur retrouve le reçu sans libérer le deuxième bûcheron")
 
 	await _check_link_loss(client)
 	await _check_pause(client)

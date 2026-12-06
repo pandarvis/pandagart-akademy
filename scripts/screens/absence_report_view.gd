@@ -164,6 +164,9 @@ func _fit_to_content() -> void:
 	if _scroll_hint.visible:
 		available -= hint_height
 	_scroll.custom_minimum_size.y = clampf(desired, 0, maxf(available, 0))
+	# La hauteur du parchemin dépend aussi de la liste quand le bilan déborde.
+	_paper.queue_sort()
+	_margin.queue_sort()
 
 
 func _follow_primary() -> void:

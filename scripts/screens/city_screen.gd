@@ -203,6 +203,7 @@ func refresh() -> void:
 		context.quests.academy_card(body)
 	elif spec.has("resource"):
 		_show_yield(body, id, spec, level)
+		_show_staffing(body, id)
 	else:
 		body.add_child(Fiche.words(spec["description"]))
 	if building == "marche":
@@ -229,7 +230,7 @@ func _show_free_plot(site: String, location: String, choices: Array[String]) -> 
 		if spec.has("resource"):
 			description = "Production de " + game_world.resource_name(spec["resource"]).to_lower()
 			if int(spec.get("food_per_worker", 0)) > 0:
-				description += " et de vivres"
+				description += " et de repas"
 		var choice := action_button(body, "%s\n%s" % [spec["name"], description], _select_plot_building.bind(building), false, true)
 		choice.name = "Batiment_" + building
 		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -253,10 +254,18 @@ func _show_quote(site: String, building: String, location: String) -> void:
 		body.add_child(Fiche.words(spec["description"]))
 	var food := int(spec.get("food_per_worker", 0))
 	if food > 0:
-		body.add_child(Fiche.fact("Vivres par habitant affecté", "%s/h" % Format.signed(food), Fiche.GREEN))
+		body.add_child(Fiche.fact("Repas par habitant affecté", "%s/h" % Format.signed(food), Fiche.GREEN))
 	var order := ["build", site, building] if World.LOTS.has(site) else ["upgrade", site]
 	_building_order(body, title, spec["cost"], World.build_duration(building), order, site)
 	_destination(body, "Changer de bâtiment", _select_plot_building.bind(""))
+
+
+func _show_staffing(body: VBoxContainer, site: String) -> void:
+	var read_state := func() -> Dictionary:
+		return context.population.post_state(game_world.worker_assignments().get(site, 0),
+			game_world.worker_slots(site), "")
+	body.add_child(Fiche.post(site, "Personnel", ["release_worker", site], ["assign_worker", site],
+		context.submit_order, read_state, context.live_updates))
 
 
 func _show_yield(body: VBoxContainer, id: String, spec: Dictionary, level: int, delivered := false) -> void:
@@ -267,6 +276,12 @@ func _show_yield(body: VBoxContainer, id: String, spec: Dictionary, level: int, 
 	var current := Fiche.fact("Production actuelle" if delivered else "Rendement actuel", "")
 	body.add_child(current)
 	var actual := current.get_node("Valeur") as Label
+	var meals_per_worker := int(spec.get("food_per_worker", 0))
+	var meals: Label
+	if meals_per_worker > 0:
+		var row := Fiche.fact("Repas produits", "", Fiche.GREEN)
+		body.add_child(row)
+		meals = row.get_node("Valeur")
 	var forecast: Label
 	if not delivered and level < World.MAX_BUILDING_LEVEL:
 		var row := Fiche.fact("À effectif complet", "", Fiche.GREEN)
@@ -278,6 +293,9 @@ func _show_yield(body: VBoxContainer, id: String, spec: Dictionary, level: int, 
 		var factor := production_factor()
 		var rate := production_rate(spec, level, float(workers) / slots, factor)
 		actual.text = "%s %s/h" % [Format.signed(rate), resource_name]
+		if meals != null:
+			var multiplier: float = game_world.production_multipliers().get("vivres", 1.0)
+			meals.text = "%s repas/h" % Format.rate(meals_per_worker * workers * factor * multiplier)
 		if forecast != null:
 			var full := production_rate(spec, level, 1.0, factor)
 			var next := production_rate(spec, level + 1, 1.0, factor)
@@ -411,8 +429,9 @@ func _show_delivery(body: VBoxContainer, site: String, spec: Dictionary) -> void
 	body.add_child(Fiche.words("Construction terminée", "action", Fiche.GREEN))
 	if spec.has("resource"):
 		_show_yield(body, site, spec, 1, true)
+		_show_staffing(body, site)
 		if int(game_world.worker_assignments().get(site, 0)) == 0:
-			body.add_child(Fiche.words("Affectez un habitant pour commencer la production.", "caption", Fiche.SECONDARY))
+			body.add_child(Fiche.words("Affectez des travailleurs pour commencer la production.", "caption", Fiche.SECONDARY))
 		_destination(body, "Ouvrir Population", context._select_resource.bind("population"))
 	else:
 		body.add_child(Fiche.words(spec["description"]))

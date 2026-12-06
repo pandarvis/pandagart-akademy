@@ -13,8 +13,8 @@ extends RefCounted
 ##
 ## Conséquences (effects) :
 ## - production : +percent % sur toutes les productions de la cité sauf les vivres, pendant seconds ;
-## - growth : délai d’arrivée d’un habitant divisé par (1 + percent %), pendant seconds (−10 % : un
-##   habitant toutes les 66 min 40 s au lieu de 60 min) ;
+## - growth : délai d’arrivée de 1 000 habitants divisé par (1 + percent %), pendant seconds (−10 % : 1 000
+##   habitants toutes les 66 min 40 s au lieu de 60 min) ;
 ## - population : amount habitants arrivent tout de suite, dans la limite des logements libres ;
 ## - hero_join : le héros rejoint l’Académie (HeroEvents.grant, scène d’arrivée) ;
 ## - hero_lost : le héros quitte l’Académie et ne la rejoindra jamais dans cette partie.
@@ -91,10 +91,10 @@ const QUESTS := {
 				"todo": "Dénoncez Agathe ou engagez-la.",
 				"choices": [
 					{"id": "denoncer", "label": "La dénoncer",
-						"summary": "Agathe quitte l’Académie pour de bon. +2 habitants, production +10 % pendant 24 h.",
+						"summary": "Agathe quitte l’Académie pour de bon. +2 000 habitants, production +10 % pendant 24 h.",
 						"title": "Agathe dénoncée",
-						"ending": "Le conseil chasse Agathe de l’Académie ; elle ne reviendra pas. Soulagés, les élèves en parlent à leurs familles : deux nouveaux habitants s’installent, et l’Académie travaille avec ardeur.",
-						"effects": [{"kind": "hero_lost", "hero": "agathe"}, {"kind": "population", "amount": 2},
+						"ending": "Le conseil chasse Agathe de l’Académie ; elle ne reviendra pas. Soulagés, les élèves en parlent à leurs familles : deux mille nouveaux habitants s’installent, et l’Académie travaille avec ardeur.",
+						"effects": [{"kind": "hero_lost", "hero": "agathe"}, {"kind": "population", "amount": 2_000},
 							{"kind": "production", "percent": 10, "seconds": 24 * 3600}]},
 					{"id": "engager", "label": "L’engager",
 						"summary": "Agathe rejoint l’Académie (héroïne niveau 1). Croissance de la population −10 % pendant 24 h.",
@@ -424,7 +424,7 @@ static func _apply(world, id: String, effect: Dictionary, at: int) -> String:
 			world.population = int(world.population) + arrived
 			if arrived == 0:
 				return "Faute de logement libre, aucune famille ne s’installe."
-			return "+%d habitant%s." % [arrived, "s" if arrived > 1 else ""]
+			return "+%s." % Format.residents(arrived)
 		"hero_join":
 			var hero := str(effect.get("hero", ""))
 			var name: String = Catalog.HEROES.get(hero, {}).get("name", hero)

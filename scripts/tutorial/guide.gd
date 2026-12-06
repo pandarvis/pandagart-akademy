@@ -282,17 +282,17 @@ func resume_action_label() -> String:
 			if lesson[1] in [Text.SEE_WORK, Text.SEE_FREE_PLOT]:
 				return lesson[1]
 			var site := Route.assignment_site(game.world, state)
-			var command := "Libérer un poste" if Route.assignment_order(game.world, site)[0] == "release_worker" \
-				else "Affecter un habitant"
+			var command := "Retirer des travailleurs" if Route.assignment_order(game.world, site)[0] == "release_worker" \
+				else "Affecter des travailleurs"
 			return command + " à la futaie" if site == "futaie" else command + " · " + Route.site_name(game.world, site)
 		"claim":
 			return Route.claim_action_label(game)
 		"deposit":
-			return "Affecter un habitant au gisement" if lesson[1] == "Voir le gisement" else lesson[1]
+			return "Affecter des travailleurs au gisement" if lesson[1] == "Voir le gisement" else lesson[1]
 		"research":
 			return "Lancer la recherche Sylviculture"
 		"recruit":
-			return "Affecter un habitant à la futaie" if lesson[1] == "Voir la population" else "Former les gardes"
+			return "Affecter des travailleurs à la futaie" if lesson[1] == "Voir la population" else "Former les gardes"
 		"battle":
 			match lesson[1]:
 				"Voir les unités": return "Former les gardes"

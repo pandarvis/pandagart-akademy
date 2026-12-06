@@ -176,7 +176,7 @@ func catalogue(section: String) -> void:
 				var description: String = Text.GOODS[id]
 				if id == "vivres":
 					description = description % World.FOOD_PER_RESIDENT
-				_entry(World.RESOURCE_NAMES.get(id, String(id).capitalize()), description)
+				_entry("Repas" if id == "vivres" else World.RESOURCE_NAMES.get(id, String(id).capitalize()), description)
 			for id: String in Tech.ESSENCES:
 				_entry(Tech.ESSENCES[id]["name"], Text.ESSENCES[id])
 		Text.ORDERS:

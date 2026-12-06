@@ -8,6 +8,7 @@ extends RefCounted
 
 const KEY := "story_quests"
 const KINDS := ["production", "growth"]
+const MIN_GROWTH_FACTOR := 0.1
 ## Ressources que l’effet « production » ne touche pas : les vivres règlent la croissance, qui a son effet.
 const UNBOOSTED := ["vivres"]
 
@@ -51,7 +52,7 @@ static func production_factor(world, at: int) -> float:
 
 ## Facteur de vitesse de croissance de la population : 0,90 pendant un malus de 10 %.
 static func growth_factor(world, at: int) -> float:
-	return maxf(0.1, 1.0 + percent(world, "growth", at) / 100.0)
+	return maxf(MIN_GROWTH_FACTOR, 1.0 + percent(world, "growth", at) / 100.0)
 
 
 ## Prochaine seconde après from où un effet commence ou finit, au plus limit : la production et la

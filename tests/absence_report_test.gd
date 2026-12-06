@@ -34,6 +34,7 @@ func _run() -> void:
 	root.content_scale_size = Vector2i(390, 844)
 	root.size = Vector2i(390, 844)
 	_check_duration()
+	_check_population_change()
 	_check_grouped_primes()
 	_check_solo_report()
 	_check_completed_projects_and_shortage()
@@ -52,6 +53,19 @@ func _run() -> void:
 	if failures == 0:
 		print("OK — durée réelle, chantiers, pénuries, combats, alliée et priorités du bilan d’absence")
 	quit(failures)
+
+
+func _check_population_change() -> void:
+	var city := World.new(START)
+	var atlas := Territory.map_state(city)
+	var before := Tracker.snapshot(city, atlas, "1")
+	city.advance_to(RETURN)
+	city.population += 2_000
+	var after := Tracker.snapshot(city, atlas, "1")
+	var section := _rows(Report.build(before, after, RETURN - START), "population")
+	_expect(section.size() == 1 and section[0]["title"] == "Population en hausse"
+		and section[0]["detail"] == "+2 000 · 6 000 habitants au retour",
+		"Le bilan montre la variation d’habitants et la population totale au retour")
 
 
 func _check_grouped_primes() -> void:
@@ -344,16 +358,16 @@ func _check_ally_raid_and_expiration() -> void:
 func _check_bourg_delivery() -> void:
 	var event := _event("commerce", "Caravane arrivée · Bourg du Gué", "Ancien libellé.")
 	event["delivery"] = {"request_id": "bourg-gue", "from_seat": 1, "to_seat": 2, "origin": "0:0",
-		"destination": "1:1", "bourg": true, "delivered": {"vivres": 100}, "returned": {}}
+		"destination": "1:1", "bourg": true, "delivered": {"vivres": 100_000}, "returned": {}}
 	var after := {"now": RETURN, "valley": true, "seat": "2",
 		"cities": {"0:0": {"name": "Pandagart", "seat": "1"}, "1:1": {"name": "Bourg du Gué", "seat": "2"}}}
 	var result := Report.build({"now": START}, after, RETURN - START, [event])
 	var rows := _rows(result, "caravanes")
-	_expect(rows.size() == 1 and rows[0]["detail"] == "Pandagart a livré 100 vivres au Bourg du Gué."
+	_expect(rows.size() == 1 and rows[0]["detail"] == "Pandagart a livré 100 000 repas au Bourg du Gué."
 		and rows[0]["action"] == {"route": "bourg", "label": "Ouvrir le bourg", "target": "1:1"},
 		"Le bilan ouvre le bourg reçu dans l’événement de livraison")
 	var known := {"request_id": "bourg-gue", "from_seat": 1, "to_seat": 2, "origin": "0:0",
-		"destination": "1:1", "due_at": START + 1800, "cargo": {"vivres": 100}}
+		"destination": "1:1", "due_at": START + 1800, "cargo": {"vivres": 100_000}}
 	result = Report.build({"now": START, "caravans": [known]}, after, RETURN - START)
 	rows = _rows(result, "caravanes")
 	_expect(rows.size() == 1 and rows[0]["action"]["target"] == "1:1" and rows[0]["action"]["route"] == "bourg",

@@ -12,6 +12,7 @@ extends Node3D
 const Layout = preload("res://scripts/city_layout.gd")
 const Kit = preload("res://scripts/city_kit.gd")
 const Costumes = preload("res://scripts/city_costumes.gd")
+const PopulationUnits = preload("res://scripts/population_units.gd")
 
 ## Au-delà de cette largeur visible (plan général), la rue se met au repos.
 const STREET_WIDTH := 26.0
@@ -116,6 +117,7 @@ var _cart_wheels: Mesh
 
 ## Nombre de passants pour une population : croît avec elle, plafonné pour l’iPhone.
 static func count_for_population(people: int) -> int:
+	people = ceili(float(people) / PopulationUnits.COHORT)
 	if people <= 0:
 		return 0
 	return mini(MAX_WALKERS, 3 + ceili(sqrt(float(people)) * 1.9))
@@ -200,7 +202,7 @@ func configure(streets: Array, sites: Dictionary, workers: Dictionary, people: i
 			total += int(workers[id])
 	working.sort()
 	var remaining := count - used
-	var commuters := mini(remaining, total) if total > 0 else 0
+	var commuters := mini(remaining, ceili(float(total) / PopulationUnits.COHORT))
 	if commuters > 0:
 		commuters = maxi(commuters, mini(remaining, working.size()))
 	var shares := _shares(working, workers, commuters)

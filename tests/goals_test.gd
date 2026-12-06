@@ -199,14 +199,14 @@ func _test_valley_caravan(goals: GDScript) -> void:
 		_expect(small["ok"] and not goals.has_reward(sender), "Le départ ne valide pas l’objectif")
 		_deliver_goal_caravan(host)
 		_expect(not goals.has_reward(sender), "Les livraisons symboliques ne se cumulent pas")
-	var bourg: Dictionary = Territory._settlement("Bourg Lunaire", 0, 179.0, "2")
+	var bourg: Dictionary = Territory._settlement("Bourg Lunaire", 0, 179_000.0, "2")
 	host.territory_map["cities"]["2:1"] = bourg
 	host.territory_map["tiles"]["2:1"] = Territory._plot("2:1", "prevot", 1)
-	sender.resources["vivres"] = 100.0
-	var capped := host._exchange_order(1, ["2:1", {"vivres": 30}, "surplus"], "surplus")
+	sender.resources["vivres"] = 100_000.0
+	var capped := host._exchange_order(1, ["2:1", {"vivres": 30_000}, "surplus"], "surplus")
 	_expect(capped["ok"], "La caravane de vivres peut partir vers le bourg")
 	_deliver_goal_caravan(host)
-	_expect(bourg["food"] == 180.0 and not goals.has_reward(sender), "Le surplus rendu par le bourg ne compte pas")
+	_expect(bourg["food"] == 180_000.0 and not goals.has_reward(sender), "Le surplus rendu par le bourg ne compte pas")
 	sender.resources["fer"] = 8.0
 	var dispatch := host._exchange_order(1, [destination, {"bois": 12, "fer": 8}, "dispatch"], "dispatch")
 	_expect(dispatch["ok"] and not goals.has_reward(sender), "Vingt unités en route ne valident pas encore l’objectif")
