@@ -31,7 +31,7 @@ const PREVIOUS_SAVE := SAVE_FILE + ".previous"
 const SAVE_VERSION := 5
 const CONNECTION_FILE := "connexion-vallee.cfg"
 const OFFLINE_ORDER := "Vallée hors ligne, nouvel essai en cours."
-const INVALID_SEAT := "Le serveur refuse ce siège. Choisissez Cité 1 ou Cité 2."
+const INVALID_SEAT := "Le serveur refuse ce siège. Relancez le déploiement sur le Mac mini pour relier cet iPhone à sa cité."
 const REFRESH_MS := 1000
 const CODE_LIMIT := 128
 const DEVICE_ID_LENGTH := 32
@@ -50,7 +50,12 @@ var busy := false
 var last_received_time := ""
 var connection_path := ""
 var feedback: FeedbackTransfer
-var retry_delays_ms := PackedInt32Array([1000, 2000, 5000, 10000, 30000])
+## Hors de portée, l’écran d’attente retente seul : au plus 10 s entre deux essais, la partie reprend
+## dès que le serveur répond.
+var retry_delays_ms := PackedInt32Array([1000, 2000, 5000, 10000])
+## Noms des deux capitales à la création d’une vallée neuve (configuration locale du Mac mini) ;
+## vide : Pandagart et Lunargent. Les joueurs peuvent toujours renommer leur capitale en jeu.
+var capital_names := PackedStringArray()
 var response_timeout_ms := HANDSHAKE_MS
 var _network: SceneMultiplayer
 var _peer: ENetMultiplayerPeer
@@ -191,7 +196,20 @@ func _load_state(folder: String, now: int) -> bool:
 	var claims: Variant = registry.get("claims", {}) if registry is Dictionary else null
 	var geography := Map.new_games if fresh and claims is Dictionary and claims.is_empty() else Map.HISTORIC
 	territory_map = Territory.new_map(now, true, geography)
+	_name_capitals()
 	return _migrate_outposts(registry, now)
+
+
+func _name_capitals() -> void:
+	for seat in [1, 2]:
+		var requested := capital_names[seat - 1].strip_edges() if capital_names.size() >= seat else ""
+		if requested.is_empty():
+			continue
+		var result := Territory.name_capital(territory_map, str(seat), requested)
+		if result["ok"]:
+			print("Vallée · capitale de la Cité %d : %s" % [seat, territory_map["cities"][_capital(seat)]["name"]])
+		else:
+			push_warning("Vallée · nom de la capitale %d ignoré (%s) : %s" % [seat, requested, result["message"]])
 
 
 func _reset_saved_state() -> void:
@@ -392,6 +410,11 @@ func restore_connection() -> void:
 
 func requested_seat() -> int:
 	return _profile.get("seat", 0)
+
+
+## Nom de la capitale attendue (reçu lors d’une visite précédente), vide sinon.
+func city_name() -> String:
+	return String(_profile.get("city_name", ""))
 
 
 func _remember_connection() -> void:

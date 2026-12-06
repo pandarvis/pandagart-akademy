@@ -177,8 +177,8 @@ func _redirect(node: Node) -> void:
 		node.set("save_folder", FOLDER)
 	if "news_settings_path" in node:
 		node.set("news_settings_path", FOLDER.path_join("nouveautes.cfg"))
-	if "valley_connection_path" in node:
-		node.set("valley_connection_path", FOLDER.path_join("vallee-absente.cfg"))
+	if "launch_mode" in node:
+		node.set("launch_mode", {"kind": "solo", "link": {}})
 
 
 func _count_frame() -> void:

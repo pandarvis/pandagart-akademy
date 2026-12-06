@@ -20,7 +20,6 @@ deploy_signed_version="$deploy_log_dir/version-ios-signee.txt"
 # Date (secondes) du dernier passage automatique iOS réussi, ou du chargement du LaunchAgent :
 # point de départ du calendrier de 6 jours. Les déploiements manuels ne la modifient pas.
 deploy_auto_pass="$deploy_dir/passage-automatique-ios"
-deploy_config="$HOME/.config/pandagart/deploiement.conf"
 
 prepare_deploy_dirs() {
     umask 077

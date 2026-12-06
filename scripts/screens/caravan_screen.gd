@@ -67,7 +67,7 @@ func _open_caravan(destination: String) -> void:
 
 
 func refresh() -> void:
-	context.shell.heading("Envoyer une caravane", "", "Vallée à deux", Ui.NAV_EMBLEMS["marché"])
+	context.shell.heading("Envoyer une caravane", "", "La vallée", Ui.NAV_EMBLEMS["marché"])
 	var capital := ally_capital()
 	var allied_seat = str(3 - context._valley_seat)
 	var cities: Dictionary = context._remote_territory["cities"]

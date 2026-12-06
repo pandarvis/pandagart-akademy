@@ -953,6 +953,13 @@ static func worker_assignment_blocker(world: World, id: String, count: int) -> S
 	return ""
 
 
+## Nom donné à la capitale d’un siège par le serveur à la création de la vallée (configuration locale
+## du Mac mini) : mêmes règles que « Renommer » en jeu, qui reste possible ensuite.
+static func name_capital(atlas: Dictionary, seat: String, requested: String) -> Dictionary:
+	var view := {"cities": atlas["cities"], "kingdoms": atlas["kingdoms"], "seat": seat}
+	return _rename(view, atlas["seats"][seat]["capital"], requested)
+
+
 static func _rename(data: Dictionary, city_id: String, requested: String) -> Dictionary:
 	if not _owns_city(data, city_id):
 		return _failure("Cette ville ne relève pas de votre siège.")

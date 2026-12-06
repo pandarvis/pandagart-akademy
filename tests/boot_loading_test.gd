@@ -19,6 +19,8 @@ const TitleScreen = preload("res://scripts/tutorial/title_screen.gd")
 const GameScript = preload("res://scripts/game.gd")
 
 var _folder := ""
+## Mode de lancement imposé aux scènes du lancement (scripts/valley_link.gd) ; vide : détection normale.
+var _launch_mode: Dictionary = {}
 
 
 func _run() -> void:
@@ -43,8 +45,8 @@ func _redirect(node: Node) -> void:
 		node.set("save_folder", _folder)
 	if "news_settings_path" in node:
 		node.set("news_settings_path", _folder.path_join("nouveautes.cfg"))
-	if "valley_connection_path" in node:
-		node.set("valley_connection_path", _folder.path_join(Session.CONNECTION_FILE))
+	if "launch_mode" in node and not _launch_mode.is_empty():
+		node.set("launch_mode", _launch_mode.duplicate(true))
 
 
 func _prepare(name: String, rank: int) -> void:
@@ -99,7 +101,8 @@ func _wait_for_game() -> Control:
 		await process_frame
 		var scene := current_scene
 		if scene != null and scene.get_script() == TitleScreen and is_instance_valid(scene.get("_enter")) \
-				and scene.get_node_or_null("SurvolCite") != null and not scene.get("_opening"):
+				and (scene.get_node_or_null("SurvolCite") != null or scene.get("launch_mode").get("kind") != "solo") \
+				and not scene.get("_opening"):
 			(scene.get("_enter") as Button).pressed.emit()
 		elif scene != null and scene.get_script() == GameScript and scene.get("_built"):
 			await process_frame
@@ -178,26 +181,25 @@ func _check_saved_city() -> void:
 	await _close(game)
 
 
-## Partie en vallée : le titre s’efface (retour en vallée sans nouveautés), la partie s’ouvre sur la
-## reconnexion avec la cité préparée.
+## Un seul monde : un iPhone relié ne relit pas son ancienne partie solo (aucune cité préparée ni
+## survolée) ; le titre garde son illustration et la partie s’ouvre sur l’écran d’attente de la vallée.
 func _check_valley() -> void:
 	_prepare("vallee", 3)
-	var profile := ConfigFile.new()
-	var settings := {"address": "127.0.0.1", "port": 1, "seat": 2, "code": "ville-deux",
-		"device": "0123456789abcdef0123456789abcdef"}
-	for field in settings:
-		profile.set_value("vallee", field, settings[field])
-	profile.save(_folder.path_join(Session.CONNECTION_FILE))
+	_launch_mode = {"kind": "vallee", "link": {"address": "127.0.0.1", "port": 1, "seat": 2, "code": "ville-deux"}}
 	var seen := await _launch()
 	_expect(seen["complete"], "Le chargement d’une partie en vallée va jusqu’au bout")
-	var prepared: Control = Preparation.borrow_city_stage(_folder)
+	_expect(not Preparation.has_city_stage() and Preparation.last_report.get("city_prepared") == false,
+		"En vallée, l’ancienne partie solo n’est ni relue ni préparée")
+	var title := current_scene
+	_expect(title != null and title.get_node_or_null("SurvolCite") == null and title.get_node_or_null("IllustrationTitre").visible,
+		"Le titre d’un iPhone relié garde son illustration, sans survol de partie locale")
 	var game := await _wait_for_game()
-	_expect(game != null and game.city.stage == prepared and game.valley_screen.cold_reconnect_visible(),
-		"La partie en vallée s’ouvre sur la reconnexion, avec la cité préparée")
+	_expect(game != null and game.valley_only and game.valley_screen.waiting_visible() and game._valley.requested_seat() == 2,
+		"La partie en vallée s’ouvre sur l’écran d’attente de sa cité")
 	if game != null:
 		game._valley.set_process(false)
 	await _close(game)
-	DirAccess.remove_absolute(_folder.path_join(Session.CONNECTION_FILE))
+	_launch_mode = {}
 
 
 ## « Réduire les animations » : la barre suit la progression réelle, sans glissement, jusqu’au bout.

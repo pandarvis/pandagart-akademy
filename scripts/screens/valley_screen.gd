@@ -1,4 +1,11 @@
 extends "res://scripts/screens/screen.gd"
+## La vallée vue de la carte des territoires : l’autre cité, le projet de la semaine, les caravanes et
+## l’activité de la vallée. Un seul monde : aucun choix de mode ni formulaire de connexion, chaque
+## iPhone est relié à sa cité par le déploiement du Mac mini (scripts/valley_link.gd).
+##
+## L’écran d’attente « La vallée est hors de portée » couvre la partie tant que le serveur ne répond
+## pas : au lancement avant le premier état reçu, puis en pleine partie après une coupure prolongée
+## (game.gd). La session retente seule ; la partie reprend dès que le serveur répond.
 
 const HexMap = preload("res://scripts/territory_map.gd")
 const WarMap = preload("res://scripts/war_map.gd")
@@ -7,10 +14,18 @@ const Project = preload("res://scripts/valley_project.gd")
 const Activity = preload("res://scripts/valley_activity.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
-const TutorialText = preload("res://scripts/tutorial/texts.gd")
+const Link = preload("res://scripts/valley_link.gd")
+const WAIT_ART = preload("res://assets/titre/academie-crepuscule.svg")
+const WAIT_SEAL = preload("res://assets/titre/sceau-lanterne.svg")
 const ACTIVITY_LIMIT := 4
-const CONNECTION_HELP := "Sur le Wi-Fi de la maison, demandez à la personne qui héberge la vallée l'adresse du Mac mini et le code de votre cité."
+## Entrée des Réglages vers cette fiche (contenu de la vallée, jamais un choix de mode).
+const ENTRY := "Voir l’autre cité et les caravanes"
 const TIMEOUT_HELP := "Vérifiez que le Mac mini est éveillé et que Pandagart est autorisé à accéder au réseau local."
+const WAIT_TITLE := "La vallée est hors de portée"
+const WAIT_CONNECTING := "Connexion à la vallée…"
+const WAIT_HELP := "Revenez à portée du Wi-Fi de la maison : la partie reprend toute seule dès que le serveur répond."
+const WAIT_RETRY := "Réessayer maintenant"
+const REFUSED_HELP := "Si le refus persiste, relancez le déploiement sur le Mac mini."
 
 var opened := false:
 	set(value):
@@ -18,36 +33,19 @@ var opened := false:
 			_activity_before_visit = _seen_activity.duplicate()
 			_activity_page = -1
 		opened = value
-var _valley_address := ""
-var _valley_code := ""
 var _seen_activity: Array = []
 var _activity_before_visit: Array = []
 var _activity_profile := ""
 var _activity_page := -1
 var _connection_timed_out := false
-var _cold_overlay: ColorRect
-var _cold_margin: MarginContainer
-var _cold_keyboard_inset := 0
-var _cold_status: Label
-var _cold_scroll: ScrollContainer
-var _cold_timeout: Label
-var _correcting := false
-
-
-## Entrée de la vallée hors de la carte (écran titre, Réglages · Vallée) : la fiche vit sur l’écran
-## Territoires, on y passe puis on l’ouvre. Absente en démonstration et sur le web.
-const JOIN := "Rejoindre la vallée à deux"
-const YOURS := "Votre vallée"
-## Demande posée par l’écran titre sur l’arbre de scènes ; la partie l’honore à son ouverture.
-const TITLE_REQUEST := &"rejoindre_vallee"
-
-
-static func available(demo_city: bool) -> bool:
-	return not demo_city and not OS.has_feature("web")
-
-
-func entry_label() -> String:
-	return YOURS if context._remote_play else JOIN
+var _wait_overlay: Control
+var _wait_margin: MarginContainer
+var _wait_title: Label
+var _wait_body: Label
+var _wait_status: Label
+var _wait_timeout: Label
+var _wait_retry: Button
+var _wait_ticker: Timer
 
 
 func open_elsewhere() -> void:
@@ -61,30 +59,26 @@ func open_elsewhere() -> void:
 func open() -> void:
 	context.map.selected_cell = ""
 	context.caravan.opened = false
-	if not context._remote_play and session.state == "idle":
-		_prefill_saved_profile()
 	opened = true
 	context.render(false)
 
 
 func refresh() -> void:
 	var connected := session.state == "connected"
-	context.shell.heading("Votre vallée" if context._remote_play else "Vallée à deux",
+	context.shell.heading("La vallée",
 		"Cité %s · votre progression est enregistrée sur le serveur." % context._valley_seat if connected
-		else "Rejoignez le serveur du foyer avec le code de votre cité.",
+		else "Cité %s · le serveur de la maison est hors de portée." % context._valley_seat,
 		"Cité %s" % context._valley_seat, Ui.NAV_EMBLEMS["territoires"])
 	if context._remote_play and _activity_page >= 0:
 		_show_activity_page()
 		return
 	context.shell.options.add_child(Fiche.words("En ligne" if connected else "Hors ligne", "body", Fiche.GREEN if connected else Fiche.RED))
 	if session.state in ["connecting", "retrying"]:
-		context.shell.options.add_child(Fiche.words("Reconnexion en cours…" if context._remote_play else "Connexion en cours…", "caption", Fiche.SECONDARY))
+		context.shell.options.add_child(Fiche.words("Reconnexion en cours…", "caption", Fiche.SECONDARY))
 	if not session.message.is_empty() and session.state != "retrying":
 		context.shell.options.add_child(Fiche.words(session.message, "caption", Fiche.RED))
 	if _connection_timed_out:
 		context.shell.options.add_child(Fiche.words(TIMEOUT_HELP, "caption", Fiche.SECONDARY))
-	if context._remote_play:
-		action_button(context.shell.options, "Revenir en solo", context._leave_valley, false, true)
 	if context._remote_play and connected:
 		var presence := "En ligne" if context._ally_summary.get("online", false) else "Hors ligne"
 		var capital = context.caravan.ally_capital()
@@ -102,12 +96,9 @@ func refresh() -> void:
 			context.shell.options.add_child(Fiche.words(message, "caption", Fiche.SECONDARY if context.caravan._caravan_waiting else Fiche.RED))
 		_show_ally_activity()
 		context.caravan._show_caravans()
-	if not context._remote_play and session.state in ["idle", "failed"]:
-		_add_form(context.shell.options, context.shell.footer)
-	if not context._remote_play and session.state != "idle":
-		var leave := Fiche.button("Changer de vallée / se déconnecter")
-		leave.pressed.connect(context._leave_valley)
-		context.shell.options.add_child(leave)
+	else:
+		context.shell.options.add_child(Fiche.words("La vallée s’ouvre dès que cet appareil rejoint sa cité sur le serveur de la maison.",
+			"caption", Fiche.SECONDARY))
 	var back := Fiche.button("Retour aux territoires")
 	back.pressed.connect(func() -> void:
 		opened = false
@@ -115,201 +106,165 @@ func refresh() -> void:
 	context.shell.options.add_child(back)
 
 
-func _add_form(parent: Container, foot: VBoxContainer) -> void:
-	parent.add_child(Fiche.words(CONNECTION_HELP))
-	# Les capitales portent le nom que chaque joueur leur donne (fiche de la capitale) : le formulaire
-	# n’impose plus « Pandagart » ni « Lunargent ». Seule la cité déjà rejointe garde le nom reçu.
-	var known: String = session._profile.get("city_name", "")
-	var seats := []
-	for seat in [1, 2]:
-		seats.append("Cité %d" % seat + (" · " + known if not known.is_empty() and session.requested_seat() == seat else ""))
-	parent.add_child(Fiche.tabs(seats, context._valley_seat - 1, func(index: int) -> void:
-		context._valley_seat = index + 1
-		if _correcting:
-			_build_cold_reconnect()
-		else:
-			context.render(true)))
-	var address := _valley_field(parent, "Adresse IP du Mac mini", _valley_address, false, "par exemple 192.168.1.20")
-	address.text_changed.connect(func(value: String) -> void: _valley_address = value)
-	address.name = "AdresseVallee"
-	var code := _valley_field(parent, "Code de votre cité", _valley_code, true)
-	code.name = "CodeVallee"
-	code.text_changed.connect(func(value: String) -> void: _valley_code = value)
-	parent.add_child(Fiche.words(TutorialText.VALLEY_SWITCH))
-	Fiche.footer_button(foot, "Rejoindre la vallée", _join_valley)
-
-
-func _valley_field(parent: Container, caption: String, value: String, secret: bool, example := "") -> LineEdit:
-	var field := Ui.stack(2)
-	parent.add_child(field)
-	field.add_child(Fiche.words(caption))
-	var input := LineEdit.new()
-	input.placeholder_text = example
-	input.accessibility_name = caption
-	input.text = value
-	input.secret = secret
-	input.max_length = Valley.CODE_LIMIT if secret else 128
-	Fiche.style_field(input)
-	field.add_child(input)
-	return input
-
-
-func fit_keyboard(height: int) -> void:
-	var inset := SafeArea.keyboard_inset(context.get_viewport(), height)
-	var joining: bool = opened and not context._remote_play and session.state in ["idle", "failed"]
-	context.shell.fit_keyboard(inset if joining and not cold_reconnect_visible() else 0)
-	if not cold_reconnect_visible() or _cold_keyboard_inset == inset:
-		return
-	_cold_keyboard_inset = inset
-	fit_safe_area()
-	var focused: Control = context.get_viewport().gui_get_focus_owner()
-	if inset > 0.0 and focused is LineEdit and _cold_scroll.is_ancestor_of(focused):
-		_cold_scroll.ensure_control_visible.call_deferred(focused)
-
-
 func fit_safe_area() -> void:
-	if cold_reconnect_visible():
-		var insets: Vector4i = context.safe_insets
-		insets.w = maxi(insets.w, _cold_keyboard_inset)
-		SafeArea.apply(_cold_margin, insets)
+	if waiting_visible():
+		SafeArea.apply(_wait_margin, context.safe_insets)
 
 
-func cold_reconnect_visible() -> bool:
-	return is_instance_valid(_cold_overlay)
+# --- Écran d’attente -------------------------------------------------------------------------------
+
+func waiting_visible() -> bool:
+	return is_instance_valid(_wait_overlay)
 
 
-func show_cold_reconnect() -> void:
-	if not cold_reconnect_visible():
-		_cold_overlay = ColorRect.new()
-		_cold_overlay.color = Color("#081418fa")
-		_cold_overlay.name = "ReconnexionVallee"
-		context.add_child(_cold_overlay)
-		_cold_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_build_cold_reconnect()
-
-
-func close_cold_reconnect() -> void:
-	if cold_reconnect_visible():
-		context.remove_child(_cold_overlay)
-		_cold_overlay.queue_free()
-		_cold_overlay = null
-		_cold_status = null
-		_cold_scroll = null
-		_cold_timeout = null
-		_cold_margin = null
-		_cold_keyboard_inset = 0
-	_correcting = false
-
-
-func _build_cold_reconnect() -> void:
-	for child in _cold_overlay.get_children():
-		_cold_overlay.remove_child(child)
-		child.queue_free()
-	_cold_margin = MarginContainer.new()
-	_cold_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for edge: String in ["left", "right", "top", "bottom"]:
-		_cold_margin.add_theme_constant_override("margin_" + edge, 18)
-	_cold_overlay.add_child(_cold_margin)
+## Couvre la partie : illustration du titre voilée, carte de parchemin, état de la connexion. Sans
+## liaison, le même écran explique comment relier l’iPhone (aucun essai de connexion).
+func show_waiting() -> void:
+	if waiting_visible():
+		note_connection_status()
+		return
+	_wait_overlay = Control.new()
+	_wait_overlay.name = "AttenteVallee"
+	_wait_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	context.add_child(_wait_overlay)
+	_wait_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var background := ColorRect.new()
+	background.color = Ui.BG
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wait_overlay.add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var art := Ui.texture_icon(WAIT_ART, 0)
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wait_overlay.add_child(art)
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var veil := ColorRect.new()
+	veil.color = Color("#081418b8")
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wait_overlay.add_child(veil)
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_wait_margin = MarginContainer.new()
+	_wait_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_wait_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wait_overlay.add_child(_wait_margin)
 	fit_safe_area()
-	var paper := Ui.panel(Ui.parchment(24, 21))
-	_cold_margin.add_child(paper)
-	var layout := Ui.stack(8)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wait_margin.add_child(center)
+	var column := Ui.stack(14)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(column)
+	# La lanterne du titre veille au-dessus de la carte, sur le fond voilé.
+	var seal := Ui.texture_icon(WAIT_SEAL, 0)
+	seal.name = "LanterneAttente"
+	seal.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	seal.custom_minimum_size = Vector2(320, 76)
+	column.add_child(seal)
+	var paper := Ui.panel(Ui.parchment(26, 24))
+	paper.name = "CarteAttente"
+	paper.custom_minimum_size.x = minf(360.0, maxf(240.0, context.size.x - 40.0)) if context.size.x > 0.0 else 340.0
+	column.add_child(paper)
+	var layout := Ui.stack(10)
 	paper.add_child(layout)
-	var heading := Fiche.header("Vallée à deux", "Reconnexion", Ui.NAV_EMBLEMS["territoires"], Callable())
-	heading.get_node("Fermer").hide()
-	layout.add_child(heading)
+	_wait_title = Fiche.words("", "title")
+	_wait_title.name = "TitreAttente"
+	_wait_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(_wait_title)
 	layout.add_child(Fiche.rule())
-	var scroll := ScrollContainer.new()
-	scroll.name = "ContenuReconnexion"
-	_cold_scroll = scroll
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.follow_focus = true
-	layout.add_child(scroll)
-	var content := Ui.stack(8)
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(content)
-	var help := Ui.row(0)
-	help.alignment = BoxContainer.ALIGNMENT_END
-	content.add_child(help)
-	context.tutorial.add_context_help(help, "valley", true)
-	var foot := Ui.stack(4)
-	layout.add_child(foot)
-	var seat := session.requested_seat()
-	var city: String = session._profile.get("city_name", "")
-	content.add_child(Fiche.words(("Reconnexion à la Cité %s." % seat if city.is_empty()
-		else "Reconnexion à %s · Cité %s." % [city, seat]) + " Votre partie est enregistrée sur le Mac mini."))
-	_cold_status = Fiche.words("", "caption", Fiche.SECONDARY)
-	content.add_child(_cold_status)
-	_cold_timeout = Fiche.words(TIMEOUT_HELP, "caption", Fiche.SECONDARY)
-	content.add_child(_cold_timeout)
+	var unlinked: bool = context.launch_mode.get("kind", "") == Link.UNLINKED
+	_wait_body = Fiche.words(Link.UNLINKED_HELP if unlinked else _waiting_body(false))
+	_wait_body.name = "TexteAttente"
+	_wait_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(_wait_body)
+	_wait_status = Fiche.words("", "caption", Fiche.SECONDARY)
+	_wait_status.name = "EtatAttente"
+	_wait_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(_wait_status)
+	_wait_timeout = Fiche.words(TIMEOUT_HELP, "caption", Fiche.SECONDARY)
+	_wait_timeout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(_wait_timeout)
+	if not unlinked:
+		_wait_retry = Fiche.button(WAIT_RETRY)
+		_wait_retry.name = "ReessayerVallee"
+		_wait_retry.pressed.connect(retry_now)
+		layout.add_child(_wait_retry)
+	# Le compte à rebours du prochain essai se met à jour chaque seconde.
+	_wait_ticker = Timer.new()
+	_wait_ticker.wait_time = 1.0
+	_wait_ticker.timeout.connect(note_connection_status)
+	_wait_overlay.add_child(_wait_ticker)
+	_wait_ticker.start()
 	note_connection_status()
-	if _correcting:
-		_add_form(content, foot)
-		action_button(content, "Retour à la reconnexion", func() -> void:
-			_correcting = false
-			_build_cold_reconnect(), false, true)
-	else:
-		Fiche.footer_button(foot, "Réessayer", _retry_connection)
-		action_button(content, "Corriger la connexion", _correct_connection, false, true)
-	action_button(content, "Jouer en solo", _play_solo, false, true)
-	var controls := layout.find_children("*", "Control", true, false).filter(func(control: Control) -> bool:
-		return control.focus_mode == Control.FOCUS_ALL and control.is_visible_in_tree())
-	for i in controls.size():
-		controls[i].focus_next = controls[i].get_path_to(controls[(i + 1) % controls.size()])
-		controls[i].focus_previous = controls[i].get_path_to(controls[posmod(i - 1, controls.size())])
-	controls.front().grab_focus()
+	if is_instance_valid(_wait_retry) and context.get_viewport().gui_get_focus_owner() == null:
+		_wait_retry.grab_focus.call_deferred()
+
+
+## La cité attendue ; hors de portée, la consigne : revenir au Wi-Fi de la maison.
+func _waiting_body(out_of_reach: bool) -> String:
+	var city: String = session.city_name()
+	var seat: int = session.requested_seat()
+	var owner := city if not city.is_empty() else ("Votre cité (Cité %s)" % seat if seat in [1, 2] else "Votre cité")
+	var waiting := "%s vous attend sur le serveur de la maison." % owner
+	return waiting + " " + WAIT_HELP if out_of_reach else waiting
+
+
+func close_waiting() -> void:
+	if waiting_visible():
+		context.remove_child(_wait_overlay)
+		_wait_overlay.queue_free()
+	_wait_overlay = null
+	_wait_margin = null
+	_wait_title = null
+	_wait_body = null
+	_wait_status = null
+	_wait_timeout = null
+	_wait_retry = null
+	_wait_ticker = null
 
 
 func note_connection_status() -> void:
 	if session.state in ["retrying", "connected"]:
 		_connection_timed_out = session.state == "retrying"
-	if not is_instance_valid(_cold_status):
+	if not waiting_visible():
 		return
-	_cold_status.text = session.message if session.state == "failed" else ""
-	if session.state == "connecting":
-		_cold_status.text = "Connexion en cours…"
-	_cold_status.visible = not _cold_status.text.is_empty()
-	_cold_timeout.visible = _connection_timed_out
+	if context.launch_mode.get("kind", "") == Link.UNLINKED:
+		_wait_title.text = Link.UNLINKED_TITLE
+		_wait_status.hide()
+		_wait_timeout.hide()
+		return
+	var status := ""
+	match session.state:
+		"connecting", "idle":
+			_wait_title.text = WAIT_CONNECTING if not _connection_timed_out else WAIT_TITLE
+			status = "Connexion en cours…"
+		"retrying":
+			_wait_title.text = WAIT_TITLE
+			var seconds := ceili(maxi(0, session._retry_at - Time.get_ticks_msec()) / 1000.0)
+			status = "Nouvel essai dans %d s…" % seconds if seconds > 0 else "Nouvel essai…"
+		"failed":
+			_wait_title.text = WAIT_TITLE
+			status = session.message + ("\n" + REFUSED_HELP if not session.message.is_empty() else REFUSED_HELP)
+		"paused":
+			_wait_title.text = WAIT_TITLE
+			status = "En pause."
+		"connected":
+			_wait_title.text = WAIT_CONNECTING
+			status = ""
+	_wait_status.text = status
+	_wait_body.text = _waiting_body(_wait_title.text == WAIT_TITLE and session.state != "failed")
+	_wait_status.visible = not status.is_empty()
+	_wait_status.add_theme_color_override("font_color", Fiche.RED if session.state == "failed" else Fiche.SECONDARY)
+	_wait_timeout.visible = _connection_timed_out or session.state == "failed"
 
 
-func _retry_connection() -> void:
-	_connection_timed_out = false
+## « Réessayer maintenant » (et l’essai automatique après un refus) : la session repart du premier délai.
+func retry_now() -> void:
+	if session._profile.is_empty():
+		return
 	session._close_peer()
 	session._retry_index = 0
 	session._connect()
-
-
-func _correct_connection() -> void:
-	var port: int = session._profile["port"]
-	_valley_address = session._profile["address"]
-	if port != Valley.PORT:
-		_valley_address += ":%s" % port
-	_valley_code = session._profile["code"]
-	context._valley_seat = session.requested_seat()
-	session.fail(session.message if session.state == "failed" else "")
-	_correcting = true
-	_build_cold_reconnect()
-
-
-func _prefill_saved_profile() -> void:
-	var saved := ConfigFile.new()
-	if not _valley_address.is_empty() or session.connection_path.is_empty() or saved.load(session.connection_path) != OK:
-		return
-	_valley_address = String(saved.get_value("vallee", "address", ""))
-	var port := int(saved.get_value("vallee", "port", Valley.PORT))
-	if port != Valley.PORT:
-		_valley_address += ":%s" % port
-	_valley_code = String(saved.get_value("vallee", "code", ""))
-	context._valley_seat = clampi(int(saved.get_value("vallee", "seat", 1)), 1, 2)
-
-
-func _play_solo() -> void:
-	# Le choix solo conserve le profil de cet appareil pour une prochaine visite.
-	var saved_path := session.connection_path
-	session.connection_path = ""
-	context._leave_valley()
-	session.connection_path = saved_path
+	note_connection_status()
 
 
 func _update_ally_threats(parent: VBoxContainer, controls: Dictionary) -> void:
@@ -588,33 +543,8 @@ func _ally_activity() -> Array:
 	activity.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] > b["at"])
 	return activity
 
-
-func _join_valley() -> void:
-	var address := _valley_address.strip_edges()
-	var port := Valley.PORT
-	if address.count(":") == 1:
-		var parts := address.split(":")
-		address = parts[0]
-		port = parts[1].to_int()
-	if address.is_empty() or port < 1 or port > 65535 or _valley_code.length() < 6 or _valley_code.length() > Valley.CODE_LIMIT:
-		session.message = "Saisissez l’adresse IP du Mac mini et le code de votre cité."
-		if _correcting:
-			_cold_status.text = session.message
-			_cold_status.show()
-		else:
-			context.render(true)
-		return
-	_connection_timed_out = false
-	session.join(address, port, context._valley_seat, _valley_code)
-	if cold_reconnect_visible():
-		_correcting = false
-		_build_cold_reconnect()
-
-
 func reset() -> void:
-	close_cold_reconnect()
-	_valley_address = ""
-	_valley_code = ""
+	close_waiting()
 	opened = false
 	_seen_activity.clear()
 	_activity_before_visit.clear()

@@ -24,7 +24,7 @@ func _run() -> void:
 	var snapshot := FileAccess.get_sha256(folder.path_join("a.json"))
 	var title = Title.instantiate()
 	title.news_settings_path = folder.path_join("version.cfg")
-	title.valley_connection_path = folder.path_join("vallee.cfg")
+	title.launch_mode = {"kind": "solo", "link": {}}
 	News.new(title.news_settings_path).remember(Version.marketing(), Version.build())
 	if "save_folder" in title:
 		title.save_folder = folder

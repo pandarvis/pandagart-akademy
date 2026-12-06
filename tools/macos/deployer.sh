@@ -7,6 +7,7 @@ source "$script_dir/deploiement-commun.sh"
 source "$script_dir/appareils-ios.sh"
 source "$script_dir/profil-ios.sh"
 source "$script_dir/plugins-ios.sh"
+source "$script_dir/liaison-ios.sh"
 project_dir=$(cd -- "$script_dir/../.." && pwd -P)
 source "$project_dir/tools/version.sh"
 
@@ -114,6 +115,19 @@ if (( simulation )); then
         printf 'Si Xcode ne peut pas créer le profil neuf, remettre les profils en place et signer avec le profil actuel s’il reste valable au moins 24 h ; sinon, ne mettre à jour aucun iPhone.\n'
         printf 'Signer l’app avec xcodebuild en Debug, puis lire l’expiration du profil utilisé.\n'
         printf 'Installer l’app sur chaque iPhone physique joignable.\n'
+        printf 'Relier chaque iPhone installé à sa cité d’après son UDID (SIEGE_<UDID>=1 ou 2 dans %s) : déposer %s (adresse du Mac, port, siège, code relu dans le LaunchAgent) dans les documents de l’app.\n' \
+            "$deploy_config" "$ios_link_destination"
+        if [[ -r "$deploy_config" ]] && (read_local_config) 2>/dev/null; then
+            read_local_config
+            if [[ -n "$conf_seats" ]]; then
+                while read -r simulation_udid simulation_seat; do
+                    [[ -n "$simulation_udid" ]] || continue
+                    printf 'Liaison prévue : iPhone %s → Cité %s.\n' "$simulation_udid" "$simulation_seat"
+                done <<< "$conf_seats"
+            else
+                printf 'Aucun iPhone relié dans la configuration : ajoutez une ligne SIEGE_<UDID> par iPhone.\n'
+            fi
+        fi
         if (( agent )); then
             printf 'Préserver les parties ouvertes et réessayer les iPhone en attente après 2 h, avant l’expiration du profil.\n'
         fi
@@ -124,25 +138,11 @@ if (( simulation )); then
 fi
 
 read_signing_config() {
-    local line key value
-    team_id=
-    bundle_id=
     [[ -r "$deploy_config" ]] || fail "Crée le fichier $deploy_config comme indiqué dans docs/ios.md."
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        line=${line%$'\r'}
-        [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
-        [[ "$line" =~ ^[[:space:]]*(TEAM_ID|BUNDLE_ID)[[:space:]]*=[[:space:]]*([^[:space:]]*)[[:space:]]*$ ]] ||
-            fail "Le fichier de configuration doit contenir TEAM_ID et éventuellement BUNDLE_ID."
-        key=${BASH_REMATCH[1]}
-        value=${BASH_REMATCH[2]}
-        case "$value" in
-            \"*\"|\'*\') value=${value:1:${#value}-2} ;;
-        esac
-        case "$key" in
-            TEAM_ID) team_id=$value ;;
-            BUNDLE_ID) bundle_id=$value ;;
-        esac
-    done < "$deploy_config"
+    # Même fichier pour la liaison des iPhone (SIEGE_<UDID>) et les noms des capitales.
+    read_local_config "$deploy_config"
+    team_id=$conf_team_id
+    bundle_id=$conf_bundle_id
     [[ "$team_id" =~ ^[A-Z0-9]{10}$ ]] || fail "TEAM_ID doit contenir 10 lettres majuscules ou chiffres."
     [[ -z "$bundle_id" || "$bundle_id" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]] ||
         fail "BUNDLE_ID doit avoir la forme com.exemple.pandagart."
@@ -422,8 +422,8 @@ retry_profile_expired() {
 }
 
 install_on_iphones() {
-    local id reachability name lock_state process_state
-    local updated=0 unreachable=0 deferred=0 failed=0 locked=0
+    local id reachability name udid lock_state process_state link_result
+    local updated=0 unreachable=0 deferred=0 failed=0 locked=0 linked=0
     local details="$work/appareil.json" install_log="$work/installation.log"
     local devices="$work/iphones" remaining="$work/suivants"
     printf 'Recherche des iPhone dans Xcode…\n'
@@ -435,13 +435,13 @@ install_on_iphones() {
     if (( retry_ios )); then
         # Un iPhone en attente peut avoir disparu de la liste depuis le dernier passage.
         awk -F '\t' 'BEGIN { OFS = FS }
-            FILENAME == ARGV[1] { state[$1] = $2; name[$1] = $3; next }
-            { print $1, ($1 in state ? state[$1] : "absent"), ($1 in name ? name[$1] : $2) }
+            FILENAME == ARGV[1] { state[$1] = $2; name[$1] = $3; udid[$1] = $4; next }
+            { print $1, ($1 in state ? state[$1] : "absent"), ($1 in name ? name[$1] : $2), ($1 in udid ? udid[$1] : $3) }
         ' "$devices" "$work/a-reessayer" > "$work/iphones-en-attente"
         devices="$work/iphones-en-attente"
     fi
     : > "$remaining"
-    while IFS=$'\t' read -r id reachability name; do
+    while IFS=$'\t' read -r id reachability name udid; do
         if [[ "$reachability" == non-associe ]]; then
             record_device 'Non joignable' "$name" "$id" ' — associez l’iPhone dans Xcode'
             unreachable=$((unreachable + 1))
@@ -457,13 +457,13 @@ install_on_iphones() {
                 record_device 'Reporté' "$name" "$id" ' — état de verrouillage indéterminé'
                 deferred=$((deferred + 1))
             fi
-            printf '%s\t%s\n' "$id" "$name" >> "$remaining"
+            printf '%s\t%s\t%s\n' "$id" "$name" "$udid" >> "$remaining"
             continue
         fi
         if [[ "$lock_state" == verrouille-depuis-demarrage ]]; then
             record_device 'Verrouillé depuis le démarrage' "$name" "$id" " — Déverrouillez l'iPhone une fois depuis son redémarrage"
             locked=$((locked + 1))
-            printf '%s\t%s\n' "$id" "$name" >> "$remaining"
+            printf '%s\t%s\t%s\n' "$id" "$name" "$udid" >> "$remaining"
             continue
         fi
 
@@ -474,7 +474,7 @@ install_on_iphones() {
                 if [[ "$lock_state" != verrouille ]]; then
                     record_device 'Reporté' "$name" "$id" ' — impossible de vérifier si le jeu tourne'
                     deferred=$((deferred + 1))
-                    printf '%s\t%s\n' "$id" "$name" >> "$remaining"
+                    printf '%s\t%s\t%s\n' "$id" "$name" "$udid" >> "$remaining"
                     continue
                 fi
                 process_state=arrete
@@ -482,7 +482,7 @@ install_on_iphones() {
             if [[ "$process_state" != arrete ]]; then
                 record_device 'Reporté' "$name" "$id" ' — jeu ouvert'
                 deferred=$((deferred + 1))
-                printf '%s\t%s\n' "$id" "$name" >> "$remaining"
+                printf '%s\t%s\t%s\n' "$id" "$name" "$udid" >> "$remaining"
                 continue
             fi
         fi
@@ -492,6 +492,13 @@ install_on_iphones() {
         if run_ios xcrun devicectl device install app --device "$id" --timeout 120 "$app" | tee "$install_log"; then
             updated=$((updated + 1))
             printf '%s\n' "$id" >> "$work/mis-a-jour"
+            # Un seul monde : l’iPhone reçoit sa liaison (siège de son UDID) avant d’être ouvert.
+            if link_result=$(ios_link_device "$id" "$udid" "$app_bundle" "$work" 2>>"$deploy_log"); then
+                linked=$((linked + 1))
+            elif [[ "$link_result" != non\ relié* ]]; then
+                failed=$((failed + 1))
+            fi
+            record_device 'Liaison' "$name" "$id" " — $link_result"
             if (( launch_app )) &&
                 ! run_ios xcrun devicectl device process launch --device "$id" --timeout 30 "$app_bundle"; then
                 record_device 'Mis à jour' "$name" "$id" ' — ouverture impossible'
@@ -502,11 +509,11 @@ install_on_iphones() {
         elif coredevice_lock_error "$install_log"; then
             record_device 'Verrouillé — à réessayer' "$name" "$id" " — Déverrouillez l'iPhone ou laissez-le en charge sur le Wi-Fi"
             locked=$((locked + 1))
-            printf '%s\t%s\n' "$id" "$name" >> "$remaining"
+            printf '%s\t%s\t%s\n' "$id" "$name" "$udid" >> "$remaining"
         else
             record_device 'Installation échouée' "$name" "$id" ''
             failed=$((failed + 1))
-            printf '%s\t%s\n' "$id" "$name" >> "$remaining"
+            printf '%s\t%s\t%s\n' "$id" "$name" "$udid" >> "$remaining"
         fi
     done < "$devices"
 
@@ -516,6 +523,7 @@ install_on_iphones() {
     fi
     printf 'iPhone mis à jour : %d. Non joignables : %d. Reportés : %d. Erreurs : %d. Verrouillés : %d.\n' \
         "$updated" "$unreachable" "$deferred" "$failed" "$locked" >> "$summary"
+    printf 'iPhone reliés à leur cité : %d.\n' "$linked" >> "$summary"
     (( updated > 0 && unreachable == 0 && deferred == 0 && failed == 0 && locked == 0 ))
 }
 

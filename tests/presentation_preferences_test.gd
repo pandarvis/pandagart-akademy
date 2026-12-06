@@ -68,7 +68,7 @@ func _run() -> void:
 	var title = Title.instantiate()
 	title.save_folder = folder
 	title.news_settings_path = _test_folder.path_join("nouveautes.cfg")
-	title.valley_connection_path = _test_folder.path_join("vallee.cfg")
+	title.launch_mode = {"kind": "solo", "link": {}}
 	root.add_child(title)
 	for frame in 6:
 		await process_frame

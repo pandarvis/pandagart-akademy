@@ -12,56 +12,83 @@ const HexMap = preload("res://scripts/territory_map.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
+const Store = preload("res://scripts/world_store.gd")
+const Link = preload("res://scripts/valley_link.gd")
+const ValleyScreen = preload("res://scripts/screens/valley_screen.gd")
 
 
 func _run() -> void:
 	# Ces scénarios sont écrits sur la géographie historique ; la vallée v2 a ses propres tests.
 	HexMap.new_games = HexMap.HISTORIC
 	var screenshot_dir := _screenshot_dir()
-	await _verify_cold_reconnect(_test_folder.path_join("reconnexion"), screenshot_dir)
+	await _verify_waiting_screen(_test_folder.path_join("reconnexion"), screenshot_dir)
 	await _verify_valley_territory_game(_test_folder.path_join("vallee"), screenshot_dir)
 	await _verify_valley_caravans(_test_folder.path_join("vallee"), screenshot_dir)
 	_finish("ui_valley", ["vallee", "reconnexion"])
 
 
-func _verify_cold_reconnect(folder: String, screenshot_dir: String) -> void:
+## Un seul monde : un iPhone relié ouvre directement sa cité, derrière l’écran d’attente tant que le
+## serveur ne répond pas ; aucun choix (solo, correction, autre vallée) n’est offert. Sans liaison,
+## l’écran le dit et n’essaie rien.
+func _verify_waiting_screen(folder: String, screenshot_dir: String) -> void:
 	var window := root.size
 	var canvas := root.content_scale_size
-	root.size = Vector2i(390, 844)
+	root.size = Vector2i(430, 932)
 	root.content_scale_size = root.size
 	DirAccess.make_dir_recursive_absolute(folder)
+	# Une ancienne partie solo de l’appareil n’est plus chargée (ni effacée).
+	var solo := CityFixture.established(int(Time.get_unix_time_from_system()))
+	_expect(Store.new(folder).save(solo), "Ancienne partie solo présente sur l’appareil")
+	var solo_save := FileAccess.get_file_as_string(folder.path_join("a.json")) + FileAccess.get_file_as_string(folder.path_join("b.json"))
 	var profile := ConfigFile.new()
-	var settings := {"address": "127.0.0.1", "port": 1, "seat": 2, "code": "ville-deux",
-		"device": "0123456789abcdef0123456789abcdef"}
-	for field in settings:
-		profile.set_value("vallee", field, settings[field])
-	_expect(profile.save(folder.path_join(Session.CONNECTION_FILE)) == OK, "Le profil mémorisé est disponible au démarrage")
+	profile.set_value("vallee", "device", "0123456789abcdef0123456789abcdef")
+	profile.set_value("vallee", "seat", 2)
+	profile.set_value("vallee", "city_name", "Guira")
+	_expect(profile.save(folder.path_join(Session.CONNECTION_FILE)) == OK, "Profil d’une visite précédente")
 	var game = Game.instantiate()
 	game.save_folder = folder
+	game.launch_mode = {"kind": "vallee", "link": {"address": "127.0.0.1", "port": 1, "seat": 2, "code": "ville-deux"}}
 	root.add_child(game)
 	game._valley.set_process(false)
-	# Sans nom reçu de la vallée, la reconnexion n’impose pas de nom de capitale.
-	_expect(_find_label(game, "Reconnexion à la Cité 2. Votre partie est enregistrée sur le Mac mini.") != null,
-		"Le profil du siège 2 s’affiche avant le premier état du Mac")
-	for caption in ["Réessayer", "Corriger la connexion", "Jouer en solo"]:
-		_expect(_find_button(game, caption) != null, "Le retour à froid offre " + caption)
+	_expect(game.valley_only and game._valley.state == "connecting" and game._valley.requested_seat() == 2
+		and game._valley._profile["device"] == "0123456789abcdef0123456789abcdef",
+		"Le lancement relié rejoint directement la Cité 2 avec l’identifiant de l’appareil")
+	var waiting := game.find_child("AttenteVallee", true, false) as Control
+	_expect(waiting != null and _find_label(waiting, "Connexion à la vallée…") != null
+		and _find_label(waiting, "Guira vous attend sur le serveur de la maison.") != null,
+		"L’écran d’attente couvre la partie dès le lancement et nomme la cité")
+	_expect(game.store._folder == folder.path_join(Link.DEVICE_FOLDER) and game.world.snapshot() != solo.snapshot(),
+		"L’ancienne partie solo n’est pas chargée derrière l’écran d’attente")
+	for caption in ["Jouer en solo", "Corriger la connexion", "Revenir en solo", "Rejoindre la vallée", "Changer de vallée / se déconnecter"]:
+		_expect(_find_button(game, caption) == null, "Aucun choix de mode au lancement · " + caption)
 	game._valley._schedule_retry()
-	_expect(_find_label(game, "Vérifiez que le Mac mini est éveillé et que Pandagart est autorisé à accéder au réseau local.") != null,
-		"Le délai sans réponse indique comment vérifier le Mac et le réseau local")
-	await _capture(screenshot_dir, "couple-retour-a-froid")
-	_press(game, "Réessayer")
-	_expect(game._valley.state == "connecting", "Réessayer relance la connexion avec le profil mémorisé")
+	_expect(_find_label(waiting, "La vallée est hors de portée") != null
+		and _find_label(waiting, "Guira vous attend sur le serveur de la maison. " + ValleyScreen.WAIT_HELP) != null
+		and _find_label(waiting, "Nouvel essai dans 1 s…") != null
+		and _find_label(waiting, ValleyScreen.TIMEOUT_HELP) != null,
+		"Serveur injoignable : « La vallée est hors de portée », prochain essai et vérifications")
+	await _capture(screenshot_dir, "attente-vallee")
+	_press(game, "Réessayer maintenant")
+	_expect(game._valley.state == "connecting", "Réessayer maintenant relance la connexion de la liaison")
 	game._valley.fail("Cette vallée utilise une autre version de Pandagart.")
-	_expect(_find_label(game, "Le Mac mini utilise une version inconnue, cet iPhone %s. Mettez-les à jour ensemble." %
-		AppVersion.label()) != null, "Le refus d’un ancien Mac affiche la version connue de l’iPhone")
-	game._valley.fail("Le code ne correspond pas à cette cité.")
-	_expect(_find_label(game, "Le code ne correspond pas à cette cité.") != null, "Le refus est visible au retour à froid")
-	_press(game, "Corriger la connexion")
-	_expect(_find_label(game, "Adresse IP du Mac mini") != null, "La correction ouvre les réglages")
-	_press(game, "Jouer en solo")
-	_expect(game._valley.state == "idle" and not game._remote_play, "Jouer en solo quitte explicitement la reconnexion")
-	_expect(FileAccess.file_exists(folder.path_join(Session.CONNECTION_FILE)), "Jouer en solo garde les réglages de la vallée")
+	_expect(_find_label(waiting, ("Le Mac mini utilise une version inconnue, cet iPhone %s. Mettez-les à jour ensemble.\n"
+		+ ValleyScreen.REFUSED_HELP) % AppVersion.label()) != null, "Le refus d’un ancien Mac reste sur l’écran d’attente")
+	# Un refus est réessayé seul, toutes les 30 s.
+	game.watch_reach(game._refused_at + game.REFUSED_RETRY_MSEC)
+	_expect(game._valley.state == "connecting", "Après un refus, l’écran d’attente retente seul")
+	game.free()
+	var kept := FileAccess.get_file_as_string(folder.path_join("a.json")) + FileAccess.get_file_as_string(folder.path_join("b.json"))
+	_expect(kept == solo_save, "L’ancienne partie solo reste intacte sur l’appareil")
 	DirAccess.remove_absolute(folder.path_join(Session.CONNECTION_FILE))
+
+	game = Game.instantiate()
+	game.save_folder = folder
+	game.launch_mode = {"kind": "sans_liaison", "link": {}}
+	root.add_child(game)
+	waiting = game.find_child("AttenteVallee", true, false) as Control
+	_expect(waiting != null and _find_label(waiting, Link.UNLINKED_TITLE) != null
+		and _find_button(waiting, "Réessayer maintenant") == null and game._valley.state == "idle",
+		"Sans liaison : « Cet iPhone n’est relié à aucune cité », sans essai ni choix")
 	game.free()
 	root.size = window
 	root.content_scale_size = canvas
@@ -379,8 +406,10 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_press(game, "Fermer")
 	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {"ok": false, "message": refusal})
 	_expect(_find_label(game, refusal) != null, "Le refus reste visible lorsque la fiche est fermée avant la réponse")
-	_open_valley_entry(game, "Votre vallée")
-	_press(game, "Revenir en solo")
+	_open_valley_entry(game, "Voir l’autre cité et les caravanes")
+	_expect(_find_button(game, "Revenir en solo") == null, "La fiche de la vallée n’offre plus de retour en solo")
+	# Moteur solo interne (tests, démonstration) : toujours utilisable, sans bouton.
+	game._leave_valley()
 	_press(game, "Territoires")
 	game.map.select_cell("1:0")
 	_expect(_find_button(game, "Rattacher à Pandagart") != null, "Quitter la vallée restaure les actions de la carte solo")
@@ -404,13 +433,18 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	valley.updated.connect(game._receive_valley)
 	valley.status_changed.connect(game._valley_status_changed)
 	_press(game, "Territoires")
-	_open_valley_entry(game, "Rejoindre la vallée à deux")
-	_verify_valley_form(game)
+	# Partie de démonstration : ni entrée de la vallée dans les Réglages, ni formulaire dans la fiche.
+	game.shell.settings_button.pressed.emit()
+	_expect(game.settings.find_child("SectionVallee", true, false) == null, "La démonstration n’a pas de section Vallée")
+	game.settings.close()
+	game.valley_screen.open()
+	_expect(game.shell.options.find_children("*", "LineEdit", true, false).is_empty()
+		and _find_button(game.shell.footer, "Rejoindre la vallée") == null, "La fiche de la vallée n’a plus de formulaire")
 	valley.state = "failed"
-	valley.message = "Le serveur refuse ce siège. Choisissez Cité 1 ou Cité 2."
+	valley.message = Session.INVALID_SEAT
 	valley.status_changed.emit()
-	_expect(_find_label(game.shell.options, "Choisissez Cité 1 ou Cité 2.") != null,
-		"Un refus de connexion parle de la cité dans le formulaire")
+	_expect(_find_label(game.shell.options, Session.INVALID_SEAT) != null,
+		"Un refus de siège renvoie au déploiement du Mac mini")
 	_expect(_find_button(game, "Envoyer une caravane") == null
 		and _find_label(game, "Caravanes en route") == null, "Les caravanes entre alliées sont absentes du solo")
 
@@ -437,7 +471,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 			"position": "2:0", "status": "marching", "arrival_at": city.now + 7230}]}}
 	valley._deliver(threatened, neighbor, atlas, report, {})
 	_press(game, "Territoires")
-	_open_valley_entry(game, "Votre vallée")
+	_open_valley_entry(game, "Voir l’autre cité et les caravanes")
 	var options: Control = game.shell.options
 	_expect(_find_label(options, "En ligne") != null, "La fiche Vallée affiche son propre état En ligne")
 	_expect(_find_label(options, "Une armée marche vers Bourg du Gué, chez l’autre cité. Arrivée dans 2 h.") != null,
@@ -458,7 +492,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game.shell.footer, late_warning) != null,
 		"La composition prévient l’alliée si les renforts arriveront après l’assaut")
 	game.navigate("territoires")
-	_open_valley_entry(game, "Votre vallée")
+	_open_valley_entry(game, "Voir l’autre cité et les caravanes")
 	threatened["wars"]["attaque-alliee"]["status"] = "besieging"
 	valley._deliver(threatened, neighbor, atlas, report, {})
 	_expect(_find_label(game.shell.options, "Le siège a commencé. Envoyer des renforts.") != null,
@@ -605,7 +639,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		_expect(false, "Le bourg peut recevoir un nouvel envoi")
 		_press(game, "Fermer")
 		_press(game, "Fermer")
-		_open_valley_entry(game, "Votre vallée")
+		_open_valley_entry(game, "Voir l’autre cité et les caravanes")
 		valley._deliver(data, neighbor, atlas, report, {})
 	_expect(_find_label(game, "Caravanes en route") != null
 		and _find_label(game, "En route vers votre capitale") != null
@@ -618,7 +652,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	await _capture(screenshot_dir, "mobile-caravanes-en-route")
 	_press(game, "Retour aux territoires")
 	await _capture(screenshot_dir, "mobile-caravane-carte")
-	_open_valley_entry(game, "Votre vallée")
+	_open_valley_entry(game, "Voir l’autre cité et les caravanes")
 	city.now += 1
 	data = city.snapshot()
 	data["caravans"] = [incoming, outgoing]
@@ -647,7 +681,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	profile.set_value("vallee", "device", "telephone-principal")
 	_expect(profile.save(valley.connection_path) == OK, "Le profil de la visite est disponible")
 	_press(game, "Territoires")
-	_open_valley_entry(game, "Votre vallée")
+	_open_valley_entry(game, "Voir l’autre cité et les caravanes")
 	_press(game, "Retour aux territoires")
 	city.now += 1
 	city.record("guerre", "Invitation à une expédition commune", HexMap.title("4:3"))
@@ -666,7 +700,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	atlas = atlas.duplicate(true)
 	atlas["cities"]["0:0"]["name"] = "Pandagart rénovée"
 	valley._deliver(data, neighbor, atlas, report, {})
-	_open_valley_entry(game, "Votre vallée")
+	_open_valley_entry(game, "Voir l’autre cité et les caravanes")
 	var activity: Control = game.shell.options
 	var activity_text := "• Caravane reçue à Pandagart · 5 × Bois.\n• Expédition commune proposée · " + HexMap.title("4:2")
 	activity_text += "\n• Expédition commune proposée · " + HexMap.title("4:4")
@@ -678,7 +712,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		"Le retour par la barre de navigation commence une nouvelle visite")
 	_press(game, "Retour aux territoires")
 	game.valley_screen.reset()
-	_open_valley_entry(game, "Votre vallée")
+	_open_valley_entry(game, "Voir l’autre cité et les caravanes")
 	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de l’autre cité.") != null,
 		"La visite suivante retrouve les nouvelles déjà lues dans le profil")
 	city.now += 1
@@ -731,14 +765,14 @@ func _verify_activity_pages(game: Control, valley: RecordingValley, city: World,
 	city.now += 5
 	neighbor["activity"] = activity
 	valley._deliver(city.snapshot(), neighbor, atlas, {"finished": [], "rivals": []}, {})
-	_open_valley_entry(game, "Votre vallée")
+	_open_valley_entry(game, "Voir l’autre cité et les caravanes")
 	var fifth := "Lunargent a terminé une recherche · Essai 1."
 	_expect(_find_label(game.shell.options, "• Lunargent a terminé une recherche · Essai 5.\n"
 		+ "• Lunargent a terminé une recherche · Essai 4.\n• Lunargent a terminé une recherche · Essai 3.\n"
 		+ "• Lunargent a terminé une recherche · Essai 2.\n… et 1 de plus.") != null,
 		"L’aperçu n’affiche que les quatre premières nouvelles")
 	_press(game, "Retour aux territoires")
-	_open_valley_entry(game, "Votre vallée")
+	_open_valley_entry(game, "Voir l’autre cité et les caravanes")
 	_expect(_find_label(game.shell.options, "• " + fifth) != null, "La cinquième nouvelle est restée non lue")
 	_press(game, "Voir l’activité de la vallée")
 	_press(game, "Activité plus ancienne")
@@ -768,27 +802,8 @@ func _verify_invitation_controls(game: Control, valley: RecordingValley, city: W
 		"La composition annonce l’engagement des réserves avant l’envoi")
 	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
 	game.navigate("territoires")
-	_open_valley_entry(game, "Votre vallée")
+	_open_valley_entry(game, "Voir l’autre cité et les caravanes")
 
-
-func _verify_valley_form(game: Control) -> void:
-	var options: VBoxContainer = game.shell.options
-	var instruction := _find_label(options, "Sur le Wi-Fi de la maison, demandez à la personne qui héberge la vallée l'adresse du Mac mini et le code de votre cité.")
-	# Les noms des capitales ne sont plus imposés avant la connexion.
-	var first := _find_button(options, "Cité 1")
-	var second := _find_button(options, "Cité 2")
-	var address_label := _find_label(options, "Adresse IP du Mac mini")
-	var code_label := _find_label(options, "Code de votre cité")
-	var fields := options.find_children("*", "LineEdit", true, false)
-	_expect(instruction != null and first != null and second != null and address_label != null and code_label != null
-		and instruction.get_index() < first.get_parent().get_index()
-		and first.get_parent().get_index() < address_label.get_parent().get_index()
-		and address_label.get_parent().get_index() < code_label.get_parent().get_index(),
-		"Le formulaire présente les cités puis l’adresse IP et le code")
-	_expect(fields.size() == 2 and fields[0].placeholder_text == "par exemple 192.168.1.20"
-		and fields[0].accessibility_name == "Adresse IP du Mac mini"
-		and fields[1].secret and fields[1].accessibility_name == "Code de votre cité",
-		"L’exemple d’adresse est visible et la saisie du code est masquée")
 
 func _nearer_pigment(tint: Color, own: Color, other: Color) -> bool:
 	var sample := Vector3(tint.r, tint.g, tint.b)

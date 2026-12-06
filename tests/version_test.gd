@@ -67,7 +67,6 @@ func _check_launch(settings: String) -> void:
 	root.content_scale_size = root.size
 	var title = Title.instantiate()
 	title.news_settings_path = settings
-	title.valley_connection_path = settings.get_base_dir().path_join(Session.CONNECTION_FILE)
 	root.add_child(title)
 	await process_frame
 	await process_frame
@@ -84,7 +83,6 @@ func _check_launch(settings: String) -> void:
 	title.free()
 	title = Title.instantiate()
 	title.news_settings_path = settings
-	title.valley_connection_path = settings.get_base_dir().path_join(Session.CONNECTION_FILE)
 	root.add_child(title)
 	await process_frame
 	await process_frame

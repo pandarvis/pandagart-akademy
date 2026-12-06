@@ -84,7 +84,80 @@ server_pid() {
     '
 }
 
-show_address() {
+# Configuration locale du Mac (jamais dans le dépôt) : signature iOS, liaison des iPhone et noms des
+# capitales. Une clé par ligne, KEY=valeur, valeur éventuellement entre guillemets.
+#   TEAM_ID=XXXXXXXXXX            équipe Apple (déploiement iOS)
+#   BUNDLE_ID=com.exemple.app     identifiant de bundle, s’il diffère du préréglage
+#   SIEGE_<UDID>=1|2              un iPhone, lié à sa cité jusqu’à la fin
+#   VALLEE_ADRESSE=192.168.1.20   adresse du Mac donnée aux iPhone (sinon l’adresse IP locale)
+#   CAPITALE_1=Eresh              nom de la capitale de la Cité 1 à la création de la vallée
+#   CAPITALE_2=Guira              nom de la capitale de la Cité 2 à la création de la vallée
+deploy_config="$HOME/.config/pandagart/deploiement.conf"
+
+# Lire la configuration locale ; $1 = fichier (défaut : $deploy_config). Remplit conf_team_id,
+# conf_bundle_id, conf_address, conf_capital_1, conf_capital_2 et conf_seats (« UDID siège » par ligne,
+# UDID en majuscules). Un fichier absent laisse tout vide.
+read_local_config() {
+    local file=${1:-$deploy_config} line key value udid
+    conf_team_id=
+    conf_bundle_id=
+    conf_address=
+    conf_capital_1=
+    conf_capital_2=
+    conf_seats=
+    [[ -r "$file" ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line=${line%$'\r'}
+        [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+        [[ "$line" =~ ^[[:space:]]*([A-Za-z0-9_-]+)[[:space:]]*=[[:space:]]*(.*[^[:space:]])?[[:space:]]*$ ]] ||
+            fail "Ligne illisible dans $file : chaque ligne doit avoir la forme CLE=valeur."
+        key=${BASH_REMATCH[1]}
+        value=${BASH_REMATCH[2]:-}
+        case "$value" in
+            \"*\"|\'*\') value=${value:1:${#value}-2} ;;
+        esac
+        [[ "$value" != *[[:cntrl:]]* ]] || fail "La valeur de $key contient un caractère de contrôle."
+        case "$key" in
+            TEAM_ID) conf_team_id=$value ;;
+            BUNDLE_ID) conf_bundle_id=$value ;;
+            VALLEE_ADRESSE)
+                [[ "$value" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] ||
+                    fail "VALLEE_ADRESSE doit être une adresse IP ou un nom d’hôte, par exemple 192.168.1.20 ou mac-mini.local."
+                conf_address=$value ;;
+            CAPITALE_1) conf_capital_1=$value ;;
+            CAPITALE_2) conf_capital_2=$value ;;
+            SIEGE_*)
+                udid=$(printf '%s' "${key#SIEGE_}" | tr '[:lower:]' '[:upper:]')
+                [[ "$udid" =~ ^([0-9A-F]{8}-[0-9A-F]{16}|[0-9A-F]{40})$ ]] ||
+                    fail "$key : l’UDID doit avoir la forme 00008130-001A1CE40891401C."
+                [[ "$value" == 1 || "$value" == 2 ]] || fail "$key doit valoir 1 ou 2 (le siège de l’iPhone)."
+                if printf '%s\n' "$conf_seats" | awk -v id="$udid" '$1 == id { found = 1 } END { exit !found }'; then
+                    fail "L’iPhone $udid est relié deux fois dans $file."
+                fi
+                if printf '%s\n' "$conf_seats" | awk -v seat="$value" '$2 == seat { found = 1 } END { exit !found }'; then
+                    fail "Deux iPhone ne peuvent pas partager la Cité $value : chaque iPhone a sa cité."
+                fi
+                conf_seats="$conf_seats$udid $value"$'\n' ;;
+            *) fail "Clé inconnue dans $file : $key." ;;
+        esac
+    done < "$file"
+}
+
+# Siège configuré pour un UDID (1 ou 2), rien s’il n’est pas relié.
+seat_for_udid() {
+    local udid
+    udid=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')
+    printf '%s' "$conf_seats" | awk -v id="$udid" '$1 == id { print $2; exit }'
+}
+
+# Code d’une cité ($1 = 1 ou 2), relu dans le LaunchAgent installé de la vallée.
+read_server_code() {
+    [[ -r "$agent_plist" ]] || return 1
+    plutil -extract "EnvironmentVariables.PANDAGART_CITE_$1" raw -o - "$agent_plist" 2>/dev/null
+}
+
+# Adresse IP locale du Mac (interface de la route par défaut, sinon première interface en*), vide sinon.
+local_address() {
     local interface address
     interface=$(route -n get default 2>/dev/null | awk '$1 == "interface:" { print $2 }') || interface=
     address=
@@ -98,6 +171,12 @@ show_address() {
             END { print address }
         ') || address=
     fi
+    printf '%s' "$address"
+}
+
+show_address() {
+    local address
+    address=$(local_address)
     printf 'Adresse IP locale du Mac : %s\n' "${address:-indisponible (voir Réglages Système → Réseau)}"
     printf 'Port : UDP %s\n' "$port"
 }
