@@ -4,6 +4,7 @@ const CityStage = preload("res://scripts/city_stage.gd")
 const PhotoMode = preload("res://scripts/screens/city_photo.gd")
 const WorldMap = preload("res://scripts/territory_map.gd")
 const CityDemo = preload("res://scripts/city_demo.gd")
+const Preparation = preload("res://scripts/boot/boot_preparation.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const PLOT_ICON = preload("res://assets/chantier.svg")
 const SCREENS := {"technologies": "Recherches", "forge": "Forge", "armurerie": "Armurerie"}
@@ -674,7 +675,10 @@ func mount_stage(parent: Control) -> void:
 	if is_instance_valid(parked_stage):
 		_remount_stage(parent)
 		return
-	stage = CityStage.new()
+	# Démarrage : la cité construite et cuite par l’écran de chargement, pour cette sauvegarde, est reprise
+	# telle quelle (boot_preparation.gd) ; sinon (tests, outils), elle se construit ici.
+	var prepared := Preparation.take_city_stage(context.save_folder) as CityStage
+	stage = prepared if prepared != null else CityStage.new()
 	if not context.demo_city:
 		stage.climate.remember_city(context.save_folder, context.world.founded_at)
 	stage.safe_insets = context.safe_insets
@@ -689,7 +693,14 @@ func mount_stage(parent: Control) -> void:
 	stage.ground_selected.connect(context.dismiss_details)
 	stage.framing_changed.connect(_refresh_bar)
 	sync_stage()
-	parent.add_child(stage)
+	if prepared != null:
+		# Accordée à la partie pendant qu’elle est encore cachée : un rang gagné hors ligne se pose sans
+		# passage d’âge, comme pour une cité construite ici.
+		stage.complete_age_transition()
+		stage.reparent(parent, false)
+		stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	else:
+		parent.add_child(stage)
 	if camera_zoom > 0.0:
 		stage.restore_camera(camera_offset, camera_zoom, camera_intent)
 	else:

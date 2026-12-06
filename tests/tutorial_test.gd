@@ -168,10 +168,22 @@ func _run() -> void:
 	_finish("titre, accueil, actions, reprise, vallée, aides et Grimoire", ["titre", "fondation", "ancienne"])
 
 
+## Le projet s’ouvre sur l’écran de chargement (chargement.tscn), qui passe la main à l’écran titre.
+func _launched_title() -> PackedScene:
+	var launch := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var first := launch.instantiate()
+	var next: Variant = first.get("next_scene")
+	first.free()
+	if next is String and not (next as String).is_empty():
+		_expect(next == "res://titre.tscn", "L’écran de chargement mène à l’écran titre")
+		return load(next) as PackedScene
+	return launch
+
+
 func _verify_title(captures: String) -> void:
 	var previous_canvas := root.content_scale_size
 	root.content_scale_size = Vector2i(430, 932)
-	var launch := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var launch := _launched_title()
 	var title := launch.instantiate()
 	if title.find_child("IllustrationTitre", true, false) == null and title.name != "EcranTitre":
 		_expect(false, "Le projet lance l’écran de titre")
@@ -212,7 +224,7 @@ func _verify_title(captures: String) -> void:
 func _verify_title_valley() -> void:
 	var previous_canvas := root.content_scale_size
 	root.content_scale_size = Vector2i(430, 932)
-	var launch := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var launch := _launched_title()
 	var title := launch.instantiate()
 	root.add_child(title)
 	await _settle_layout()
