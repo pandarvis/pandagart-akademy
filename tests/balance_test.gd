@@ -508,10 +508,10 @@ func _check_map_geographies() -> void:
 		"Lunargent v2 : forêt et colline à 1 pas, fer à 2, comme Pandagart (écart 1, option A)")
 	_expect(old["bots"]["first_contact"].has("Cendrecime") and new["bots"]["first_contact"].is_empty(),
 		"Les cités du jeu touchent un siège en historique, aucune avant J45 en vallée v2 (écart 5)")
-	var held := 0
-	for row: Dictionary in new["bots"]["checkpoints"][45].values():
-		held += int(row["essences"])
-	_expect(held == 18, "Chaque cité du jeu tient trois essences à J45 en vallée v2 : %d" % held)
+	# Expansion modérée (bot_cities.gd) : au rythme d’une Académie V, une à trois essences par cité.
+	var held: Array = new["bots"]["checkpoints"][45].values().map(func(row: Dictionary) -> int: return int(row["essences"]))
+	_expect(held.size() == 6 and held.all(func(count: int) -> bool: return count >= 1 and count <= 3),
+		"Chaque cité du jeu tient une à trois essences à J45 en vallée v2 : %s" % [held])
 	_check_v3_fairness()
 
 
@@ -540,10 +540,9 @@ func _check_v3_fairness() -> void:
 	_expect(seats[0]["pillagers"]["terrain"] == seats[1]["pillagers"]["terrain"]
 		and seats[0]["influence"]["capacity"] == seats[1]["influence"]["capacity"],
 		"v3 · mêmes pillards et même influence de départ pour les deux sièges")
-	var held := 0
-	for row: Dictionary in third["bots"]["checkpoints"][45].values():
-		held += int(row["essences"])
-	_expect(held == 18, "v3 · chaque cité du jeu tient trois essences à J45 : %d" % held)
+	var held: Array = third["bots"]["checkpoints"][45].values().map(func(row: Dictionary) -> int: return int(row["essences"]))
+	_expect(held.size() == 6 and held.all(func(count: int) -> bool: return count >= 1 and count <= 3),
+		"v3 · chaque cité du jeu tient une à trois essences à J45 : %s" % [held])
 
 
 func _expect(condition: bool, message: String) -> void:

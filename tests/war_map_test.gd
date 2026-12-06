@@ -215,7 +215,7 @@ func _test_preventive_reinforcement(late: bool) -> void:
 	_prepare_army(ally, 10)
 	var worlds := {"1": defender, "2": ally}
 	var target := "1:1" if late else "2:1"
-	atlas["kingdoms"]["2:-2"]["aggressiveness"] = 1.0
+	_make_raider(atlas, worlds)
 	atlas["bot_tiles"]["2:1" if late else "2:0"] = "2:-2"
 	atlas["tiles"][target] = _plot("0:0", "ferme")
 	WarMap.launch_bot_raids(atlas, worlds, at, {"1": [], "2": []})
@@ -357,6 +357,8 @@ func _test_economic_deterrence() -> void:
 	_prepare_army(quiet, 28)
 	var atlas := Territory.map_state(quiet)
 	_add_frontier(atlas, quiet)
+	_make_raider(atlas, {"1": quiet})
+	atlas["kingdoms"]["2:-2"]["aggressiveness"] = Bots.FACTION_AGGRESSIVENESS["humains"]
 	quiet.levels["futaie"] = 25
 	quiet.receive_wounded(50)
 	_expect(quiet.assign_workers("futaie", 40), "L’économie forte dispose des ouvriers de la futaie")
@@ -364,7 +366,7 @@ func _test_economic_deterrence() -> void:
 	var bot: Dictionary = atlas["kingdoms"]["2:-2"]
 	var danger := Bots.threat(bot, quiet.production_rates(true), 0)
 	_expect(danger < Bots.RAID_MIN_THREAT and Territory.state(quiet)["wars"].is_empty(),
-		"Même au jour favorable, une économie forte décourage le bot")
+		"Même au jour favorable, une économie forte décourage le bot (menace %.2f)" % danger)
 
 
 func _test_joint_and_restart() -> void:
@@ -597,6 +599,7 @@ func _test_bot_siege() -> void:
 	defender.strategy_data["units"]["veille_vitrail"] = 2
 	_prepare_army(host._worlds[2], 10)
 	_add_frontier(host.territory_map, defender)
+	_make_raider(host.territory_map, {"1": defender, "2": host._worlds[2]})
 	var clients := await _clients(_port)
 	if clients.is_empty():
 		_close(host, clients, folder)
@@ -616,7 +619,7 @@ func _test_bot_siege() -> void:
 	var id: String = wars.keys()[0]
 	var war: Dictionary = wars[id]
 	_expect(war.get("target") == "1:1" and war.get("lead") == "2:-2" and war.get("status") == "marching",
-		"Le bot marche depuis son territoire vers la parcelle frontalière")
+		"Le bot marche depuis son territoire vers la parcelle frontalière (%s → %s, %s)" % [war.get("lead"), war.get("target"), war.get("status")])
 	var arrival: int = war["marches"][0]["arrival_at"]
 	await _refresh_at(host, clients, arrival, func() -> bool: return _war(first, id).get("status") == "besieging")
 	var data := Territory.seat_view(host.territory_map, "1")
@@ -685,6 +688,15 @@ func _test_bot_siege() -> void:
 		and int(progress.get("level", 0)) == Progress.level_for(expected_xp),
 		"Héros · la défense d’une case en vallée rapporte de l’XP, enregistrée par le serveur et transmise au joueur")
 	_close(host, clients, folder)
+
+
+## Seules les cités humaines lancent des raids, contre un siège dont l’Académie atteint le seuil :
+## Cendrecime devient ici une cité humaine et les deux sièges passent l’Académie III.
+func _make_raider(atlas: Dictionary, worlds: Dictionary) -> void:
+	atlas["kingdoms"]["2:-2"]["faction"] = "humains"
+	atlas["kingdoms"]["2:-2"]["aggressiveness"] = 1.0
+	for world: World in worlds.values():
+		world.levels["academie"] = Bots.HUMAN_THREAT_ACADEMY
 
 
 func _add_frontier(atlas: Dictionary, world: World) -> void:

@@ -385,9 +385,9 @@ func _bots() -> void:
 	for capital: String in capitals:
 		var routes := Commerce.routes_of(atlas, capital)
 		held += routes.size()
-		_expect(routes.size() <= Commerce.BOT_MARKET_LEVEL, "Bots · %s tient au plus deux routes" % atlas["kingdoms"][capital]["name"])
+		_expect(routes.size() <= Commerce.capacity(atlas, capital), "Bots · %s tient au plus les routes de son marché" % atlas["kingdoms"][capital]["name"])
 		for id: String in routes:
-			_expect(atlas[Commerce.KEY]["routes"][id]["escort"] == Commerce.BOT_ESCORT, "Bots · les caravanes bots sont escortées")
+			_expect(atlas[Commerce.KEY]["routes"][id]["escort"] == Commerce.Bots.escort(atlas["kingdoms"][capital]), "Bots · les caravanes bots sont escortées selon leur rang")
 	_expect(held >= capitals.size(), "Bots · les cités bots tracent leurs routes au premier jour")
 	Actions.advance(city, START + 4 * DAY)
 	var earned := 0

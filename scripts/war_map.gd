@@ -522,38 +522,60 @@ static func _allows_passage(atlas: Dictionary, seat: String, owner: String) -> b
 	return owner.is_empty() or owner == seat or (atlas["seats"].has(seat) and atlas["seats"].has(owner))
 
 
+## Raids des cités du jeu, au tour quotidien. Seules les cités humaines en lancent (Bots.is_raider) :
+## contre la case de joueur la plus menacée à Bots.HUMAN_RAID_REACH pas de leurs terres, jamais contre
+## un siège épargné (Académie sous le seuil, retard, répit après un raid, famine, terres instables).
 static func launch_bot_raids(atlas: Dictionary, worlds: Dictionary, at: int, events: Dictionary) -> void:
 	var capitals: Array = atlas["kingdoms"].keys()
 	capitals.sort()
 	var plots: Array = atlas["tiles"].keys()
 	plots.sort()
 	var strength := {}
+	var spared := {}
 	for seat: String in worlds:
 		strength[seat] = worlds[seat].production_rates(true)
+		spared[seat] = not Bots.spared_reason(atlas, worlds, seat, at).is_empty()
 	var map_tiles := _battlefield(atlas)
 	for capital: String in capitals:
 		var bot: Dictionary = atlas["kingdoms"][capital]
+		if not Bots.is_raider(bot) or at < int(bot.get("raid_again_at", 0)):
+			continue
+		var lands := Bots.lands_of(atlas, capital)
 		var danger := 0.0
+		var closest := Bots.HUMAN_RAID_REACH + 1
 		var origin := ""
 		var target := ""
+		# La case la plus menacée ; à menace égale, la plus proche des terres humaines.
 		for cell: String in plots:
 			if atlas["cities"].has(cell) or _busy_target(atlas, cell):
 				continue
 			var seat: String = map_tiles[cell]["owner"]
-			var threat := Bots.threat(bot, strength[seat], March.defenses(map_tiles, cell).size())
-			if threat <= danger:
+			if spared.get(seat, true):
 				continue
-			for neighbor: String in March.neighbors(cell):
-				if map_tiles.get(neighbor, {}).get("owner") == capital:
-					origin = neighbor
-					target = cell
-					danger = threat
-					break
+			var threat := Bots.threat(bot, strength[seat], March.defenses(map_tiles, cell).size())
+			if threat < danger:
+				continue
+			var nearest := ""
+			var reach := Bots.HUMAN_RAID_REACH + 1
+			for land: String in lands:
+				var steps := Map.distance(Map.coordinates(land), Map.coordinates(cell))
+				if steps < reach:
+					nearest = land
+					reach = steps
+			if not nearest.is_empty() and (threat > danger or reach < closest):
+				origin = nearest
+				target = cell
+				danger = threat
+				closest = reach
 		if target.is_empty() or not Bots.can_raid(bot, capital, at, danger):
 			continue
-		var army := {"owner": capital, "home_city": capital, "units": Bots.RAID_FORCE}
-		var cost := func(cell: String) -> int: return March.tile_seconds(map_tiles, cell)
-		var trip := March.begin([origin, target], army, cost, at * 1000)
+		var army := {"owner": capital, "home_city": capital, "units": Bots.raid_force(bot)}
+		var trip := {}
+		if Map.distance(Map.coordinates(origin), Map.coordinates(target)) == 1:
+			var cost := func(cell: String) -> int: return March.tile_seconds(map_tiles, cell)
+			trip = March.begin([origin, target], army, cost, at * 1000)
+		else:
+			trip = _trip(map_tiles, atlas, origin, target, army, at)
 		if trip.is_empty():
 			continue
 		var id := _allocate_id(atlas)
@@ -561,6 +583,7 @@ static func launch_bot_raids(atlas: Dictionary, worlds: Dictionary, at: int, eve
 			"invited": "", "state": _begin_campaign(map_tiles, [trip], at), "finished_at": 0}
 		atlas["wars"][id] = campaign
 		bot["raid_again_at"] = at + Bots.RAID_COOLDOWN
+		Bots.note_raid(atlas, campaign["enemy"], at)
 		_record(worlds, id, campaign, "Départ d’une armée bot", at, events)
 
 
@@ -790,7 +813,7 @@ static func _battlefield(atlas: Dictionary, target := "") -> Dictionary:
 			tiles[id] = {"owner": id, "kind": "lair", "terrain": Map.terrain(Map.coordinates(id), profile),
 				"defender": {"units": spec["units"], "context": {"hero": spec.get("hero", "")}}}
 	if not target.is_empty() and tiles.get(target, {}).get("kind") == "bot":
-		tiles[target]["defender"] = {"units": Bots.GARRISON}
+		tiles[target]["defender"] = {"units": Bots.garrison(atlas["kingdoms"].get(tiles[target]["owner"], {}))}
 	return tiles
 
 

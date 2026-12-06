@@ -11,8 +11,15 @@ const Session = preload("res://scripts/valley_session.gd")
 const Army = preload("res://scripts/army_catalog.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const WarMap = preload("res://scripts/war_map.gd")
+const Influence = preload("res://scripts/territory_influence.gd")
 const START := 1_800_000_000
 const DAY := 86_400
+## Cités de la carte historique : Clairval (Aube), Cendrecime (Cendres), Haut-Regain et Silexbourg (humains).
+const CLAIRVAL := "-3:0"
+const CENDRECIME := "2:-2"
+const HAUT_REGAIN := "-12:10"
+const SILEXBOURG := "16:-14"
 
 var failures := 0
 
@@ -31,8 +38,16 @@ func _initialize() -> void:
 	_check_legacy_save()
 	_check_influence_expansion()
 	_check_influence_loss()
+	_check_pace()
+	_check_pace_from_cities()
+	_check_moderate_expansion()
+	_check_traders_never_attack()
+	_check_trader_routes()
+	_check_human_threshold()
+	_check_human_restraint()
+	_check_armies()
 	if failures == 0:
-		print("OK — factions, spécialités, expansion, griefs, marchés, menace et influence des cités bots")
+		print("OK — factions, spécialités, expansion, griefs, marchés, menace, influence, rythme, commerce et raids des cités bots")
 	quit(failures)
 
 
@@ -48,6 +63,18 @@ func _check_factions() -> void:
 	_expect(atlas["kingdoms"]["-3:0"].get("faction") == "aube"
 		and atlas["kingdoms"]["2:-2"].get("faction") == "cendres"
 		and counts == {"aube": 2, "cendres": 2, "humains": 2}, "Deux cités représentent chaque faction")
+	for bot: Dictionary in atlas["kingdoms"].values():
+		var human: bool = bot["faction"] == "humains"
+		_expect(Bots.trades(bot) != human and Bots.is_raider(bot) == human
+			and (float(bot["aggressiveness"]) > 0.0) == human,
+			"%s : l’Aube et les Cendres commercent, seuls les humains sont belliqueux" % bot["name"])
+	# Ancienne carte : Cendrecime gardait une agressivité de 0,65 ; elle reçoit celle de sa faction.
+	var legacy: Dictionary = atlas["kingdoms"][CENDRECIME]
+	legacy.erase(Bots.TEMPER_KEY)
+	legacy["aggressiveness"] = 0.65
+	Bots.ensure(atlas)
+	_expect(legacy["aggressiveness"] == 0.0 and int(legacy[Bots.TEMPER_KEY]) == Bots.TEMPER_VERSION,
+		"Une ancienne Cendrecime agressive redevient une cité pacifique")
 
 
 func _check_specialty_and_market() -> void:
@@ -92,7 +119,8 @@ func _check_expansion() -> void:
 	for step in range(1, 13):
 		Actions.advance(online, START + step * 6 * 3600)
 	var plots: Dictionary = map_offline.get("bot_tiles", {})
-	_expect(plots.values().count("-3:0") == 3, "Clairval rattache une case libre par jour")
+	_expect(plots.values().count("-3:0") == ceili(3.0 / Bots.EXPANSION_DAYS),
+		"Clairval rattache une case libre tous les %d jours" % Bots.EXPANSION_DAYS)
 	_expect(not plots.has("-3:1") and not plots.has("-2:0") and map_offline["tiles"]["-2:0"]["city"] == "0:0",
 		"Les cases occupées ou réservées par le joueur sont préservées")
 	_expect(map_offline.get("bot_tiles") == map_online.get("bot_tiles")
@@ -145,6 +173,8 @@ func _check_threat() -> void:
 
 func _check_shared_essence_on_default_map() -> void:
 	var atlas := Territory.new_map(START, true)
+	# Deux joueurs à l’Académie V : les cités montent au rang V et tiennent jusqu’à dix terres.
+	atlas[Bots.PACE_KEY] = {"academy": {"1": 5, "2": 5}, "raided": {}}
 	Bots.advance(atlas, START + 21 * DAY)
 	var disputed: bool = atlas["kingdoms"].values().any(func(bot: Dictionary) -> bool:
 		return not bot["grievances"].is_empty())
@@ -267,52 +297,301 @@ func _check_legacy_save() -> void:
 		"Une ancienne partie peut ouvrir une route vers une nouvelle cité")
 
 
-## Un bot sans habitants croît d'un habitant par jour : sa capacité ⌊n / 2⌋ + 4 le
-## bloque à 8 terres au neuvième jour, quand une cité peuplée continue de s'étendre.
+## Même formule que les joueurs, le rang tenant lieu d’Académie : sans habitants, une cité de rang II
+## ne tient que 4 terres. Sa population remonte de DAILY_GROWTH par jour vers celle que vise le rythme.
 func _check_influence_expansion() -> void:
 	var atlas := Territory.new_map(START)
-	_expect(atlas["kingdoms"]["2:-2"].get("population") == Bots.START_POPULATION,
+	_expect(atlas["kingdoms"][CENDRECIME].get("population") == Bots.START_POPULATION,
 		"Une cité bot commence avec sa population")
-	atlas["kingdoms"]["2:-2"]["population"] = 0
-	Bots.advance(atlas, START + 9 * DAY)
-	var lands: Array = atlas["bot_tiles"].values()
-	var bot: Dictionary = atlas["kingdoms"]["2:-2"]
-	_expect(bot["population"] == 9 and Bots.land_capacity(bot) == 8, "Neuf jours de croissance donnent une capacité de 8")
-	_expect(lands.count("2:-2") == 8 and not bot.has("unstable"),
-		"Cendrecime s’arrête à sa capacité d’influence au lieu de rattacher une neuvième case")
-	_expect(atlas["kingdoms"].keys().any(func(capital: String) -> bool: return lands.count(capital) == 9),
-		"Une cité plus peuplée rattache une case par jour")
+	var bot: Dictionary = atlas["kingdoms"][CENDRECIME]
+	bot["population"] = 0
+	_expect(Bots.land_capacity(bot) == 4 and Bots.land_limit(bot) == 4, "Rang II sans habitants : 4 terres au plus")
+	Bots.advance(atlas, START + DAY)
+	_expect(bot["population"] == Bots.DAILY_GROWTH, "La population remonte de %d habitants par jour" % Bots.DAILY_GROWTH)
+	Bots.advance(atlas, START + 20 * DAY)
+	_expect(bot["population"] == Bots.START_POPULATION, "Sans joueur peuplé, la population revient à son départ")
+	for capital: String in atlas["kingdoms"]:
+		var city: Dictionary = atlas["kingdoms"][capital]
+		var lands := Influence.bot_lands(atlas, capital).size()
+		_expect(lands <= Bots.land_limit(city) and lands <= Bots.land_capacity(city) and not city.has("unstable"),
+			"%s ne rattache pas au-delà de son rang ni de sa capacité d’influence (%d terres)" % [city["name"], lands])
 	_expect(Territory.valid_map(atlas, ["1"]), "La carte reste valide avec la population des bots")
 
 
 ## Même règle que les joueurs : les terres en excès, les plus lointaines d'abord,
 ## deviennent instables, produisent moitié moins puis redeviennent neutres après 24 h.
+## Six terres prises (par exemple par des raids) pour une cité de rang I sans habitants.
 func _check_influence_loss() -> void:
 	var atlas := Territory.new_map(START)
+	atlas[Bots.PACE_KEY] = {"academy": {"1": 1}, "raided": {}}
 	var lands := ["3:-2", "1:-1", "4:-3", "4:-4", "5:-4", "2:-5"]
 	for id: String in lands:
 		_expect(Map.terrain(Map.coordinates(id)) != "eau" and not atlas["tiles"].has(id), "La terre bot %s est libre" % id)
-		atlas["bot_tiles"][id] = "2:-2"
-	var bot: Dictionary = atlas["kingdoms"]["2:-2"]
+		atlas["bot_tiles"][id] = CENDRECIME
+	var bot: Dictionary = atlas["kingdoms"][CENDRECIME]
 	bot["population"] = 0
 	Bots.advance(atlas, START + DAY)
-	_expect(bot.get("unstable", {}) == {"5:-4": START + DAY, "2:-5": START + DAY},
-		"Capacité 4 pour 6 terres : les deux plus lointaines deviennent instables")
-	_expect(atlas["bot_tiles"].values().count("2:-2") == 6, "Une cité au-delà de sa capacité ne s’étend pas")
-	var unsteady: Dictionary = Bots._economy(atlas, "2:-2", bot["specialty"])["production"]
+	# Rang I et 3 habitants : capacité ⌊3 / 2⌋ + 2 = 3 pour 6 terres.
+	_expect(Bots.rank(bot) == 1 and Bots.land_capacity(bot) == 3, "Rang I et trois habitants : capacité 3")
+	_expect(bot.get("unstable", {}) == {"5:-4": START + DAY, "2:-5": START + DAY, "4:-3": START + DAY},
+		"Capacité 3 pour 6 terres : les trois plus lointaines deviennent instables (%s)" % [bot.get("unstable", {})])
+	_expect(atlas["bot_tiles"].values().count(CENDRECIME) == 6, "Une cité au-delà de sa capacité ne s’étend pas")
+	var unsteady: Dictionary = Bots._economy(atlas, CENDRECIME, bot["specialty"])["production"]
 	var shaky: Dictionary = bot["unstable"]
 	bot.erase("unstable")
-	var steady: Dictionary = Bots._economy(atlas, "2:-2", bot["specialty"])["production"]
+	var steady: Dictionary = Bots._economy(atlas, CENDRECIME, bot["specialty"])["production"]
 	bot["unstable"] = shaky
 	var lost_output := 0.0
 	for resource: String in steady:
 		lost_output += float(steady[resource]) - float(unsteady.get(resource, 0.0))
 	_expect(lost_output > 0.0, "Les terres instables d’un bot produisent moins")
 	Bots.advance(atlas, START + 2 * DAY)
-	_expect(not atlas["bot_tiles"].has("5:-4") and atlas["bot_tiles"].get("2:-5") == "2:-2",
-		"Après 24 h, la plus lointaine redevient neutre ; la croissance stabilise l’autre")
+	# Six habitants : capacité 5. La plus lointaine est perdue, la croissance stabilise les deux autres.
+	_expect(not atlas["bot_tiles"].has("5:-4") and atlas["bot_tiles"].get("2:-5") == CENDRECIME
+		and atlas["bot_tiles"].get("4:-3") == CENDRECIME,
+		"Après 24 h, la plus lointaine redevient neutre ; la croissance stabilise les autres")
 	_expect(not bot.has("unstable"), "Plus aucune terre instable chez Cendrecime")
 	_expect(Territory.valid_map(atlas, ["1"]), "La carte reste valide après la perte")
+
+
+## Le rang suit l’Académie moyenne des sièges, d’un rang par jour au plus, sans la dépasser ;
+## la population suit une part de leur population.
+func _check_pace() -> void:
+	var atlas := Territory.new_map(START, true)
+	_expect(atlas["kingdoms"].values().all(func(bot: Dictionary) -> bool: return Bots.rank(bot) == Bots.DEFAULT_ACADEMY),
+		"Sans relevé des sièges, les cités partent du rang %d" % Bots.DEFAULT_ACADEMY)
+	atlas[Bots.PACE_KEY] = {"academy": {"1": 1, "2": 1}, "raided": {}}
+	Bots.advance(atlas, START + 30 * DAY)
+	for capital: String in atlas["kingdoms"]:
+		var bot: Dictionary = atlas["kingdoms"][capital]
+		_expect(Bots.rank(bot) == 1 and Influence.bot_lands(atlas, capital).size() <= Bots.LANDS_PER_RANK,
+			"Joueurs lents (Académie I) : %s reste au rang I avec %d terres au plus" % [bot["name"], Bots.LANDS_PER_RANK])
+	atlas[Bots.PACE_KEY]["academy"] = {"1": 5, "2": 3}
+	Bots.advance(atlas, START + 31 * DAY)
+	_expect(atlas["kingdoms"].values().all(func(bot: Dictionary) -> bool: return Bots.rank(bot) == 2),
+		"Les cités ne montent que d’un rang par jour")
+	Bots.advance(atlas, START + 40 * DAY)
+	_expect(atlas["kingdoms"].values().all(func(bot: Dictionary) -> bool: return Bots.rank(bot) == 4),
+		"Académies V et III : les cités s’arrêtent au rang IV, la moyenne des sièges")
+	_expect(Bots.pace_population(atlas) == Bots.START_POPULATION, "Sièges peu peuplés : population de départ")
+	for seat: String in atlas["seats"]:
+		atlas["cities"][atlas["seats"][seat]["capital"]]["population"] = 200
+	var target := Bots.pace_population(atlas)
+	_expect(target == roundi(Bots.POPULATION_SHARE * 200), "Sièges de 200 habitants : population visée %d" % target)
+	var before := int(atlas["kingdoms"][CLAIRVAL]["population"])
+	Bots.advance(atlas, START + 41 * DAY)
+	_expect(int(atlas["kingdoms"][CLAIRVAL]["population"]) == before + Bots.DAILY_GROWTH,
+		"La population croît de %d habitants par jour vers la cible" % Bots.DAILY_GROWTH)
+	Bots.advance(atlas, START + 80 * DAY)
+	_expect(int(atlas["kingdoms"][CLAIRVAL]["population"]) == target, "La population atteint la cible sans la dépasser")
+	atlas[Bots.PACE_KEY] = {"academy": {"1": "5"}}
+	_expect(not Territory.valid_map(atlas, ["1", "2"]), "Un relevé de rythme invalide refuse la carte")
+
+
+## L’horloge de la carte relève l’Académie du siège avant chaque tour des cités.
+func _check_pace_from_cities() -> void:
+	var world := CityFixture.established(START)
+	var atlas := Territory.map_state(world)
+	Strategy.ensure(world)
+	world.levels["academie"] = 4
+	Actions.advance(world, START + DAY)
+	_expect(int(atlas.get(Bots.PACE_KEY, {}).get("academy", {}).get("1", 0)) == 4,
+		"Le tour quotidien relève l’Académie du siège")
+	Actions.advance(world, START + 4 * DAY)
+	_expect(atlas["kingdoms"].values().all(func(bot: Dictionary) -> bool: return Bots.rank(bot) == 4),
+		"Les cités rejoignent l’Académie IV du joueur")
+	var copy: Dictionary = JSON.parse_string(JSON.stringify(atlas))
+	_expect(Territory.valid_map(copy, ["1"]), "Le relevé du rythme survit à la sauvegarde JSON")
+
+
+## Vallée v3, joueurs à l’Académie V dès le départ : une case tous les deux jours au plus, jamais au-delà
+## du rang, des essences à portée ou du voisinage de la capitale.
+func _check_moderate_expansion() -> void:
+	var atlas := Territory.new_map(START, true, Map.VALLEY_V3)
+	Map.use_map(atlas)
+	atlas[Bots.PACE_KEY] = {"academy": {"1": 5, "2": 5}, "raided": {}}
+	var essences := Map.essence_deposits(Map.VALLEY_V3)
+	var counts := {}
+	var grown_at := {}
+	var calm := true
+	for day in range(1, 46):
+		Bots.advance(atlas, START + day * DAY)
+		for capital: String in atlas["kingdoms"]:
+			var lands := Influence.bot_lands(atlas, capital).size()
+			var previous: int = counts.get(capital, 0)
+			if lands > previous:
+				calm = calm and lands == previous + 1 and day - int(grown_at.get(capital, -99)) >= Bots.EXPANSION_DAYS
+				grown_at[capital] = day
+			counts[capital] = lands
+			if day == 7:
+				_expect(lands <= 4, "J7 : %s tient %d terres (7 avant)" % [atlas["kingdoms"][capital]["name"], lands])
+			if day == 14:
+				_expect(lands <= 7, "J14 : %s tient %d terres (14 avant)" % [atlas["kingdoms"][capital]["name"], lands])
+	_expect(calm, "Jamais plus d’une case tous les %d jours" % Bots.EXPANSION_DAYS)
+	for capital: String in atlas["kingdoms"]:
+		var bot: Dictionary = atlas["kingdoms"][capital]
+		_expect(counts[capital] <= Bots.MAX_LAND and counts[capital] > 0,
+			"J45 : %s tient %d terres (%d au plus)" % [bot["name"], counts[capital], Bots.MAX_LAND])
+		for id: String in Influence.bot_lands(atlas, capital):
+			var steps := Map.distance(Map.coordinates(id), Map.coordinates(capital))
+			_expect(steps <= Bots.HOME_RADIUS or (steps <= Bots.ESSENCE_RADIUS and _toward_essence(capital, id, essences)),
+				"%s : la terre %s reste autour de la cité ou sur le chemin d’une essence" % [bot["name"], id])
+	Map.use(Map.HISTORIC)
+
+
+## Une terre lointaine d’une cité la rapproche d’une essence à sa portée (chemin vers l’essence).
+func _toward_essence(capital: String, id: String, essences: Dictionary) -> bool:
+	var center := Map.coordinates(capital)
+	for site: String in essences:
+		var reach := Map.distance(center, Map.coordinates(site))
+		if reach <= Bots.ESSENCE_RADIUS and Map.distance(Map.coordinates(id), Map.coordinates(site)) < reach:
+			return true
+	return false
+
+
+## Aube et Cendres ne déclarent jamais de guerre, même agressives et au contact d’un siège développé.
+func _check_traders_never_attack() -> void:
+	var atlas := Territory.new_map(START, true)
+	var worlds := _seats_at_academy(5, 5)
+	for capital: String in [CLAIRVAL, CENDRECIME]:
+		atlas["kingdoms"][capital]["aggressiveness"] = 1.0
+	# Clairval et Cendrecime touchent la ferme de Pandagart.
+	atlas["bot_tiles"]["-1:1"] = CLAIRVAL
+	atlas["bot_tiles"]["1:0"] = CENDRECIME
+	for day in range(1, 61):
+		WarMap.launch_bot_raids(atlas, worlds, START + day * DAY, {"1": [], "2": []})
+	_expect(atlas.get("wars", {}).is_empty(), "L’Aube et les Cendres ne lancent aucun raid en 60 jours")
+	_expect(Bots.threat(atlas["kingdoms"]["-9:19"], {}, 0) == 0.0,
+		"Val-du-Cerf (Aube) reste pacifique sur sa fiche")
+
+
+## Les cités marchandes tracent une route vers un marché de joueur quand il est à portée, puis vers
+## leurs voisines ; leur trésor agrandit leur marché jusqu’à rang + 1. Les humains commercent peu.
+func _check_trader_routes() -> void:
+	var atlas := Territory.new_map(START, true)
+	atlas[Bots.PACE_KEY] = {"academy": {"1": 4, "2": 4}, "raided": {}}
+	Bots.advance(atlas, START + 4 * DAY)
+	Commerce.ensure(atlas)["capitals"] = {"1": 1, "2": 1}
+	Commerce.plan_bots(atlas, START + 4 * DAY)
+	var routes: Dictionary = atlas[Commerce.KEY]["routes"]
+	var to_players := 0
+	var to_cities := 0
+	for capital: String in atlas["kingdoms"]:
+		var bot: Dictionary = atlas["kingdoms"][capital]
+		var held := Commerce.routes_of(atlas, capital)
+		_expect(held.size() <= Bots.market_level(bot), "%s tient au plus %d routes" % [bot["name"], Bots.market_level(bot)])
+		for id: String in held:
+			_expect(routes[id]["escort"] == Bots.escort(bot), "%s escorte ses caravanes selon son rang" % bot["name"])
+			if Bots.trades(bot):
+				var owner := Commerce.holder(atlas, routes[id]["market"])
+				if atlas["seats"].has(owner):
+					to_players += 1
+				elif atlas["kingdoms"].has(owner):
+					to_cities += 1
+		if not Bots.trades(bot):
+			_expect(Bots.market_level(bot) == 1, "%s (humains) ne tient qu’une route" % bot["name"])
+	_expect(to_players > 0 and to_cities > 0,
+		"Les cités marchandes commercent avec les joueurs et avec leurs voisines (%d · %d)" % [to_players, to_cities])
+	var clairval: Dictionary = atlas["kingdoms"][CLAIRVAL]
+	atlas[Commerce.KEY]["treasuries"][CLAIRVAL] = 20_000
+	atlas[Commerce.KEY]["treasuries"][HAUT_REGAIN] = 20_000
+	for day in range(5, 9):
+		Commerce.plan_bots(atlas, START + day * DAY)
+	var spent := 20_000 - Commerce.treasury(atlas, CLAIRVAL)
+	_expect(Bots.market_level(clairval) == Bots.rank(clairval) + Bots.MARKET_OVER_RANK
+		and spent == int(Bots.MARKET_UPGRADE_COST[3]) + int(Bots.MARKET_UPGRADE_COST[4]) + int(Bots.MARKET_UPGRADE_COST[5]),
+		"Clairval paie son marché jusqu’au niveau %d avec son trésor" % (Bots.rank(clairval) + 1))
+	_expect(Commerce.routes_of(atlas, CLAIRVAL).size() == Bots.market_level(clairval) and Commerce.capacity(atlas, CLAIRVAL) == 5,
+		"Un marché agrandi tient plus de routes")
+	_expect(Commerce.treasury(atlas, HAUT_REGAIN) == 20_000 and Bots.market_level(atlas["kingdoms"][HAUT_REGAIN]) == 1,
+		"Haut-Regain garde son trésor pour ses armées")
+
+
+## Haut-Regain touche la ferme de Pandagart : aucun raid tant que les Académies sont sous le niveau III,
+## puis des raids, toujours menés par une cité humaine.
+func _check_human_threshold() -> void:
+	var atlas := Territory.new_map(START, true)
+	atlas["bot_tiles"]["1:1"] = HAUT_REGAIN
+	var worlds := _seats_at_academy(Bots.HUMAN_THREAT_ACADEMY - 1, Bots.HUMAN_THREAT_ACADEMY - 1)
+	for day in range(1, 61):
+		WarMap.launch_bot_raids(atlas, worlds, START + day * DAY, {"1": [], "2": []})
+	_expect(atlas.get("wars", {}).is_empty(), "Académies II : aucune menace humaine en 60 jours")
+	for world: World in worlds.values():
+		world.levels["academie"] = Bots.HUMAN_THREAT_ACADEMY
+	var raided_at := 0
+	for day in range(61, 121):
+		WarMap.launch_bot_raids(atlas, worlds, START + day * DAY, {"1": [], "2": []})
+		if raided_at == 0 and not atlas.get("wars", {}).is_empty():
+			raided_at = START + day * DAY
+	var wars: Array = atlas.get("wars", {}).values()
+	_expect(wars.size() >= 1 and wars.all(func(war: Dictionary) -> bool: return war["lead"] == HAUT_REGAIN),
+		"Académies III : Haut-Regain lance un raid sur la case de sa frontière")
+	if not wars.is_empty():
+		var units: Dictionary = wars[0]["state"]["marches"][0]["army"]["units"]
+		_expect(units == Bots.raid_force(atlas["kingdoms"][HAUT_REGAIN]), "Le raid part avec l’armée de son rang")
+		_expect(int(atlas[Bots.PACE_KEY]["raided"].get("1", 0)) == raided_at, "Le raid est noté pour le répit du siège")
+
+
+## Pas d’acharnement : répit après un raid, retard d’Académie, famine et terres instables épargnent un siège.
+func _check_human_restraint() -> void:
+	var atlas := Territory.new_map(START, true)
+	var worlds := _seats_at_academy(4, 4)
+	_expect(Bots.spared_reason(atlas, worlds, "1", START).is_empty(), "Un siège à l’Académie IV peut être visé")
+	Bots.note_raid(atlas, "1", START)
+	_expect(Bots.spared_reason(atlas, worlds, "1", START + Bots.SEAT_RESPITE - 1) == "repit"
+		and Bots.spared_reason(atlas, worlds, "1", START + Bots.SEAT_RESPITE).is_empty(),
+		"Après un raid, le siège a %d jours de répit" % (Bots.SEAT_RESPITE / DAY))
+	worlds["2"].levels["academie"] = 4 + Bots.LAGGING_GAP
+	_expect(Bots.spared_reason(atlas, worlds, "1", START + Bots.SEAT_RESPITE) == "retard",
+		"Un siège en retard de %d niveaux d’Académie est épargné" % Bots.LAGGING_GAP)
+	worlds["2"].levels["academie"] = 4
+	atlas["cities"]["0:0"]["hungry"] = true
+	_expect(Bots.spared_reason(atlas, worlds, "1", START + Bots.SEAT_RESPITE) == "famine", "Une capitale affamée est épargnée")
+	atlas["cities"]["0:0"]["hungry"] = false
+	atlas["tiles"]["0:1"][Influence.SINCE] = START
+	_expect(Bots.spared_reason(atlas, worlds, "1", START + Bots.SEAT_RESPITE) == "instable",
+		"Un siège qui perd des terres faute d’habitants est épargné")
+	atlas["tiles"]["0:1"].erase(Influence.SINCE)
+	# Deux cités humaines au contact : jamais deux raids sur le même siège pendant le répit.
+	atlas["bot_tiles"]["1:1"] = HAUT_REGAIN
+	atlas["bot_tiles"]["-1:2"] = SILEXBOURG
+	atlas["tiles"]["-1:1"] = {"city": "0:0", "building": "", "level": 0}
+	var days := []
+	for day in range(1, 91):
+		var before: int = atlas.get("wars", {}).size()
+		WarMap.launch_bot_raids(atlas, worlds, START + day * DAY, {"1": [], "2": []})
+		if atlas.get("wars", {}).size() > before:
+			days.append(day)
+	var spaced := true
+	for index in range(1, days.size()):
+		spaced = spaced and (days[index] - days[index - 1]) * DAY >= Bots.SEAT_RESPITE
+	_expect(days.size() >= 2 and spaced, "Les raids humains sur Pandagart sont espacés d’au moins le répit (%s)" % [days])
+
+
+## Garnison selon le rang ; les humains alignent une armée plus forte que les cités marchandes.
+func _check_armies() -> void:
+	var trader := {"faction": "aube", "rank": 2}
+	var human := {"faction": "humains", "rank": 2}
+	_expect(Bots.garrison(trader) == {"garde": 6} and Bots.escort(trader) == Commerce.BOT_ESCORT,
+		"Au rang II, une cité marchande garde 6 gardes et escorte de 4 gardes, comme avant")
+	_expect(Bots.army_size(Bots.garrison(human)) > Bots.army_size(Bots.garrison(trader)),
+		"À rang égal, la garnison humaine est plus forte")
+	_expect(Bots.army_size(Bots.garrison({"faction": "aube", "rank": 5})) > Bots.army_size(Bots.garrison(trader)),
+		"La garnison grandit avec le rang")
+	_expect(Bots.raid_force({"faction": "humains", "rank": 3}) == {"garde": 18, "fusilier": 6},
+		"Au rang III, un raid humain compte 18 gardes et 6 fusiliers")
+	var atlas := Territory.new_map(START)
+	atlas["kingdoms"][HAUT_REGAIN]["rank"] = 4
+	var tiles := WarMap._battlefield(atlas, HAUT_REGAIN)
+	_expect(tiles[HAUT_REGAIN]["defender"]["units"] == Bots.garrison(atlas["kingdoms"][HAUT_REGAIN]),
+		"La capitale humaine se défend avec la garnison de son rang")
+
+
+func _seats_at_academy(first: int, second: int) -> Dictionary:
+	var worlds := {"1": World.new(START), "2": World.new(START)}
+	worlds["1"].levels["academie"] = first
+	worlds["2"].levels["academie"] = second
+	return worlds
 
 
 func _reported_threat(world: World) -> float:

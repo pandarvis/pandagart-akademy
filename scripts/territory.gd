@@ -233,7 +233,7 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 			var battle: Variant = state.get("battle", {})
 			if not battle is Dictionary or (not battle.is_empty() and not Battle.valid_saved_state(battle)):
 				return false
-	return WarMap.valid_save(atlas)
+	return Bots.valid_pace(atlas) and WarMap.valid_save(atlas)
 
 
 static func _valid_bourg_convalescence(atlas: Dictionary, city_id: String, settlement: Dictionary) -> bool:
@@ -1015,6 +1015,8 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 		# Les voyages arrivés sont réglés à leur seconde exacte, sans découper l’horloge des cités.
 		Commerce.advance(atlas, worlds, next, events)
 		if next >= bot_tick:
+			# Les cités du jeu suivent le rythme des sièges : leur Académie est relevée avant chaque tour.
+			Bots.observe_players(atlas, worlds)
 			Bots.advance(atlas, bot_tick)
 			Commerce.plan_bots(atlas, bot_tick)
 			WarMap.launch_bot_raids(atlas, worlds, next, events)
