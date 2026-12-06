@@ -1,12 +1,12 @@
 extends SceneTree
-## Régénère les illustrations et portraits des héros à partir des originaux de art/heros-v2.
+## Régénère les illustrations et portraits des héros à partir des originaux anime de art/heros-anime.
 ## godot --headless --audio-driver Dummy --path . --script res://tools/hero_illustrations.gd
 ## Puis : godot --headless --audio-driver Dummy --path . --import
 
 const Portraits = preload("res://scripts/hero_portraits.gd")
 ## Cadres des portraits : table Portraits.FACES, partagée avec le recadrage des illustrations en jeu.
 const FACES := Portraits.FACES
-const SOURCE := "res://art/heros-v2/%s.png"
+const SOURCE := "res://art/heros-anime/%s.png"
 const ILLUSTRATION := Portraits.ILLUSTRATION_PATH
 const PORTRAIT := "res://assets/heroes/portraits/%s.webp"
 const SOURCE_SIZE := Portraits.SOURCE_SIZE
