@@ -52,6 +52,9 @@ func _remember_origin() -> void:
 
 
 func select_cell(id: String) -> void:
+	if context.trade.opened:
+		context.trade.map_tap(id)
+		return
 	if context.valley_screen.opened or context.caravan.opened or not context.campaigns.order_action.is_empty():
 		return
 	_remember_origin()
@@ -66,6 +69,7 @@ func select_cell(id: String) -> void:
 func focus_cell_details(id: String) -> void:
 	context._resource_open = ""
 	context.caravan.opened = false
+	context.trade.reset()
 	context.campaigns.clear_view()
 	context.valley_screen.opened = false
 	_remember_origin()
@@ -83,6 +87,9 @@ func focus_cell_details(id: String) -> void:
 
 func refresh() -> void:
 	_map_sheet_body = context.shell.options
+	if context.trade.opened:
+		context.trade.refresh()
+		return
 	if context.caravan.opened:
 		context.caravan.refresh()
 		return
@@ -136,6 +143,7 @@ func mount_stage(parent: Control) -> void:
 	atlas.sync(context.territory_map(), context.territory_seat(), selected_cell)
 	atlas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	atlas.location_selected.connect(select_cell)
+	atlas.trade_route_selected.connect(context.trade.open_route)
 	parent.add_child(atlas)
 	atlas.restore_camera(camera_state)
 	atlas.map_view_changed.connect(_sync_scale)
@@ -191,7 +199,8 @@ func _release_inspection() -> void:
 func sync_inspection() -> void:
 	if not is_instance_valid(atlas):
 		return
-	var visible_detail: bool = not selected_cell.is_empty() and not context.caravan.opened and not context.valley_screen.opened and context._resource_open.is_empty() and context.campaigns.order_action.is_empty()
+	var visible_detail: bool = not selected_cell.is_empty() and not context.caravan.opened and not context.valley_screen.opened \
+		and not context.trade.opened and context._resource_open.is_empty() and context.campaigns.order_action.is_empty()
 	if not visible_detail:
 		if _before_detail.z > 0.0:
 			if _camera_flight != null:
@@ -377,7 +386,8 @@ func sync_header() -> void:
 	if _atlas_bar.visible:
 		sync_influence()
 		_queue_occlusion()
-	var browsing: bool = _atlas_bar.visible and selected_cell.is_empty() and not context.valley_screen.opened and not context.caravan.opened and context._resource_open.is_empty() and context.campaigns.order_action.is_empty()
+	var browsing: bool = _atlas_bar.visible and selected_cell.is_empty() and not context.valley_screen.opened and not context.caravan.opened \
+		and not context.trade.opened and context._resource_open.is_empty() and context.campaigns.order_action.is_empty()
 	_atlas_legend.visible = browsing
 	if not browsing:
 		return

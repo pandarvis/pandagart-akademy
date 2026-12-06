@@ -10,6 +10,8 @@ const World = preload("res://scripts/world.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const Game = preload("res://main.tscn")
+const Territory = preload("res://scripts/territory.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 
 ## 2027-01-15 12:00:00 UTC : midi, hors des heures calmes en UTC.
 const NOON := 1_800_014_400
@@ -30,6 +32,7 @@ func _run() -> void:
 	_check_study_rank()
 	_check_fever()
 	_check_caravans_and_stock()
+	_check_interception()
 	_check_valley_owner()
 	_check_quiet_hours()
 	_check_grouping_and_cap()
@@ -117,6 +120,34 @@ func _check_study_rank() -> void:
 	Strategy.recall_study(city, "runes")
 	_expect(Notifications.deadlines(city, city.now, NOON).all(func(event: Dictionary) -> bool: return event["kind"] != "etude"),
 		"Étude · un héros rappelé n’annonce plus de rang")
+
+
+## Routes commerciales : seule la caravane qui sera prise est annoncée (tirage et combat déterministes,
+## Commerce.forecast) ; une escorte assez forte la sauve et l’annonce disparaît.
+func _check_interception() -> void:
+	var city := _city()
+	city.lots["porte"] = "marche"
+	city.lot_levels["porte"] = 2
+	var opened := Actions.perform(city, "commerce", ["ouvrir", "-12:10"])
+	var atlas := Territory.map_state(city)
+	var id: String = opened.get("route_id", "")
+	_expect(opened["ok"], "Interception · route vers Haut-Regain")
+	if id.is_empty():
+		return
+	var route: Dictionary = atlas[Commerce.KEY]["routes"][id]
+	var danger := Commerce.risk(atlas, "1", route["path"], city.now)
+	var due := int(route["trip_due_at"])
+	while Commerce.roll_for(id, due) >= float(danger["total"]):
+		due += 1
+	route["trip_due_at"] = due
+	var lost := Notifications.deadlines(city, city.now, NOON).filter(func(event: Dictionary) -> bool: return event["kind"] == "interception")
+	_expect(lost.size() == 1 and int(lost[0]["date"]) == NOON + due - city.now and lost[0]["titre"] == "Caravane interceptée"
+		and String(lost[0]["texte"]).contains(String(atlas["kingdoms"]["-12:10"]["name"])) and String(lost[0]["texte"]).contains("reprend dans " + Notifications.Format.duration(Commerce.HALT_SECONDS)),
+		"Interception · la caravane qui sera prise est annoncée à son retour : %s" % [lost])
+	city.strategy_data["units"]["garde"] = 40
+	_expect(Actions.perform(city, "commerce", ["escorte", id, {"garde": 40}])["ok"]
+		and Notifications.deadlines(city, city.now, NOON).all(func(event: Dictionary) -> bool: return event["kind"] != "interception"),
+		"Interception · une escorte qui repoussera les pillards retire l’annonce")
 
 
 func _check_caravans_and_stock() -> void:
