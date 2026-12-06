@@ -5,8 +5,10 @@ config/name="Pandagart Akademy"
 config/version="0.10.0"
 run/main_scene="res://chargement.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
-boot_splash/show_image=false
-boot_splash/bg_color=Color(0.071, 0.125, 0.145, 1)
+boot_splash/show_image=true
+boot_splash/image="res://assets/demarrage/pandagart.png"
+boot_splash/stretch_mode=1
+boot_splash/bg_color=Color(0.0705882353, 0.1254901961, 0.1450980392, 1)
 config/icon="res://assets/pandagart.svg"
 
 [audio]
@@ -33,4 +35,4 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/default_filters/use_nearest_mipmap_filter=false
 textures/vram_compression/import_etc2_astc=true
-environment/defaults/default_clear_color=Color(0.071, 0.125, 0.145, 1)
+environment/defaults/default_clear_color=Color(0.0705882353, 0.1254901961, 0.1450980392, 1)
