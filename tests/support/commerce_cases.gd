@@ -25,6 +25,8 @@ const SILEX := "16:-14"
 const OWN_MARKET := "-1:2"
 
 var failures := 0
+## Avis passagers des voyages joués par _play_trips (Commerce._notify : rapport, pas de journal).
+var notices: Array = []
 
 
 func run() -> int:
@@ -37,6 +39,7 @@ func run() -> int:
 	_bots()
 	_absence()
 	_old_save()
+	_interface()
 	return failures
 
 
@@ -132,10 +135,53 @@ func _capacity() -> void:
 	var events := {"1": []}
 	Commerce.advance(atlas, {"1": city}, city.now + 1, events)
 	_expect(Commerce.routes_of(atlas, "1").size() == 1 and _route(city, CENDRECIME) != ""
-		and events["1"].any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée")),
-		"Commerce · un marché perdu ferme les routes en trop et la chronique le dit")
+		and events["1"].any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée"))
+		and not city.chronicle.any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée")),
+		"Commerce · un marché perdu ferme les routes en trop, avec un avis et sans entrée de journal")
 	_expect(Actions.perform(city, "commerce", ["fermer", _route(city, CENDRECIME)])["ok"] and Commerce.routes_of(atlas, "1").is_empty(),
 		"Commerce · le joueur peut fermer une route")
+
+
+## Interface (2026-12-06) : une route tracée s’ouvre avec son escorte en un seul ordre ; sa caravane
+## avance case par case (aller, chargement au marché, retour, chargement à la capitale) pour la carte.
+func _interface() -> void:
+	var city := _city(2)
+	var atlas := Territory.map_state(city)
+	city.strategy_data["units"]["garde"] = 5
+	_expect(not Actions.perform(city, "commerce", ["ouvrir", CLAIRVAL, {"garde": 9}])["ok"]
+		and Commerce.routes_of(atlas, "1").is_empty() and Strategy.army(city)["garde"] == 5,
+		"Interface · une escorte indisponible n’ouvre pas la route et ne prend aucun soldat")
+	_expect(not Actions.perform(city, "commerce", ["ouvrir", CLAIRVAL, {"dragon": 1}])["ok"]
+		and not Actions.perform(city, "commerce", ["ouvrir", CLAIRVAL, {}, 1])["ok"], "Interface · ordre d’ouverture mal formé refusé")
+	var opened := Actions.perform(city, "commerce", ["ouvrir", CLAIRVAL, {"garde": 3}])
+	var route: Dictionary = atlas[Commerce.KEY]["routes"].get(opened.get("route_id", ""), {})
+	_expect(opened["ok"] and route.get("escort") == {"garde": 3} and Strategy.army(city)["garde"] == 2,
+		"Interface · la route s’ouvre avec son escorte en un seul ordre, soldats retirés de la réserve")
+	if route.is_empty():
+		return
+	var path: Array = route["path"]
+	var start := int(route["trip_started_at"])
+	var due := int(route["trip_due_at"])
+	var first := Commerce.caravan_position(atlas, route, start)
+	_expect(first.get("leg") == "aller" and first.get("cell") == path[0] and first.get("next") == path[1]
+		and is_zero_approx(float(first.get("fraction", 1.0))), "Interface · la caravane part de la capitale")
+	var steps := []
+	for tick in 40:
+		var spot := Commerce.caravan_position(atlas, route, start + floori((due - start) * tick / 40.0))
+		steps.append([spot["leg"], path.find(spot["cell"]) + float(spot["fraction"])])
+	var outward := steps.filter(func(step: Array) -> bool: return step[0] == "aller").map(func(step: Array) -> float: return step[1])
+	var sorted := outward.duplicate()
+	sorted.sort()
+	_expect(outward.size() > 3 and outward == sorted, "Interface · à l’aller, la caravane avance case par case vers le marché")
+	var half := Commerce.caravan_position(atlas, route, start + ceili((due - start) / 2.0) + 1)
+	_expect(half.get("leg") == "retour" and half.get("cell") == path[-1], "Interface · à mi-voyage, la caravane repart du marché")
+	_expect(Commerce.caravan_position(atlas, route, due - 1).get("leg") == "capitale",
+		"Interface · le voyage finit par le chargement à la capitale")
+	route["status"] = "halted"
+	_expect(Commerce.caravan_position(atlas, route, start).is_empty(), "Interface · une route arrêtée n’a pas de caravane en chemin")
+	route["status"] = "running"
+	_expect(Actions.perform(city, "commerce", ["fermer", opened["route_id"]])["ok"] and Strategy.army(city)["garde"] == 5,
+		"Interface · supprimer la route rend l’escorte à la réserve")
 
 
 ## Terre étrangère : deux fois moins vite, sans péage ; un contrat de passage rendra la vitesse normale.
@@ -191,12 +237,13 @@ func _war() -> void:
 	var intercepted := _play_trips(city, id, 12, true)
 	_expect(intercepted > 0, "Guerre · au moins une caravane interceptée sur douze voyages en guerre")
 	var entry: Variant = null
-	for event: Dictionary in city.chronicle:
+	for event: Dictionary in notices:
 		if String(event["title"]).begins_with("Caravane interceptée"):
 			entry = event
-	_expect(entry != null and String(entry["detail"]).begins_with("Cendrecime ont pris la caravane")
-		or entry != null and String(entry["detail"]).contains("ont pris la caravane"),
-		"Guerre · la chronique nomme l’intercepteur et l’or perdu")
+	_expect(entry != null and String(entry["detail"]).contains("ont pris la caravane"),
+		"Guerre · l’avis d’interception nomme l’intercepteur et l’or perdu")
+	_expect(not city.chronicle.any(func(event: Dictionary) -> bool: return event["category"] == "commerce"),
+		"Guerre · aucune entrée de journal pour les caravanes (journal supprimé)")
 	_expect(atlas[Commerce.KEY]["routes"].has(id), "Guerre · une interception ne détruit jamais la route")
 
 
@@ -212,7 +259,7 @@ func _play_trips(city: World, id: String, count: int, keep_war := false) -> int:
 		if route["status"] == "halted":
 			var resume := int(route["resume_at"])
 			Commerce.advance(atlas, {"1": city}, resume, {"1": []})
-			_expect(route["status"] == "running" and int(route["trip_started_at"]) == resume,
+			_expect(route["status"] == "running" and int(route["trip_started_at"]) == resume and not route.has("lost_cell"),
 				"Commerce · la route reprend après le délai d’interruption")
 			continue
 		var due := int(route["trip_due_at"])
@@ -224,13 +271,19 @@ func _play_trips(city: World, id: String, count: int, keep_war := false) -> int:
 		city.resources["ecus"] = 0.0
 		var coins: float = city.resources["ecus"]
 		var escort: int = route["escort"].values().reduce(func(sum: int, value: int) -> int: return sum + value, 0)
-		Commerce.advance(atlas, {"1": city}, due, {"1": []})
+		var foreseen := Commerce.forecast(atlas, id, city)
+		var events := {"1": []}
+		Commerce.advance(atlas, {"1": city}, due, events)
+		notices.append_array(events["1"])
 		var after := Commerce.ledger(city)
+		_expect(int(foreseen.get("at", -1)) == due and bool(foreseen.get("lost", false)) == (route["status"] == "halted"),
+			"Commerce · la notification prévue annonce l’issue réelle du voyage")
 		if expected and escort == 0:
 			intercepted += 1
 			_expect(after["intercepted"] == before["intercepted"] + 1 and city.resources["ecus"] == coins
-				and route["status"] == "halted" and int(route["resume_at"]) == due + Commerce.HALT_SECONDS,
-				"Commerce · caravane interceptée : or du voyage perdu, reprise dans six heures")
+				and route["status"] == "halted" and int(route["resume_at"]) == due + Commerce.HALT_SECONDS
+				and String(route.get("lost_cell", "")) in route["path"],
+				"Commerce · caravane interceptée : or du voyage perdu, reprise dans six heures, lieu marqué sur la route")
 		elif not expected:
 			_expect(after["trips"] == before["trips"] + 1 and city.resources["ecus"] > coins,
 				"Commerce · caravane arrivée : les écus du voyage sont versés")

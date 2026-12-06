@@ -205,13 +205,15 @@ func refresh() -> void:
 		_show_yield(body, id, spec, level)
 	else:
 		body.add_child(Fiche.words(spec["description"]))
+	if building == "marche":
+		# Fiche du marché : ses routes commerciales, avant le coût de l’amélioration (market_screen.gd).
+		body.add_child(Fiche.rule())
+		context.market.add_routes(body)
 	if level >= World.MAX_BUILDING_LEVEL:
 		body.add_child(Fiche.words("Niveau maximum", "body", Fiche.GREEN))
 	else:
 		_building_order(body, "Améliorer " + _building_name(building, spec), game_world.upgrade_cost(id),
 			game_world.upgrade_duration(id), ["upgrade", id], id)
-	if building == "marche":
-		_destination(body, "Ouvrir le marché", context.navigate.bind("marché"))
 
 
 func _show_free_plot(site: String, location: String, choices: Array[String]) -> void:

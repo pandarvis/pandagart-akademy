@@ -2,6 +2,8 @@ extends Control
 ## Carte de la vallée. Le terrain, les trajets, les cibles et le toucher partagent la projection axiale.
 signal location_selected(id: String)
 signal map_view_changed
+## Une caravane de route commerciale touchée sur la carte (fiche de sa route).
+signal trade_route_selected(id: String)
 const Map = preload("res://scripts/territory_map.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
@@ -10,6 +12,11 @@ const SafeArea = preload("res://scripts/safe_area.gd")
 const Art = preload("res://scripts/hex_atlas_art.gd")
 const Topography = preload("res://scripts/atlas_topography.gd")
 const City = preload("res://scripts/map_city_art.gd")
+const Commerce = preload("res://scripts/commerce.gd")
+const Format = preload("res://scripts/ui_format.gd")
+const TRADE_GOLD := Color("#f2cf7a")
+const TRADE_LOST := Color("#b4503f")
+const TRADE_TRAIL := Color("#f4e4b8")
 const CELL := 64.0
 const SQRT_THREE := 1.7320508075688772
 const PITCH := 0.88
@@ -42,6 +49,10 @@ var _army_markers: Array[Dictionary] = []
 var _sieges := {}
 var _caravan_destinations := {}
 var _caravans: Array = []
+var _trade_routes: Array = []
+var _trade_plan := {}
+var _trade: Node2D
+var _trade_marks: Node2D
 var _profile := ""
 var _essences := {}
 var _deposit_cache := {}
@@ -126,7 +137,9 @@ func _ready() -> void:
 	_lands.material=_edge_strokes
 	_paths.material=_edge_strokes
 	_buildings=_layer()
+	_trade=_layer(_draw_trade)
 	_features=_layer(_draw_features)
+	_trade_marks=_layer(_draw_trade_marks)
 	_objects=_layer(_draw_secondary)
 	_captions=_layer(_draw_labels)
 	_nameplate=Ui.box(PAPER,Color("#5b6654"),3,0,0,1)
@@ -316,6 +329,135 @@ func sync_caravans(routes:Array) -> void:
 		if Map.valid(id): _caravan_destinations[id]=true
 	_refresh()
 
+## Routes commerciales du siège (commerce.gd) et tracé en cours (trade_route_sheet.gd, plan_overlay) :
+## chaque route en trait discret, sa caravane qui avance, ou la caravane perdue jusqu’à la reprise.
+## plan : {markets: {case: atteignable}, destination, path} pendant le tracé, {route} sur la fiche d’une
+## route, vide sinon. Les caravanes suivent l’échelle comme les armées (filters_state, sans bascule).
+func sync_trade(plan:Dictionary, now:int) -> void:
+	var routes:=[]
+	var state:Variant=_data.get(Commerce.KEY)
+	if state is Dictionary and state.get("routes") is Dictionary:
+		var ids:Array=state.routes.keys()
+		ids.sort_custom(func(a:String,b:String)->bool: return int(a)<int(b))
+		for id:String in ids:
+			var route:Variant=state.routes[id]
+			if not route is Dictionary or route.get("owner")!=_seat or not route.get("path") is Array: continue
+			var path:Array=route.path.filter(func(cell:Variant)->bool: return cell is String and Map.valid(cell))
+			var running:bool=route.get("status")=="running"
+			var spot:={}
+			if running:
+				spot=Commerce.caravan_position(_data,route,now)
+				# Un 64e de case par pas : le repère ne se replace que quand il bouge à l’écran.
+				if not spot.is_empty(): spot.fraction=snappedf(float(spot.fraction),1.0/64.0)
+			var lost:=str(route.get("lost_cell",""))
+			if running: lost=""
+			elif not Map.valid(lost) and not path.is_empty(): lost=path[floori(path.size()/2.0)]
+			routes.append({"id":id,"path":path,"running":running,"spot":spot,"lost":lost,
+				"escort":Commerce.escort_size(route.get("escort",{})),"blocked":bool(route.get("blocked",false)),
+				"wait":ceili(maxi(0,int(route.get("resume_at",0))-now)/60.0) if not running else 0})
+	if routes==_trade_routes and plan==_trade_plan: return
+	var lines_changed:=plan!=_trade_plan or routes.map(func(r:Dictionary)->Array: return [r.id,r.path,r.running]) \
+		!=_trade_routes.map(func(r:Dictionary)->Array: return [r.id,r.path,r.running])
+	_trade_routes=routes
+	_trade_plan=plan.duplicate(true)
+	if lines_changed and is_instance_valid(_trade):
+		_trade.queue_redraw()
+		_trade_marks.queue_redraw()
+	if is_instance_valid(_objects) and size.x>1:
+		_plan_secondary()
+		_objects.queue_redraw()
+
+func trade_routes() -> Array:
+	return _trade_routes.duplicate(true)
+
+func trade_plan() -> Dictionary:
+	return _trade_plan.duplicate(true)
+
+## Cadre la carte sur ces cases, dans la partie libre (sous le bandeau, au-dessus de la fiche).
+func frame_cells(ids:Array) -> void:
+	var box:=Rect2()
+	var first:=true
+	for id:Variant in ids:
+		if not id is String or not Map.valid(id): continue
+		var p:=_position(Map.coordinates(id))
+		if first: box=Rect2(p,Vector2.ZERO)
+		else: box=box.expand(p)
+		first=false
+	if first or size.x<=1: return
+	box=box.grow(CELL*1.3)
+	var free:=free_area()
+	if free.size.x<=1 or free.size.y<=1: return
+	_zoom=clampf(minf(free.size.x/box.size.x,free.size.y/box.size.y),_minimum_zoom(),_for_width(63.0))
+	_center=box.get_center()-(free.get_center()-_anchor())/_zoom
+	_was_placed=true
+	_limit_camera()
+
+## Partie de la carte que ni le bandeau ni la fiche ne couvrent.
+func free_area() -> Rect2:
+	var free:=SafeArea.bounds(size,safe_insets)
+	for blocker:Rect2 in _occlusion:
+		if not blocker.has_area(): continue
+		if blocker.position.y<=0.5:
+			var top:=maxf(free.position.y,blocker.end.y)
+			free=Rect2(free.position.x,top,free.size.x,maxf(0.0,free.end.y-top))
+		else:
+			free.size.y=maxf(0.0,minf(free.size.y,blocker.position.y-free.position.y))
+	return free
+
+func _screen_path(path:Array) -> PackedVector2Array:
+	var points:=PackedVector2Array()
+	for cell:Variant in path:
+		if cell is String and Map.valid(cell): points.append(screen_for_cell(cell))
+	return points
+
+func _dashes(points:PackedVector2Array,color:Color,width:float,dash:float) -> void:
+	for i in range(1,points.size()):
+		_trade.draw_dashed_line(points[i-1],points[i],color,width,dash,true,true)
+
+## Routes en sentier discret, sous les villes : liseré sombre et tirets clairs (brique quand la caravane
+## est perdue), plus fins sur la vallée entière ; la route suivie ressort, les autres s’effacent.
+func _draw_trade() -> void:
+	if _trade_routes.is_empty(): return
+	var unit:=1.0/_points()
+	var followed:=str(_trade_plan.get("route",""))
+	var quiet:=_trade_plan.has("markets") or not followed.is_empty()
+	var thin:=_band=="vallee"
+	for route:Dictionary in _trade_routes:
+		var points:=_screen_path(route.path)
+		if points.size()<2: continue
+		var light:Color=TRADE_TRAIL if route.running else TRADE_LOST.lightened(.2)
+		var focus:bool=route.id==followed
+		var alpha:=1.0 if focus else (.38 if quiet else (.6 if thin else .9))
+		var width:=(2.4 if focus else (1.1 if thin else 1.7))*unit
+		_trade.draw_polyline(points,Color(INK,.42*alpha),width+2.2*unit,true)
+		_dashes(points,Color(light,alpha),width,(4 if thin else 6)*unit)
+
+## Pendant le tracé, au-dessus des villes : chemin prévu en trait d’or, marchés atteignables cerclés
+## d’or (pulsation douce, figée par « Réduire les animations »), marchés déjà reliés cerclés de gris.
+func _draw_trade_marks() -> void:
+	if not _trade_plan.has("markets"): return
+	var unit:=1.0/_points()
+	var path:Array=_trade_plan.get("path",[])
+	if path.size()>1:
+		var points:=_screen_path(path)
+		_trade_marks.draw_polyline(points,Color(INK,.55),4.6*unit,true)
+		_trade_marks.draw_polyline(points,TRADE_GOLD,2.4*unit,true)
+	var markets:Dictionary=_trade_plan.markets
+	var chosen:=str(_trade_plan.get("destination",""))
+	var radius:=clampf(SQRT_THREE*CELL*_zoom*.44,14*unit,28*unit)
+	var pulse:=1.0+.07*sin(_phase*3.2) if ambient_active() else 1.0
+	var view:=Rect2(Vector2.ZERO,size).grow(radius*2)
+	for id:String in markets:
+		var p:=screen_for_cell(id)
+		if not view.has_point(p): continue
+		if not markets[id]:
+			_trade_marks.draw_arc(p,radius*.8,0,TAU,24,Color(PAPER,.6),1.2*unit,true)
+			continue
+		var r:=radius*(1.0 if id==chosen else pulse)
+		_trade_marks.draw_circle(p,r,Color(TRADE_GOLD,.34 if id==chosen else .16))
+		_trade_marks.draw_arc(p,r,0,TAU,32,Color(INK,.75),(4.6 if id==chosen else 3.6)*unit,true)
+		_trade_marks.draw_arc(p,r,0,TAU,32,TRADE_GOLD,(2.8 if id==chosen else 2.0)*unit,true)
+
 ## Repères secondaires choisis par l’échelle, sans bascule à toucher (écran Territoires épuré) :
 ## vallée entière, aucun ; région, armées en marche, sièges et caravanes ; vue locale, les mêmes
 ## plus le gisement de chaque case visible (_place_deposits).
@@ -477,6 +619,8 @@ func _refresh() -> void:
 	_layout_labels()
 	_plan_secondary()
 	_features.queue_redraw()
+	_trade.queue_redraw()
+	_trade_marks.queue_redraw()
 	_objects.queue_redraw()
 	_captions.queue_redraw()
 	_watch_ambience()
@@ -795,6 +939,8 @@ func _candidate(list:Array,family:String,kind:String,id:String,priority:int,reso
 		var path:Array=extra.get("path",[])
 		if path.size()>1 and Map.valid(str(path[1])):
 			base=base.lerp(screen_for_cell(str(path[1])),float(extra.get("fraction",0)))
+	elif kind=="trade" and Map.valid(str(extra.get("next",""))):
+		base=base.lerp(screen_for_cell(str(extra.next)),float(extra.get("fraction",0)))
 	if not Rect2(Vector2.ZERO,size).grow(-3.0).has_point(base): return
 	list.append({"family":family,"kind":kind,"id":id,"priority":priority,"resource":resource,
 		"extra":extra,"base":base,"distance":base.distance_squared_to(size*.5)})
@@ -816,6 +962,13 @@ func _plan_secondary() -> void:
 			var position_id:String=trip.get("position","")
 			var cell:=position_id if Map.valid(position_id) else dest
 			_candidate(candidates,"commerce","caravan",cell,1,"",trip)
+		for route:Dictionary in _trade_routes:
+			if route.running and not route.spot.is_empty():
+				_candidate(candidates,"commerce","trade",route.spot.cell,1,"",{"route":route.id,"next":route.spot.next,
+					"fraction":route.spot.fraction,"leg":route.spot.leg,"escort":route.escort,"seat":_seat})
+			elif not route.running and Map.valid(route.lost):
+				_candidate(candidates,"commerce","trade_lost",route.lost,0,"",{"route":route.id,"wait":route.wait,
+					"blocked":route.blocked,"seat":_seat})
 	candidates.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
 		if (a.id==_selected)!=(b.id==_selected): return a.id==_selected
 		if a.priority!=b.priority: return a.priority<b.priority
@@ -935,9 +1088,9 @@ func _draw_secondary() -> void:
 		var point:=rect.get_center()
 		var base:Vector2=item.base
 		if point.distance_to(base)>8*unit: _objects.draw_line(base,point,Color("#4f615a"),unit,true)
-		var edge:=Color("#edd093")
+		var edge:=TRADE_LOST.lightened(.25) if item.kind=="trade_lost" else Color("#edd093")
 		_objects.draw_circle(point,9.5*unit,Color("#284440"),true,-1,true)
-		_objects.draw_arc(point,9.5*unit,0,TAU,24,edge,unit,true)
+		_objects.draw_arc(point,9.5*unit,0,TAU,24,edge,(1.6 if item.kind=="trade_lost" else 1.0)*unit,true)
 		match item.kind:
 			"army":
 				var path:Array=item.extra.path
@@ -949,6 +1102,23 @@ func _draw_secondary() -> void:
 				_objects.draw_texture_rect(Ui.image("expéditions"),Rect2(point-Vector2.ONE*7*unit,Vector2.ONE*14*unit),false)
 			"caravan":
 				_objects.draw_texture_rect(Ui.image("marché"),Rect2(point-Vector2.ONE*7*unit,Vector2.ONE*14*unit),false)
+			"trade":
+				var ahead:=screen_for_cell(str(item.extra.next))-screen_for_cell(item.id)
+				var heading:=ahead.normalized() if ahead.length()>.5 else Vector2.RIGHT
+				var walking:bool=ambient_active() and item.extra.leg in ["aller","retour"]
+				_objects.draw_set_transform(point,0,Vector2.ONE*unit*.6)
+				art.trade_caravan(Vector2(0,7),heading,SEAT_TINTS.get(_seat,SEAT_TINTS["1"]),int(item.extra.escort),_phase if walking else 0.0)
+				_objects.draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
+			"trade_lost":
+				_objects.draw_line(point+Vector2(-4.5,-4.5)*unit,point+Vector2(4.5,4.5)*unit,TRADE_LOST.lightened(.35),2.2*unit,true)
+				_objects.draw_line(point+Vector2(4.5,-4.5)*unit,point+Vector2(-4.5,4.5)*unit,TRADE_LOST.lightened(.35),2.2*unit,true)
+				var caption:="%s · %s"%["Sans chemin" if item.extra.blocked else "Reprise",Format.duration(int(item.extra.wait)*60)]
+				var font:=maxi(8,roundi(10*unit))
+				var width:=Ui.SANS.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,font).x+8*unit
+				var plate:=Rect2(point+Vector2(-width*.5,11.5*unit),Vector2(width,14*unit))
+				plate.position.x=clampf(plate.position.x,0,maxf(0,size.x-width))
+				_objects.draw_style_box(_nameplate,plate)
+				_objects.draw_string(Ui.SANS,plate.position+Vector2(4*unit,10.5*unit),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,font,TRADE_LOST.darkened(.25))
 		if item.members.size()>1:
 			var at:=point+Vector2(7,-7)*unit
 			_objects.draw_circle(at,6.8*unit,Color("#f0dfc1"))
@@ -1059,7 +1229,9 @@ func _process(delta:float) -> void:
 	_phase+=_ambient_tick
 	_ambient_tick=0
 	_mat.set_shader_parameter("clock",_phase)
-	if not _army_markers.is_empty(): _objects.queue_redraw()
+	if not _army_markers.is_empty() or _trade_routes.any(func(route:Dictionary)->bool: return route.running):
+		_objects.queue_redraw()
+	if _trade_plan.has("markets"): _trade_marks.queue_redraw()
 
 func cancel_gesture() -> void:
 	_touches.clear()
@@ -1192,6 +1364,9 @@ func touch_rect(rect:Rect2) -> Rect2:
 func _open_secondary(item:Dictionary) -> void:
 	var distinct:={}
 	for member:String in item.members: distinct[member]=true
+	if item.kind in ["trade","trade_lost"] and distinct.size()==1:
+		trade_route_selected.emit(str(item.extra.route))
+		return
 	if distinct.size()>1:
 		var average:=Vector2.ZERO
 		for member:String in distinct:

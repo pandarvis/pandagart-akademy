@@ -280,11 +280,12 @@ func _test_conquered_market() -> void:
 	var restored := World.new(START)
 	_expect(restored.restore(JSON.parse_string(JSON.stringify(world.snapshot()))), "La conquête et la route se rechargent")
 	Strategy.ensure(restored)
-	Actions.advance(restored, START + 60)
+	var report := Actions.advance(restored, START + 60)
 	var map := Territory.map_state(restored)
 	_expect(Commerce.routes_of(map, "1").is_empty() and Strategy.army(restored)["garde"] == 6
-		and restored.chronicle.any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée")),
-		"La route vers le marché conquis ferme et son escorte rentre à la capitale")
+		and report["finished"].any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée"))
+		and not restored.chronicle.any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée")),
+		"La route vers le marché conquis ferme (avis, sans journal) et son escorte rentre à la capitale")
 	_expect(not Actions.perform(restored, "commerce", ["ouvrir", "-3:0"])["ok"], "Aucune nouvelle route vers le marché disparu")
 	_expect(Actions.perform(restored, "commerce", ["ouvrir", "2:-2"])["ok"], "Cendrecime reste une destination commerciale")
 

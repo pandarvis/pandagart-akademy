@@ -20,6 +20,11 @@ extends RefCounted
 ##
 ## L’état vit dans la carte (atlas[KEY]) : le solo et le serveur de vallée le calculent sur la même
 ## horloge (territory.gd, run_map_clock), et l’instantané de la vallée le transmet tel quel.
+##
+## Interface (2026-12-06) : fiche du marché (market_screen.gd), tracé d’une route sur la carte
+## (trade_route_sheet.gd), routes et caravanes dessinées par hex_atlas.gd (caravan_position). Une
+## interception n’écrit plus rien au journal (supprimé) : un avis passager (bilan d’absence, activité),
+## la notification prévue (forecast, notifications.gd) et la route elle-même sur la carte la signalent.
 
 const Map = preload("res://scripts/territory_map.gd")
 const WarMap = preload("res://scripts/war_map.gd")
@@ -35,7 +40,8 @@ const LEDGER_KEY := "commerce"
 ## Bâtiment de case et bâtiment de la cité qui portent un marché.
 const MARKET_BUILDING := "marche"
 const BOT_MARKET_LEVEL := 2
-const ARITY := {"ouvrir": 2, "fermer": 2, "escorte": 3}
+## Nombres d’arguments admis : « ouvrir » reçoit une escorte facultative (route tracée avec ses soldats).
+const ARITY := {"ouvrir": [2, 3], "fermer": [2], "escorte": [3]}
 
 ## Temps de chargement à chaque étape (au marché, puis à la capitale).
 const LOAD_SECONDS := 3600
@@ -78,6 +84,9 @@ const BOT_ESCORT := {"garde": 4}
 const ESCORT_BATTLE_SECONDS := 72 * 300
 const ESCORT_OWNER := "escorte"
 const RAIDER_OWNER := "pillards"
+
+## Combats d’escorte déjà prévus par forecast (clé : escorte, assaillants, terrain, technologies).
+static var _fights := {}
 
 
 # --- État -----------------------------------------------------------------------------------------
@@ -574,12 +583,76 @@ static func routes_view(atlas: Dictionary, owner: String, at: int) -> Array:
 	return routes_of(atlas, owner).map(func(id: String) -> Dictionary: return route_view(atlas, id, at))
 
 
+## Soldats d’une escorte {unité: effectif}.
+static func escort_size(escort: Dictionary) -> int:
+	return _count(escort)
+
+
+## Où se trouve la caravane d’une route à l’instant `at`, pour la carte : {cell, next, fraction, leg}.
+## Le voyage : l’aller case par case, le chargement au marché, le retour, le chargement à la capitale
+## (2 × (chargement + chemin), trip_seconds). leg vaut "aller", "marché", "retour" ou "capitale" ;
+## vide quand la route est arrêtée. La durée du voyage fixée au départ fait foi : le chemin relu
+## maintenant est remis à son échelle.
+static func caravan_position(atlas: Dictionary, route: Dictionary, at: int) -> Dictionary:
+	var path: Array = route.get("path", [])
+	if route.get("status") != "running" or path.size() < 2:
+		return {}
+	var steps: Array[float] = []
+	var travel := 0.0
+	for index in range(1, path.size()):
+		var seconds := float(maxi(1, entry_seconds(atlas, String(route["owner"]), path[index])))
+		steps.append(seconds)
+		travel += seconds
+	var start := int(route["trip_started_at"])
+	var total := float(maxi(1, int(route["trip_due_at"]) - start))
+	var elapsed := clampf(float(at - start), 0.0, total) * 2.0 * (LOAD_SECONDS + travel) / total
+	if elapsed < travel:
+		return _walk(path, steps, elapsed, "aller")
+	elapsed -= travel
+	if elapsed < LOAD_SECONDS:
+		return {"cell": path[-1], "next": path[-1], "fraction": 0.0, "leg": "marché"}
+	elapsed -= LOAD_SECONDS
+	if elapsed < travel:
+		var back := path.duplicate()
+		back.reverse()
+		var reversed_steps := steps.duplicate()
+		reversed_steps.reverse()
+		return _walk(back, reversed_steps, elapsed, "retour")
+	return {"cell": path[0], "next": path[0], "fraction": 0.0, "leg": "capitale"}
+
+
+static func _walk(path: Array, steps: Array[float], elapsed: float, leg: String) -> Dictionary:
+	for index in steps.size():
+		if elapsed < steps[index]:
+			return {"cell": path[index], "next": path[index + 1], "fraction": elapsed / steps[index], "leg": leg}
+		elapsed -= steps[index]
+	return {"cell": path[-1], "next": path[-1], "fraction": 0.0, "leg": leg}
+
+
+## Issue prévue du voyage en cours d’une route (notifications.gd) : {at, attacked, lost, enemy, market}.
+## Le tirage et le combat de l’escorte sont déterministes : sauf changement d’ici là (guerre, escorte,
+## terres), l’issue réelle sera celle-ci. Vide si la route est arrêtée.
+static func forecast(atlas: Dictionary, id: String, world) -> Dictionary:
+	var route: Dictionary = ensure(atlas)["routes"].get(id, {})
+	if route.is_empty() or route["status"] != "running":
+		return {}
+	var at := int(route["trip_due_at"])
+	var result := _outcome(atlas, id, route, at, world, true)
+	var lost: bool = result["attacked"] and not result["fight"]["saved"]
+	var enemy := ""
+	if result["attacked"]:
+		enemy = _civ_name(atlas, result["attacker"]) if result["by_war"] else "Des pillards"
+	return {"at": at, "attacked": result["attacked"], "lost": lost, "enemy": enemy,
+		"market": _market_name(atlas, route["market"])}
+
+
 # --- Ordres ------------------------------------------------------------------------------------------
 
-## Ordres d’un siège : ["ouvrir", case du marché], ["fermer", route], ["escorte", route, {unité: effectif}].
+## Ordres d’un siège : ["ouvrir", case du marché(, {unité: effectif})], ["fermer", route],
+## ["escorte", route, {unité: effectif}].
 static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: Array) -> Dictionary:
 	if not worlds.has(seat) or not atlas.get("seats", {}).has(seat) or args.is_empty() \
-			or not args[0] is String or args.size() != ARITY.get(args[0], -1) \
+			or not args[0] is String or args.size() not in ARITY.get(args[0], []) \
 			or not args[1] is String or args[1].length() > 32:
 		return _failure("Ordre commercial invalide.")
 	var world = worlds[seat]
@@ -592,10 +665,19 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 		var blocker := open_blocker(atlas, seat, market, world)
 		if not blocker.is_empty():
 			return _failure(blocker)
+		var wanted := {}
+		if args.size() == 3:
+			var parsed := _escort_request(args[2])
+			if parsed.has("message"):
+				return parsed
+			wanted = parsed["units"]
+			if not wanted.is_empty() and Strategy.war_troops(world, wanted).is_empty():
+				return _failure("Ces soldats ne sont pas disponibles à la capitale.")
 		var id := _open(atlas, seat, market, {}, int(world.now))
 		if id.is_empty():
 			return _failure("Aucun chemin terrestre ne mène à ce marché.")
 		var route: Dictionary = state["routes"][id]
+		_assign_escort(world, route, wanted)
 		return {"ok": true, "message": "Route ouverte vers %s. Première caravane de retour dans %s." % [
 			markets(atlas, world, seat)[market]["name"], Format.duration(int(route["trip_due_at"]) - int(world.now))],
 			"route_id": id}
@@ -605,7 +687,26 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 	if action == "fermer":
 		_close(atlas, worlds, args[1], int(world.now), {}, "")
 		return {"ok": true, "message": "Route fermée. L’escorte rentre à la capitale."}
-	var requested: Variant = args[2]
+	var parsed := _escort_request(args[2])
+	if parsed.has("message"):
+		return parsed
+	var wanted: Dictionary = parsed["units"]
+	var escort: Dictionary = route["escort"]
+	var added := {}
+	for unit: String in wanted:
+		if int(wanted[unit]) > int(escort.get(unit, 0)):
+			added[unit] = int(wanted[unit]) - int(escort.get(unit, 0))
+	if not added.is_empty() and Strategy.war_troops(world, added).is_empty():
+		return _failure("Ces soldats ne sont pas disponibles à la capitale.")
+	_assign_escort(world, route, wanted)
+	if wanted.is_empty():
+		return {"ok": true, "message": "L’escorte rentre à la capitale."}
+	var soldiers := _count(wanted)
+	return {"ok": true, "message": ("%d soldats escortent désormais cette route." % soldiers) if soldiers > 1 else "1 soldat escorte désormais cette route."}
+
+
+## Escorte demandée {unité: effectif} : {"units": effectifs positifs} ou un échec.
+static func _escort_request(requested: Variant) -> Dictionary:
 	if not requested is Dictionary or requested.size() > Strategy.UNITS.size():
 		return _failure("Escorte invalide.")
 	var wanted := {}
@@ -616,23 +717,18 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 			return _failure("Escorte invalide.")
 		if count > 0:
 			wanted[unit] = int(count)
-	var escort: Dictionary = route["escort"]
-	var added := {}
-	for unit: String in wanted:
-		if int(wanted[unit]) > int(escort.get(unit, 0)):
-			added[unit] = int(wanted[unit]) - int(escort.get(unit, 0))
-	if not added.is_empty() and Strategy.war_troops(world, added).is_empty():
-		return _failure("Ces soldats ne sont pas disponibles à la capitale.")
+	return {"units": wanted}
+
+
+## L’ancienne escorte rentre à la réserve, la nouvelle en sort (disponibilité déjà vérifiée).
+static func _assign_escort(world, route: Dictionary, wanted: Dictionary) -> void:
 	var stock: Dictionary = world.strategy_data["units"]
+	var escort: Dictionary = route["escort"]
 	for unit: String in escort:
 		stock[unit] = int(stock.get(unit, 0)) + int(escort[unit])
 	for unit: String in wanted:
 		stock[unit] = int(stock[unit]) - int(wanted[unit])
-	route["escort"] = wanted
-	if wanted.is_empty():
-		return {"ok": true, "message": "L’escorte rentre à la capitale."}
-	var soldiers := _count(wanted)
-	return {"ok": true, "message": ("%d soldats escortent désormais cette route." % soldiers) if soldiers > 1 else "1 soldat escorte désormais cette route."}
+	route["escort"] = wanted.duplicate()
 
 
 static func _open(atlas: Dictionary, owner: String, market: String, escort: Dictionary, at: int) -> String:
@@ -668,6 +764,7 @@ static func _start_trip(atlas: Dictionary, route: Dictionary, at: int) -> bool:
 	var origin := origin_of(atlas, owner)
 	route["status"] = "running"
 	route["resume_at"] = 0
+	route.erase("lost_cell")
 	route["trip_started_at"] = at
 	route["trip_due_at"] = at + seconds
 	route["gain"] = trip_gain(Map.distance(Map.coordinates(origin), Map.coordinates(route["market"])))
@@ -689,7 +786,7 @@ static func _close(atlas: Dictionary, worlds: Dictionary, id: String, at: int, e
 		if Strategy.UNITS.has(unit):
 			stock[unit] = int(stock.get(unit, 0)) + int(route["escort"][unit])
 	if not reason.is_empty():
-		_record(worlds, events, owner, "Route fermée · " + _market_name(atlas, route["market"]), reason, at)
+		_notify(events, owner, "Route fermée · " + _market_name(atlas, route["market"]), reason, at)
 
 
 # --- Horloge -------------------------------------------------------------------------------------------
@@ -713,7 +810,7 @@ static func _due(route: Dictionary) -> int:
 
 
 ## Règle les voyages arrivés jusqu’à `at` : gain, interception, défense de l’escorte, reprise.
-## worlds : siège → cité. events : siège → entrées de chronique ajoutées pendant l’avance.
+## worlds : siège → cité. events : siège → avis passagers ajoutés pendant l’avance (_notify).
 static func advance(atlas: Dictionary, worlds: Dictionary, at: int, events: Dictionary) -> void:
 	var state := ensure(atlas)
 	_sync_capitals(atlas, worlds)
@@ -755,9 +852,9 @@ static func _settle(atlas: Dictionary, worlds: Dictionary, id: String, at: int, 
 	if _start_trip(atlas, route, at):
 		route.erase("blocked")
 	elif not route.get("blocked", false):
-		# Une seule entrée de chronique par blocage : les nouveaux essais restent silencieux.
+		# Un seul avis par blocage : les nouveaux essais restent silencieux.
 		route["blocked"] = true
-		_record(worlds, events, owner, "Route bloquée · " + _market_name(atlas, route["market"]),
+		_notify(events, owner, "Route bloquée · " + _market_name(atlas, route["market"]),
 			"Aucun chemin terrestre ne mène au marché. Nouvel essai toutes les %s." % Format.duration(HALT_SECONDS), at)
 
 
@@ -789,45 +886,33 @@ static func roll_for(id: String, at: int) -> float:
 static func _finish_trip(atlas: Dictionary, worlds: Dictionary, id: String, route: Dictionary, at: int, events: Dictionary) -> void:
 	var owner: String = route["owner"]
 	var gain := int(route["gain"])
-	var path: Array = route["path"]
-	var danger := risk(atlas, owner, path, at)
-	var roll := roll_for(id, at)
 	var world = worlds.get(owner)
 	var name := _market_name(atlas, route["market"])
-	if roll < float(danger["total"]):
-		var by_war := roll < float(danger["war"])
-		var raiders := interceptor_force(danger["war_cells"].size()) if by_war else bandit_force(float(danger["exposure"]))
-		var attacker := ""
-		if by_war:
-			for cell: String in danger["war_cells"]:
-				var host := holder(atlas, cell)
-				if danger["hostile"].has(host):
-					attacker = host
-					break
-			if attacker.is_empty() and not danger["hostile"].is_empty():
-				attacker = danger["hostile"][0]
-		var fight := _defend(route, world, raiders, _battlefield(atlas, path, danger["war_cells"] if by_war else []))
-		var enemy_name := _civ_name(atlas, attacker) if by_war else "Des pillards"
+	var result := _outcome(atlas, id, route, at, world)
+	if result["attacked"]:
+		var fight: Dictionary = result["fight"]
+		var enemy_name: String = _civ_name(atlas, result["attacker"]) if result["by_war"] else "Des pillards"
+		_note_escort(worlds, route, fight)
 		if fight["saved"]:
-			_note_escort(worlds, route, fight)
 			if world != null:
 				_note(world, "defended", 1)
-			_record(worlds, events, owner, "Caravane défendue · " + name,
+			_notify(events, owner, "Caravane défendue · " + name,
 				"%s ont attaqué la caravane ; l’escorte l’a sauvée%s." % [enemy_name, _losses_text(fight)], at)
 		else:
-			_note_escort(worlds, route, fight)
 			route["intercepted"] = int(route["intercepted"]) + 1
 			route["status"] = "halted"
 			route["resume_at"] = at + HALT_SECONDS
 			route["gain"] = 0
+			# Lieu de l’embuscade : la carte y montre la caravane perdue jusqu’à la reprise.
+			route["lost_cell"] = result["cell"]
 			if world != null:
 				_note(world, "intercepted", 1)
 				HeroEvents.note_caravan(world, at, true)
 			var detail := "%s ont pris la caravane : les %d écus du voyage sont perdus%s. La route reprend dans %s." % [
 				enemy_name, gain, _losses_text(fight), Format.duration(HALT_SECONDS)]
-			_record(worlds, events, owner, "Caravane interceptée · " + name, detail, at)
-			if by_war and worlds.has(attacker):
-				_record(worlds, events, attacker, "Caravane adverse interceptée · " + _civ_name(atlas, owner),
+			_notify(events, owner, "Caravane interceptée · " + name, detail, at)
+			if result["by_war"] and worlds.has(result["attacker"]):
+				_notify(events, result["attacker"], "Caravane adverse interceptée · " + _civ_name(atlas, owner),
 					"Vos patrouilles ont arrêté une caravane ennemie près de vos terres.", at)
 			return
 	route["trips"] = int(route["trips"]) + 1
@@ -843,6 +928,43 @@ static func _finish_trip(atlas: Dictionary, worlds: Dictionary, id: String, rout
 		route["earned"] = int(route["earned"]) + gain
 		var treasuries: Dictionary = ensure(atlas)["treasuries"]
 		treasuries[owner] = int(treasuries.get(owner, 0)) + gain
+
+
+## Issue d’un voyage arrivé à `at`, sans rien modifier : {attacked} et, si la caravane est attaquée,
+## {by_war, attacker, cell (lieu de l’attaque), fight (combat de l’escorte)}. Même calcul pour le
+## règlement (_finish_trip) et pour la notification prévue (forecast).
+## memo : le combat prévu est gardé (forecast est appelé à chaque enregistrement, le règlement jamais).
+static func _outcome(atlas: Dictionary, id: String, route: Dictionary, at: int, world, memo := false) -> Dictionary:
+	var path: Array = route["path"]
+	var danger := risk(atlas, route["owner"], path, at)
+	var roll := roll_for(id, at)
+	if roll >= float(danger["total"]) or path.is_empty():
+		return {"attacked": false}
+	var by_war := roll < float(danger["war"])
+	var raiders := interceptor_force(danger["war_cells"].size()) if by_war else bandit_force(float(danger["exposure"]))
+	var attacker := ""
+	if by_war:
+		for cell: String in danger["war_cells"]:
+			var host := holder(atlas, cell)
+			if danger["hostile"].has(host):
+				attacker = host
+				break
+		if attacker.is_empty() and not danger["hostile"].is_empty():
+			attacker = danger["hostile"][0]
+	var war_cells: Array = danger["war_cells"] if by_war else []
+	var cell: String = war_cells[0] if not war_cells.is_empty() else path[floori(path.size() / 2.0)]
+	var terrain := Map.terrain(Map.coordinates(cell), Map.profile_of(atlas))
+	var fight := {}
+	if memo:
+		var key := hash([route["escort"], raiders, terrain, Strategy.combat_context(world, "") if world != null else {}])
+		if not _fights.has(key):
+			if _fights.size() >= 64:
+				_fights.clear()
+			_fights[key] = _defend(route, world, raiders, terrain)
+		fight = _fights[key]
+	else:
+		fight = _defend(route, world, raiders, terrain)
+	return {"attacked": true, "by_war": by_war, "attacker": attacker, "cell": cell, "fight": fight}
 
 
 ## Combat de l’escorte contre les assaillants, par le moteur de bataille. Sans escorte, la caravane
@@ -886,11 +1008,6 @@ static func _losses_text(fight: Dictionary) -> String:
 		return ""
 	return " · escorte : %d mort%s, %d blessé%s" % [fight["dead"], "s" if int(fight["dead"]) > 1 else "",
 		fight["wounded"], "s" if int(fight["wounded"]) > 1 else ""]
-
-
-static func _battlefield(atlas: Dictionary, path: Array, war_cells: Array) -> String:
-	var id: String = war_cells[0] if not war_cells.is_empty() else path[floori(path.size() / 2.0)]
-	return Map.terrain(Map.coordinates(id), Map.profile_of(atlas))
 
 
 # --- Cités bots ----------------------------------------------------------------------------------------
@@ -943,12 +1060,11 @@ static func _civ_name(atlas: Dictionary, civ: String) -> String:
 	return "Une civilisation en guerre"
 
 
-static func _record(worlds: Dictionary, events: Dictionary, seat: String, title: String, detail: String, at: int) -> void:
-	if not worlds.has(seat):
-		return
-	var entry: Dictionary = worlds[seat].record("commerce", title, detail, at)
+## Avis passager d’un siège (interception, défense, route fermée ou bloquée) : il rejoint le rapport
+## de l’avance (activité, bilan d’absence), sans entrée de journal (journal supprimé le 2026-12-06).
+static func _notify(events: Dictionary, seat: String, title: String, detail: String, at: int) -> void:
 	if events.has(seat):
-		events[seat].append(entry)
+		events[seat].append({"category": "commerce", "title": title, "detail": detail, "at": at})
 
 
 static func _count(units: Dictionary) -> int:

@@ -34,6 +34,11 @@ func _run() -> void:
 			await _verify_local_markers(portrait, _test_folder.path_join("reperes-%d" % portrait.x))
 		await _finish("repères de ressources en vue locale", ["reperes-430", "reperes-390"])
 		return
+	if "--commerce-only" in OS.get_cmdline_user_args():
+		for portrait: Vector2i in [Vector2i(430, 932), Vector2i(390, 844)]:
+			await _verify_trade_routes(portrait, _test_folder.path_join("commerce-%d" % portrait.x))
+		await _finish("routes commerciales · interface", ["commerce-430", "commerce-390"])
+		return
 	if "--portrait-only" in OS.get_cmdline_user_args():
 		for portrait: Vector2i in [Vector2i(430, 932), Vector2i(390, 844)]:
 			await _verify_portrait_recipe(portrait, _test_folder.path_join("portrait-%d" % portrait.x))
@@ -51,9 +56,11 @@ func _run() -> void:
 	for portrait: Vector2i in [Vector2i(430, 932), Vector2i(390, 844)]:
 		await _verify_portrait_recipe(portrait, _test_folder.path_join("portrait-%d" % portrait.x))
 		await _verify_local_markers(portrait, _test_folder.path_join("reperes-%d" % portrait.x))
+		await _verify_trade_routes(portrait, _test_folder.path_join("commerce-%d" % portrait.x))
 	root.size = Vector2i(390, 844)
 	root.content_scale_size = root.size
-	_finish("ui_map", ["territoires", "bourg", "bots", "influence", "portrait-430", "portrait-390", "reperes-430", "reperes-390"])
+	_finish("ui_map", ["territoires", "bourg", "bots", "influence", "portrait-430", "portrait-390", "reperes-430", "reperes-390",
+		"commerce-430", "commerce-390"])
 
 
 ## Cases à ressource dont le centre tombe dans la partie libre de la carte (sous le bandeau, au-dessus
@@ -817,25 +824,23 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 			"La cité affiche son blason et sa devise · " + id)
 	await _expect_war_layout(game, "La fiche de Cendrecime")
 	await _capture(screenshot_dir, "mobile-cites-bots-cendrecime")
-	_press(game, "Tracer une route commerciale")
-	_expect(game.view == "marché" and game.market.focus_market == capital,
-		"La fiche de Cendrecime ouvre les routes commerciales sur son marché")
-	if game.view != "marché":
-		game.navigate("marché")
-	var focused := game.find_child("Marche_" + capital.replace(":", "_"), true, false)
-	var first_option: Node = game.shell.options.get_children().filter(func(node: Node) -> bool: return String(node.name).begins_with("Marche_")).front()
-	_expect(focused != null and _find_label(focused, "Cendrecime") != null and first_option == focused,
-		"Le marché de Cendrecime est proposé en tête des routes possibles")
-	for bot: Dictionary in atlas["kingdoms"].values():
-		_expect(_find_label(game.shell.options, bot["name"]) != null, "Le marché de %s est une destination possible" % bot["name"])
-	await _expect_war_layout(game, "Les routes vers les six cités")
+	_press(game, "Tracer une route")
+	var markets: Dictionary = game.map.atlas.trade_plan().get("markets", {})
+	_expect(game.view == "territoires" and game.trade.opened and markets.has(capital),
+		"La fiche de Cendrecime trace une route sur la carte, son marché parmi les destinations")
+	for bot_capital: String in atlas["kingdoms"]:
+		_expect(markets.has(bot_capital), "Le marché de %s est une destination possible" % atlas["kingdoms"][bot_capital]["name"])
+	_expect(String((game.shell.options.find_child("AucuneDestination", true, false) as Label).text if game.shell.options.find_child("AucuneDestination", true, false) else "").begins_with("Construisez un marché") and markets.values().all(func(open: bool) -> bool: return not open),
+		"Sans marché, le tracé dit d’en bâtir un et aucune destination n’est ouverte")
+	await _expect_war_layout(game, "Le tracé vers les six cités")
 	await _capture(screenshot_dir, "mobile-cites-bots-marche")
 	atlas["kingdoms"].erase(capital)
 	atlas["bot_tiles"].erase(land)
 	atlas["tiles"][capital] = {"city": "0:0", "building": "", "level": 0}
 	game.render(false)
-	_expect(game.find_child("Marche_" + capital.replace(":", "_"), true, false) == null,
-		"Le marché conquis disparaît des routes possibles")
+	_expect(not game.map.atlas.trade_plan().get("markets", {}).has(capital), "Le marché conquis disparaît des destinations")
+	game.dismiss_details()
+	_expect(not game.trade.opened, "La croix de la fiche annule le tracé")
 	_press(game, "Chronique")
 	_expect(game.world.chronicle.any(func(event: Dictionary) -> bool: return event["title"] == "Les cités s’étendent"),
 		"Une expansion des bots reste connue de la partie (bilan d’absence)")
@@ -973,7 +978,7 @@ func _verify_map(screenshot_dir: String) -> void:
 	var resources: Dictionary = game.world.resources.duplicate()
 	game.world.lots["porte"] = "marche"
 	game.world.lot_levels["porte"] = 1
-	_press(game, "Tracer une route commerciale")
+	_press(game, "Tracer une route")
 	_press(game.shell.footer, "Ouvrir la route")
 	var routes := Commerce.routes_of(game.territory_map(), "1")
 	_expect(routes.size() == 1 and game.territory_map()[Commerce.KEY]["routes"][routes[0]]["market"] == HexMap.kingdom_tile("cendres", HexMap.profile_of(game.territory_map())),
@@ -982,3 +987,247 @@ func _verify_map(screenshot_dir: String) -> void:
 		"Ouvrir la route ne prélève aucune marchandise")
 	await _capture(screenshot_dir, "mobile-marche")
 	game.free()
+
+
+## Recette des routes commerciales (interface du 2026-12-06), sur chaque taille d’iPhone : bâtir un
+## marché de case (coût, durée), sa fiche (« 0 / 2 »), tracer une route vers son propre marché puis
+## vers une cité du jeu (gain par heure, aller-retour, terres étrangères, risque), affecter une escorte,
+## voir les caravanes sur la carte selon l’échelle, une caravane perdue, modifier puis supprimer une
+## route, et la même fiche dans la cité. shots : dossier des captures (tests/commerce_capture.gd).
+func _verify_trade_routes(portrait: Vector2i, folder: String, shots := "") -> void:
+	root.size = portrait
+	root.content_scale_size = portrait
+	var tag := "%d × %d" % [portrait.x, portrait.y]
+	var market := "-1:2"
+	var bot := "2:-2"
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()) - 60)
+	Strategy.ensure(city)
+	city.strategy_data["premiere_lanterne"] = {"phase": "done", "skipped": true, "visits": {}}
+	city.lots["porte"] = "marche"
+	city.lot_levels["porte"] = 1
+	city.strategy_data["units"]["garde"] = 6
+	for id in ["bois", "herbes"]:
+		city.resources[id] = float(city.storage_capacity(id))
+	var map := Territory.map_state(city, city.now, HexMap.HISTORIC)
+	map["tiles"][market] = {"city": "0:0", "building": "", "level": 0}
+	_expect(Store.new(folder).save(city), "%s · cité établie enregistrée" % tag)
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	game.tutorial.skip()
+	if not shots.is_empty():
+		game.safe_insets = Vector4i(0, 59, 0, 34)
+		game.shell.fit_safe_area()
+	var atlas_state: Dictionary = game.territory_map()
+
+	# 1. Bâtir un marché sur une case tenue, depuis sa fiche : coût et durée comme les autres bâtiments.
+	game.map.focus_cell_details(market)
+	await process_frame
+	var site := game.shell.options.find_child("Chantier_marche", true, false) as Button
+	_expect(site != null, "%s · le marché fait partie des chantiers de la case" % tag)
+	if site != null:
+		site.pressed.emit()
+	_expect(_find_label(game.shell.options, "Coût") != null and _find_label(game.shell.footer, Commerce.Format.duration(55)) != null,
+		"%s · le chantier du marché affiche son coût et sa durée" % tag)
+	_press(game.shell.footer, "Construire · Marché")
+	game._advance_world(game.world.now + 600)
+	game.render(true)
+	_expect(atlas_state["tiles"][market].get("building") == "marche" and int(atlas_state["tiles"][market].get("level", 0)) == 1,
+		"%s · le marché de case est bâti" % tag)
+
+	# 2. Fiche du marché : niveau, routes tenues sur possibles, « Nouvelle route ».
+	await _settle_trade()
+	_expect(_fact(game.shell.options, "RoutesTenues") == "0 / 2" and _find_label(game.shell.options, "Marché · Niveau 1") != null,
+		"%s · la fiche du marché donne son niveau et ses routes (0 / 2 : Halles I + marché I)" % tag)
+	await _expect_fits(game, tag + " · fiche du marché")
+	await _reveal_routes(game)
+	await _capture(shots, "1-fiche-du-marche")
+	_press(game.shell.options, "Nouvelle route")
+	await _settle_trade()
+	var plan: Dictionary = game.map.atlas.trade_plan()
+	_expect(game.view == "territoires" and game.trade.opened and plan.get("markets", {}).get(market, false)
+		and plan.get("markets", {}).get(bot, false) and game.shell.options.find_child("Destination_" + market.replace(":", "_"), true, false) != null,
+		"%s · « Nouvelle route » ouvre la carte, marchés atteignables mis en valeur" % tag)
+	_expect(not game.map._atlas_legend.visible, "%s · pendant le tracé, ni légende ni bouton de filtre" % tag)
+	await _expect_fits(game, tag + " · choix de la destination")
+	await _capture(shots, "2-choisir-sur-la-carte")
+
+	# 3. Route vers son propre marché, choisie d’un toucher sur la carte.
+	var atlas: HexAtlas = game.map.atlas
+	var point: Vector2 = atlas.screen_for_cell(market)
+	if atlas.free_area().has_point(point):
+		var global := atlas.get_global_transform_with_canvas() * point
+		_send_mouse_button(global, true)
+		_send_mouse_button(global, false)
+	else:
+		game.map.select_cell(market)
+	await _settle_trade()
+	_expect(game.trade.destination == market and atlas.trade_plan().get("path", []).size() > 1,
+		"%s · toucher le marché le choisit et trace le chemin prévu" % tag)
+	_expect(_fact(game.shell.options, "GainEstime").ends_with("écus/h") and not _fact(game.shell.options, "AllerRetour").is_empty()
+		and _fact(game.shell.options, "CasesEtrangeres") == "Aucune" and not _fact(game.shell.options, "Risque").is_empty()
+		and game.shell.options.find_child("Escorte_garde", true, false) != null,
+		"%s · avant de valider : gain par heure, aller-retour, terres étrangères, risque et escorte" % tag)
+	await _expect_fits(game, tag + " · route vers son marché")
+	await _capture(shots, "3-route-vers-son-marche")
+	_press(game.shell.footer, "Ouvrir la route")
+	await _settle_trade()
+	var own_route: String = game.trade.route_id
+	_expect(not own_route.is_empty() and Commerce.routes_of(atlas_state, "1") == [own_route]
+		and String((game.shell.options.find_child("EtatCaravane", true, false) as Label).text).begins_with("Retour dans"),
+		"%s · la route s’ouvre et sa fiche suit la caravane" % tag)
+	_expect(atlas.trade_routes().size() == 1 and not atlas.trade_routes()[0]["spot"].is_empty(),
+		"%s · la caravane part sur la carte" % tag)
+	game.dismiss_details()
+	await _settle_trade()
+	_expect(game.map.selected_cell == market and _fact(game.shell.options, "RoutesTenues") == "1 / 2"
+		and game.shell.options.find_child("Route_" + own_route, true, false) != null
+		and _fact(game.shell.options, "GainParHeure", true).begins_with("≈"),
+		"%s · la croix revient à la fiche du marché : 1 / 2 et la route avec son gain par heure" % tag)
+	var rate := game.shell.options.find_child("GainParHeure", true, false) as Label
+	_expect(rate != null and rate.size.y < 40.0 and rate.get_line_count() == 1, "%s · le gain par heure tient sur une ligne" % tag)
+
+	# 4. Route vers une cité du jeu, avec escorte.
+	_press(game.shell.options, "Nouvelle route")
+	game.map.select_cell(bot)
+	await _settle_trade()
+	_expect(game.trade.destination == bot and _fact(game.shell.options, "CasesEtrangeres").begins_with("1 case"),
+		"%s · vers Cendrecime, la halle étrangère est comptée plus lente" % tag)
+	_press_named(game, "Plus_garde")
+	_press_named(game, "Plus_garde")
+	var reminder := game.shell.options.find_child("RappelEscorte", true, false) as Label
+	_expect(game.trade.escort == {"garde": 2} and reminder != null and reminder.text.begins_with("2 soldats immobilisés"),
+		"%s · deux gardes affectés, avec le rappel qu’ils sont immobilisés" % tag)
+	await _expect_fits(game, tag + " · route vers une cité du jeu")
+	await _capture(shots, "4-route-cite-du-jeu-escorte")
+	_press(game.shell.footer, "Ouvrir la route")
+	await _settle_trade()
+	var bot_route: String = game.trade.route_id
+	_expect(not bot_route.is_empty() and atlas_state[Commerce.KEY]["routes"][bot_route]["escort"] == {"garde": 2}
+		and Strategy.army(game.world)["garde"] == 4, "%s · la route s’ouvre avec son escorte, soldats retirés de la réserve" % tag)
+	var escorted := atlas.trade_routes().filter(func(route: Dictionary) -> bool: return route["id"] == bot_route)
+	_expect(escorted.size() == 1 and int(escorted[0]["escort"]) == 2, "%s · la caravane escortée se reconnaît sur la carte" % tag)
+
+	# 5. Carte : routes discrètes, caravanes selon l’échelle, sans bouton de filtre.
+	game.trade.close()
+	game.dismiss_details()
+	# Quarante minutes plus tard, les deux caravanes sont en chemin.
+	game._advance_world(game.world.now + 2400)
+	game.render(true)
+	await _settle_trade()
+	atlas.show_region()
+	atlas.frame_cells(atlas_state[Commerce.KEY]["routes"][bot_route]["path"] + atlas_state[Commerce.KEY]["routes"][own_route]["path"])
+	await _settle_trade()
+	var kinds := atlas._secondary.map(func(pin: Dictionary) -> String: return pin["kind"])
+	_expect(atlas.zoom_band() != "vallee" and kinds.has("trade"), "%s · les caravanes avancent sur la carte : %s" % [tag, kinds])
+	await _capture(shots, "5-caravanes-sur-la-carte")
+	atlas.show_overview()
+	_expect(not atlas._secondary.any(func(pin: Dictionary) -> bool: return pin["kind"] == "trade") and atlas.trade_routes().size() == 2,
+		"%s · vallée entière : routes en trait discret, sans repère de caravane" % tag)
+	var motion: bool = Ui.Motion.preferences.reduce_motion
+	Ui.Motion.preferences.reduce_motion = true
+	_expect(not atlas.ambient_active(), "%s · « Réduire les animations » fige les caravanes" % tag)
+	Ui.Motion.preferences.reduce_motion = motion
+
+	# 6. Interception : visible sur la route (caravane perdue, reprise), sans entrée de journal.
+	var lost: Dictionary = atlas_state[Commerce.KEY]["routes"][own_route]
+	lost["status"] = "halted"
+	lost["resume_at"] = game.world.now + 3 * 3600
+	lost["lost_cell"] = lost["path"][floori(lost["path"].size() / 2.0)]
+	atlas.show_region()
+	atlas.frame_cells(lost["path"])
+	game.render(true)
+	await _settle_trade()
+	_expect(atlas._secondary.any(func(pin: Dictionary) -> bool: return pin["kind"] == "trade_lost" and pin["extra"]["route"] == own_route),
+		"%s · la caravane perdue est marquée sur sa route" % tag)
+	atlas.trade_route_selected.emit(own_route)
+	await _settle_trade()
+	var status := game.shell.options.find_child("EtatCaravane", true, false) as Label
+	_expect(game.trade.route_id == own_route and status != null and status.text.begins_with("Caravane perdue · reprise dans"),
+		"%s · toucher la caravane perdue ouvre sa route : reprise dans…" % tag)
+	_expect(not game.world.chronicle.any(func(entry: Dictionary) -> bool: return entry["category"] == "commerce"),
+		"%s · aucune entrée de journal pour les routes" % tag)
+	await _capture(shots, "6-caravane-perdue")
+
+	# 7. Modifier l’escorte, puis supprimer la route.
+	atlas.trade_route_selected.emit(bot_route)
+	await _settle_trade()
+	_press_named(game, "Plus_garde")
+	_press(game.shell.footer, "Valider l’escorte")
+	await _settle_trade()
+	_expect(atlas_state[Commerce.KEY]["routes"][bot_route]["escort"] == {"garde": 3} and Strategy.army(game.world)["garde"] == 3,
+		"%s · l’escorte d’une route se modifie" % tag)
+	_press(game.shell.footer, "Supprimer la route")
+	_expect(_find_button(game.shell.footer, "Confirmer la suppression") != null and atlas_state[Commerce.KEY]["routes"].has(bot_route),
+		"%s · supprimer demande une confirmation" % tag)
+	await _capture(shots, "7-supprimer-la-route")
+	_press(game.shell.footer, "Confirmer la suppression")
+	await _settle_trade()
+	_expect(not atlas_state[Commerce.KEY]["routes"].has(bot_route) and Strategy.army(game.world)["garde"] == 6 and not game.trade.opened,
+		"%s · la route supprimée rend son escorte à la réserve" % tag)
+
+	# 8. La même fiche dans la cité : le Marché des Halles.
+	game.city.visit_site("porte")
+	await _settle_trade()
+	_expect(game.shell.options.find_child("RoutesDuMarche", true, false) != null and _fact(game.shell.options, "RoutesTenues") == "1 / 2",
+		"%s · le Marché des Halles montre les mêmes routes" % tag)
+	await _expect_fits(game, tag + " · Marché des Halles")
+	await _reveal_routes(game)
+	await _capture(shots, "8-marche-des-halles")
+	_press(game.shell.options, "Nouvelle route")
+	_expect(game.view == "territoires" and game.trade.opened, "%s · depuis la cité, la route se trace sur la carte" % tag)
+	game.dismiss_details()
+	_expect(game.view == "cité" and game.city.inspecting and game.city.selected_site == "porte",
+		"%s · annuler revient au Marché des Halles" % tag)
+	game.navigate("marché")
+	await _settle_trade()
+	_expect(_fact(game.shell.options, "RoutesTenues") == "1 / 2" and _find_button(game.shell.footer, "Nouvelle route") != null,
+		"%s · l’onglet Marché reprend la fiche du marché" % tag)
+	await _expect_fits(game, tag + " · onglet Marché")
+	await _capture(shots, "9-onglet-marche")
+	game.free()
+	await process_frame
+
+
+## Fait défiler la fiche jusqu’au bloc « Routes » (captures).
+func _reveal_routes(game: Control) -> void:
+	var block := game.shell.options.find_child("RoutesDuMarche", true, false) as Control
+	if block != null:
+		game.shell.toggle_drawer()
+		await _settle_trade()
+		game.shell.scroll.ensure_control_visible(block)
+		await _settle_trade()
+
+
+func _settle_trade() -> void:
+	for frame in 4:
+		await process_frame
+
+
+## Valeur d’un fait de fiche (Fiche.fact) nommé, ou le texte d’un libellé nommé (label).
+func _fact(parent: Node, id: String, label := false) -> String:
+	var node := parent.find_child(id, true, false)
+	if node == null:
+		return ""
+	if label:
+		return (node as Label).text if node is Label else ""
+	var value := node.find_child("Valeur", true, false) as Label
+	return value.text if value != null else ""
+
+
+func _press_named(game: Control, id: String) -> void:
+	var button := game.shell.options.find_child(id, true, false) as Button
+	_expect(button != null and not button.disabled, "Action disponible · " + id)
+	if button != null and not button.disabled:
+		button.pressed.emit()
+
+
+## La fiche tient dans l’écran et sa colonne ne déborde pas.
+func _expect_fits(game: Control, screen: String) -> void:
+	await process_frame
+	await process_frame
+	_expect(game.get_viewport_rect().encloses(game.shell.sheet.surface.get_global_rect())
+		and game.shell.options.get_combined_minimum_size().x <= game.shell.scroll.size.x + 0.5,
+		screen + " tient dans l’écran")
