@@ -1,7 +1,7 @@
 extends PanelContainer
 ## Écran Réglages, ouvert par le bouton ⚙ du bandeau sur tous les écrans principaux. Feuillet plein
 ## écran sur parchemin, comme la galerie des héros : en-tête avec retour ‹, défilement d’un doigt
-## (touch_scroll.gd), puis les sections Son, Affichage, Aide, Retours et À propos.
+## (touch_scroll.gd), puis les sections Son, Affichage, Notifications, Vallée, Aide, Retours et À propos.
 ## Retour arrière : bouton ‹, touche Échap/retour, ou glisser depuis le bord gauche vers la droite.
 
 signal closed
@@ -14,9 +14,10 @@ const DisplaySettings = preload("res://scripts/display_settings.gd")
 const AppVersion = preload("res://scripts/app_version.gd")
 const CityBench = preload("res://scripts/city_bench.gd")
 const Text = preload("res://scripts/tutorial/texts.gd")
+const ValleyScreen = preload("res://scripts/screens/valley_screen.gd")
 
 const TITLE := "Réglages"
-const NOTE := "Son, affichage, aide et version"
+const NOTE := "Son, affichage, vallée, aide et version"
 const REDUCE_MOTION := "Réduire les animations"
 const OPEN_BOOK := "Ouvrir le Grimoire"
 ## Cinq touchers sur la version, en moins de BENCH_WINDOW ms, lancent le banc de mesure de la cité.
@@ -112,6 +113,7 @@ func rebuild() -> void:
 	_add_sound()
 	_add_display()
 	_add_notifications()
+	_add_valley()
 	_add_help()
 	_add_feedback()
 	_add_about()
@@ -184,6 +186,19 @@ func _add_notifications() -> void:
 		"caption", Fiche.SECONDARY)
 	hint.name = "AideNotifications"
 	section.add_child(hint)
+
+
+## Vallée à deux (déplacée de la carte des territoires) : ouvre la fiche de connexion au serveur du
+## foyer, ou la vallée en cours. Absente en démonstration et sur le web.
+func _add_valley() -> void:
+	if not ValleyScreen.available(game.demo_city):
+		return
+	var section := _section("Vallée", "SectionVallee")
+	section.add_child(Fiche.words("Jouez à deux sur le serveur de la maison : chacun garde sa cité, la carte est commune."
+		if not game._remote_play else "Vous jouez dans la vallée du foyer.", "caption", Fiche.SECONDARY))
+	var entry := Fiche.link(game.valley_screen.entry_label(), game.valley_screen.open_elsewhere, true)
+	entry.name = "OuvrirVallee"
+	section.add_child(entry)
 
 
 func _add_help() -> void:

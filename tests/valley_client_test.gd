@@ -22,7 +22,7 @@ func _run() -> void:
 	root.add_child(game)
 	await process_frame
 	_press(game, "Territoires")
-	_press(game, "Jouer à deux")
+	_open_valley_entry(game, "Rejoindre la vallée à deux")
 	_press(game, "Cité %s" % seat)
 	var address := _field(game.shell.options, "Adresse du Mac mini")
 	var code := _field(game.shell.options, "Code de la cité")
@@ -54,7 +54,7 @@ func _run() -> void:
 		return
 	# Give both clients time to receive the shared state.
 	await create_timer(1.2).timeout
-	_press(game, "Votre vallée")
+	_open_valley_entry(game, "Votre vallée")
 	_press(game, "Revenir en solo")
 	var solo = Store.new(folder).load_world(int(Time.get_unix_time_from_system()))
 	if game._remote_play or solo.jobs.has("construction"):
@@ -114,3 +114,9 @@ func _wait(condition: Callable) -> bool:
 func _finish(message: String) -> void:
 	printerr("ÉCHEC — ", message)
 	quit(1)
+
+
+## Entrée de la vallée, déplacée de la carte vers les Réglages (section Vallée).
+func _open_valley_entry(game: Node, caption: String) -> void:
+	game.shell.settings_button.pressed.emit()
+	_press(game.settings, caption)

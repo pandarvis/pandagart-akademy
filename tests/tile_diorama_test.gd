@@ -112,7 +112,7 @@ func _navigation(portrait: Vector2i) -> void:
 	game.navigate("territoires")
 	await process_frame
 	var atlas = game.map.atlas
-	var entry := game.map._atlas_valley as Control
+	var entry := game.map._home as Control
 	entry.focus_mode = Control.FOCUS_ALL
 	entry.grab_focus()
 	var position_before: Vector3 = atlas.camera_state()
@@ -140,5 +140,107 @@ func _navigation(portrait: Vector2i) -> void:
 	game.navigate("chronique")
 	await process_frame
 	_expect(not is_instance_valid(game.map._inspection), "Changer d’onglet libère la seule maquette")
+	await _ghost_paths(game, "%d × %d" % [portrait.x, portrait.y])
 	game.free()
 	await process_frame
+
+
+## « ‹ Retour » fantôme (Kévin, 2026-12-06) : le bouton et l’étiquette « Case x:y » de la maquette ne
+## restent jamais par-dessus un autre écran. Écrans posés au-dessus (⚙ Réglages, galerie, Grimoire) :
+## ils les recouvrent. Onglets du dock, retour, entrée dans la cité : la maquette est libérée.
+func _ghost_paths(game: Control, tag: String) -> void:
+	game.navigate("territoires")
+	await process_frame
+	game.map.focus_cell_details("1:0")
+	await process_frame
+	var lens: Control = game.map._inspection
+	var back := lens.get_node("RetourCarte") as Button
+	_expect(back.is_visible_in_tree() and _find_label(lens, "Case 1:0") != null,
+		"%s · la case ouverte montre « ‹ Retour » et « Case 1:0 »" % tag)
+	for screen: String in ["Réglages (⚙)", "galerie des héros", "Grimoire"]:
+		var overlay: Control
+		match screen:
+			"Réglages (⚙)":
+				game.shell.settings_button.pressed.emit()
+				overlay = game.settings
+			"galerie des héros":
+				game.heroes._open_hero_gallery(false)
+				overlay = game.heroes._hero_gallery
+			_:
+				game.tutorial.open_book()
+				overlay = game.tutorial.book
+		await process_frame
+		_expect(_covers(overlay, lens), "%s · %s recouvre « ‹ Retour » et « Case 1:0 »" % [tag, screen])
+		match screen:
+			"Réglages (⚙)": game.settings.close()
+			"galerie des héros": game.heroes.close_hero_gallery()
+			_: game.tutorial.close_book()
+		await process_frame
+		_expect(is_instance_valid(lens) and back.is_visible_in_tree(),
+			"%s · fermer %s retrouve la case ouverte" % [tag, screen])
+	for tab: String in ["cité", "marché", "expéditions", "chronique"]:
+		game.navigate("territoires")
+		game.map.focus_cell_details("1:0")
+		await process_frame
+		(game.shell._tab_buttons[tab] as Button).pressed.emit()
+		await process_frame
+		_expect(_ghosts(game).is_empty(), "%s · l’onglet %s ne garde ni « ‹ Retour » ni « Case 1:0 »" % [tag, tab])
+	game.navigate("territoires")
+	game.map.focus_cell_details("1:0")
+	await process_frame
+	(game.map._inspection.get_node("RetourCarte") as Button).pressed.emit()
+	var deadline := Time.get_ticks_msec() + 1500
+	while not _ghosts(game).is_empty() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_expect(_ghosts(game).is_empty(), "%s · « ‹ Retour » referme la case sans laisser de trace" % tag)
+	game.map.select_cell("0:0")
+	await process_frame
+	var enter := _find_button(game.settlement._settlement_view, "Entrer dans la cité")
+	if enter != null:
+		enter.pressed.emit()
+	await process_frame
+	_expect(game.view == "cité" and _ghosts(game).is_empty(), "%s · entrer dans la cité libère la maquette" % tag)
+
+
+## Commandes de maquette encore dessinées : « ‹ Retour » ou « Case x:y » visibles.
+func _ghosts(game: Control) -> Array:
+	var found := []
+	for node: Node in game.find_children("RetourCarte", "Button", true, false):
+		if (node as Control).is_visible_in_tree():
+			found.append(node)
+	for lens: Node in game.find_children("DioramaCase", "Control", true, false):
+		if (lens as Control).is_visible_in_tree():
+			found.append(lens)
+	return found
+
+
+## L’écran posé au-dessus couvre toute la vue et se dessine après chaque élément de la maquette :
+## ni z_index plus haut, ni place plus tardive dans l’arbre.
+func _covers(overlay: Control, lens: Control) -> bool:
+	if overlay == null or not overlay.is_visible_in_tree():
+		return false
+	if not overlay.get_global_rect().grow(1.0).encloses(Rect2(Vector2.ZERO, overlay.get_viewport_rect().size)):
+		return false
+	var overlay_z := _absolute_z(overlay)
+	for item: Node in [lens] + lens.find_children("*", "CanvasItem", true, false):
+		if item is CanvasItem and (item as CanvasItem).is_visible_in_tree() and _absolute_z(item) > overlay_z:
+			return false
+	var common: Node = lens
+	while common != null and not common.is_ancestor_of(overlay):
+		common = common.get_parent()
+	var lens_branch: Node = lens
+	while lens_branch.get_parent() != common:
+		lens_branch = lens_branch.get_parent()
+	var overlay_branch: Node = overlay
+	while overlay_branch.get_parent() != common:
+		overlay_branch = overlay_branch.get_parent()
+	return overlay_branch.get_index() > lens_branch.get_index()
+
+
+func _absolute_z(item: CanvasItem) -> int:
+	var z := item.z_index
+	var node: Node = item
+	while (node as CanvasItem).z_as_relative and node.get_parent() is CanvasItem:
+		node = node.get_parent()
+		z += (node as CanvasItem).z_index
+	return z

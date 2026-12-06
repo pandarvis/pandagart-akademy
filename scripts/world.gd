@@ -765,7 +765,7 @@ func pledge(id: String) -> bool:
 	if not allegiance.is_empty() or not FACTIONS.has(id):
 		return false
 	allegiance = id
-	_log("alliance", FACTIONS[id]["hero"] + " rejoint Pandagart", "Allégeance au " + FACTIONS[id]["name"] + ".", now)
+	_log("alliance", FACTIONS[id]["hero"] + " rejoint votre capitale", "Allégeance au " + FACTIONS[id]["name"] + ".", now)
 	return true
 
 

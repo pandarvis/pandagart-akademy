@@ -83,54 +83,51 @@ func _verify_portrait_recipe(portrait: Vector2i, folder: String) -> void:
 	var atlas = map.atlas
 	var screen: Rect2 = game.get_viewport_rect()
 	var dock := game.find_child("NavigationRail", true, false) as Control
-	# 1. Cibles de 44 pt : bandeau de la carte, trois bascules, échelle, lieux et dock.
-	var controls: Array[Control] = [map._atlas_valley, map._places, map._scale]
-	controls.append_array(map._filter_toggles)
+	# 1. Cibles de 44 pt : ⚙ du bandeau, « Ma capitale », échelle et dock.
+	var controls: Array[Control] = [game.shell.settings_button, map._home, map._scale]
 	if dock != null:
 		for button: Button in dock.find_children("*", "Button", true, false):
 			if button.is_visible_in_tree():
 				controls.append(button)
 	for control: Control in controls:
-		if not control.is_visible_in_tree():
-			continue
+		_expect(control.is_visible_in_tree(), "%s · commande visible · %s" % [tag, control.accessibility_name])
 		var target := root.get_final_transform() * control.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, control.size)
 		_expect(target.size.x >= 44.0 and target.size.y >= 44.0 and screen.encloses(control.get_global_rect()),
 			"%s · cible de 44 pt · %s (%s)" % [tag, control.accessibility_name if not control.accessibility_name.is_empty() else str(control.get("text")), target.size])
-	# 2. Trois bascules sur une seule ligne, libellés entiers.
-	var toggles: Array[Button] = map._filter_toggles
-	var row_y := toggles[0].get_global_rect().position.y
-	var row_end := 0.0
-	for toggle: Button in toggles:
-		var rect := toggle.get_global_rect()
-		var font := toggle.get_theme_font("font")
-		var text_width := font.get_string_size(toggle.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			toggle.get_theme_font_size("font_size")).x
-		_expect(is_equal_approx(rect.position.y, row_y) and text_width <= rect.size.x - 8.0,
-			"%s · bascule « %s » sur la ligne commune et lisible en entier (%.0f / %.0f)" % [tag, toggle.text, text_width, rect.size.x])
-		row_end = maxf(row_end, rect.end.x)
-	_expect(row_end <= screen.size.x, "%s · les trois bascules tiennent dans la largeur" % tag)
-	# 3. Noms longs : cartouche borné et rattaché à sa ville, entrée Lieux complète.
+	# 2. Écran épuré : ni barres de compteurs, ni « ? », ni Lieux, ni Jouer à deux, ni filtres ;
+	# la carte occupe l’écran entre le bandeau du nom de la vallée et la légende au-dessus du dock.
+	var hidden := []
+	for id: String in ["ResourceBar", "AideEcran"]:
+		var node := game.find_child(id, true, false) as Control
+		if node != null and node.is_visible_in_tree():
+			hidden.append(id)
+	for control: Control in game.shell.frame.find_children("*", "Button", true, false):
+		if control.is_visible_in_tree() and str(control.text) in ["?", "Lieux", "Jouer à deux", "Votre vallée", "Gisements", "Armées", "Commerce"]:
+			hidden.append(control.text)
+	_expect(hidden.is_empty(), "%s · la carte épurée n’affiche ni compteurs, ni « ? », ni Lieux, ni filtres : %s" % [tag, hidden])
+	var banner: Rect2 = map._atlas_bar.get_global_rect()
+	var legend: Rect2 = map._atlas_legend.get_global_rect()
+	var stage: Rect2 = game.shell.stage_space.get_global_rect()
+	_expect(banner.position.y <= float(game.safe_insets.y) + 6.0 and stage.position.y <= banner.end.y + 6.0
+		and absf(stage.end.y - legend.position.y) <= 6.0 and legend.end.y <= dock.get_global_rect().position.y + 0.5,
+		"%s · la carte va du bandeau (%s) à la légende (%s) au-dessus du dock" % [tag, banner, legend])
+	_expect(game.shell.settings_button.get_parent() == map.settings_slot
+		and banner.encloses(game.shell.settings_button.get_global_rect()), "%s · ⚙ s’installe au bout du bandeau" % tag)
+	# 3. Noms longs : cartouche borné et rattaché à sa ville.
 	var capital_rect: Rect2 = atlas._label_rects.get("0:0", Rect2())
 	_expect(capital_rect.size.x > 0.0 and capital_rect.size.x <= 139.0 * atlas.size.x / screen.size.x + 0.5
 		and Rect2(Vector2.ZERO, atlas.size).encloses(capital_rect),
 		"%s · le cartouche du nom long reste borné à l’écran (%s)" % [tag, capital_rect])
-	map._list_places()
-	var menu: PopupMenu = map._places.get_popup()
-	var listed := []
-	for index in menu.item_count:
-		listed.append(menu.get_item_text(index))
-	_expect(long_capital in listed and "Les Jardins du Pont-aux-Lanternes" in listed,
-		"%s · la liste des lieux donne les noms longs complets" % tag)
-	# 4. Contrôle sans pince : le sélecteur parcourt les trois échelles, Lieux recentre.
+	# 4. Contrôle sans pince : le sélecteur parcourt les trois échelles, « Ma capitale » recentre.
 	var bands := []
 	for step in 3:
 		map._scale.pressed.emit()
 		bands.append(atlas.zoom_band())
 	_expect(bands == ["local", "vallee", "region"], "%s · le sélecteur d’échelle donne les trois vues sans pince : %s" % [tag, bands])
 	atlas.restore_camera(atlas.camera_state() + Vector3(600, -400, 0))
-	map._choose_place(0)
+	map._home.pressed.emit()
 	_expect(atlas.screen_for_cell("0:0").distance_to(atlas._anchor()) < 0.5 and atlas.zoom_band() == "region",
-		"%s · « Revenir à ma capitale » recentre sans geste" % tag)
+		"%s · « Ma capitale » recentre sans geste" % tag)
 	# 5. Niveaux de gris : chaque capitale garde un signe propre, pas seulement sa teinte.
 	var symbols := {}
 	for id: String in atlas._city_info:
@@ -157,7 +154,8 @@ func _verify_portrait_recipe(portrait: Vector2i, folder: String) -> void:
 	atlas._pointer(near_plate, false)
 	_expect(not boxed and not plate.has_point(near_plate) and picked == ["0:0"],
 		"%s · le cartouche répond dans sa cible de 44 pt : %s" % [tag, picked])
-	map._filter_toggles[0].button_pressed = true
+	# Sans bascule : la vue locale montre d’elle-même les gisements, armées et caravanes.
+	atlas.show_local()
 	await process_frame
 	# Un repère isolé ouvre sa case ; un groupe rapproche la vue sur ses membres.
 	var chosen := {}
@@ -175,7 +173,7 @@ func _verify_portrait_recipe(portrait: Vector2i, folder: String) -> void:
 			near_marker = point
 			break
 	if chosen.is_empty():
-		_expect(false, "%s · Gisements affiche un repère dégagé : %s" % [tag, atlas._secondary.size()])
+		_expect(false, "%s · la vue locale affiche un repère dégagé : %s" % [tag, atlas._secondary.size()])
 	else:
 		var drawn: Rect2 = chosen.rect
 		_expect(atlas.touch_rect(drawn).size.x >= 44.0 * unit - 0.01 and atlas.touch_rect(drawn).size.y >= 44.0 * unit - 0.01
@@ -187,8 +185,7 @@ func _verify_portrait_recipe(portrait: Vector2i, folder: String) -> void:
 		var grouped: bool = chosen.members.size() > 1
 		_expect(picked == [chosen.id] if not grouped else (picked.is_empty() and not atlas.camera_state().is_equal_approx(framing)),
 			"%s · le repère répond à 8 pt de son dessin (%s) : %s" % [tag, "groupe" if grouped else "case", picked])
-		map._choose_place(0)
-	map._filter_toggles[0].button_pressed = false
+	map.show_capital()
 	atlas.location_selected.disconnect(record)
 	atlas.location_selected.connect(map.select_cell)
 	await process_frame
@@ -266,13 +263,11 @@ func _verify_unstable_tile(folder: String) -> void:
 	_expect(header != null and header.is_visible_in_tree() and header.text == "Influence 9 / 8 · 1 case instable",
 		"L’écran des territoires affiche la capacité d’influence")
 	await process_frame
-	# Hors web (iPhone), l’entrée de la vallée partage la rangée du titre : elle ne doit pas être rognée.
-	var entry: Button = game.map._atlas_valley
-	var font := entry.get_theme_font("font")
-	var needed := font.get_string_size(entry.text, HORIZONTAL_ALIGNMENT_LEFT, -1, entry.get_theme_font_size("font_size")).x
-	_expect(entry.is_visible_in_tree() and entry.size.x >= needed and entry.get_global_rect().end.x <= root.size.x
-		and header.get_global_rect().end.x <= entry.get_global_rect().position.x,
-		"« %s » reste lisible en entier à côté du titre de la carte : %.0f / %.0f pt" % [entry.text, entry.size.x, needed])
+	# Le bandeau partage sa rangée avec ⚙ seulement : la ligne d’influence tient avant lui.
+	var gear: Button = game.shell.settings_button
+	_expect(gear.is_visible_in_tree() and gear.get_global_rect().end.x <= root.size.x
+		and header.get_global_rect().end.x <= gear.get_global_rect().position.x,
+		"L’influence reste lisible à côté de ⚙ dans le bandeau de la carte")
 	game.map.select_cell("3:-1")
 	var status := game.shell.options.find_child("CaseInstable", true, false) as Label
 	_expect(status != null and status.visible and status.text.begins_with("Instable : il manque 2 habitants"),
@@ -303,7 +298,7 @@ func _verify_render_cache() -> void:
 	var home_color:=map._owner_color("0:0")
 	map.sync(data,"1","")
 	_expect(map._owner_color("0:0")==home_color and home_color==Color("#b88735"),"Le pigment du propriétaire ne dépend pas de l’observateur")
-	_expect(map.secondary_count()==0 and map._deposit_markers.is_empty(),"Aucune cible secondaire sans filtre en région")
+	_expect(map._deposit_markers.is_empty() and map._secondary.all(func(pin:Dictionary)->bool: return pin.family!="deposits"),"Pas de gisement en région, seulement armées et caravanes")
 	await process_frame
 	await process_frame
 	var signature:=map._stamp
@@ -334,20 +329,26 @@ func _verify_render_cache() -> void:
 	map.show_region()
 	map.sync_wars({"guerre":{"marches":[{"position":"3:1","path":["3:1","4:1"],"seat":"1","status":"marching","strength":7,"fraction":.4}]}})
 	map.sync_caravans([{"origin":"0:0","destination":"-3:0"}])
-	for mask in 8:
-		map.set_filters(bool(mask&1),bool(mask&2),bool(mask&4))
-		_expect(map.secondary_count()<=6,"Budget partagé de six repères en région")
+	# Sans bascule : l’échelle choisit les repères (vallée : aucun ; région : armées et caravanes ;
+	# vue locale : les mêmes plus les gisements).
+	for band in ["vallee", "region", "local"]:
+		match band:
+			"vallee": map.show_overview()
+			"region": map.show_region()
+			_: map.show_local()
+		var shown:Dictionary=map.filters_state()
+		_expect(map.zoom_band()==band and shown=={"deposits":band=="local","armies":band!="vallee","commerce":band!="vallee"},
+			"Repères automatiques en %s : %s"%[band,shown])
+		_expect(map.secondary_count()<=(6 if band=="region" else 8),"Budget partagé de repères en "+band)
 		var seen:={}
 		for pin:Dictionary in map._secondary:
 			seen[pin.family]=true
-			_expect(bool(map.filters_state()[pin.family]),"Le repère visible appartient à un filtre actif")
-		if mask&1: _expect(seen.has("deposits"),"Résultat Gisements")
-		else: _expect(map._deposit_markers.is_empty(),"Cibles des gisements désactivées")
-		if mask&2: _expect(seen.has("armies"),"Résultat Armées")
-		if mask&4: _expect(seen.has("commerce"),"Résultat Commerce")
-	map.set_filters(false,false,false)
-	map.show_local()
-	_expect(map.secondary_count()<=4,"Budget automatique local")
+			_expect(bool(shown[pin.family]),"Le repère visible appartient à une famille montrée à cette échelle")
+		if band=="vallee": _expect(map._secondary.is_empty(),"La vallée entière reste sans repère secondaire")
+		if band=="region":
+			_expect(seen.has("armies") and seen.has("commerce") and map._deposit_markers.is_empty(),
+				"La région montre d’elle-même l’armée en marche et la caravane, sans gisement : %s"%[seen.keys()])
+		if band=="local": _expect(seen.has("deposits"),"La vue locale montre les gisements")
 	var saved:=map.camera_state()
 	var touch:=Vector2(149,385)
 	var before:=map._world(touch)

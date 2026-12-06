@@ -13,7 +13,7 @@ const Motion = Ui.Motion
 const TouchScroll = preload("res://scripts/touch_scroll.gd")
 const DisplaySettings = preload("res://scripts/display_settings.gd")
 const GuideText = preload("res://scripts/tutorial/texts.gd")
-const SETTINGS_SECTIONS := ["SectionSon", "SectionAffichage", "SectionNotifications", "SectionAide", "SectionRetours", "SectionAPropos"]
+const SETTINGS_SECTIONS := ["SectionSon", "SectionAffichage", "SectionNotifications", "SectionVallee", "SectionAide", "SectionRetours", "SectionAPropos"]
 
 
 func _run() -> void:
@@ -495,8 +495,12 @@ func _verify_settings(game: Control, width: int) -> void:
 		_expect(view.encloses(rect) and rect.position.y >= 59 and rect.end.x <= view.end.x - 8,
 			"%d · ⚙ reste dans les marges sûres · %s %s" % [width, tab, rect])
 		var neighbours: Array[Control] = []
+		# Sur la carte épurée, les barres des compteurs sont masquées et ⚙ rejoint le bandeau.
+		_expect(game.shell._resource_bar.visible == (tab != "territoires"),
+			"%d · barres des compteurs %s · %s" % [width, "masquées" if tab == "territoires" else "visibles", tab])
 		for counter: Button in game.shell._counter_buttons.values():
-			neighbours.append(counter)
+			if counter.is_visible_in_tree():
+				neighbours.append(counter)
 		for id: String in ["RetourAcademie", "PlanCite"]:
 			var bar_button := game.find_child(id, true, false) as Control
 			if bar_button != null and bar_button.is_visible_in_tree():

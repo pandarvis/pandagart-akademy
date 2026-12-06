@@ -40,7 +40,8 @@ func _verify_cold_reconnect(folder: String, screenshot_dir: String) -> void:
 	game.save_folder = folder
 	root.add_child(game)
 	game._valley.set_process(false)
-	_expect(_find_label(game, "Reconnexion à Lunargent · Cité 2. Votre partie est enregistrée sur le Mac mini.") != null,
+	# Sans nom reçu de la vallée, la reconnexion n’impose pas de nom de capitale.
+	_expect(_find_label(game, "Reconnexion à la Cité 2. Votre partie est enregistrée sur le Mac mini.") != null,
 		"Le profil du siège 2 s’affiche avant le premier état du Mac")
 	for caption in ["Réessayer", "Corriger la connexion", "Jouer en solo"]:
 		_expect(_find_button(game, caption) != null, "Le retour à froid offre " + caption)
@@ -166,10 +167,10 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 		"Les capitales et les bourgs héritent de la couleur fixe de leur siège")
 	var mine := _find_label(game, "Mes terres")
 	var ally := _find_label(game, "La cité de " + String(atlas["cities"][atlas["seats"]["1"]["capital"]]["name"]))
-	var bots := _find_label(game, "Cités du jeu")
+
 	_expect(mine != null and game.map._own_mark.color == jade and ally != null
-		and game.map._other_mark.color == gold and bots != null,
-		"La légende présente les deux sièges du point de vue du siège 2 et les cités bots")
+		and game.map._other_mark.color == gold,
+		"La légende présente les deux sièges du point de vue du siège 2")
 	var features: Dictionary = atlas_view._city_info
 	for id in HexMap.KINGDOMS:
 		_expect(features.has(id), "Cité bot sur la carte commune · " + HexMap.KINGDOMS[id][1])
@@ -199,6 +200,8 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_expect(deposit_result["ok"] and game.world.free_workers() == free_before - 1
 		and _find_label(game, "1 / 3 postes") != null and _find_label(game, "12 vivres/h") != null,
 		"La carte reçue lie l’affectation au bon siège et actualise la fiche")
+	# La carte épurée n’a plus la barre des compteurs : Population s’ouvre depuis un autre écran.
+	_press(game, "Cité")
 	_press(game, "Population")
 	_expect(_find_label(game, "Prairie Lunaire") != null and _find_label(game, "12 vivres/h") != null
 		and _find_label(game, "+19 vivres/h") != null, "Population compte les vivres produits par le gisement de vallée")
@@ -311,12 +314,52 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 			"La fiche reprend le nom confirmé par la vallée")
 		_press(game, "Fermer")
 		_press(game, "Chronique")
-		_expect(_find_label(game, "La ville s’appelle désormais Haute Rive.") != null,
+		_expect(_find_label(game, "Bourg du Gué s’appelle désormais Haute Rive.") != null,
 			"La chronique de la vallée indique le renommage confirmé")
 		_press(game, "Territoires")
 		atlas_view = game.map.atlas
 	else:
 		_expect(false, "Le bourg du siège courant peut être renommé en vallée")
+
+	# Capitales renommables (Kévin, 2026-12-06) : chaque joueur renomme la sienne depuis sa fiche ;
+	# le nom confirmé par la vallée apparaît chez l’autre joueur (carte, légende, caravanes, Chronique).
+	game.map.select_cell("2:2")
+	_press(game.settlement._settlement_view, "Renommer")
+	var capital_field := game.find_child("NomDuBourg", true, false) as LineEdit
+	_expect(capital_field != null and capital_field.is_visible_in_tree(), "La fiche de sa capitale propose le renommage")
+	if capital_field != null:
+		capital_field.text = "Clair-Matin"
+		_press(game, "Valider")
+		_expect(valley.orders.back() == ["territoire", ["rename", "2:2", "Clair-Matin"]],
+			"Le siège 2 envoie le nouveau nom de sa capitale à la vallée")
+		atlas = atlas.duplicate(true)
+		var capital_renamed := Territory.perform_on_map(seat_world, atlas, "2", ["rename", "2:2", "Clair-Matin"])
+		valley._deliver(seat_world.snapshot(), neighbor, atlas, report, capital_renamed)
+		_expect(capital_renamed["ok"] and game.capital_name() == "Clair-Matin" and _find_label(game, "Clair-Matin") != null,
+			"La capitale porte le nom confirmé par la vallée")
+		_press(game, "Fermer")
+	_expect(not Territory.perform_on_map(seat_world, atlas, "2", ["rename", "0:0", "Chez moi"])["ok"],
+		"Un joueur ne renomme pas la capitale de l’autre")
+	var bot_capital: String = atlas["kingdoms"].keys()[0]
+	_expect(not Territory.perform_on_map(seat_world, atlas, "2", ["rename", bot_capital, "Prise"])["ok"],
+		"Les cités des bots gardent leur nom")
+	_expect(not Territory.perform_on_map(seat_world, atlas, "2", ["rename", "2:2", "a".repeat(25)])["ok"],
+		"La capitale suit les bornes de longueur des bourgs")
+	atlas = atlas.duplicate(true)
+	_expect(Territory.perform_on_map(seat_world, atlas, "1", ["rename", "0:0", "Douce-Brume"])["ok"],
+		"Le siège 1 renomme sa capitale sur le serveur")
+	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
+	_expect(str(game.map.atlas._city_info.get("0:0", {}).get("name", "")) == "Douce-Brume"
+		and game.map._other_legend.text == "La cité de Douce-Brume",
+		"La carte et sa légende montrent le nouveau nom de la capitale alliée")
+	_expect(game.caravan.city_name(game.caravan.ally_capital()) == "Douce-Brume",
+		"Les caravanes vers l’alliée portent le nouveau nom")
+	_press(game, "Chronique")
+	_expect(_find_label(game, "Pandagart s’appelle désormais Douce-Brume.") != null
+		and _find_label(game, "Lunargent s’appelle désormais Clair-Matin.") != null,
+		"La Chronique de la vallée nomme l’ancienne et la nouvelle capitale")
+	_press(game, "Territoires")
+	atlas_view = game.map.atlas
 
 	var refreshed := atlas.duplicate(true)
 	refreshed["cities"]["-1:1"]["name"] = "Bourg de la Source agrandi"
@@ -333,7 +376,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_press(game, "Fermer")
 	valley._deliver(seat_world.snapshot(), neighbor, tick, report, {"ok": false, "message": refusal})
 	_expect(_find_label(game, refusal) != null, "Le refus reste visible lorsque la fiche est fermée avant la réponse")
-	_press(game, "Votre vallée")
+	_open_valley_entry(game, "Votre vallée")
 	_press(game, "Revenir en solo")
 	_press(game, "Territoires")
 	game.map.select_cell("1:0")
@@ -358,7 +401,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	valley.updated.connect(game._receive_valley)
 	valley.status_changed.connect(game._valley_status_changed)
 	_press(game, "Territoires")
-	_press(game, "Jouer à deux")
+	_open_valley_entry(game, "Rejoindre la vallée à deux")
 	_verify_valley_form(game)
 	valley.state = "failed"
 	valley.message = "Le serveur refuse ce siège. Choisissez Cité 1 ou Cité 2."
@@ -391,7 +434,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 			"position": "2:0", "status": "marching", "arrival_at": city.now + 7230}]}}
 	valley._deliver(threatened, neighbor, atlas, report, {})
 	_press(game, "Territoires")
-	_press(game, "Votre vallée")
+	_open_valley_entry(game, "Votre vallée")
 	var options: Control = game.shell.options
 	_expect(_find_label(options, "En ligne") != null, "La fiche Vallée affiche son propre état En ligne")
 	_expect(_find_label(options, "Une armée marche vers Bourg du Gué, chez l’autre cité. Arrivée dans 2 h.") != null,
@@ -412,7 +455,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game.shell.footer, late_warning) != null,
 		"La composition prévient l’alliée si les renforts arriveront après l’assaut")
 	game.navigate("territoires")
-	_press(game, "Votre vallée")
+	_open_valley_entry(game, "Votre vallée")
 	threatened["wars"]["attaque-alliee"]["status"] = "besieging"
 	valley._deliver(threatened, neighbor, atlas, report, {})
 	_expect(_find_label(game.shell.options, "Le siège a commencé. Envoyer des renforts.") != null,
@@ -559,7 +602,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		_expect(false, "Le bourg peut recevoir un nouvel envoi")
 		_press(game, "Fermer")
 		_press(game, "Fermer")
-		_press(game, "Votre vallée")
+		_open_valley_entry(game, "Votre vallée")
 		valley._deliver(data, neighbor, atlas, report, {})
 	_expect(_find_label(game, "Caravanes en route") != null
 		and _find_label(game, "En route vers votre capitale") != null
@@ -572,7 +615,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	await _capture(screenshot_dir, "mobile-caravanes-en-route")
 	_press(game, "Retour aux territoires")
 	await _capture(screenshot_dir, "mobile-caravane-carte")
-	_press(game, "Votre vallée")
+	_open_valley_entry(game, "Votre vallée")
 	city.now += 1
 	data = city.snapshot()
 	data["caravans"] = [incoming, outgoing]
@@ -600,7 +643,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	profile.set_value("vallee", "device", "telephone-principal")
 	_expect(profile.save(valley.connection_path) == OK, "Le profil de la visite est disponible")
 	_press(game, "Territoires")
-	_press(game, "Votre vallée")
+	_open_valley_entry(game, "Votre vallée")
 	_press(game, "Retour aux territoires")
 	city.now += 1
 	city.record("guerre", "Invitation à une expédition commune", HexMap.title("4:3"))
@@ -619,7 +662,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	atlas = atlas.duplicate(true)
 	atlas["cities"]["0:0"]["name"] = "Pandagart rénovée"
 	valley._deliver(data, neighbor, atlas, report, {})
-	_press(game, "Votre vallée")
+	_open_valley_entry(game, "Votre vallée")
 	var activity: Control = game.shell.options
 	var activity_text := "• Caravane reçue à Pandagart · 5 × Bois.\n• Expédition commune proposée · " + HexMap.title("4:2")
 	activity_text += "\n• Expédition commune proposée · " + HexMap.title("4:4")
@@ -631,7 +674,7 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 		"Le retour par la barre de navigation commence une nouvelle visite")
 	_press(game, "Retour aux territoires")
 	game.valley_screen.reset()
-	_press(game, "Votre vallée")
+	_open_valley_entry(game, "Votre vallée")
 	_expect(_find_label(game.shell.options, "Aucune nouvelle activité de l’autre cité.") != null,
 		"La visite suivante retrouve les nouvelles déjà lues dans le profil")
 	city.now += 1
@@ -684,14 +727,14 @@ func _verify_activity_pages(game: Control, valley: RecordingValley, city: World,
 	city.now += 5
 	neighbor["activity"] = activity
 	valley._deliver(city.snapshot(), neighbor, atlas, {"finished": [], "rivals": []}, {})
-	_press(game, "Votre vallée")
+	_open_valley_entry(game, "Votre vallée")
 	var fifth := "Lunargent a terminé une recherche · Essai 1."
 	_expect(_find_label(game.shell.options, "• Lunargent a terminé une recherche · Essai 5.\n"
 		+ "• Lunargent a terminé une recherche · Essai 4.\n• Lunargent a terminé une recherche · Essai 3.\n"
 		+ "• Lunargent a terminé une recherche · Essai 2.\n… et 1 de plus.") != null,
 		"L’aperçu n’affiche que les quatre premières nouvelles")
 	_press(game, "Retour aux territoires")
-	_press(game, "Votre vallée")
+	_open_valley_entry(game, "Votre vallée")
 	_expect(_find_label(game.shell.options, "• " + fifth) != null, "La cinquième nouvelle est restée non lue")
 	_press(game, "Voir l’activité de la vallée")
 	_press(game, "Activité plus ancienne")
@@ -721,14 +764,15 @@ func _verify_invitation_controls(game: Control, valley: RecordingValley, city: W
 		"La composition annonce l’engagement des réserves avant l’envoi")
 	valley._deliver(city.snapshot(), neighbor, atlas, report, {})
 	game.navigate("territoires")
-	_press(game, "Votre vallée")
+	_open_valley_entry(game, "Votre vallée")
 
 
 func _verify_valley_form(game: Control) -> void:
 	var options: VBoxContainer = game.shell.options
 	var instruction := _find_label(options, "Sur le Wi-Fi de la maison, demandez à la personne qui héberge la vallée l'adresse du Mac mini et le code de votre cité.")
-	var first := _find_button(options, "Cité 1 · Pandagart")
-	var second := _find_button(options, "Cité 2 · Lunargent")
+	# Les noms des capitales ne sont plus imposés avant la connexion.
+	var first := _find_button(options, "Cité 1")
+	var second := _find_button(options, "Cité 2")
 	var address_label := _find_label(options, "Adresse IP du Mac mini")
 	var code_label := _find_label(options, "Code de votre cité")
 	var fields := options.find_children("*", "LineEdit", true, false)

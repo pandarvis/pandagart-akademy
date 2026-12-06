@@ -206,7 +206,8 @@ func note_valley_renames(atlas: Dictionary, timestamp: int) -> void:
 	for id in atlas["cities"]:
 		var current: String = atlas["cities"][id]["name"]
 		if previous.has(id) and previous[id]["name"] != current:
+			# L’ancien nom dit à l’autre joueur quelle cité a changé (capitale ou bourg, les deux sièges).
 			valley_renames.push_front({"title": "Ville renommée",
-				"detail": "La ville s’appelle désormais %s." % current, "at": timestamp})
+				"detail": "%s s’appelle désormais %s." % [previous[id]["name"], current], "at": timestamp})
 	if valley_renames.size() > World.MAX_LOG:
 		valley_renames.resize(World.MAX_LOG)

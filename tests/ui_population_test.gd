@@ -259,8 +259,9 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 	_expect(_find_label(game, "Bois") != null and _find_label(game, "Richesse · 13 par habitant et par heure") != null,
 		"La fiche indique la ressource et la richesse du gisement")
 	_expect(_find_label(game, "0 / 4 postes") != null
+		and _find_label(game, "4 postes : chaque poste occupe un habitant libre, qui travaille ici au lieu de la cité. Plus de travailleurs, plus de production.") != null
 		and _find_label(game, "Sans habitant affecté, ce gisement ne produit rien.") != null,
-		"La scierie offre quatre postes et ne produit rien sans hommes")
+		"La scierie offre quatre postes, explique le « 0 / 4 » et ne produit rien sans hommes")
 	await process_frame
 	for name in ["Retirer_1_0", "Ajouter_1_0"]:
 		var button := game.find_child(name, true, false) as Button
@@ -277,6 +278,8 @@ func _verify_deposits(folder: String, screenshot_dir: String) -> void:
 		and game.shell.options.get_combined_minimum_size().x <= game.shell.scroll.size.x,
 		"La fiche de gisement tient dans 390 × 844")
 	await _capture(screenshot_dir, "mobile-fiche-gisement")
+	# La carte épurée n’a plus la barre des compteurs : Population s’ouvre depuis un autre écran.
+	_press(game, "Cité")
 	_press(game, "Population")
 	_expect(_find_label(game, "Bois des Lanternes") != null
 		and _find_label(game, "13 bois/h") != null and _find_label(game, "78 bois/h") != null,
