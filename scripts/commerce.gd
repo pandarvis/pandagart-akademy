@@ -450,10 +450,22 @@ static func _own_cells(atlas: Dictionary, owner: String) -> Array:
 
 ## Risque d’interception d’un voyage sur `path` : {bandits, war, total, exposure, war_cells, hostile}.
 static func risk(atlas: Dictionary, owner: String, path: Array, at: int) -> Dictionary:
-	var own := _own_cells(atlas, owner)
+	return _risk(atlas, owner, path, _risk_context(atlas, owner, at))
+
+
+## Ce que le risque d’un propriétaire doit savoir de la carte, quel que soit le trajet : ses cases,
+## ses ennemis, leurs armées et les repaires. route_options le relève une fois pour tous les marchés.
+static func _risk_context(atlas: Dictionary, owner: String, at: int) -> Dictionary:
 	var hostile := hostile_civs(atlas, owner, at)
-	var armies := _hostile_armies(atlas, hostile)
-	var lairs := Map.raid_sites(Map.profile_of(atlas))
+	return {"own": _own_cells(atlas, owner), "hostile": hostile, "armies": _hostile_armies(atlas, hostile),
+		"lairs": Map.raid_sites(Map.profile_of(atlas))}
+
+
+static func _risk(atlas: Dictionary, owner: String, path: Array, context: Dictionary) -> Dictionary:
+	var own: Array = context["own"]
+	var hostile: Dictionary = context["hostile"]
+	var armies: Array = context["armies"]
+	var lairs: Array = context["lairs"]
 	var exposure := 0.0
 	var war_cells := []
 	for index in range(1, path.size()):
@@ -495,15 +507,20 @@ static func interceptor_force(cells: int) -> Dictionary:
 ## Estimation d’une route de `owner` vers `market` : chemin, durée, gain, gain par heure, cases
 ## étrangères traversées et risque. Vide si aucun chemin terrestre n’existe.
 static func estimate(atlas: Dictionary, owner: String, market: String, at: int, path := []) -> Dictionary:
-	var origin := origin_of(atlas, owner)
 	if path.is_empty():
-		path = find_path(atlas, owner, origin, market)
+		path = find_path(atlas, owner, origin_of(atlas, owner), market)
+	return _estimate(atlas, owner, market, path, {}, at)
+
+
+## estimate() sur un chemin connu ; context : _risk_context du propriétaire, relevé à `at` si vide.
+static func _estimate(atlas: Dictionary, owner: String, market: String, path: Array, context: Dictionary, at: int) -> Dictionary:
+	var origin := origin_of(atlas, owner)
 	var seconds := trip_seconds(atlas, owner, path)
 	if path.is_empty() or seconds == 0:
 		return {}
 	var distance := Map.distance(Map.coordinates(origin), Map.coordinates(market))
 	var gain := trip_gain(distance)
-	var danger := risk(atlas, owner, path, at)
+	var danger := _risk(atlas, owner, path, context if not context.is_empty() else _risk_context(atlas, owner, at))
 	var per_hour := gain * 3600.0 / seconds
 	return {"market": market, "origin": origin, "distance": distance, "steps": path.size() - 1, "path": path,
 		"foreign_cells": foreign_cells(atlas, owner, path), "trip_seconds": seconds, "gain": gain,
@@ -514,10 +531,18 @@ static func estimate(atlas: Dictionary, owner: String, market: String, at: int, 
 
 ## Raison qui empêche `owner` d’ouvrir une route vers `market`, vide s’il le peut.
 static func open_blocker(atlas: Dictionary, owner: String, market: String, world = null) -> String:
+	if origin_of(atlas, owner).is_empty():
+		return "Cette cité n’a plus de capitale."
+	return _open_blocker(atlas, owner, market, markets(atlas, world, owner), routes_of(atlas, owner),
+		capacity(atlas, owner, world))
+
+
+## open_blocker() avec ce qui ne dépend pas du marché visé, relevé une fois par route_options :
+## all = markets(atlas, world, owner), held = routes_of(atlas, owner), limit = capacity(atlas, owner, world).
+static func _open_blocker(atlas: Dictionary, owner: String, market: String, all: Dictionary, held: Array, limit: int) -> String:
 	var origin := origin_of(atlas, owner)
 	if origin.is_empty():
 		return "Cette cité n’a plus de capitale."
-	var all := markets(atlas, world, owner)
 	if not all.has(market):
 		return "Aucun marché sur cette case."
 	if market == origin:
@@ -525,11 +550,9 @@ static func open_blocker(atlas: Dictionary, owner: String, market: String, world
 	if Map.distance(Map.coordinates(origin), Map.coordinates(market)) > MAX_DISTANCE:
 		return "Ce marché est trop éloigné : %d cases au plus." % MAX_DISTANCE
 	var routes: Dictionary = ensure(atlas)["routes"]
-	var held := routes_of(atlas, owner)
 	for id: String in held:
 		if routes[id]["market"] == market:
 			return "Une route relie déjà ce marché."
-	var limit := capacity(atlas, owner, world)
 	if limit == 0:
 		return "Construisez un marché, dans la capitale ou sur une case, pour ouvrir une route."
 	if held.size() >= limit:
@@ -546,6 +569,10 @@ static func route_options(atlas: Dictionary, owner: String, at: int, world = nul
 	var search := _search(atlas, owner, origin)
 	var options := []
 	var all := markets(atlas, world, owner)
+	# Relevés une fois pour tous les marchés (chacun parcourait toute la carte, marché par marché).
+	var context := _risk_context(atlas, owner, at)
+	var held := routes_of(atlas, owner)
+	var limit := capacity(atlas, owner, world)
 	var ids: Array = all.keys()
 	ids.sort()
 	for market: String in ids:
@@ -554,12 +581,12 @@ static func route_options(atlas: Dictionary, owner: String, at: int, world = nul
 		var path := _path_to(search, market)
 		if path.is_empty():
 			continue
-		var row := estimate(atlas, owner, market, at, path)
+		var row := _estimate(atlas, owner, market, path, context, at)
 		if row.is_empty():
 			continue
 		var spec: Dictionary = all[market]
 		row.merge({"name": spec["name"], "market_owner": spec["owner"], "kind": spec["kind"], "level": spec["level"],
-			"blocker": open_blocker(atlas, owner, market, world)})
+			"blocker": _open_blocker(atlas, owner, market, all, held, limit)})
 		options.append(row)
 	options.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return a["gain_per_hour"] > b["gain_per_hour"] or (a["gain_per_hour"] == b["gain_per_hour"] and a["market"] < b["market"]))
@@ -822,11 +849,20 @@ static func advance(atlas: Dictionary, worlds: Dictionary, at: int, events: Dict
 	var all := markets(atlas)
 	var newest_first: Array = routes.keys()
 	newest_first.sort_custom(func(a: String, b: String) -> bool: return int(a) > int(b))
+	# Routes de chaque propriétaire, des plus anciennes aux plus récentes, relevées une seule fois :
+	# on ferme des plus récentes aux plus anciennes, donc une fermeture ne déplace jamais le rang d’une
+	# route encore à examiner (routes_of à chaque route coûtait un tri complet par route).
+	var held := {}
+	for id: String in newest_first:
+		var owner: String = routes[id]["owner"]
+		if not held.has(owner):
+			held[owner] = []
+		held[owner].push_front(id)
 	for id: String in newest_first:
 		var owner: String = routes[id]["owner"]
 		if atlas.get("seats", {}).has(owner) and not worlds.has(owner):
 			continue
-		var reason := _closing_reason(atlas, id, all, routes_of(atlas, owner))
+		var reason := _closing_reason(atlas, id, all, held[owner])
 		if not reason.is_empty():
 			_close(atlas, worlds, id, at, events, reason)
 	while true:
@@ -863,7 +899,8 @@ static func _settle(atlas: Dictionary, worlds: Dictionary, id: String, at: int, 
 ## Raison de fermer une route maintenant, vide si elle continue. all : markets(atlas) déjà calculé ;
 ## held : routes du propriétaire, des plus anciennes aux plus récentes.
 static func _closing_reason(atlas: Dictionary, id: String, all: Dictionary, held: Array) -> String:
-	var route: Dictionary = ensure(atlas)["routes"][id]
+	# advance a déjà appelé ensure : le relancer ici normaliserait toutes les routes pour chacune.
+	var route: Dictionary = atlas[KEY]["routes"][id]
 	var owner: String = route["owner"]
 	if origin_of(atlas, owner).is_empty():
 		return "La capitale ne commerce plus."
