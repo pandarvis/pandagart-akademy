@@ -17,6 +17,7 @@ const WORDMARK = preload("res://assets/titre/lettrage.svg")
 const SIGNET = preload("res://assets/titre/sceau-lanterne.svg")
 const Glass = preload("res://scripts/tutorial/title_glass.gd")
 const ValleyScreen = preload("res://scripts/screens/valley_screen.gd")
+const Preparation = preload("res://scripts/boot/boot_preparation.gd")
 
 var news_settings_path := WhatsNew.SETTINGS_PATH
 var valley_connection_path := "user://" + Valley.CONNECTION_FILE
@@ -28,6 +29,8 @@ var _version: Label
 var _header: Control
 var _opening := false
 var _revealing := false
+## Caméra de générique posée sur la cité préparée par l’écran de chargement (sinon : survol construit ici).
+var _director: Flight.Director
 
 
 func _ready() -> void:
@@ -90,10 +93,21 @@ func _reveal_saved_city(cover: TextureRect) -> void:
 	var city: Flight.World = store.load_world(int(Time.get_unix_time_from_system()))
 	if store.read_only:
 		return
-	var flight := Flight.new()
+	# Démarrage : la cité du joueur est déjà construite et cuite par l’écran de chargement ; le survol
+	# l’emprunte avec la caméra de générique et la rend à la partie (boot_preparation.gd).
+	var flight: Control = Preparation.borrow_city_stage(save_folder)
+	if flight != null:
+		Flight.fill(flight, city)
+		flight.synchronize()
+		flight.complete_age_transition()
+		flight.reparent(self, false)
+		_director = Flight.Director.new(flight)
+		flight.add_child(_director)
+	else:
+		flight = Flight.new()
+		flight.populate(city)
+		add_child(flight)
 	flight.name = "SurvolCite"
-	flight.populate(city)
-	add_child(flight)
 	move_child(flight, cover.get_index())
 	flight.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var shade := ColorRect.new()
@@ -205,4 +219,20 @@ func _open_city() -> void:
 	if _opening:
 		return
 	_opening = true
+	Preparation.note_entry()
+	_return_city()
 	get_tree().change_scene_to_file(CITY)
+
+
+## Le survol rend la cité empruntée aux coulisses, cadrage d’accueil et commandes rétablis : la partie la
+## reprend telle quelle.
+func _return_city() -> void:
+	if not is_instance_valid(_director):
+		return
+	var stage := _director.stage
+	_director.release()
+	_director.queue_free()
+	_director = null
+	if is_instance_valid(stage):
+		stage.name = "CitePreparee"
+		Preparation.return_city_stage(stage)
