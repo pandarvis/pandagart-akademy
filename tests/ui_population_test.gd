@@ -58,7 +58,7 @@ func _verify_opening(folder: String, screenshot_dir: String, phone: Vector2i) ->
 			await process_frame
 			var plus := game.shell.options.find_child("Ajouter_futaie", true, false) as Button
 			_expect(_find_label(game.shell.options, "Camp de bûcherons") != null
-				and _find_label(game.shell.options, "1 000 / 2 000 ·") != null
+				and _find_label(game.shell.options, "1 000 / 2 000 ·") != null
 				and _find_label(game.shell.options, "44,8 bois/h") != null,
 				"La livraison emploie un bûcheron : le bois arrive et un second poste reste libre")
 			if plus != null:
