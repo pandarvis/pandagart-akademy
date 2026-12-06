@@ -7,18 +7,17 @@ const Influence = preload("res://scripts/territory_influence.gd")
 var selected_cell := ""
 var cell_only := false
 var atlas: HexAtlas
+## Écran épuré (Kévin, 2026-12-06) : bandeau du nom de la vallée avec ⚙, la carte, puis une légende
+## d’une ligne (« Ma capitale » et l’échelle). Ni barres de compteurs, ni « ? », ni filtres : armées,
+## caravanes et gisements apparaissent selon l’échelle (hex_atlas.gd, filters_state).
 var _atlas_bar: VBoxContainer
-var _atlas_valley: Button
+## Emplacement du bouton ⚙ de la coque, au bout du bandeau, tant que la carte est affichée.
+var settings_slot: Control
 var _atlas_legend: PanelContainer
 var _own_legend: Label
 var _other_legend: Label
-var _filters_bar: HBoxContainer
-var _filter_toggles: Array[Button] = []
-var _filters: Array[bool] = [false, false, false]
 var _scale: Button
-var _places: MenuButton
-var _destinations: Array[String] = []
-var _legend_separator: Label
+var _home: Button
 var _own_mark: ColorRect
 var _other_mark: ColorRect
 var _other_row: HBoxContainer
@@ -139,7 +138,6 @@ func mount_stage(parent: Control) -> void:
 	atlas.location_selected.connect(select_cell)
 	parent.add_child(atlas)
 	atlas.restore_camera(camera_state)
-	atlas.set_filters(_filters[0], _filters[1], _filters[2])
 	atlas.map_view_changed.connect(_sync_scale)
 	atlas.focus_mode = Control.FOCUS_ALL
 	atlas.accessibility_name = "Carte des territoires"
@@ -249,6 +247,7 @@ func _map_button(caption: String) -> Button:
 
 func mount_header(shell: VBoxContainer) -> void:
 	_atlas_bar = Ui.stack(4)
+	_atlas_bar.name = "BandeauCarte"
 	_atlas_bar.hide()
 	shell.add_child(_atlas_bar)
 	var row := Ui.row(5)
@@ -266,38 +265,25 @@ func mount_header(shell: VBoxContainer) -> void:
 	_influence_label.name = "CapaciteInfluence"
 	_influence_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	heading.add_child(_influence_label)
-	_atlas_valley = _map_button("Jouer à deux")
-	# Visible hors web (iPhone) : la rangée réduit le titre, dont l’influence se termine par « … », pas l’entrée.
-	_atlas_valley.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	_atlas_valley.visible = not context.demo_city and not OS.has_feature("web")
-	_atlas_valley.pressed.connect(context.valley_screen.open)
-	row.add_child(_atlas_valley)
-	_places = MenuButton.new()
-	_places.text = "Lieux"
-	_places.custom_minimum_size = Vector2(56,44)
-	_places.accessibility_name = "Lieux et aide de la carte"
-	_places.about_to_popup.connect(_list_places)
-	_places.get_popup().id_pressed.connect(_choose_place)
-	row.add_child(_places)
-	_filters_bar = Ui.row(4)
-	_atlas_bar.add_child(_filters_bar)
-	for caption: String in ["Gisements", "Armées", "Commerce"]:
-		var toggle := _map_button(caption)
-		toggle.toggle_mode = true
-		toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		toggle.toggled.connect(_set_filter.bind(_filter_toggles.size()))
-		_filter_toggles.append(toggle)
-		_filters_bar.add_child(toggle)
+	# La coque y installe son bouton ⚙ (interface_shell.gd, _place_settings_button) : les barres des
+	# compteurs sont masquées sur la carte, les Réglages restent à portée.
+	settings_slot = Control.new()
+	settings_slot.name = "ReglagesCarte"
+	settings_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	settings_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(settings_slot)
 
 
 func mount_legend(shell: VBoxContainer) -> void:
 	_atlas_legend = Ui.panel(Ui.box(Ui.HUD, Ui.EDGE, 7, 7, 1))
+	_atlas_legend.name = "LegendeCarte"
 	_atlas_legend.hide()
 	shell.add_child(_atlas_legend)
 	var legend := Ui.row(5)
 	_atlas_legend.add_child(legend)
 	var keys := Ui.stack(0)
 	keys.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	keys.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	legend.add_child(keys)
 	var mine := Ui.row(5)
 	keys.add_child(mine)
@@ -317,10 +303,15 @@ func mount_legend(shell: VBoxContainer) -> void:
 	_other_legend.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_other_legend.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_other_row.add_child(_other_legend)
-	_legend_separator = Ui.label("Cités du jeu", 12, Color("#e0c3d4"))
-	legend.add_child(_legend_separator)
+	_home = _map_button("Ma capitale")
+	_home.name = "RevenirCapitale"
+	_home.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	_home.accessibility_name = "Revenir à ma capitale"
+	_home.pressed.connect(show_capital)
+	legend.add_child(_home)
 	_scale = _map_button("Vue entière")
-	_scale.custom_minimum_size.x = 116
+	_scale.name = "EchelleCarte"
+	_scale.custom_minimum_size.x = 104
 	_scale.pressed.connect(_cycle_scale)
 	legend.add_child(_scale)
 	context.shell.stage_space.item_rect_changed.connect(_queue_occlusion)
@@ -343,12 +334,6 @@ func _sync_occlusion() -> void:
 	atlas.set_ui_occlusion(reserved)
 
 
-func _set_filter(enabled: bool, index: int) -> void:
-	_filters[index] = enabled
-	if is_instance_valid(atlas):
-		atlas.set_filters(_filters[0], _filters[1], _filters[2])
-
-
 func _cycle_scale() -> void:
 	match atlas.zoom_band():
 		"vallee": atlas.show_region()
@@ -362,37 +347,12 @@ func _sync_scale() -> void:
 	var band: String = atlas.zoom_band()
 	_scale.text = "Région" if band == "vallee" else ("Vue entière" if band == "local" else "Vue locale")
 	_scale.accessibility_name = "Afficher " + _scale.text.to_lower()
-	var count := atlas.secondary_count()
-	if _filters.has(true):
-		_legend_separator.text = "%d repère%s" % [count, "s" if count != 1 else ""]
-		_legend_separator.accessibility_name = "%d repères visibles avec les filtres choisis" % count
-	else:
-		_legend_separator.text = "Cités du jeu"
-		_legend_separator.accessibility_name = "Royaumes de la vallée"
 
 
-func _list_places() -> void:
-	var menu := _places.get_popup()
-	menu.clear()
-	_destinations.clear()
-	menu.add_item("Revenir à ma capitale", 0)
-	menu.add_item("Aide de la carte", 1)
-	menu.add_separator()
-	var territory: Dictionary = context.territory_map()
-	for group in ["cities", "kingdoms"]:
-		for cell: String in territory[group]:
-			_destinations.append(cell)
-			menu.add_item(str(territory[group][cell]["name"]), _destinations.size()+1)
-
-
-func _choose_place(index: int) -> void:
-	if index == 0:
+## « Revenir à ma capitale » : vue régionale centrée sur la capitale du siège, sans geste.
+func show_capital() -> void:
+	if is_instance_valid(atlas):
 		atlas.show_region()
-	elif index == 1:
-		context.tutorial.open_help("map")
-	elif index - 2 < _destinations.size() and index >= 2:
-		_places.grab_focus()
-		select_cell(_destinations[index-2])
 
 
 ## Capacité d'influence du siège : cases tenues hors cœurs de ville / capacité.
@@ -414,12 +374,10 @@ func sync_influence() -> void:
 
 func sync_header() -> void:
 	_atlas_bar.visible = context.view == "territoires"
-	_atlas_valley.text = "Votre vallée" if context._remote_play else "Jouer à deux"
 	if _atlas_bar.visible:
 		sync_influence()
 		_queue_occlusion()
 	var browsing: bool = _atlas_bar.visible and selected_cell.is_empty() and not context.valley_screen.opened and not context.caravan.opened and context._resource_open.is_empty() and context.campaigns.order_action.is_empty()
-	_filters_bar.visible = browsing
 	_atlas_legend.visible = browsing
 	if not browsing:
 		return

@@ -88,7 +88,7 @@ launchctl kickstart "gui/$(id -u)/com.pandagart.deploiement"
 ## 4. Lancer et rejoindre la vallée
 
 1. Connecte le Mac mini et les deux iPhone au réseau de la maison. Installe le serveur et relève l’adresse IP locale affichée par l’installateur ou le script d’état. [Guide du serveur sur le Mac mini](serveur-mac.md)
-2. Sur le premier iPhone, ouvre **Territoires → Jouer à deux**, sélectionne **Cité 1 · Pandagart**, saisis l’adresse IP du Mac et le premier code, puis touche **Rejoindre la vallée**. Sur le deuxième iPhone, fais de même avec **Cité 2 · Lunargent** et le second code.
+2. Sur le premier iPhone, touche **Rejoindre la vallée à deux** sur l’écran titre (ou **⚙ Réglages → Vallée**), sélectionne **Cité 1**, saisis l’adresse IP du Mac et le premier code, puis touche **Rejoindre la vallée**. Sur le deuxième iPhone, fais de même avec **Cité 2** et le second code. Chacun renomme ensuite sa capitale depuis sa fiche (**Renommer**).
 3. Sur chaque iPhone, touche **Autoriser** quand iOS demande l’accès au réseau local. Si la première tentative échoue pendant l’affichage de la demande, l’app réessaie automatiquement. Si tu as refusé, active **Pandagart Akademy** dans **Réglages → Confidentialité et sécurité → Réseau local**, puis reviens dans l’app. [Réglage du réseau local](https://support.apple.com/fr-fr/102229)
 4. Dans **Votre vallée**, vérifie que l’autre cité s’affiche en ligne. Sur chaque iPhone, ouvre une fiche et vérifie que les ressources et les onglets restent lisibles sous l’encoche ou la Dynamic Island et au-dessus de la barre d’accueil.
 
@@ -100,7 +100,7 @@ Au démarrage, l’écran de reconnexion indique la cité attendue et rappelle q
 
 Si le Wi-Fi coupe ou si le Mac redémarre en cours de jeu, **Reconnexion…** affiche l’heure du dernier état reçu. Les délais entre les tentatives sont de 1, 2, 5, 10, puis 30 secondes au maximum. **En ligne** revient dès réception d’un nouvel état complet. Un refus affiche son motif. Si le protocole est incompatible, le message indique les versions disponibles. Mets alors à jour le Mac mini et les deux iPhone ensemble.
 
-Pour changer de Mac, de cité ou de code, ou revenir au solo, touche **Territoires → Votre vallée → Changer de vallée / se déconnecter**. Si la vallée n’a pas encore ouvert dans cette session, le bouton se trouve dans **Jouer à deux**. Ouvre ensuite **Jouer à deux** pour saisir les nouveaux réglages.
+Pour changer de Mac, de cité ou de code, ou revenir au solo, touche **⚙ Réglages → Vallée → Votre vallée → Changer de vallée / se déconnecter**. Si la vallée n’a pas encore ouvert dans cette session, le bouton se trouve dans **⚙ Réglages → Vallée → Rejoindre la vallée à deux**, qui permet ensuite de saisir les nouveaux réglages.
 
 Les nouveaux ordres sont refusés pendant la coupure. Après une reconnexion, vérifie dans l’état synchronisé les ordres envoyés juste avant la coupure. Pour une caravane dont la confirmation manque, tu peux retoucher **Envoyer** avec le même chargement. Le serveur conserve la réponse de chaque ordre avec son identifiant et sa cité dans `carte-vallee.json`, ce qui évite de l’appliquer deux fois, même après un redémarrage.
 

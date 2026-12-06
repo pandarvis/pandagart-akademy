@@ -13,7 +13,7 @@ const BACK := "Retour"
 const CLOSE := "Revenir au jeu"
 const SETTINGS := "Réglages du guide"
 const RESTART := "Relancer le tutoriel"
-const VALLEY_SWITCH := "En vallée, vous jouez la cité enregistrée sur le serveur. Votre cité solo est gardée sur cet appareil. Pour y revenir, ouvrez Votre vallée, puis touchez Revenir en solo."
+const VALLEY_SWITCH := "En vallée, vous jouez la cité enregistrée sur le serveur. Votre cité solo est gardée sur cet appareil. Pour y revenir, ouvrez les Réglages, puis Votre vallée, et touchez Revenir en solo."
 const REVIEW := "Voir le bilan du combat"
 const SEE_RESULT := "Voir le résultat"
 const FORM_GUARDS := "Formez %s gardes. Vous pouvez préparer Maëlys pendant leur formation."
@@ -85,7 +85,7 @@ const PAGES := {
 	"city": ["La cité", "Touchez une parcelle pour construire ou un bâtiment pour l’améliorer. Chaque nouveau niveau de l’Académie révèle d’autres terrains."],
 	"population": ["Population et logement", "Les blessés de retour entrent en capitale ou au bourg selon les places libres. Les autres attendent en convalescence. Chaque heure, la ville en accueille selon ses places et ses vivres. Elle dépense 1 unité de vivres par blessé admis de cette façon.\n\nChaque habitant consomme %s unité de vivres par heure. Chaque habitant qui travaille à la serre en produit %s par heure. Touchez + pour affecter quelqu’un, ou − pour libérer son poste."],
 	"resource": ["Les réserves", "Le compteur montre ce que vous avez en réserve. Le chiffre par heure indique ce que vos bâtiments et vos terrains produisent. Touchez un compteur pour en savoir plus."],
-	"map": ["L’atlas", "Les couleurs délimitent les territoires. Pincez pour changer d’échelle ou utilisez le bouton de vue. Les filtres révèlent les gisements, armées et routes de commerce visibles. Touchez une case pour l’inspecter."],
+	"map": ["L’atlas", "Les couleurs délimitent les territoires. Pincez pour changer d’échelle ou utilisez le bouton de vue. En vue régionale, les armées en marche et les caravanes apparaissent d’elles-mêmes ; en vue locale, les gisements aussi. « Ma capitale » vous ramène chez vous. Touchez une case pour l’inspecter."],
 	"tile": ["Une case de la vallée", "Rattacher ajoute cette case aux terres de votre ville. Une ville rattache un terrain à la fois. Un fortin protège son terrain et les cases voisines de la même ville."],
 	"deposit": ["Les gisements", "Un gisement est ce qu’un terrain peut fournir, comme du bois ou de la pierre. Touchez + après avoir rattaché le terrain. Une essence est un matériau magique rare utilisé en recherche et à la forge."],
 	"settlement": ["Capitales et bourgs", "Un bourg est une petite ville que vous fondez avec une Maison du prévôt. Il a sa propre réserve de nourriture. La spécialité Recherche aide votre capitale à terminer la Cartographie runique."],

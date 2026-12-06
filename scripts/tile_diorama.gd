@@ -58,13 +58,11 @@ func _ready() -> void:
 	_back.custom_minimum_size = Vector2(80,44)
 	_back.accessibility_name = "Retour à la carte"
 	_back.pressed.connect(func() -> void: dismissed.emit())
-	_back.z_index = 2
 	add_child(_back)
 	_coordinates = Ui.label("",14,Color("#c3d1c6"))
 	_coordinates.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_coordinates.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_coordinates.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_coordinates.z_index = 2
 	add_child(_coordinates)
 	_coordinates.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_coordinates.offset_left = -103
@@ -166,6 +164,11 @@ func _create_viewport() -> void:
 	_picture.texture = _viewport.get_texture()
 	add_child(_picture)
 	_picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# « ‹ Retour » et « Case x:y » passent au-dessus du volume par l’ordre des enfants, sans z_index :
+	# un z_index les dessinait aussi par-dessus les Réglages, la galerie ou le Grimoire ouverts
+	# au-dessus de la carte (bouton « Retour » fantôme, retour de Kévin du 2026-12-06).
+	move_child(_back, -1)
+	move_child(_coordinates, -1)
 	_camera = Camera3D.new()
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_camera.current = true

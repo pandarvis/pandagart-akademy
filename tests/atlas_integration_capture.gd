@@ -127,11 +127,8 @@ func _run() -> void:
 	atlas._set_light()
 	atlas.show_local()
 	await _frame("03-local")
-	for i in 3:
-		game.map._filter_toggles[i].button_pressed = true
-	await _frame("04-filtres")
-	for i in 3:
-		game.map._filter_toggles[i].button_pressed = false
+	# Sans bascule : la vue locale montre d’elle-même gisements, armées et caravanes.
+	await _frame("04-reperes-locaux")
 	await _detail(local_city, "05-capitale")
 	var diorama = game.map._inspection
 	diorama._begin(0, Vector2(26,80))
@@ -182,7 +179,6 @@ func _run() -> void:
 	var trip := {"seat":"1","status":"marching","origin":local_city, "destination":second_city, "position":path[0], "path":path, "arrival_at":now+300, "strength":8}
 	var snapshot: Dictionary = city.snapshot()
 	snapshot["wars"] = {"marche":{"lead":"1","status":"marching","target":second_city,"marches":[trip]}}
-	game.map._filter_toggles[1].button_pressed = true
 	for i in 12:
 		var step := 0 if i < 6 else 1
 		trip.position = path[step]

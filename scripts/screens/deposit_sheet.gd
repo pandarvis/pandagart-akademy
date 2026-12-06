@@ -4,6 +4,12 @@ const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
 
 
+## Explique le « 0 / 3 » de la fiche : un poste, un habitant libre qui quitte la cité pour le gisement.
+static func posts_help(slots: int) -> String:
+	return "%d %s : chaque poste occupe un habitant libre, qui travaille ici au lieu de la cité. Plus de travailleurs, plus de production." \
+		% [slots, "poste" if slots == 1 else "postes"]
+
+
 func refresh(id: String, site: Dictionary, in_population := false, ally_slots := -1) -> void:
 	if site.is_empty():
 		return
@@ -38,6 +44,10 @@ func refresh(id: String, site: Dictionary, in_population := false, ally_slots :=
 		body.add_child(Fiche.post(id, cell_name,
 			["territoire", "workers", id, "-1"], ["territoire", "workers", id, "1"],
 			submit, read_state, context.live_updates, Ui.RESOURCE_EMBLEMS[resource] if in_population else null))
+		if not in_population:
+			var help := Fiche.words(posts_help(int(site["slots"])), "caption", Fiche.SECONDARY)
+			help.name = "ExplicationPostes"
+			body.add_child(help)
 	if in_population:
 		var visit := action_button(body, "Voir sur la carte", context.population.open_deposit.bind(id), false, true)
 		visit.accessibility_name = "Voir %s sur la carte" % cell_name

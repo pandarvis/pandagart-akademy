@@ -45,7 +45,7 @@ export PANDAGART_CITE_2='remplacer-par-votre-second-code'
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --serve
 ```
 
-Quand le terminal indique « vallée prête », laissez-le ouvert. Sur chaque appareil connecté au même réseau domestique, ouvrez **Territoires → Jouer à deux**, choisissez **Cité 1 · Pandagart** ou **Cité 2 · Lunargent** et renseignez l’adresse IP locale du Mac et le code associé. Le serveur écoute sur le port UDP 24422. Les sauvegardes du serveur se trouvent dans le sous-dossier `vallee` des données utilisateur Godot du Mac mini.
+Quand le terminal indique « vallée prête », laissez-le ouvert. Sur chaque appareil connecté au même réseau domestique, touchez **Rejoindre la vallée à deux** sur l’écran titre (ou **⚙ Réglages → Vallée**), choisissez **Cité 1** ou **Cité 2** et renseignez l’adresse IP locale du Mac et le code associé. Le serveur écoute sur le port UDP 24422. Les sauvegardes du serveur se trouvent dans le sous-dossier `vallee` des données utilisateur Godot du Mac mini.
 
 Pour lancer la vallée automatiquement à l’ouverture de session et consulter ses journaux, suivez le [guide du serveur sur le Mac mini](docs/serveur-mac.md).
 
