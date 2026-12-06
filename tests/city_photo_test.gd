@@ -31,7 +31,11 @@ func _run() -> void:
 	stage.set_camera_view(Layout.ACADEMY + Vector3(0, 0, 1.8), 22)
 	await _settled()
 	var original := await _frame()
-	var entry := game.find_child("OuvrirPhoto", true, false) as Button
+	# Écran Cité épuré : le mode photo s’ouvre depuis ⚙ → Affichage ; le focus revient sur ⚙.
+	game.shell.settings_button.pressed.emit()
+	var shoot := game.settings.find_child("PrendrePhotoCite", true, false) as Button
+	game.settings.close()
+	var entry: Button = game.shell.settings_button if shoot != null and shoot.visible else null
 	if entry == null and "--reference" in args:
 		_expect(original.save_png(proofs.path_join("photo-cite.png")) == OK, "Référence de la cité")
 		await _record_gestures(sequence, null)
@@ -45,7 +49,7 @@ func _run() -> void:
 	var previous_center: Vector3 = stage.camera_offset()
 	var previous_zoom: float = stage.camera.size
 	entry.grab_focus()
-	entry.pressed.emit()
+	_open_photo(game)
 	var photo = game.city.photo
 	photo.photo_directory = args[1]
 	await _settled()
@@ -81,24 +85,30 @@ func _run() -> void:
 	_expect(stage.camera_offset().is_equal_approx(previous_center) and is_equal_approx(stage.camera.size, previous_zoom), "Retour du cadrage")
 	var restored := await _frame()
 	_expect(restored.save_png(proofs.path_join("photo-retour.png")) == OK, "Retour à la cité")
-	entry.pressed.emit()
+	_open_photo(game)
 	game.city.photo.back.pressed.emit()
 	_expect(game.city.photo == null and root.gui_get_focus_owner() == entry, "Annulation avant la prise de vue")
-	await _record_gestures(sequence, entry)
+	await _record_gestures(sequence, game)
 	if is_instance_valid(game.city.photo):
 		game.city.photo.close()
-	await _verify_weather_photo(game, entry, args[1])
+	await _verify_weather_photo(game, args[1])
 	game.free()
 	await _finish("photo · cadrage, export et retour", ["photo"])
 
 
-func _verify_weather_photo(game: Control, entry: Button, directory: String) -> void:
+## Entrée du mode photo : ⚙, puis « Prendre une photo de la cité » (section Affichage).
+func _open_photo(game: Control) -> void:
+	game.shell.settings_button.pressed.emit()
+	(game.settings.find_child("PrendrePhotoCite", true, false) as Button).pressed.emit()
+
+
+func _verify_weather_photo(game: Control, directory: String) -> void:
 	var stage = game.city.stage
 	Ui.Motion.set_system_preference_reader(func() -> int: return 0)
 	stage.climate.weather_override = "pluie"
 	stage.climate.next_read = 0
 	stage._sync_palette(true)
-	entry.pressed.emit()
+	_open_photo(game)
 	var photo = game.city.photo
 	photo.controls.hide()
 	await _settled()
@@ -126,15 +136,15 @@ func _settled() -> void:
 		await process_frame
 
 
-func _record_gestures(directory: String, entry: Button) -> void:
+func _record_gestures(directory: String, game: Control) -> void:
 	if directory.is_empty():
 		return
 	DirAccess.make_dir_recursive_absolute(directory)
 	var point := Vector2(197, 445)
 	var other := Vector2(307, 440)
 	for i in 72:
-		if i == 8 and entry != null:
-			entry.pressed.emit()
+		if i == 8 and game != null:
+			_open_photo(game)
 		if i == 16:
 			_touch(1, true, point)
 		if i >= 17 and i < 29:
@@ -151,7 +161,7 @@ func _record_gestures(directory: String, entry: Button) -> void:
 		if i == 46:
 			_touch(1, false, point)
 			_touch(2, false, other)
-		if i == 55 and entry != null:
+		if i == 55 and game != null:
 			_touch(0, true, Vector2(200, 400))
 			_touch(0, false, Vector2(200, 400))
 		await process_frame

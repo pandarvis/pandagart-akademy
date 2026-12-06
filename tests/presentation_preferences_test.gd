@@ -50,14 +50,18 @@ func _run() -> void:
 	Motion._last_reward_pulse = -1000
 	_expect(not Motion.has_movement() and not Motion.reward_pulse(driver) and vibrate.disabled,
 		"Réduire les animations coupe aussi les vibrations de récompense")
+	# Écran Cité épuré : l’entrée du mode photo vit sous son interrupteur, plus dans le bandeau de la cité.
+	var entry := game.settings.find_child("PrendrePhotoCite", true, false) as Button
+	_expect(entry != null and entry.is_visible_in_tree() and entry.get_parent() == photo.get_parent()
+		and entry.get_index() == photo.get_index() + 1, "« Prendre une photo de la cité » suit l’interrupteur du mode photo")
+	_expect(game.find_child("OuvrirPhoto", true, false) == null, "Plus d’appareil photo dans le bandeau de la cité")
 	photo.button_pressed = false
 	weather.button_pressed = false
+	_expect(not entry.is_visible_in_tree(), "Le bouton photo disparaît avec l’interrupteur")
 	game.settings.close()
 	game.navigate("cité")
-	var entry := game.find_child("OuvrirPhoto", true, false) as Button
 	game.city.open_photo()
-	_expect(not entry.is_visible_in_tree() and game.city.photo == null and not Motion.preferences.weather,
-		"Le bouton photo disparaît et la caméra reste fermée")
+	_expect(game.city.photo == null and not Motion.preferences.weather, "La caméra reste fermée")
 	game.free()
 	main.load(path)
 	_expect(main.get_value("affichage", "temoin") == 17, "Les autres clés de l’affichage sont conservées")
@@ -90,9 +94,16 @@ func _run() -> void:
 	photo.button_pressed = true
 	reduce.button_pressed = false
 	_expect(not vibrate.disabled, "Réactiver le mouvement rend les vibrations disponibles")
-	game.settings.close()
-	entry = game.find_child("OuvrirPhoto", true, false)
-	_expect(entry.is_visible_in_tree(), "Le bouton photo réapparaît sans changer d’écran")
+	entry = game.settings.find_child("PrendrePhotoCite", true, false)
+	_expect(entry.is_visible_in_tree(), "Le bouton photo réapparaît sans rouvrir les Réglages")
+	# Depuis un autre écran : les Réglages se ferment, la cité s’affiche et le mode photo s’ouvre.
+	game.navigate("marché")
+	entry.pressed.emit()
+	_expect(not game.settings.visible and game.view == "cité" and game.city.photo != null,
+		"« Prendre une photo de la cité » ouvre le mode photo sur la cité")
+	if game.city.photo != null:
+		game.city.photo.close()
+	_expect(game.city.photo == null, "Le mode photo se referme")
 	Motion.set_system_preference_reader(func() -> int: return 1)
 	_expect(not Motion.reward_pulse(driver), "La préférence iOS prévaut")
 	Motion.set_system_preference_reader(func() -> int: return 0)

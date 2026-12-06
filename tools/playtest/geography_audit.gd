@@ -78,7 +78,7 @@ static func claims(atlas: Dictionary, seat: String) -> Dictionary:
 ## proches par voie terrestre, avec l’effort de rattachement de la case visée.
 static func basin(atlas: Dictionary, seat: String, geography: String) -> Dictionary:
 	var capital: String = atlas["seats"][seat]["capital"]
-	var steps := land_steps(capital)
+	var steps := land_steps(capital, geography)
 	var rows := {}
 	var targets := {"repaire": Map.raid_sites(geography)}
 	var sites := Map.essence_sites(geography)
@@ -107,7 +107,7 @@ static func basin(atlas: Dictionary, seat: String, geography: String) -> Diction
 ## matière et nombre de gisements à trois pas ou moins, hors cases déjà tenues.
 static func ordinary(atlas: Dictionary, seat: String, geography: String) -> Dictionary:
 	var capital: String = atlas["seats"][seat]["capital"]
-	var steps := land_steps(capital)
+	var steps := land_steps(capital, geography)
 	var essences := Map.essence_deposits(geography)
 	var rows := {}
 	for id: String in steps:
@@ -193,8 +193,9 @@ static func bot_expansion(atlas_in: Dictionary, days: int) -> Dictionary:
 	return result
 
 
-## Nombre de pas terrestres (six voisins, eau exclue) depuis une case.
-static func land_steps(origin: String) -> Dictionary:
+## Nombre de pas terrestres (six voisins, eau exclue) depuis une case, sur le terrain
+## de la géographie donnée (celle de l’affichage sans profil).
+static func land_steps(origin: String, geography := "") -> Dictionary:
 	var steps := {origin: 0}
 	var queue := [origin]
 	var index := 0
@@ -204,7 +205,7 @@ static func land_steps(origin: String) -> Dictionary:
 		for offset: Vector2i in Map.NEIGHBORS:
 			var cell := Map.coordinates(id) + offset
 			var next := Map.key(cell)
-			if steps.has(next) or not Map.valid(next) or Map.terrain(cell) == "eau":
+			if steps.has(next) or not Map.valid(next) or Map.terrain(cell, geography) == "eau":
 				continue
 			steps[next] = steps[id] + 1
 			queue.append(next)

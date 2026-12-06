@@ -31,120 +31,30 @@ var _building_frame := Ui.parchment(18, 12)
 var stage: CityStage
 var camera_offset := Vector3.ZERO
 var camera_zoom := 0.0
-## Cadrage voulu au départ de la cité (parvis, plan, quartier) : rejoué au retour dans la zone visible.
+## Cadrage voulu au départ de la cité (parvis, plan, site) : rejoué au retour dans la zone visible.
 var camera_intent := {}
-## Bandeau de la cité (lot 4) : « Académie » (retour au parvis), lieu cadré et « Plan ».
-var _bar: HBoxContainer
-var _bar_home: Button
-var _bar_title: Label
-var _bar_plan: Button
-var _bar_photo: Button
+## Écran Cité épuré (retours de Kévin du 2026-12-06) : plus de bandeau propre à la cité. Seul ⚙ reste,
+## au bout de la rangée des unités ; la vue d’ensemble s’ouvre au pincement, l’aide est dans le Grimoire
+## (⚙ → Aide), le mode photo dans ⚙ → Affichage et le retour au parvis se fait d’un double toucher sur
+## un endroit vide de la cité.
 var photo: PhotoMode
-var _plan_shown := false
 
 
-const ACADEMY_CREST = preload("res://assets/interface/blason-academie.svg")
-
-
-func mount_bar(shell: VBoxContainer) -> void:
-	_bar = Ui.row(8)
-	_bar.name = "BandeauCite"
-	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_bar.hide()
-	shell.add_child(_bar)
-	_bar_home = Ui.button("Académie")
-	_bar_home.name = "RetourAcademie"
-	_bar_home.icon = ACADEMY_CREST
-	_bar_home.add_theme_constant_override("icon_max_width", 20)
-	_bar_home.accessibility_name = "Revenir au parvis de l’Académie"
-	_bar_home.pressed.connect(return_to_academy)
-	_bar.add_child(_bar_home)
-	_bar_title = Ui.label("", 16, Ui.TEXT, true)
-	_bar_title.name = "LieuCadre"
-	_bar_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bar_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_bar_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_bar_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_bar_title.add_theme_color_override("font_shadow_color", Color("#0b1519cc"))
-	_bar_title.add_theme_constant_override("shadow_offset_y", 1)
-	_bar.add_child(_bar_title)
-	_bar_plan = Ui.button("Plan", false, "territoires")
-	_bar_plan.name = "PlanCite"
-	_bar_plan.accessibility_name = "Ouvrir le plan de la cité"
-	_bar_plan.pressed.connect(toggle_plan)
-	_bar.add_child(_bar_plan)
-	_bar_photo = Ui.button("")
-	_bar_photo.name = "OuvrirPhoto"
-	_bar_photo.icon = preload("res://assets/interface/appareil-photo.svg")
-	_bar_photo.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_bar_photo.add_theme_constant_override("icon_max_width", 23)
-	_bar_photo.accessibility_name = "Ouvrir le mode photo de la cité"
-	_bar_photo.pressed.connect(open_photo)
-	_bar.add_child(_bar_photo)
-	_bar_photo.visible = Ui.Motion.preferences.photo
-
-
-func open_photo() -> void:
+## Mode photo de la cité, ouvert depuis ⚙ → Affichage (« Prendre une photo de la cité »). caller
+## reprend le focus à la fermeture.
+func open_photo(caller: Control = null) -> void:
 	if not Ui.Motion.preferences.photo or not is_instance_valid(stage) or is_instance_valid(photo):
 		return
-	var focus := context.get_viewport().gui_get_focus_owner()
+	if not is_instance_valid(caller):
+		caller = context.get_viewport().gui_get_focus_owner()
 	photo = PhotoMode.new()
 	context.add_child(photo)
 	photo.closed.connect(func() -> void: photo = null)
-	photo.open(stage, focus if is_instance_valid(focus) else _bar_photo, context.safe_insets)
+	photo.open(stage, caller if is_instance_valid(caller) else context.shell.settings_button, context.safe_insets)
 
 
-func fit_bar(height: float, font_size: int) -> void:
-	if _bar == null:
-		return
-	for button: Button in [_bar_home, _bar_plan]:
-		button.custom_minimum_size = Vector2(0, height)
-		button.add_theme_font_size_override("font_size", font_size)
-	_bar_photo.custom_minimum_size = Vector2(height, height)
-	_bar_title.add_theme_font_size_override("font_size", font_size + 2)
-
-
-func sync_bar() -> void:
-	if _bar == null:
-		return
-	_bar_photo.visible = Ui.Motion.preferences.photo
-	_bar.visible = context.view == "cité"
-	_refresh_bar()
-
-
-## Titre du lieu cadré et état du bouton Plan, à chaque changement de cadrage.
-func _refresh_bar() -> void:
-	if _bar == null or not _bar.visible or not is_instance_valid(stage) or not stage.is_node_ready():
-		return
-	var title := stage.view_title()
-	if _bar_title.text != title:
-		_bar_title.text = title
-	var plan := stage.is_plan_view()
-	if plan != _plan_shown:
-		_plan_shown = plan
-		_bar_plan.accessibility_name = "Quitter le plan de la cité" if plan else "Ouvrir le plan de la cité"
-		if plan:
-			Ui.button_surfaces(_bar_plan, Ui.box(Ui.DOCK_SELECTED, Ui.GOLD, 12, 12, 8),
-				Ui.box(Ui.DOCK_SELECTED, Ui.GOLD, 12, 12, 8))
-		else:
-			for state in ["normal", "hover", "pressed", "hover_pressed"]:
-				_bar_plan.remove_theme_stylebox_override(state)
-
-
-## Bouton « Académie » du bandeau : la fiche ouverte se range et la caméra revient au parvis.
-func return_to_academy() -> void:
-	_clear_for_camera()
-	if is_instance_valid(stage):
-		stage.go_home()
-
-
-## Bouton « Plan » du bandeau : vue d’ensemble et raccourcis vers les quartiers ouverts.
-func toggle_plan() -> void:
-	_clear_for_camera()
-	if is_instance_valid(stage):
-		stage.toggle_plan()
-
-
+## Double toucher sur un endroit vide de la cité (city_stage.gd, home_requested) : la fiche ou la réserve
+## ouverte se range pendant que la caméra revient au parvis.
 func _clear_for_camera() -> void:
 	context.shell.close_reserve()
 	if inspecting or not context._resource_open.is_empty():
@@ -691,7 +601,7 @@ func mount_stage(parent: Control) -> void:
 	stage.site_selected.connect(select_site)
 	stage.market_selected.connect(context.navigate.bind("marché"))
 	stage.ground_selected.connect(context.dismiss_details)
-	stage.framing_changed.connect(_refresh_bar)
+	stage.home_requested.connect(_clear_for_camera)
 	sync_stage()
 	if prepared != null:
 		# Accordée à la partie pendant qu’elle est encore cachée : un rang gagné hors ligne se pose sans
@@ -705,7 +615,6 @@ func mount_stage(parent: Control) -> void:
 		stage.restore_camera(camera_offset, camera_zoom, camera_intent)
 	else:
 		stage.reset_camera()
-	_refresh_bar()
 
 
 ## Retour à la capitale : la scène mise de côté reprend sa place, accordée à la partie pendant qu’elle est
@@ -726,7 +635,6 @@ func _remount_stage(parent: Control) -> void:
 		stage.restore_camera(camera_offset, camera_zoom, camera_intent)
 	else:
 		stage.reset_camera()
-	_refresh_bar()
 
 
 ## Mémorise le cadrage manuel avant de quitter la cité : trajet achevé et inertie arrêtée.

@@ -1,0 +1,40 @@
+{
+  "01-vallee": {
+    "calls": 222,
+    "profil": "vallee-3",
+    "size": "430 × 932",
+    "vue": "vallée entière"
+  },
+  "02-terres-pandagart": {
+    "calls": 186,
+    "case": "0:0",
+    "size": "430 × 932",
+    "vue": "terres du siège 1"
+  },
+  "03-terres-lunargent": {
+    "calls": 200,
+    "case": "-8:-3",
+    "size": "430 × 932",
+    "vue": "terres du siège 2"
+  },
+  "04-region-foret": {
+    "calls": 226,
+    "case": "-26:17",
+    "cases": 506,
+    "size": "430 × 932",
+    "vue": "plus grande forêt"
+  },
+  "05-chaine-montagnes": {
+    "calls": 252,
+    "case": "-9:-10",
+    "cases": 120,
+    "size": "430 × 932",
+    "vue": "plus grande chaîne"
+  },
+  "06-chaine-detail": {
+    "calls": 160,
+    "case": "-9:-10",
+    "size": "430 × 932",
+    "vue": "chaîne de près"
+  }
+}

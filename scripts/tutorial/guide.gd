@@ -249,8 +249,9 @@ func _place_help() -> void:
 		header = game.shell.help_host()
 	if help_button.get_parent() != header:
 		help_button.reparent(header, false)
-	# Écran Territoires épuré : pas de « ? » sur la carte ; le Grimoire reste dans les Réglages et les fiches.
-	_top_help.visible = header == _top_help and game.view != "territoires"
+	# Écrans Territoires et Cité épurés : pas de « ? » sur la carte ni sur la cité ; le Grimoire reste dans
+	# les Réglages (⚙ → Aide) et les fiches.
+	_top_help.visible = header == _top_help and game.view not in ["territoires", "cité"]
 
 
 func release_gallery(gallery: Control) -> void:

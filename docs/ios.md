@@ -206,7 +206,7 @@ Si la compilation échoue, l’export continue sans ce plugin. Le résumé l’i
 
 ## 9. Partager une photo de la cité
 
-Le mode photo de la cité (bouton appareil photo de la barre de la cité) ouvre la **feuille de partage d’iOS** : **Messages**, **AirDrop**, **Mail**, **Enregistrer l’image** (dans Photos)… Le joueur peut envoyer sa ville à un proche ou la garder dans sa photothèque.
+Le mode photo de la cité (**⚙ Réglages → Affichage → Prendre une photo de la cité**) ouvre la **feuille de partage d’iOS** : **Messages**, **AirDrop**, **Mail**, **Enregistrer l’image** (dans Photos)… Le joueur peut envoyer sa ville à un proche ou la garder dans sa photothèque.
 
 ### Fonctionnement
 
@@ -231,7 +231,7 @@ Si le plugin manque (compilation échouée, ancienne version) ou ne prend pas la
 
 1. Lance `bash tools/macos/plugins-ios.sh --verifier` sur le Mac : la ligne « OK — PandagartPartage : compilé… » et la ligne « OK — NSPhotoLibraryAddUsageDescription… » doivent apparaître.
 2. Déploie, puis vérifie la ligne « Plugin iOS PandagartPartage compilé et activé » dans `~/Library/Logs/Pandagart/deploiement-dernier.txt`.
-3. Sur l’iPhone, ouvre la cité, touche l’appareil photo, cadre, puis touche le déclencheur. La feuille de partage s’ouvre.
+3. Sur l’iPhone, touche **⚙**, puis **Prendre une photo de la cité** (section Affichage), cadre, puis touche le déclencheur. La feuille de partage s’ouvre.
 4. Choisis **Messages**, envoie la photo : le mode photo affiche « Photo partagée ».
 5. Reprends une photo, choisis **Enregistrer l’image**. Touche **Autoriser** à la première demande d’iOS. La photo apparaît dans l’app Photos.
 6. Reprends une photo et ferme la feuille sans rien choisir : aucun message, le déclencheur reste disponible.

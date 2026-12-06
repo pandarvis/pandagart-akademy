@@ -249,8 +249,8 @@ func _check_map_protocol() -> void:
 		"Chaque relevé donne stocks et production par matière et les terres tenues.")
 	_expect(campaign["firsts"]["1"].has("rattachement") and campaign["checkpoints"]["3"]["bots"].size() == 6,
 		"Le protocole date les premières étapes et suit les six cités du jeu.")
-	_expect(CampaignReport.runs(45).size() == 8 and CampaignReport.runs(45)[1]["options"]["absences"] == {"1": [7 * Robot.DAY, 30 * Robot.DAY]},
-		"Le protocole complet joue huit parties, absences de J7 à J30.")
+	_expect(CampaignReport.runs(45).size() == 12 and CampaignReport.runs(45)[1]["options"]["absences"] == {"1": [7 * Robot.DAY, 30 * Robot.DAY]},
+		"Le protocole complet joue douze parties (trois géographies), absences de J7 à J30.")
 	var base := folder.path_join("protocole")
 	_remove_files(base, ["journal.json", "resume.md"])
 	DirAccess.remove_absolute(folder)
