@@ -1,4 +1,4 @@
-// Pandagart Akademy · notifications locales iOS (« La Futaie est terminée »), même jeu fermé.
+// Pandagart Akademy · notifications locales iOS (« Le Camp de bûcherons est terminé »), même jeu fermé.
 //
 // AUCUN en-tête Godot : ce fichier se compile seul avec le SDK iOS (xcrun clang, voir
 // tools/macos/plugins-ios.sh). Le jeu (scripts/notifications.gd) écrit Documents/notifications.json

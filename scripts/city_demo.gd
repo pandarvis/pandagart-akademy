@@ -4,11 +4,8 @@ const World = preload("res://scripts/world.gd")
 const CAMERA_CENTER := Vector3(0, 0, 3.0)
 const CAMERA_ZOOM := 48.0
 const CAMERA_ZOOM_LIMIT := 126.0
-const BUILDING_PLAN := {
-	"clos": "jardin", "rives": "carriere", "estacade": "scierie", "coteau": "observatoire",
-	"porte": "marche", "belvedere": "infirmerie", "halles": "grenier", "remparts": "mur",
-	"bosquet": "bibliotheque", "hauts": "caserne", "tours": "ecurie",
-}
+## La ville finie suit le plan des parcelles dédiées : un bâtiment par emplacement.
+const BUILDING_PLAN := World.LOT_PLAN
 
 
 static func requested() -> bool:

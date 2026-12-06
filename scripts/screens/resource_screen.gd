@@ -100,7 +100,7 @@ func build_detail(panel: Container, id: String, close: Callable) -> Callable:
 		consumption = Ui.label("", 14, Ui.MUTED)
 		body.add_child(consumption)
 	if id in ["bois", "herbes"]:
-		var visit := Ui.button("Voir la futaie" if id == "bois" else "Voir la serre lunaire")
+		var visit := Ui.button("Voir le camp de bûcherons" if id == "bois" else "Voir la serre lunaire")
 		body.add_child(visit)
 		visit.pressed.connect(func() -> void:
 			close.call()

@@ -16,11 +16,8 @@ const DAY := 24 * HOUR
 const HORIZONS := [1, 7, 30, 60, 90, 120]
 const VISITS := [0, 4.5 * HOUR, 11 * HOUR, 14 * HOUR]
 const ACTIVE_VISITS := [0, 2.5 * HOUR, 5 * HOUR, 8 * HOUR, 11 * HOUR, 14 * HOUR]
-const LOT_PLAN := {
-	"clos": "scierie", "rives": "carriere", "porte": "marche", "estacade": "jardin",
-	"belvedere": "mur", "halles": "caserne", "remparts": "ecurie", "bosquet": "bibliotheque",
-	"coteau": "observatoire", "hauts": "infirmerie", "tours": "grenier",
-}
+## Parcelles dédiées (2026-12-06) : l’audit construit chaque terrain avec son seul bâtiment prévu.
+const LOT_PLAN := World.LOT_PLAN
 const UPGRADE_ORDER := ["academie", "rives", "porte", "serre", "futaie", "clos",
 	"atelier", "estacade", "coteau", "bosquet", "tours", "halles", "belvedere", "remparts", "hauts"]
 const BOURG := "1:1"

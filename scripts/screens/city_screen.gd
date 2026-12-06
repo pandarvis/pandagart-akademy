@@ -11,7 +11,7 @@ const SCREENS := {"technologies": "Recherches", "forge": "Forge", "armurerie": "
 const WORKSHOPS := "ateliers"
 const BUILDING_ARTICLES := {
 	"academie": "l’", "atelier": "l’", "observatoire": "l’", "infirmerie": "l’", "ecurie": "l’",
-	"jardin": "le ", "marche": "le ", "mur": "le ", "grenier": "le ",
+	"futaie": "le ", "jardin": "le ", "marche": "le ", "mur": "le ", "grenier": "le ",
 }
 
 
@@ -19,7 +19,6 @@ var selected_site := "futaie"
 var academy_mode := "bâtiment"
 var inspecting := false
 var _academy_history: Array[Dictionary] = []
-var _quoted_building := ""
 var _construction_site := ""
 var _new_construction := false
 var _construction_world := 0
@@ -83,13 +82,19 @@ func sync_stage() -> void:
 	stage.producing = site_production(stage.workers)
 	# Le chantier n’existe qu’une fois l’ordre accepté par le modèle (en vallée : l’instantané du serveur).
 	stage.active_site = _construction_site
+	# Compte à rebours au-dessus de l’échafaudage (chantier ou amélioration), jusqu’à la livraison.
+	stage.active_due = int(game_world.jobs.get("construction", {}).get("end", 0)) if not _construction_site.is_empty() else 0
+	stage.countdown_clock = _game_now
 	if stage.is_node_ready():
 		stage.synchronize()
 
 
+## Heure de la partie, pour le compte à rebours de la scène (solo : pas de la partie ; vallée : instantané).
+func _game_now() -> int:
+	return game_world.now
+
+
 func select_site(id: String, mode := "") -> void:
-	if not inspecting or selected_site != id:
-		_quoted_building = ""
 	var previous := academy_mode
 	var back: Dictionary = {}
 	if id != "academie" or not inspecting or selected_site != "academie" or not context._resource_open.is_empty():
@@ -152,6 +157,9 @@ func refresh() -> void:
 	var is_lot := World.LOTS.has(id)
 	if is_lot and not game_world.lot_unlocked(id):
 		context.shell.heading(World.LOTS[id], game_world.lot_district(id) + " · Terrain à venir")
+		var planned := game_world.planned_building(id)
+		if not planned.is_empty():
+			context.shell.options.add_child(Fiche.fact("Bâtiment prévu", World.LOT_BUILDINGS[planned]["name"]))
 		context.shell.entry("Académie niveau %s" % World.LOT_REQUIREMENTS[id],
 			"La ville s’étendra jusqu’ici quand l’académie atteindra ce niveau.", "lock")
 		action_button(context.shell.options, "Voir l’académie", visit_site.bind("academie"), false, true)
@@ -160,8 +168,6 @@ func refresh() -> void:
 	var level := game_world.building_level(id)
 	var building: String = game_world.lots[id] if is_lot else id
 	var location: String = World.LOTS[id] if is_lot else ""
-	if not is_lot and level == 0:
-		location = "Parcelle de " + _building_name(id, World.BUILDINGS[id])
 	if id == "academie" and academy_mode in ["héros", "unités"]:
 		context.shell.heading("Académie", "", "Niveau %s" % level, Fiche.ACADEMY)
 		academy_tabs()
@@ -177,13 +183,7 @@ func refresh() -> void:
 		_show_construction(id, building, World.LOTS.get(id, ""), job, level == 0)
 		return
 	if level == 0:
-		if not _quoted_building.is_empty():
-			_show_quote(id, _quoted_building, location)
-		else:
-			var choices: Array[String] = [id]
-			if is_lot:
-				choices = game_world.available_buildings(id)
-			_show_free_plot(id, location, choices)
+		_show_plot(id, location)
 		return
 
 	var spec := _building_spec(building)
@@ -216,35 +216,19 @@ func refresh() -> void:
 			game_world.upgrade_duration(id), ["upgrade", id], id)
 
 
-func _show_free_plot(site: String, location: String, choices: Array[String]) -> void:
-	_building_heading("Parcelle à construire", location, PLOT_ICON)
+## Parcelle dédiée (2026-12-06) : un emplacement libre montre son seul bâtiment prévu, son rendement,
+## son coût et sa durée, puis « Construire ». Plus de liste de choix.
+func _show_plot(site: String, location: String) -> void:
+	var is_lot := World.LOTS.has(site)
+	var building: String = game_world.planned_building(site) if is_lot else site
 	var body: VBoxContainer = context.shell.options
-	if choices.is_empty():
-		body.add_child(Fiche.words("Aucun bâtiment disponible ici à ce niveau."))
+	if building.is_empty():
+		_building_heading("Parcelle libre", location, PLOT_ICON)
+		body.add_child(Fiche.words("Aucun bâtiment n’est prévu ici : ceux de la cité sont déjà construits."))
 		return
-	body.add_child(Fiche.words("Choisir un bâtiment", "action", Fiche.GREEN))
-	for building in choices:
-		var spec := _building_spec(building)
-		var description: String = spec["description"]
-		if spec.has("resource"):
-			description = "Production de " + game_world.resource_name(spec["resource"]).to_lower()
-			if int(spec.get("food_per_worker", 0)) > 0:
-				description += " et de vivres"
-		var choice := action_button(body, "%s\n%s" % [spec["name"], description], _select_plot_building.bind(building), false, true)
-		choice.name = "Batiment_" + building
-		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		choice.add_theme_font_size_override("font_size", 15)
-		choice.accessibility_name = spec["name"]
-		choice.accessibility_description = description
-		if site == building:
-			choice.set_meta("guide_order", ["upgrade", site])
-
-
-func _show_quote(site: String, building: String, location: String) -> void:
 	var spec := _building_spec(building)
-	var title := "Construire " + _building_name(building, spec)
-	_building_heading(title, location, _building_icon(building, spec))
-	var body: VBoxContainer = context.shell.options
+	_building_heading(spec["name"], "Parcelle libre" if location.is_empty() else "Parcelle libre · " + location,
+		_building_icon(building, spec))
 	if spec.has("resource"):
 		var rate := production_rate(spec, 1, 1.0, production_factor())
 		body.add_child(Fiche.fact("À effectif complet", "%s %s/h" % [Format.rate(rate),
@@ -254,9 +238,15 @@ func _show_quote(site: String, building: String, location: String) -> void:
 	var food := int(spec.get("food_per_worker", 0))
 	if food > 0:
 		body.add_child(Fiche.fact("Vivres par habitant affecté", "%s/h" % Format.signed(food), Fiche.GREEN))
-	var order := ["build", site, building] if World.LOTS.has(site) else ["upgrade", site]
-	_building_order(body, title, spec["cost"], World.build_duration(building), order, site)
-	_destination(body, "Changer de bâtiment", _select_plot_building.bind(""))
+	var needed := game_world.planned_requirement(site) if is_lot else 1
+	if game_world.building_level("academie") < needed:
+		context.shell.entry("Académie niveau %s" % needed,
+			"Ce bâtiment se construira ici quand l’académie atteindra ce niveau.", "lock", body, true)
+		action_button(body, "Voir l’académie", visit_site.bind("academie"), false, true)
+		return
+	var order := ["build", site, building] if is_lot else ["upgrade", site]
+	_building_order(body, "Construire " + _building_name(building, spec), spec["cost"],
+		World.build_duration(building), order, site)
 
 
 func _show_yield(body: VBoxContainer, id: String, spec: Dictionary, level: int, delivered := false) -> void:
@@ -331,12 +321,6 @@ func _show_training() -> void:
 	else:
 		_timed_order(body, "Former un mage", World.TRAINING_COST, game_world.training_duration(),
 			["train_mage"], _training_blocker, "Un apprenti commence sa formation.")
-
-
-func _select_plot_building(building: String) -> void:
-	_quoted_building = building
-	context._feedback = ""
-	context.render(false)
 
 
 func _sync_construction() -> void:

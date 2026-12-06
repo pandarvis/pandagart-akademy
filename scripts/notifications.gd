@@ -43,9 +43,9 @@ const STOCK_HORIZON := 12 * 3600
 const STOCK_RESOURCES := ["bois", "herbes", "pierre", "cristaux", "ecus"]
 const TEXT_LIMIT := 160
 
-## Article et accord des bâtiments, pour « La Futaie est terminée ».
+## Article et accord des bâtiments, pour « Le Camp de bûcherons est terminé ».
 const BUILDING_WORDS := {
-	"futaie": ["La Futaie", "f"], "serre": ["La Serre lunaire", "f"], "atelier": ["L’Atelier d’alchimie", "m"],
+	"futaie": ["Le Camp de bûcherons", "m"], "serre": ["La Serre lunaire", "f"], "atelier": ["L’Atelier d’alchimie", "m"],
 	"academie": ["L’Académie", "f"], "jardin": ["Le Jardin des simples", "m"], "observatoire": ["L’Étude des astres", "f"],
 	"scierie": ["La Scierie du Val", "f"], "carriere": ["La Carrière de pierre-lune", "f"],
 	"marche": ["Le Marché des Halles", "m"], "mur": ["Le Mur d’enceinte", "m"], "infirmerie": ["L’Infirmerie", "f"],

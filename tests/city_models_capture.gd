@@ -27,7 +27,7 @@ const GRAND_CITY := {
 const NAMES := {
 	"academie": "Académie", "maison": "Maison", "marche": "Marché", "grenier": "Grenier",
 	"bibliotheque": "Bibliothèque", "observatoire": "Observatoire", "atelier": "Atelier d’alchimie",
-	"forge": "Forge", "scierie": "Scierie", "carriere": "Carrière", "futaie": "Futaie",
+	"forge": "Forge", "scierie": "Scierie", "carriere": "Carrière", "futaie": "Camp de bûcherons",
 	"serre": "Serre lunaire", "jardin": "Jardin des simples",
 }
 

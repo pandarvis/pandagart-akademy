@@ -8,18 +8,18 @@ Le joueur ne commence pas au niveau II : il l’atteint en quatre à cinq minute
 
 | Repère | Partie rapide (joueur simple qui regarde toutes les 5 s) |
 |---|---|
-| Futaie livrée, un bûcheron au travail | 0:20 |
+| Camp de bûcherons livré, un bûcheron au travail | 0:20 |
 | Serre lunaire livrée (herbes, vivres) | 0:50 |
-| Futaie II, première amélioration de 45 s | 1:35 |
+| Camp de bûcherons II, première amélioration de 45 s | 1:35 |
 | Académie II, chantier de 2 min | 3:35 |
 | Maëlys et 5 gardes rejoignent l’Académie | 3:35 |
 | Une bande de pillards campe sur une case voisine | 4:35 |
 | Pillards battus en 1 min 04 s de combat | 5:40 |
 | Case libérée rattachée, premier territoire | 6:10 |
 
-- La première construction dure 20 s pour la Futaie, 30 s pour la Serre lunaire et 35 s pour le Jardin des simples. Les améliorations gardent leur durée de base (Futaie II : 45 s, Académie II : 2 min), puis la courbe s’allonge : Futaie III dure 54 min, Académie III plus de 2 h.
-- La Futaie et la Serre livrées emploient chacune un habitant : le bois et les vivres arrivent tout de suite.
-- La fondation finance la Futaie, la Serre, la Futaie II et l’Académie II, cristaux compris. La production ne suffirait pas : elle se compte en unités par heure. Le Jardin reste possible, mais il faut alors attendre un peu de bois pour l’Académie. La demi-recrue de l’ancienne dotation est devenue la marge de la Futaie II. Une dotation plus large (Jardin et Futaie II payés d’avance) avançait la première arme de J16 à J8 dans l’audit : celle-ci garde exactement les mesures de référence.
+- La première construction dure 20 s pour le Camp de bûcherons, 30 s pour la Serre lunaire et 35 s pour le Jardin des simples. Les améliorations gardent leur durée de base (Camp de bûcherons II : 45 s, Académie II : 2 min), puis la courbe s’allonge : Camp de bûcherons III dure 54 min, Académie III plus de 2 h.
+- Le Camp de bûcherons et la Serre livrés emploient chacune un habitant : le bois et les vivres arrivent tout de suite.
+- La fondation finance le Camp de bûcherons, la Serre, le Camp de bûcherons II et l’Académie II, cristaux compris. La production ne suffirait pas : elle se compte en unités par heure. Le Jardin reste possible, mais il faut alors attendre un peu de bois pour l’Académie. La demi-recrue de l’ancienne dotation est devenue la marge du Camp de bûcherons II. Une dotation plus large (Jardin et Camp de bûcherons II payés d’avance) avançait la première arme de J16 à J8 dans l’audit : celle-ci garde exactement les mesures de référence.
 - Au passage au niveau II, Maëlys (héroïne de niveau I) rejoint l’Académie gratuitement avec 5 gardes, avec sa scène d’arrivée. Une seule fois par partie, et par joueur en vallée. Une formation de Maëlys déjà lancée est remboursée. Une partie qui avait déjà passé le niveau II ne reçoit rien. Les autres héros se forment normalement.
 - Une minute plus tard, une bande de pillards (4 fusiliers et 1 tirailleur) campe sur la première case libre voisine de la capitale. Elle ne détruit rien et reste tant qu’on ne la chasse pas. Maëlys et 5 gardes la battent en une minute environ ; 5 gardes sans héros perdent. Le combat se lance depuis la case ou l’onglet **Pillards** des expéditions, sans frais ni crédit de butin. Victoire : 30 bois, 20 herbes et 3 cristaux, et la case peut être rattachée.
 

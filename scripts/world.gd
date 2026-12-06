@@ -8,12 +8,14 @@ const ArmyCatalog = preload("res://scripts/army_catalog.gd")
 const QuestEffects = preload("res://scripts/quest_effects.gd")
 
 const BUILDINGS := {
-	"futaie": {"name": "Futaie", "description": "Des arbres enchantés fournissent le bois de la cité.", "resource": "bois", "rate": 78, "cost": {"bois": 30, "herbes": 12}, "duration": 45},
+	"futaie": {"name": "Camp de bûcherons", "description": "Les bûcherons abattent les arbres enchantés et fournissent le bois de la cité.", "resource": "bois", "rate": 78, "cost": {"bois": 30, "herbes": 12}, "duration": 45},
 	"serre": {"name": "Serre lunaire", "description": "Les plantes rares servent aux potions et aux rituels.", "resource": "herbes", "rate": 58, "food_per_worker": 9, "cost": {"bois": 40, "herbes": 8}, "duration": 60},
 	"atelier": {"name": "Atelier d’alchimie", "description": "Les alchimistes affinent des cristaux de magie brute.", "resource": "cristaux", "rate": 12, "cost": {"bois": 50, "herbes": 30}, "duration": 90},
 	"academie": {"name": "Académie", "description": "L’académie forme les mages et dissipe le voile qui recouvre la cité.", "cost": {"bois": 65, "herbes": 32, "cristaux": 4}, "duration": 120},
 }
 const FIRST_BUILDINGS := ["futaie", "serre"]
+## Ancien nom affiché du camp de bûcherons (identifiant interne « futaie », conservé pour les sauvegardes).
+const LEGACY_GROVE_NAME := "Futaie"
 ## Premières minutes : la construction initiale de ces bâtiments est très courte.
 ## Les améliorations gardent la durée de base du catalogue (Futaie II : 45 s,
 ## Académie II : 2 min), puis la courbe s’allonge (facteurs UPGRADE_TIME_FACTORS).
@@ -77,6 +79,20 @@ const LOT_REQUIREMENTS := {
 }
 const HARVEST_LOTS := ["clos", "rives", "estacade", "coteau"]
 const HARVEST_BUILDINGS := ["jardin", "observatoire", "scierie", "carriere"]
+## Parcelles dédiées (décision de Kévin, 2026-12-06) : chaque emplacement accueille un seul bâtiment
+## prévu, choisi parmi les bâtiments réels de LOT_BUILDINGS (pas de « Maison » ni de « Forge » : ce ne sont
+## que les habillages de SERVICE_DRESS dans city_stage.gd). Chaque bâtiment a exactement un emplacement de
+## son quartier (_matches_district), d’après le cadastre de la ville v2 (ville/PROPOSITION.md) : Grenier
+## aux Halles, Bibliothèque au Bosquet, Observatoire au Coteau, Marché à la Porte, Carrière aux Rives.
+## Le niveau d’Académie de chaque bâtiment reste celui des règles, sauf l’infirmerie et l’écurie (III),
+## simples bonus, aux Hauts-du-Val et au Plateau des Tours (V) : deux bâtiments doivent attendre le
+## niveau V puisque ces deux terrains s’ouvrent à ce niveau. Mur (II) et caserne (III), utiles à la
+## défense et au recrutement, ne perdent rien au Belvédère et aux Remparts.
+const LOT_PLAN := {
+	"clos": "jardin", "belvedere": "mur", "porte": "marche", "rives": "carriere",
+	"halles": "grenier", "remparts": "caserne", "estacade": "scierie",
+	"bosquet": "bibliotheque", "coteau": "observatoire", "hauts": "infirmerie", "tours": "ecurie",
+}
 const LOT_BUILDINGS := {
 	"jardin": {"name": "Jardin des simples", "description": "Un jardin d’herbes à potions bordé de petites haies.", "resource": "herbes", "rate": 32, "food_per_worker": 6, "cost": {"bois": 28, "herbes": 12}, "duration": 70},
 	"observatoire": {"name": "Étude des astres", "description": "Une coupole légère pour recueillir la poussière des étoiles.", "resource": "cristaux", "rate": 7, "cost": {"bois": 34, "herbes": 19}, "duration": 100},
@@ -606,22 +622,72 @@ func lot_unlocked(lot: String) -> bool:
 	return int(levels["academie"]) >= LOT_REQUIREMENTS[lot] or not lots[lot].is_empty() or construction_site(job.get("id", "")) == lot
 
 
+## Parcelle dédiée : le seul bâtiment que ce terrain peut recevoir maintenant (liste vide ou d’un élément).
+## Vide si le terrain est voilé, bâti, en chantier, ou si l’Académie n’a pas le niveau du bâtiment prévu.
 func available_buildings(lot: String) -> Array[String]:
 	var available: Array[String] = []
 	if not lot_unlocked(lot) or not lots[lot].is_empty():
 		return available
-	var job: Dictionary = jobs.get("construction", {})
-	var pending: String = job.get("id", "")
-	if construction_site(pending) == lot:
+	if construction_site(jobs.get("construction", {}).get("id", "")) == lot:
 		return available
-	var old_layout := _has_legacy_layout(pending)
-	for id in LOT_BUILDINGS:
-		if not old_layout and not _matches_district(lot, id):
-			continue
-		var spec: Dictionary = LOT_BUILDINGS[id]
-		if int(levels["academie"]) >= int(spec.get("academy", 1)) and building_level(id) == 0 and pending.get_slice("/", 1) != id:
-			available.append(id)
+	var building := planned_building(lot)
+	if not building.is_empty() and int(levels["academie"]) >= int(LOT_BUILDINGS[building].get("academy", 1)):
+		available.append(building)
 	return available
+
+
+## Bâtiment prévu sur un terrain libre (LOT_PLAN), « » si le terrain est occupé ou n’a plus rien à recevoir.
+func planned_building(lot: String) -> String:
+	return String(lot_plan().get(lot, ""))
+
+
+## Niveau d’Académie à partir duquel le bâtiment prévu peut se construire ici (voile et bâtiment).
+func planned_requirement(lot: String) -> int:
+	var building := planned_building(lot)
+	var needed := int(LOT_REQUIREMENTS.get(lot, 1))
+	if not building.is_empty():
+		needed = maxi(needed, int(LOT_BUILDINGS[building].get("academy", 1)))
+	return needed
+
+
+## Plan des terrains libres : terrain → bâtiment prévu. Une ancienne partie (avant les parcelles dédiées)
+## garde ses bâtiments où qu’ils soient ; un bâtiment dont l’emplacement prévu est déjà pris par un autre
+## reçoit alors un terrain libre dont le bâtiment prévu existe déjà ailleurs : d’abord un terrain de son
+## quartier (_matches_district), sinon le premier restant. Ainsi chaque bâtiment du catalogue reste
+## constructible, une seule fois.
+func lot_plan() -> Dictionary:
+	var placed := {}
+	for lot: String in lots:
+		if not String(lots[lot]).is_empty():
+			placed[lots[lot]] = lot
+	var pending: String = jobs.get("construction", {}).get("id", "")
+	var pending_site := construction_site(pending)
+	if LOTS.has(pending_site) and String(lots.get(pending_site, "")).is_empty():
+		placed[pending.get_slice("/", 1)] = pending_site
+	var plan := {}
+	var waiting: Array[String] = []
+	for lot: String in LOTS:
+		if not String(lots.get(lot, "")).is_empty() or lot == pending_site:
+			continue
+		if placed.has(LOT_PLAN[lot]):
+			waiting.append(lot)
+		else:
+			plan[lot] = LOT_PLAN[lot]
+	if waiting.is_empty():
+		return plan
+	var homeless: Array[String] = []
+	for building: String in LOT_BUILDINGS:
+		if not placed.has(building) and not plan.values().has(building):
+			homeless.append(building)
+	for same_district: bool in [true, false]:
+		for building in homeless.duplicate():
+			for lot in waiting:
+				if not same_district or _matches_district(lot, building):
+					plan[lot] = building
+					waiting.erase(lot)
+					homeless.erase(building)
+					break
+	return plan
 
 
 func lot_district(lot: String) -> String:
@@ -630,20 +696,12 @@ func lot_district(lot: String) -> String:
 	return "Lisière de récolte" if lot in HARVEST_LOTS else "Centre-ville"
 
 
-func _matches_district(lot: String, building: String) -> bool:
+## Quartiers : la carrière aux Rives d’Argent seulement, les bâtiments de récolte sur les lisières de
+## récolte, les services en centre-ville. LOT_PLAN respecte cette règle (tests/city_progress_test.gd).
+static func _matches_district(lot: String, building: String) -> bool:
 	if lot == "rives" or building == "carriere":
 		return lot == "rives" and building == "carriere"
 	return (lot in HARVEST_LOTS) == (building in HARVEST_BUILDINGS)
-
-
-func _has_legacy_layout(pending: String) -> bool:
-	# Older saves allowed any building on any plot. Their remaining spaces must stay usable.
-	for lot in lots:
-		var built: String = lots[lot]
-		if not built.is_empty() and not _matches_district(lot, built):
-			return true
-	var site := construction_site(pending)
-	return LOTS.has(site) and not _matches_district(site, pending.get_slice("/", 1))
 
 
 func start_upgrade(id: String) -> bool:
@@ -1037,6 +1095,9 @@ func restore(data: Dictionary) -> bool:
 			event["title"] = FOUNDATION_SAVE_TITLE
 			if founded_at < 0 and event["at"] >= 0 and event["at"] <= now:
 				founded_at = int(event["at"])
+		elif String(event["title"]).ends_with(" · " + LEGACY_GROVE_NAME):
+			# « Futaie » est devenue « Camp de bûcherons » (2026-12-06) : la Chronique suit le nouveau nom.
+			event["title"] = String(event["title"]).trim_suffix(LEGACY_GROVE_NAME) + BUILDINGS["futaie"]["name"]
 	strategy_data = saved_strategy.duplicate(true)
 	academy_goals = saved_goals.duplicate(true)
 	for key in ["convalescence", "expedition_credits"]:

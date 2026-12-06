@@ -1,6 +1,6 @@
 extends "res://tests/support/ui_test.gd"
 ## Captures 430 × 932 des premières minutes, jouées dans le vrai jeu avec les décisions
-## du joueur simple de tests/support/first_minutes.gd (Futaie, Serre, Futaie II,
+## du joueur simple de tests/support/first_minutes.gd (Camp de bûcherons, Serre, Camp de bûcherons II,
 ## Académie II, pillards, rattachement). Chaque fichier porte la minute de jeu.
 ##   Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 \
 ##     --script res://tests/first_minutes_capture.gd -- docs/captures/premieres-minutes
@@ -33,19 +33,15 @@ func _run() -> void:
 	await _shot("ouverture", "Académie seule, 4 habitants. Aucun tutoriel ne s’ouvre.")
 	game.city.visit_site("futaie")
 	await _settle()
-	var choice := game.shell.options.find_child("Batiment_futaie", true, false) as Button
-	if choice != null:
-		choice.pressed.emit()
-	await _settle()
-	await _shot("futaie-devis", "Premier chantier : la Futaie, 20 s. Un contour discret marque l’action conseillée.")
+	await _shot("futaie-devis", "Premier chantier : le Camp de bûcherons, 20 s. Un contour discret marque l’action conseillée.")
 	_order(["upgrade", "futaie"])
-	await _deliver("futaie", "futaie-livree", "Futaie livrée, un bûcheron au travail : le bois arrive.")
+	await _deliver("futaie", "futaie-livree", "Camp de bûcherons livré, un bûcheron au travail : le bois arrive.")
 	_order(["upgrade", "serre"])
 	await _deliver("serre", "serre-livree", "Serre lunaire livrée : herbes et vivres.")
 	game.dismiss_details()
 	game.city.visit_site("futaie")
 	await _settle()
-	await _shot("futaie-2-devis", "Première amélioration : Futaie II, 45 s.")
+	await _shot("futaie-2-devis", "Première amélioration : Camp de bûcherons II, 45 s.")
 	_order(["upgrade", "futaie"])
 	await _finish_work()
 	game.dismiss_details()

@@ -80,7 +80,7 @@ Le premier parcours est jouable en solo sur la carte de 5 419 cases. Le Bois des
 ### Jalon 2 · Cité et 15 bâtiments
 
 - **Parcours** — démarrer avec les lieux essentiels et développer progressivement les terres. Un terrain et la spécialité du bâtiment sont des choix concrets. Le joueur voit le coût, le délai et l’effet de sa prochaine amélioration.
-- **Catalogue** — académie, futaie, serre lunaire, atelier d’alchimie, jardin des simples, étude des astres, mur, scierie, carrière, infirmerie, caserne, écurie, marché, bibliothèque et grenier. Chaque type a un rôle lisible dans la production, la logistique, la formation ou la défense.
+- **Catalogue** — académie, camp de bûcherons, serre lunaire, atelier d’alchimie, jardin des simples, étude des astres, mur, scierie, carrière, infirmerie, caserne, écurie, marché, bibliothèque et grenier. Chaque type a un rôle lisible dans la production, la logistique, la formation ou la défense.
 - **Bâtiments validés dans la cité principale** — académie, atelier d’alchimie, bibliothèque des arcanes, marché des Halles, écuries, grenier, caserne, infirmerie et mur d’enceinte.
 - **Acceptation** — quinze types atteignables sur une même partie, modèles reconnaissables directement dans la scène, chantier et coût validés par le modèle. Le catalogue masque les options déjà construites et explique les conditions d’accès.
 - **Preuve** — test des quinze types, tests des coûts, puis parcours de la carte aux actions en jeu.

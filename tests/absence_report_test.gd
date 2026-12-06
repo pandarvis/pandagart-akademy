@@ -207,8 +207,8 @@ func _check_completed_projects_and_shortage() -> void:
 		"Les gains et pertes sont calculés à partir des deux stocks")
 	var projects := _rows(result, "chantiers")
 	_expect(projects.size() == 2 and projects[0]["action"].get("target") == "futaie"
-		and projects[0]["action"]["label"] == "Voir la futaie",
-		"Les deux chantiers apparaissent et celui de la cité renvoie à la futaie")
+		and projects[0]["action"]["label"] == "Voir le camp de bûcherons",
+		"Les deux chantiers apparaissent et celui de la cité (ancien titre « Futaie ») renvoie au camp de bûcherons")
 	_expect(result.get("recommendation", {}).get("route") == "population",
 		"La pénurie passe devant la relance d’un chantier")
 	after["resources"]["vivres"] = 42

@@ -27,7 +27,7 @@ func _run() -> void:
 	HeroEvents.grant(city, "bastien", city.now - 3600, HeroEvents.SOURCE_EVENT)
 	city.strategy_data[HeroEvents.KEY]["caravans"] = 6
 	city.strategy_data[HeroEvents.KEY]["joined"]["bastien"]["welcome"] = false
-	city.record("cité", "Amélioration · Futaie", "Niveau 2 atteint.", city.now - 120)
+	city.record("cité", "Amélioration · Camp de bûcherons", "Niveau 2 atteint.", city.now - 120)
 	city.record("commerce", "Caravane arrivée · Bourg du Gué", "Livraison depuis Pandagart · 25 × Vivres.", city.now - 60)
 	_expect(Store.new(saves).save(city), "Sauvegarde de la cité")
 	var game = Game.instantiate()

@@ -60,8 +60,7 @@ func _run() -> void:
 		and paper.get_texture_margin(SIDE_LEFT) == 24, "La fiche coulissante possède un cadre neuf tranches")
 	await _capture(captures, "direction-fiche-parchemin")
 	await _capture(captures, "tutoriel-etape")
-	_press_worker(game.shell.options, "Batiment_futaie")
-	_press(game.shell.footer, "Construire la Futaie")
+	_press(game.shell.footer, "Construire le Camp de bûcherons")
 	_expect(guide.step_id() == "upgrade", "Le premier chantier ouvre l’objectif de la première amélioration")
 	var work: Dictionary = game.world.jobs.get("construction", {})
 	_expect(int(work.get("end", 0)) - game.world.founded_at <= 30, "La Futaie est livrée en moins de 30 secondes")
@@ -83,11 +82,11 @@ func _run() -> void:
 	game.dismiss_details()
 	guide.guide_to_action()
 	await _settle_layout()
-	var improve := _find_button(game.shell.footer, "Améliorer la Futaie")
+	var improve := _find_button(game.shell.footer, "Améliorer le Camp de bûcherons")
 	_expect(improve != null and not improve.disabled and improve.has_node("CibleDuGuide"),
 		"La première amélioration est mise en valeur, sans rien imposer")
 	await _capture(captures, "tutoriel-etape-2")
-	_press(game.shell.footer, "Améliorer la Futaie")
+	_press(game.shell.footer, "Améliorer le Camp de bûcherons")
 	_expect(guide.step_id() == "academy", "L’amélioration lancée ouvre l’objectif de l’Académie")
 	work = game.world.jobs["construction"]
 	_expect(int(work["end"]) - int(work["start"]) <= 60, "La Futaie II se construit en moins d’une minute")
@@ -354,11 +353,8 @@ func _verify_iris_city(captures: String) -> void:
 		_expect(not guide.help_button.is_visible_in_tree(), "La cité n’affiche plus de « ? » · %d" % phone.x)
 		await _capture(captures, "iris-ville-%d" % phone.x)
 		guide.guide_to_action()
-		# La parcelle libre propose d’abord ses bâtiments ; le devis nominatif porte la commande.
-		var futaie_choice := game.shell.options.find_child("Batiment_futaie", true, false) as Button
-		if futaie_choice != null:
-			futaie_choice.pressed.emit()
-		var build_futaie := _find_button(game.shell.footer, "Construire la Futaie")
+		# Parcelle dédiée : la fiche libre montre directement le devis de son seul bâtiment.
+		var build_futaie := _find_button(game.shell.footer, "Construire le Camp de bûcherons")
 		_expect(game.city.selected_site == "futaie" and build_futaie != null and not build_futaie.disabled,
 			"La reprise ouvre une parcelle libre finançable")
 		_expect_no_floating_iris(game, "fiche de la parcelle · %d" % phone.x)
@@ -375,8 +371,8 @@ func _verify_iris_city(captures: String) -> void:
 				"Un chantier refusé ne change pas la leçon")
 			game.world.resources["bois"] += 45.0
 			game.world.resources["herbes"] += 25.0
-			_press_worker(game.shell.options, "Batiment_scierie")
-			_press(game.shell.footer, "Construire la Scierie du Val")
+			game.shell.refresh_live()
+			_press(game.shell.footer, "Construire le Jardin des simples")
 		_expect(guide.step_id() == "assign" and Route.assignment_site(game.world, guide.state) == chosen,
 			"Le chantier accepté sur le site choisi fait avancer la leçon")
 		game.free()
