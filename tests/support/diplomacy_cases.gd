@@ -36,8 +36,76 @@ func run() -> int:
 	_capital_siege()
 	_camp_reinforcements()
 	_bot_peace()
+	_subsidies()
+	_bot_subsidies()
 	_migration()
 	return failures
+
+
+func _subsidies() -> void:
+	var atlas := Territory.new_map(START, true)
+	var worlds := {"1": World.new(START), "2": World.new(START)}
+	worlds["1"].resources["ecus"] = 20_000.0
+	worlds["2"].resources["ecus"] = 0.0
+	var order := func(args: Array) -> Dictionary:
+		return Actions.perform(worlds["1"], "subside", args)
+	# Le jeu solo n’a pas accès à la réserve de l’autre siège.
+	_expect(not order.call(["don", "2", "", 300])["ok"], "Subsides · le solo refuse un destinataire absent")
+	var perform := func(args: Array) -> Dictionary:
+		return Diplomacy.perform_subsidy(atlas, worlds, "1", args)
+	_expect(perform.call(["don", "2", "", 300])["ok"] and worlds["1"].resources["ecus"] == 19_700
+		and worlds["2"].resources["ecus"] == 300, "Subsides · le don crédite immédiatement l’autre cité")
+	_expect(not perform.call(["don", "2", "", -100])["ok"] and not perform.call(["don", "2", "", 1.5])["ok"]
+		and not perform.call(["don", "2", "", 20_000])["ok"] and worlds["1"].resources["ecus"] == 19_700,
+		"Subsides · une somme invalide ou trop élevée ne change aucune réserve")
+	var quote := func(bot: String, purpose: String, foe := "") -> Dictionary:
+		return Diplomacy.subsidy_quote(atlas, "1", bot, purpose, foe)
+	Diplomacy.declare(atlas, "1", REGAIN, START)
+	Diplomacy.declare(atlas, CENDRECIME, "1", START)
+	var war: Dictionary = quote.call(SILEX, "guerre", REGAIN)
+	var pacific_war: Dictionary = quote.call(CLAIRVAL, "guerre", REGAIN)
+	_expect(war["ok"] and int(war["price"]) < int(pacific_war["price"]), "Subsides · l’Aube demande plus pour entrer en guerre")
+	_expect(perform.call(["guerre", SILEX, REGAIN, war["price"]])["ok"]
+		and Diplomacy.relation(atlas, "1", SILEX, START) == Diplomacy.FRIEND
+		and Diplomacy.effective_at(atlas, SILEX, REGAIN) == START + 12 * HOUR,
+		"Subsides · Silexbourg rejoint le camp du payeur avec son propre préavis de 12 h")
+	var price: int = quote.call(REGAIN, "paix")["price"]
+	_expect(price > int(quote.call(CENDRECIME, "paix")["price"]), "Subsides · les Cendres demandent moins pour la paix")
+	var before: float = worlds["1"].resources["ecus"]
+	var refused: Dictionary = perform.call(["paix", REGAIN, "", price - 1])
+	_expect(not refused["ok"] and not refused["message"].is_empty() and worlds["1"].resources["ecus"] == before
+		and Diplomacy.opposed(atlas, "1", REGAIN), "Subsides · prix périmé, refus expliqué sans débit")
+	_expect(perform.call(["paix", REGAIN, "", price])["ok"] and not Diplomacy.opposed(atlas, "1", REGAIN)
+		and Diplomacy.opposed(atlas, SILEX, REGAIN) and Commerce.treasury(atlas, REGAIN) == price,
+		"Subsides · la paix payée fait sortir le payeur seul et crédite la cité du jeu")
+	before = worlds["1"].resources["ecus"]
+	refused = perform.call(["guerre", CENDRECIME, REGAIN, 100])
+	_expect(not refused["ok"] and not refused["message"].is_empty() and worlds["1"].resources["ecus"] == before,
+		"Subsides · pas d’entrée dans une guerre dont le payeur ne fait pas partie")
+	Diplomacy.declare(atlas, "1", CENDRECIME, START)
+	Diplomacy.set_plan(atlas, CENDRECIME, "1", START + HOUR)
+	refused = perform.call(["paix", CENDRECIME, "", 500])
+	_expect(not refused["ok"] and "attaque" in refused["message"] and worlds["1"].resources["ecus"] == before,
+		"Subsides · une attaque prévue bloque l’accord de paix et le débit")
+	worlds["2"].resources["ecus"] = worlds["2"].storage_capacity("ecus")
+	_expect(not perform.call(["don", "2", "", 1])["ok"] and worlds["1"].resources["ecus"] == before,
+		"Subsides · l’entrepôt plein refuse le don entier")
+
+
+func _bot_subsidies() -> void:
+	for ally: String in ["1", CLAIRVAL]:
+		var atlas := Territory.new_map(START, true)
+		var worlds := {"1": World.new(START), "2": World.new(START)}
+		worlds["1"].resources["ecus"] = 0.0
+		Diplomacy.declare(atlas, SILEX, REGAIN, START)
+		Diplomacy.declare(atlas, ally, REGAIN, START)
+		var treasuries: Dictionary = Commerce.ensure(atlas)["treasuries"]
+		treasuries[SILEX] = 20_000
+		for day in 60:
+			Diplomacy.bot_subsidies(atlas, worlds, START + day * DAY, {})
+		var gained: float = worlds["1"].resources["ecus"] if ally == "1" else Commerce.treasury(atlas, ally)
+		_expect(treasuries[SILEX] == 19_700 and gained == 300,
+			"Subsides · un seul don en 60 jours, destiné à l’allié %s" % ally)
 
 
 func _camps() -> void:

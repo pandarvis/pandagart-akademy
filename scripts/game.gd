@@ -94,6 +94,7 @@ var resource := preload("res://scripts/screens/resource_screen.gd").new()
 var population := preload("res://scripts/screens/population_screen.gd").new()
 var map := preload("res://scripts/screens/map_screen.gd").new()
 var bot_city := preload("res://scripts/screens/bot_city_sheet.gd").new()
+var diplomacy := preload("res://scripts/screens/diplomacy_screen.gd").new()
 var expedition := preload("res://scripts/screens/expedition_screen.gd").new()
 var chronicle := preload("res://scripts/screens/chronicle_screen.gd").new()
 var goals := preload("res://scripts/screens/goals_screen.gd").new()
@@ -160,7 +161,7 @@ func _ready() -> void:
 	# L’atlas et les fiches lisent la géographie de la partie chargée.
 	Territory.Map.use_map(territory_map())
 	for component in [shell, city, map, resource, population, heroes, units, market, trade, expedition, battle,
-			campaigns, valley_screen, caravan, chronicle, goals, research, forge, armory, workshop_controls,
+			campaigns, diplomacy, valley_screen, caravan, chronicle, goals, research, forge, armory, workshop_controls,
 			settlement, tile, bot_city, deposit, quests]:
 		component.setup(self)
 	_catch_up(0 if demo_city or valley_only else _wall_anchor - store._resume_at)
@@ -194,7 +195,8 @@ func _ready() -> void:
 			_valley.link_to(launch_mode["link"])
 		valley_screen.show_waiting()
 	if not valley_screen.waiting_visible() and _valley.state != "connecting":
-		chronicle.present_pending_report()
+		if not _open_diplomacy_notification():
+			chronicle.present_pending_report()
 
 
 func _process(delta: float) -> void:
@@ -211,11 +213,12 @@ func _process(delta: float) -> void:
 	watch_reach()
 	if valley_only and not _remote_play:
 		return
+	_open_diplomacy_notification()
 	if _remote_play:
 		goals.update_display()
 		caravan.update_time()
 		campaigns.update_notices()
-		if campaigns.opened:
+		if campaigns.opened or view == "diplomatie":
 			for update in live_updates:
 				update.call()
 		return
@@ -225,7 +228,7 @@ func _process(delta: float) -> void:
 		_note_completion(report)
 		_save()
 		render(true)
-	elif wars_changed and campaigns.is_viewing():
+	elif wars_changed and (campaigns.is_viewing() or view == "diplomatie"):
 		render(true)
 	if not demo_city and not store.read_only and (not _save_ok or _last_save_msec < 0 \
 			or _monotonic_msec() - _last_save_msec >= AUTOSAVE_INTERVAL_MSEC):
@@ -462,6 +465,24 @@ func set_notifications_enabled(enabled: bool) -> void:
 	sync_notifications()
 
 
+func _open_diplomacy_notification() -> bool:
+	var path := save_folder.path_join(Notifications.OPEN_FILE)
+	if demo_city or not FileAccess.file_exists(path):
+		return false
+	var target := Notifications.read(path)
+	DirAccess.remove_absolute(path)
+	var nation: Variant = target.get("nation", "")
+	var cell: Variant = target.get("cell", "")
+	if not nation is String or not cell is String or nation.length() > 32 or cell.length() > 32:
+		return false
+	if nation.is_empty() and cell.is_empty():
+		return false
+	chronicle.report_view.close()
+	resume_report.pending = false
+	diplomacy.open(target)
+	return true
+
+
 func _load_solo_clock() -> void:
 	var wall := _wall_timestamp()
 	world = store.load_world(wall)
@@ -618,12 +639,15 @@ func _receive_valley(response: Dictionary) -> void:
 		_valley_seat = _valley.requested_seat()
 	var routes: Array = data.get("caravans", [])
 	var wars: Dictionary = data.get("wars", {})
-	var viewing_territory: bool = view in ["territoires", "chronique"] or (view == "cité" and city.inspecting
+	var viewing_territory: bool = view in ["territoires", "chronique", "diplomatie"] or (view == "cité" and city.inspecting
 		and (world.lots.get(city.selected_site) == Commerce.MARKET_BUILDING
 			or (city.selected_site == "academie" and city.academy_mode == "recherche")))
 	var redraw := first or _valley_reconnecting or not result.is_empty() or (valley_screen.opened and _ally_summary != _valley.neighbor)
 	redraw = redraw or (valley_screen.opened and caravan.routes != routes)
 	redraw = redraw or (viewing_territory and map.territory_changed(_valley.territory_map))
+	if view == "diplomatie":
+		redraw = (redraw or _remote_territory.get("diplomacy") != _valley.territory_map.get("diplomacy")
+			or floorf(float(world.resources["ecus"])) != floorf(float(data.get("resources", {}).get("ecus", 0))))
 	for key in ["levels", "lots", "lot_levels", "jobs", "rivals", "chronicle"]:
 		redraw = redraw or world.get(key) != data.get(key)
 	if city.workshop_open():
@@ -720,7 +744,8 @@ func _receive_valley(response: Dictionary) -> void:
 			render(not followed_caravan and not followed_war)
 		else:
 			shell.refresh_live(true)
-	chronicle.present_pending_report()
+	if not _open_diplomacy_notification():
+		chronicle.present_pending_report()
 	sync_notifications()
 
 
@@ -760,6 +785,8 @@ func _update_safe_area() -> void:
 
 func navigate(next: String) -> void:
 	if not shell.TABS.has(next):
+		return
+	if next == "diplomatie" and coach.counter_held("diplomatie"):
 		return
 	if is_instance_valid(city.photo):
 		city.photo.close()
@@ -863,7 +890,7 @@ func render(keep_scroll: bool) -> void:
 	var wanted := (not _resource_open.is_empty() or (view == "cité" and city.inspecting)
 		or (view == "territoires" and settlement_id.is_empty() and (composing or composing_war or valley_screen.opened
 			or trade.opened or not map.selected_cell.is_empty()))
-		or view in ["expéditions", "chronique"])
+		or view in ["expéditions", "chronique", "diplomatie"])
 	var destination := shell.detail_key() if wanted else ""
 	var changed_destination := destination != shell.sheet_context
 	if wanted:
@@ -890,6 +917,7 @@ func render(keep_scroll: bool) -> void:
 				"territoires": map.refresh()
 				"expéditions": expedition.refresh()
 				"chronique": chronicle.refresh()
+				"diplomatie": diplomacy.refresh()
 		if _feedback.begins_with(INTERRUPTED_ORDER_PREFIX):
 			for label: Label in shell.options.find_children("*", "Label", true, false):
 				_wrap_interrupted_feedback(label)

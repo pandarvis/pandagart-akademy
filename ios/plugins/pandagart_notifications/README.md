@@ -29,6 +29,9 @@ Le jeu (`scripts/notifications.gd`) écrit `user://notifications.json`, soit `Do
   sont déjà appliqués par le jeu ; le plugin en programme au plus 6 par sécurité.
 - `actives` faux ou liste vide : le plugin retire les notifications de Pandagart et n’en programme aucune.
 - `demander_autorisation` : posé au premier chantier de plus de 10 minutes.
+- Une notification avec un lien Diplomatie indique la nation (`diplomacy.nation`) ou la case
+  (`diplomacy.cell`). Quand le joueur la touche, le plugin écrit la cible dans
+  `Documents/notification-action.json`. Le jeu lit ce fichier une fois la partie prête et ouvre la ligne.
 
 ## Comportement natif
 

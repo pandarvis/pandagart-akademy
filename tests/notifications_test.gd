@@ -12,6 +12,7 @@ const Motion = preload("res://scripts/ui_motion.gd")
 const Game = preload("res://main.tscn")
 const Territory = preload("res://scripts/territory.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 
 ## 2027-01-15 12:00:00 UTC : midi, hors des heures calmes en UTC.
 const NOON := 1_800_014_400
@@ -35,6 +36,7 @@ func _run() -> void:
 	_check_unpaid_payroll()
 	_check_interception()
 	_check_valley_owner()
+	_check_diplomacy_targets()
 	_check_quiet_hours()
 	_check_grouping_and_cap()
 	_check_json_round_trip()
@@ -325,9 +327,35 @@ func _check_game_file() -> void:
 		_expect(doc.get("actives") == false and doc.get("notifications", [1]).is_empty(),
 			"Couper l’interrupteur vide la liste des notifications")
 		_expect(not Notifications.Settings.new(folder).enabled, "L’interrupteur coupé est enregistré")
+	game.settings.close()
+	var atlas: Dictionary = game.territory_map()
+	var nation: String = atlas["kingdoms"].keys()[0]
+	var tap := FileAccess.open(folder.path_join(Notifications.OPEN_FILE), FileAccess.WRITE)
+	tap.store_string(JSON.stringify({"nation": nation}))
+	tap.close()
+	_expect(game._open_diplomacy_notification() and game.view == "diplomatie" and game.diplomacy.selected_nation == nation,
+		"Un appui sur la notification ouvre la bonne nation dans Diplomatie")
+	_expect(not game._open_diplomacy_notification(), "Le lien de la notification n’est consommé qu’une fois")
 	game.free()
 	await process_frame
 	_remove(folder)
+
+
+func _check_diplomacy_targets() -> void:
+	var city := _city()
+	var atlas := Territory.new_map(NOON, true)
+	var enemy: String = atlas["kingdoms"].keys()[0]
+	Diplomacy.declare(atlas, "1", enemy, NOON)
+	var events := Notifications.deadlines(city, NOON, NOON, 1, {"atlas": atlas, "seat": 1})
+	var war: Array = events.filter(func(event: Dictionary) -> bool: return event["kind"] == "guerre")
+	var items: Array = Notifications.document(war, true, true, NOON)["notifications"]
+	_expect(items.size() == 1 and items[0].get("diplomacy") == {"nation": enemy},
+		"La notification de fin de préavis conserve l’identifiant de la nation")
+	var other: String = atlas["kingdoms"].keys()[1]
+	Diplomacy.declare(atlas, other, "1", NOON)
+	events = Notifications.deadlines(city, NOON, NOON, 1, {"atlas": atlas, "seat": 1})
+	war = Notifications.arrange(events.filter(func(event: Dictionary) -> bool: return event["kind"] == "guerre"), 0)
+	_expect(war.size() == 2, "Deux alertes simultanées visant des nations différentes gardent chacune leur lien")
 
 
 func _one(event: Dictionary) -> Array[Dictionary]:

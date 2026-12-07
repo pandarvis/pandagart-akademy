@@ -33,6 +33,7 @@ const BUILDING_TIPS := {
 	"infirmerie": ["Infirmerie", "Les soigneurs réduisent le coût en herbes de vos expéditions."],
 	"ecurie": ["Écurie", "Ses montures raccourcissent les voyages des caravanes et des mages."],
 }
+const DIPLOMACY_TIP := ["Diplomatie", "Suivez vos relations, les guerres et les blocus. Touchez une cité pour traiter avec elle ou lui verser des écus."]
 const RESOURCE_TIPS := {
 	"bois": ["Bois", "Les bûcherons remplissent le stock au fil du temps. Le nombre du haut indique la quantité en réserve."],
 	"herbes": ["Herbes", "La Serre lunaire et le Jardin des simples cultivent les herbes. Vous les utilisez pour les chantiers et les expéditions."],

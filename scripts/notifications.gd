@@ -30,6 +30,7 @@ const MAP_KEY := preload("res://scripts/territory_map.gd").SOLO_KEY
 const FEVER_REMINDER := 3 * 3600
 
 const FILE := "notifications.json"
+const OPEN_FILE := "notification-action.json"
 const SETTINGS_FILE := "notifications.cfg"
 const FORMAT := 1
 const ID_PREFIX := "pandagart."
@@ -114,7 +115,15 @@ static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, val
 			else WarMap.blockade_deadlines(atlas, seat, sim_now)
 		for row: Dictionary in blockades:
 			events.append(_event("blocus", "blocus.%s.%d" % [row["id"], int(row["at"])], at.call(int(row["at"])),
-				row["title"], WarMap.Map.title(row["cell"], WarMap.Map.profile_of(atlas))))
+				row["title"], WarMap.Map.title(row["cell"], WarMap.Map.profile_of(atlas)), {"cell": row["cell"]}))
+		for tribute: Dictionary in Diplomacy.tributes_of(atlas, seat):
+			var payer: String = tribute["payer"]
+			if tribute["receivers"].is_empty():
+				continue
+			var to: String = tribute["receivers"][0] if payer == seat else payer
+			var due := int(tribute["next_at"])
+			events.append(_event("tribut", "tribut.%s.%s.%d" % [payer, tribute.get("war", ""), due], at.call(due),
+				"Versement du tribut", "Le prochain versement concerne %s." % Diplomacy.name_of(atlas, to), {"nation": to}))
 	if not valley.is_empty():
 		events.append_array(_valley_caravans(valley, at))
 	var stock := _stock_full(world, at.call(world.now), scale)
@@ -147,7 +156,8 @@ static func arrange(events: Array[Dictionary], utc_bias_minutes: int) -> Array[D
 	var groups: Array[Dictionary] = []
 	var current: Array[Dictionary] = []
 	for event in shifted:
-		if not current.is_empty() and int(event["date"]) - int(current[0]["date"]) >= GROUP_WINDOW:
+		if not current.is_empty() and (int(event["date"]) - int(current[0]["date"]) >= GROUP_WINDOW
+				or event.get("diplomacy", {}) != current[0].get("diplomacy", {})):
 			groups.append(_merge(current))
 			current = []
 		current.append(event)
@@ -173,8 +183,11 @@ static func document(events: Array[Dictionary], enabled: bool, ask_permission: b
 	var items: Array = []
 	if enabled:
 		for event in events:
-			items.append({"id": ID_PREFIX + String(event["id"]), "date": int(event["date"]),
-				"titre": String(event["titre"]), "texte": String(event["texte"])})
+			var item := {"id": ID_PREFIX + String(event["id"]), "date": int(event["date"]),
+				"titre": String(event["titre"]), "texte": String(event["texte"])}
+			if event.has("diplomacy"):
+				item["diplomacy"] = event["diplomacy"]
+			items.append(item)
 	return {"format": FORMAT, "ecrit_a": wall_now, "actives": enabled,
 		"demander_autorisation": enabled and ask_permission, "notifications": items}
 
@@ -209,8 +222,8 @@ static func same(previous: Dictionary, next: Dictionary) -> bool:
 		var new: Dictionary = after[index]
 		if not old is Dictionary or absi(int(old.get("date", 0)) - int(new["date"])) > 5:
 			return false
-		for key in ["id", "titre", "texte"]:
-			if old.get(key) != new[key]:
+		for key in ["id", "titre", "texte", "diplomacy"]:
+			if old.get(key) != new.get(key):
 				return false
 	return true
 
@@ -329,9 +342,11 @@ static func _wars(atlas: Dictionary, seat: String, at: Callable) -> Array[Dictio
 	var events: Array[Dictionary] = []
 	for row: Dictionary in Diplomacy.wars_of(atlas, seat):
 		for foe: String in Diplomacy.side_of(row["war"], Diplomacy.other_side(row["side"])):
-			var due := Diplomacy.effective_at(atlas, seat, foe)
+			var members: Dictionary = row["war"]["members"]
+			var due := maxi(int(members[seat]["effective_at"]), int(members[foe]["effective_at"]))
 			events.append(_event("guerre", "guerre.%s.%s.%d" % [row["id"], foe, due], at.call(due),
-				"La guerre commence", "Le préavis contre %s est écoulé : les attaques sont possibles." % Diplomacy.name_of(atlas, foe)))
+				"La guerre commence", "Le préavis contre %s est écoulé : les attaques sont possibles." % Diplomacy.name_of(atlas, foe),
+				{"nation": foe}))
 	return events
 
 
@@ -374,8 +389,11 @@ static func _study_ranks(world: World, at: Callable) -> Array[Dictionary]:
 	return events
 
 
-static func _event(kind: String, id: String, date: int, title: String, text: String) -> Dictionary:
-	return {"kind": kind, "id": id, "date": date, "titre": title, "texte": text}
+static func _event(kind: String, id: String, date: int, title: String, text: String, target := {}) -> Dictionary:
+	var event := {"kind": kind, "id": id, "date": date, "titre": title, "texte": text}
+	if not target.is_empty():
+		event["diplomacy"] = target
+	return event
 
 
 static func _merge(events: Array[Dictionary]) -> Dictionary:
@@ -394,7 +412,7 @@ static func _merge(events: Array[Dictionary]) -> Dictionary:
 	if text.length() > TEXT_LIMIT:
 		text = text.left(TEXT_LIMIT - 1) + "…"
 	# Le groupe sonne quand tout est prêt : à la date la plus tardive.
-	return {"kind": kind, "id": "groupe." + String(events[0]["id"]), "date": latest, "titre": title, "texte": text}
+	return _event(kind, "groupe." + String(events[0]["id"]), latest, title, text, events[0].get("diplomacy", {}))
 
 
 static func _earlier(a: Dictionary, b: Dictionary) -> bool:

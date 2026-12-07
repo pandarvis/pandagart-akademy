@@ -297,6 +297,18 @@ func _verify_guided_opening(captures: String) -> void:
 		and _find_label(coach, "Camp de bûcherons") != null, "Un appui long explique le camp sans ouvrir sa fiche")
 	_atlas_finger(0, false, point)
 	await _capture(captures, "guide-09-appui-long-batiment")
+	var diplomacy_tab: Button = game.shell._tab_buttons["diplomatie"]
+	point = diplomacy_tab.get_global_rect().get_center()
+	_send_window_touch(point, true)
+	await create_timer(0.65).timeout
+	_expect(coach.tip_visible() and _find_label(coach, "Diplomatie") != null,
+		"L’appui long sur Diplomatie affiche son infobulle")
+	_send_window_touch(point, false)
+	await process_frame
+	_expect(game.view == "cité" and coach.tip_visible(), "Relâcher un appui long ne change pas d’onglet")
+	_touch_button(diplomacy_tab)
+	await _settle_layout()
+	_expect(game.view == "diplomatie", "Un toucher bref ouvre Diplomatie")
 	game.free()
 	await process_frame
 	game = _load_city("tutoriel-guide", false)
@@ -642,13 +654,13 @@ func _verify_no_floating_iris() -> void:
 	_expect(guide.state["phase"] == "guided" and guide.step_id() == "build_futaie" and guide.state["visits"].get("market")
 		and not guide.state.has("minimized_step") and not guide.state.has("notice"),
 		"L’ancien accueil reprend au premier chantier en gardant les pages lues")
-	for tab in ["cité", "territoires", "expéditions", "chronique"]:
+	for tab in ["cité", "territoires", "diplomatie", "expéditions", "chronique"]:
 		game.navigate(tab)
 		await _settle_layout()
 		_expect_no_floating_iris(game, tab)
 		# Écrans Territoires et Cité épurés : ni la carte ni la cité n’ont de « ? » ; le Grimoire reste
 		# dans les Réglages.
-		_expect(guide.help_button.is_visible_in_tree() == (tab not in ["territoires", "cité"]),
+		_expect(guide.help_button.is_visible_in_tree() == (tab not in ["territoires", "cité", "diplomatie"]),
 			"Le « ? » reste disponible hors de la carte et de la cité · " + tab)
 	game.chronicle._follow_report_action({"route": "iris"})
 	_expect(game.city.inspecting and game.city.selected_site == Route.city_site(game.world, "build_futaie", guide.state),
