@@ -6,6 +6,7 @@ const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const FirstSteps = preload("res://scripts/first_steps.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
@@ -95,6 +96,8 @@ static func _advance_seat(world: World, timestamp: int, atlas: Dictionary, seat:
 static func perform(world: World, command: String, args: Array) -> Dictionary:
 	if command == "guerre":
 		return WarMap.perform(Territory.map_state(world), {"1": world}, "1", args)
+	if command == "subside":
+		return Diplomacy.perform_subsidy(Territory.map_state(world), {"1": world}, "1", args)
 	if command == "commerce":
 		# Routes commerciales (commerce.gd) : ouvrir, fermer, escorter.
 		return Commerce.perform(Territory.map_state(world), {"1": world}, "1", args)

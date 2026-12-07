@@ -94,8 +94,8 @@ func _verify_orchestration(screenshot_dir: String) -> void:
 	_expect_touch_style(_find_button(game, "Bois"))
 	_expect_touch_style(_find_button(game, "Cité"))
 	var dock := game.find_child("NavigationRail", true, false) as PanelContainer
-	_expect(game.shell._tab_buttons.keys() == ["cité", "territoires", "expéditions", "chronique"],
-		"Le dock a quatre onglets dans l’ordre attendu")
+	_expect(game.shell._tab_buttons.keys() == ["cité", "territoires", "diplomatie", "expéditions", "chronique"],
+		"Le dock a cinq onglets dans l’ordre attendu")
 	game.safe_insets = Vector4i(12, 59, 22, 34)
 	game.shell.fit_safe_area()
 	await process_frame

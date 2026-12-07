@@ -266,6 +266,8 @@ func _follow_report_action(action: Dictionary) -> void:
 			context.map.focus_cell_details(target)
 		"campaign":
 			context.campaigns._open_campaigns(target if context.campaigns.wars.has(target) else "")
+		"diplomatie":
+			context.diplomacy.open(action)
 		"construction":
 			context.city.visit_site("academie" if target.is_empty() else target)
 		"research":
