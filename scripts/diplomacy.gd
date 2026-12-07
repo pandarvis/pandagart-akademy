@@ -163,12 +163,14 @@ static func owner_of(atlas: Dictionary, cell: String) -> String:
 static func war_between(atlas: Dictionary, a: String, b: String) -> String:
 	if a == b:
 		return ""
+	# Appelée à chaque case d’un calcul de trajet : pas de tri, la plus ancienne guerre l’emporte.
+	var found := ""
 	var wars := _wars(atlas)
-	for id: String in _sorted(wars.keys()):
+	for id: String in wars:
 		var members: Dictionary = wars[id]["members"]
-		if members.has(a) and members.has(b) and members[a]["side"] != members[b]["side"]:
-			return id
-	return ""
+		if members.has(a) and members.has(b) and members[a]["side"] != members[b]["side"] 				and (found.is_empty() or int(id) < int(found)):
+			found = id
+	return found
 
 
 ## Instant où la guerre entre a et b prend effet (la plus tardive des deux entrées), -1 sans guerre.
@@ -324,11 +326,12 @@ static func _declare(atlas: Dictionary, from: String, to: String, at: int) -> Di
 
 ## La plus ancienne guerre de nation, vide si elle est en paix.
 static func _joined_war(atlas: Dictionary, nation: String) -> String:
+	var found := ""
 	var wars := _wars(atlas)
-	for id: String in _sorted(wars.keys()):
-		if wars[id]["members"].has(nation):
-			return id
-	return ""
+	for id: String in wars:
+		if wars[id]["members"].has(nation) and (found.is_empty() or int(id) < int(found)):
+			found = id
+	return found
 
 
 # --- Paix séparée -------------------------------------------------------------------------------------

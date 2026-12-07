@@ -11,6 +11,7 @@ const Tech = preload("res://scripts/tech_catalog.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 
 const HOUR := 3600
 const DAY := 24 * HOUR
@@ -78,11 +79,11 @@ func schedule_next_visit() -> void:
 
 func channels() -> Array:
 	match profile:
-		"guerrier": return ["goals", "army", "construction", "territory", "research", "forge", "trade"]
-		"commercant": return ["goals", "trade", "construction", "territory", "research", "forge", "army"]
-		"couple": return ["goals", "aid", "construction", "territory", "research", "forge", "trade", "army"]
-		"prudent": return ["goals", "territory", "construction", "research", "forge", "trade", "army"]
-	return ["goals", "construction", "territory", "research", "forge", "trade", "army"]
+		"guerrier": return ["goals", "peace", "army", "construction", "territory", "research", "forge", "trade"]
+		"commercant": return ["goals", "peace", "trade", "construction", "territory", "research", "forge", "army"]
+		"couple": return ["goals", "peace", "aid", "construction", "territory", "research", "forge", "trade", "army"]
+		"prudent": return ["goals", "peace", "territory", "construction", "research", "forge", "trade", "army"]
+	return ["goals", "peace", "construction", "territory", "research", "forge", "trade", "army"]
 
 
 func candidate(channel: String, city: World, atlas: Dictionary, ally_request: Dictionary) -> Dictionary:
@@ -93,6 +94,7 @@ func candidate(channel: String, city: World, atlas: Dictionary, ally_request: Di
 		"research": return _research(city)
 		"forge": return _forge(city)
 		"army": return _army(city, atlas)
+		"peace": return _peace(city, atlas)
 		"trade": return _trade(city, atlas)
 		"aid": return _aid(city, atlas, ally_request)
 		"preparation": return _preparation(city, Territory.seat_view(atlas, seat, false))
@@ -103,7 +105,10 @@ func note_success(order: Dictionary, now: int) -> void:
 	if order.get("preparation", false):
 		_last_preparation = now
 	match order["command"]:
-		"guerre": _last_campaign = now
+		"guerre":
+			# Déclarer la guerre ou faire la paix n’est pas une campagne : seul l’envoi d’une armée compte.
+			if order["args"][0] == "envoyer":
+				_last_campaign = now
 		"start_battle": _last_expedition = now
 		"commerce": _last_trade = now
 
@@ -424,13 +429,30 @@ func _army(city: World, atlas: Dictionary) -> Dictionary:
 		if profile == "guerrier" and not needs_victory and city.now - _last_campaign >= DAY and city.building_level("academie") >= 2:
 			var target := _campaign_target(atlas)
 			if not target.is_empty():
-				return _order("guerre", ["envoyer", target, troops])
+				# Guerre (diplomacy.gd) : déclarer d’abord, attendre le préavis de 12 h, puis attaquer.
+				var owner := Diplomacy.owner_of(atlas, target)
+				if Diplomacy.at_war(atlas, seat, owner, city.now):
+					return _order("guerre", ["envoyer", target, troops])
+				if not Diplomacy.opposed(atlas, seat, owner) and Diplomacy.declare_blocker(atlas, seat, owner).is_empty():
+					return _order("guerre", ["declarer", owner])
 		var enough_room := city.expedition_reward_wait() > 0 or _room_for_loot(city, "foret")
 		if enough_room and (needs_victory or city.now - _last_expedition >= 3 * HOUR):
 			var party := {"eclaireur": SCOUT_PARTY} if profile == "guerrier" else troops
 			return _priced(city, "start_battle", ["foret", party], city.expedition_cost("foret"))
 	if profile != "guerrier" and scouts < SCOUT_PARTY:
 		return _order("train_unit", ["eclaireur"], Strategy.unit_status(city, "eclaireur")["message"])
+	return {}
+
+
+## Paix (diplomacy.gd) : un robot accepte la paix qu’une nation lui propose, sauf le Guerrier envers la
+## cité dont il vise les terres.
+func _peace(city: World, atlas: Dictionary) -> Dictionary:
+	var target := _campaign_target(atlas) if profile == "guerrier" else ""
+	var aimed := Diplomacy.owner_of(atlas, target) if not target.is_empty() else ""
+	for row: Dictionary in Diplomacy.wars_of(atlas, seat):
+		for foe: String in Diplomacy.side_of(row["war"], Diplomacy.other_side(row["side"])):
+			if foe != aimed and not Diplomacy.offer_from(atlas, seat, foe).is_empty():
+				return _order("guerre", ["accepter", foe])
 	return {}
 
 

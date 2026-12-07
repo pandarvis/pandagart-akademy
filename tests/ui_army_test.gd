@@ -12,6 +12,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 
 
 func _run() -> void:
@@ -337,6 +338,9 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 	Strategy.select_hero(city, "runes")
 	var atlas := Territory.new_map(city.now, true)
 	atlas["tiles"]["1:0"] = {"city": "0:0", "building": "fortin", "level": 1, "population": 3_000}
+	# Guerre (diplomacy.gd) : Cendrecime est en guerre contre Pandagart ; Lunargent est dans son camp.
+	Diplomacy.declare(atlas, "2:-2", "1", city.now - Diplomacy.NOTICE_SECONDS)
+	Diplomacy.declare(atlas, "2", "2:-2", city.now - Diplomacy.NOTICE_SECONDS)
 	var neighbor := {"seat": 2, "online": true, "level": 1}
 	var report := {"finished": [], "rivals": []}
 	var snapshot := city.snapshot()

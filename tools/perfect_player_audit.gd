@@ -11,6 +11,7 @@ const Map = preload("res://scripts/territory_map.gd")
 const Valley = preload("res://scripts/valley_session.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const War = preload("res://scripts/war_map.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 const Commerce = preload("res://scripts/commerce.gd")
 const START := Audit.START
 const DAY := Audit.DAY
@@ -471,7 +472,10 @@ static func _campaign(city: World, worlds: Dictionary, atlas: Dictionary, reserv
 		Actions.perform(city, "train_unit", ["eclaireur"])
 	elif scouts >= SCOUT_ARMY:
 		var target := "2:-2" if stats["campaigns"] == 0 else "-3:0"
-		if War.perform(atlas, worlds, "1", ["envoyer", target, {"eclaireur": SCOUT_ARMY}])["ok"]:
+		# Guerre (diplomacy.gd) : la déclaration précède l’attaque de 12 h.
+		if not Diplomacy.opposed(atlas, "1", target):
+			War.perform(atlas, worlds, "1", ["declarer", target])
+		elif War.perform(atlas, worlds, "1", ["envoyer", target, {"eclaireur": SCOUT_ARMY}])["ok"]:
 			stats["campaigns"] += 1
 
 
@@ -706,6 +710,8 @@ static func _probe_war() -> Dictionary:
 	if not _train_scouts(city, SCOUT_ARMY):
 		return {}
 	var findings := {}
+	# Sonde : guerre déjà effective contre Clairval (préavis écoulé, diplomacy.gd).
+	Diplomacy.declare(atlas, "1", "-3:0", city.now - Diplomacy.NOTICE_SECONDS)
 	for target: String in [Map.RAID_SITES[0], "-3:0"]:
 		var before := city.resources.duplicate()
 		var at := city.now

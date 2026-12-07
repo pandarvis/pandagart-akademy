@@ -381,7 +381,7 @@ static func _add_caravan(groups: Dictionary, after: Dictionary, title: String, d
 		var action := _action("bourg", "Ouvrir le bourg", destination) if bourg \
 			else _action("caravan", "Ouvrir la caravane", destination)
 		_add(groups, "caravanes", title, detail, action)
-	elif title.begins_with("Route fermée · ") or title.begins_with("Route bloquée · ") or title == "Comptoirs fermés":
+	elif title.begins_with("Route fermée · ") or title.begins_with("Route bloquée · ") or title == "Comptoirs fermés" 			or title.begins_with("Route suspendue · ") or title.begins_with("Route rétablie · "):
 		_add(groups, "caravanes", title, detail, _action("market", "Voir les routes"))
 
 
