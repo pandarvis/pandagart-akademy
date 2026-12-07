@@ -86,9 +86,34 @@ Sondes déterministes sur des gardes en plaine. Les pertes cumulent les deux cam
 
 - Plafond du tour selon l’effectif, `BattleEngine.MAX_TURN_SECONDS` — **2 400 → 1 100 s**. Deux armées de 60 000 gardes dépassaient 12 h. Le plafond donne au plus 11 h aux campagnes de joueurs et 22 h aux expéditions, selon leurs limites existantes de 36 et 72 tours. Les anciens rythmes enregistrés restent lisibles.
 
+## Garnisons
+
+Décision de Kévin : la montée en difficulté. Les garnisons des cités du jeu suivent désormais une courbe par rang (`GARRISON_BY_RANK`, `HUMAN_FUSILIERS_BY_RANK` dans `scripts/bot_cities.gd`). Une garnison ne dépasse jamais 40 % des habitants de la cité. Dans le rejeu, les cités du jeu comptent environ 21 000 habitants au rang III, 36 000 au rang IV et 45 000 à 57 000 au rang V. Les raids et leur rythme ne changent pas. Une partie en cours prend la nouvelle garnison au prochain tour quotidien des cités.
+
+Soldats qui défendent une case ou une capitale :
+
+| Rang | Aube et Cendres — avant → après | Humains — avant → après |
+|---|---:|---:|
+| I | 30 → 30 | 70 → 70 |
+| II | 60 → 60 | 130 → 130 |
+| III | 90 → 1 000 | 200 → 1 800 |
+| IV | 120 → 4 000 | 260 → 7 000 |
+| V | 150 → 12 000 | 330 → 21 000 (17 190 à 43 000 habitants) |
+
+Les premières minutes ne changent pas : Maëlys et ses 50 gardes, les pillards et l’Académie II restent les mêmes. Le rejeu reprend le même protocole (60 jours, ×1000, vallée v3) avant et après, à partir de `2f4c8cf`. Les six autres profils n’attaquent pas les cités du jeu : leurs résultats sont identiques avant et après.
+
+Résultat du Guerrier :
+
+- **Avant :** 22 guerres gagnées contre 60 à 330 défenseurs. Il n’a perdu aucun soldat. Chaque bataille a duré 5 min 18 s au plus.
+- **Après :** 12 guerres, toutes gagnées. À J5,86, il aligne 10 000 soldats contre 4 000 (rang IV). À J8,57, il aligne 20 000 soldats contre 12 000 dans une cité de paix au rang V : 155 morts, 303 blessés, 15 min de bataille. À J13,89, il attaque la Veine d’Azur, une case humaine, avec 20 000 soldats contre 17 190 : 887 morts, 1 603 blessés, 17 min de bataille. Au total, ses guerres lui coûtent 1 193 morts et 2 203 blessés. Il garde 20 000 soldats grâce au recrutement. Prendre une case en fin de partie demande donc une vraie armée, mais reste possible.
+- **Pertes des deux camps** dans tous ses combats : 709 morts et 2 711 blessés avant, 25 854 morts et 94 989 blessés après. Le raid humain de J18 sur la Veine d’Azur garde 400 assaillants. Cette fois, ils affrontent 82 défenseurs et le combat dure 1 h 47 au rythme de siège. La case est perdue, avant comme après.
+- **Plus de guerre après J38.** Cet arrêt vient de la politique du robot, pas des garnisons. Quand l’objectif du jour « Gagnez une expédition » est en cours, le robot garde son armée pour une expédition. Ses réserves pleines empêchent cette expédition. De J41 à J50, cet objectif est en cours dans 32 relevés sur 34, à raison d’un relevé toutes les 6 h. Les autres jours, le robot complète d’abord ses effectifs (19 992 → 20 000).
+
+Les cibles restent tenues : aucun robot n’est Grand Maître à J60 (la cible demande au moins 30 jours). Les titres de Maître n’ont pas changé : ils arrivent entre J2,87 et J15,88. Les contrôles du rejeu ne relèvent aucune ressource négative ni aucun autre dépassement.
+
 ## Décisions pour Kévin
 
-- **Garnisons en fin de jeu.** Le Guerrier a engagé jusqu’à 20 000 soldats contre 330 défenseurs. Les garnisons des cités du jeu croissent actuellement à raison d’un effectif fixe par rang. Leur faire suivre l’échelle des armées des joueurs tout en gardant les petites garnisons de départ demande une courbe distincte par rang.
+- **Garnisons en fin de jeu.** Le Guerrier a engagé jusqu’à 20 000 soldats contre 330 défenseurs. Les garnisons des cités du jeu croissaient à raison d’un effectif fixe par rang. Leur faire suivre l’échelle des armées des joueurs tout en gardant les petites garnisons de départ demande une courbe distincte par rang. **Appliqué** : voir [Garnisons](#garnisons).
 - **Temps de réaction aux raids.** Les raids des cités du jeu suivent un rythme de siège dédié qui ménage le temps des renforts et de l’évacuation. Leur plafond historique est de 72 h. Le passage de référence a mesuré 1 h 46 de combat pour 400 assaillants contre 100 défenseurs. Appliquer le rythme des escarmouches à ces raids demande de redéfinir cette fenêtre de réaction.
 
 Aucun stock négatif ni autre dépassement relevé par les contrôles du rejeu. Les suites de reconnexion, d’échange et du Conseil contrôlent les crédits uniques après rejeu ou rechargement.

@@ -10,6 +10,7 @@ const RELEASES := {
 			"Après le tutoriel, maintenez le doigt sur un bâtiment ou un compteur de ressources pour en savoir plus.",
 			"Vos soldats sont des habitants qui s’engagent : recrutez-les par centaines, puis par milliers, et rendez-les à la vie civile quand vous voulez.",
 			"Un soldat mange deux repas par heure : gardez des vivres pour votre armée.",
+			"Les cités du jeu se défendent mieux en grandissant : des milliers de soldats en milieu de partie, des dizaines de milliers à la fin.",
 		],
 	},
 	"0.10.0": {

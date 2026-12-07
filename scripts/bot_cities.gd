@@ -53,8 +53,19 @@ const ESSENCE_RADIUS := 8
 const HOME_RADIUS := 3
 
 # --- Armées (les mêmes pour l’attaque d’une cité, ses escortes et ses raids) --------------------------
-## En soldats (P2) : les anciens effectifs × ArmyUnits.COMPANY, même rapport de force qu’avant.
-const GARRISON_PER_RANK := {"garde": 3 * ArmyUnits.COMPANY}
+## Garnison de la capitale et de chaque case, en gardes, du rang I au rang V. Elle suit l’échelle des
+## armées de masse des joueurs (P2) : petite aux rangs I–II (30 et 60, comme avant), des milliers aux
+## rangs III–IV, des dizaines de milliers au rang V. Prendre une case en fin de partie demande l’armée
+## d’un joueur qui a investi dans la sienne (le Guerrier des robots en aligne 20 000).
+const GARRISON_BY_RANK := [3 * ArmyUnits.COMPANY, 6 * ArmyUnits.COMPANY, 1_000, 4_000, 12_000]
+## Une garnison ne dépasse jamais cette part de la population de la cité (12 000 à 120 000 habitants).
+const GARRISON_POPULATION_SHARE := 0.4
+## Garnison gardée dans la cité, recalculée à chaque relevé quotidien (_grow).
+const GARRISON_KEY := "garrison"
+## Ancienne garnison (effectif fixe par rang) : celle d’une carte enregistrée avant la courbe, gardée
+## jusqu’à son prochain relevé quotidien.
+const LEGACY_GARRISON_PER_RANK := {"garde": 3 * ArmyUnits.COMPANY}
+const LEGACY_HUMAN_FUSILIERS_PER_RANK := 2 * ArmyUnits.COMPANY
 const ESCORT_PER_RANK := {"garde": 2 * ArmyUnits.COMPANY}
 
 # --- Prospérité et commerce (Aube, Cendres) ---------------------------------------------------------
@@ -73,9 +84,10 @@ const RAIDING_FACTIONS := ["humains"]
 const FACTION_AGGRESSIVENESS := {"aube": 0.0, "cendres": 0.0, "humains": 0.8}
 ## Les humains ne menacent pas un siège dont l’Académie est sous ce niveau.
 const HUMAN_THREAT_ACADEMY := 3
-## Garnison, escortes et raids des humains : armée des autres cités × HUMAN_ARMY_FACTOR, plus des fusiliers.
+## Garnison et escortes des humains : gardes des autres cités × HUMAN_ARMY_FACTOR ; leur garnison
+## compte en plus des fusiliers, du rang I au rang V (20 et 40 aux rangs I–II, comme avant).
 const HUMAN_ARMY_FACTOR := 1.5
-const HUMAN_FUSILIERS_PER_RANK := 2 * ArmyUnits.COMPANY
+const HUMAN_FUSILIERS_BY_RANK := [2 * ArmyUnits.COMPANY, 4 * ArmyUnits.COMPANY, 300, 1_000, 3_000]
 ## Raid : gardes et fusiliers par rang (rang 3 : 180 gardes et 60 fusiliers).
 const HUMAN_RAID_PER_RANK := {"garde": 6 * ArmyUnits.COMPANY, "fusilier": 2 * ArmyUnits.COMPANY}
 ## Une case de joueur est à portée de raid à HUMAN_RAID_REACH pas au plus des terres humaines
@@ -124,7 +136,9 @@ static func ensure(atlas: Dictionary) -> void:
 			bot[TEMPER_KEY] = TEMPER_VERSION
 		if not bot.has("grievances"):
 			bot["grievances"] = {}
-		if not bot.has("rank"):
+		# Une cité déjà classée vient d’une carte enregistrée avant la courbe des garnisons.
+		var settled := bot.has("rank")
+		if not settled:
 			if target < 0:
 				target = pace_rank(atlas)
 			bot["rank"] = target
@@ -132,6 +146,10 @@ static func ensure(atlas: Dictionary) -> void:
 			# Une ancienne carte garde ses terres : la population couvre au moins celles déjà tenues.
 			var held := Influence.bot_lands(atlas, id).size()
 			bot["population"] = maxi(START_POPULATION, Influence.residents_needed(held, 0, rank(bot)))
+		# Migration : une ancienne cité garde sa garnison d’avant jusqu’au prochain relevé quotidien,
+		# qui lui donne celle de son rang ; une nouvelle cité reçoit tout de suite celle de son rang.
+		if not bot.get(GARRISON_KEY) is Dictionary:
+			bot[GARRISON_KEY] = _legacy_garrison(bot) if settled else garrison_for(bot)
 		if not bot.has("balance"):
 			bot.merge(_economy(atlas, id, ""), true)
 
@@ -199,12 +217,14 @@ static func rank(bot: Dictionary) -> int:
 	return clampi(int(bot.get("rank", DEFAULT_ACADEMY)), MIN_RANK, MAX_RANK)
 
 
-## Un jour de croissance : le rang et la population se rapprochent du rythme des sièges.
+## Un jour de croissance : le rang et la population se rapprochent du rythme des sièges, puis la
+## garnison reprend celle du nouveau rang (un rang par jour au plus : pas de saut brutal).
 static func _grow(bot: Dictionary, target_rank: int, target_population: int) -> void:
 	var current := rank(bot)
 	bot["rank"] = mini(target_rank, current + RANK_STEP) if target_rank > current else maxi(target_rank, current - RANK_STEP)
 	var people := int(bot.get("population", START_POPULATION))
 	bot["population"] = clampi(target_population, people - DAILY_GROWTH, people + DAILY_GROWTH)
+	bot[GARRISON_KEY] = garrison_for(bot)
 
 
 ## Capacité d'influence d'une cité bot, avec la formule des joueurs (le rang tient lieu d’Académie).
@@ -227,9 +247,43 @@ static func is_raider(bot: Dictionary) -> bool:
 	return bot.get("faction", "") in RAIDING_FACTIONS and float(bot.get("aggressiveness", 0.0)) > 0.0
 
 
-## Garnison qui défend la capitale et chaque case d’une cité du jeu.
+## Garnison qui défend la capitale et chaque case d’une cité du jeu : celle du dernier relevé quotidien.
 static func garrison(bot: Dictionary) -> Dictionary:
-	return _army(bot, GARRISON_PER_RANK)
+	var kept: Variant = bot.get(GARRISON_KEY)
+	if not kept is Dictionary:
+		return garrison_for(bot)
+	# Une carte relue depuis JSON garde ses effectifs en nombres flottants : le combat compte des soldats.
+	var units := {}
+	for unit: String in kept:
+		units[unit] = int(kept[unit])
+	return units
+
+
+## Garnison du rang d’une cité (GARRISON_BY_RANK, × HUMAN_ARMY_FACTOR et fusiliers chez les humains),
+## bornée à GARRISON_POPULATION_SHARE de sa population, arrondie à la compagnie.
+static func garrison_for(bot: Dictionary) -> Dictionary:
+	var step := rank(bot) - MIN_RANK
+	var guards := int(GARRISON_BY_RANK[step])
+	var units := {"garde": guards}
+	if bot.get("faction", "") == "humains":
+		# Les humains arrondissent leur renfort à la compagnie supérieure, comme l’ancien effectif à l’unité.
+		units["garde"] = ceili(guards * HUMAN_ARMY_FACTOR / ArmyUnits.COMPANY) * ArmyUnits.COMPANY
+		units["fusilier"] = int(HUMAN_FUSILIERS_BY_RANK[step])
+	var people := maxi(START_POPULATION, int(bot.get("population", START_POPULATION)))
+	var limit := floori(GARRISON_POPULATION_SHARE * people / ArmyUnits.COMPANY) * ArmyUnits.COMPANY
+	var total := army_size(units)
+	if total > limit:
+		for unit: String in units:
+			units[unit] = floori(float(units[unit]) * limit / total / ArmyUnits.COMPANY) * ArmyUnits.COMPANY
+	return units
+
+
+## Garnison d’avant la courbe : 30 gardes par rang (× 1,5 et 20 fusiliers par rang chez les humains).
+static func _legacy_garrison(bot: Dictionary) -> Dictionary:
+	var units := _army(bot, LEGACY_GARRISON_PER_RANK)
+	if bot.get("faction", "") == "humains":
+		units["fusilier"] = LEGACY_HUMAN_FUSILIERS_PER_RANK * rank(bot)
+	return units
 
 
 ## Escorte de chaque caravane d’une cité du jeu, remise à niveau chaque jour.
@@ -252,8 +306,6 @@ static func _army(bot: Dictionary, per_rank: Dictionary) -> Dictionary:
 		var count := int(per_rank[unit]) * rank(bot)
 		# Les humains arrondissent leur renfort à la compagnie supérieure, comme l’ancien effectif à l’unité.
 		units[unit] = ceili(count * HUMAN_ARMY_FACTOR / ArmyUnits.COMPANY) * ArmyUnits.COMPANY if human else count
-	if human and per_rank == GARRISON_PER_RANK:
-		units["fusilier"] = HUMAN_FUSILIERS_PER_RANK * rank(bot)
 	return units
 
 
