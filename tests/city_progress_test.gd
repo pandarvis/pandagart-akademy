@@ -116,7 +116,7 @@ func _check_autosave_retry(wall: int) -> void:
 	game.wall += 8 * 86400
 	game.ticks = 15_499
 	game._process(0.5)
-	_expect(store.load_world(wall).resources["ecus"] == 0.0, "I09 · le délai démarre à la dernière écriture réussie")
+	_expect(store.load_world(wall).resources["ecus"] == World.STARTING_ECUS, "I09 · le délai démarre à la dernière écriture réussie")
 	game.ticks = 15_500
 	game._process(0.5)
 	_expect(store.load_world(wall).resources["ecus"] == 50.0, "I09 · l’écriture automatique suit l’horloge monotone")

@@ -7,6 +7,7 @@ const TerritoryMap = preload("res://scripts/territory_map.gd")
 const DailyGoals = preload("res://scripts/daily_goals.gd")
 const ArmyCatalog = preload("res://scripts/army_catalog.gd")
 const ArmyUnits = preload("res://scripts/army_units.gd")
+const BattleEngine = preload("res://scripts/battle_engine.gd")
 const QuestEffects = preload("res://scripts/quest_effects.gd")
 
 const BUILDINGS := {
@@ -24,6 +25,7 @@ const LEGACY_GROVE_NAME := "Futaie"
 const OPENING_DURATIONS := {"futaie": 20, "serre": 30, "jardin": 35}
 ## Marge de la fondation au-delà des chantiers de départ (bois et herbes).
 const OPENING_MARGIN := {"bois": 16, "herbes": 6}
+const STARTING_ECUS := 12.0
 ## Clé de strategy_data où l’Académie note l’heure de son passage au niveau II.
 const FIRST_STEPS_KEY := "first_steps"
 const LEGACY_FOOD_STOCK := 24_000.0
@@ -140,6 +142,9 @@ var _valley_deposit_map: Dictionary = {}
 var _deposit_seat := "1"
 # Secondes consécutives de croissance (positives) ou de pénurie (négatives).
 var _population_progress := 0
+var payroll_due: int
+var payroll_paid := 0.0
+var _payroll_unpaid := false
 var levels := {"futaie": 0, "serre": 0, "atelier": 0, "academie": 1}
 var lots: Dictionary = {}
 var lot_levels: Dictionary = {}
@@ -159,6 +164,7 @@ var _forged_items: Array[String] = []
 func _init(timestamp: int) -> void:
 	now = timestamp
 	founded_at = timestamp
+	payroll_due = timestamp + ArmyUnits.PAY_PERIOD
 	# La fondation couvre les premières minutes : Futaie, Serre lunaire, Futaie II et
 	# Académie II (la part de la première étude et une petite marge paient la Futaie II).
 	# La production seule n’y suffirait pas : elle se compte en unités par heure.
@@ -167,6 +173,7 @@ func _init(timestamp: int) -> void:
 		for resource: String in price:
 			resources[resource] += price[resource]
 	resources["vivres"] = STARTING_FOOD_STOCK
+	resources["ecus"] = STARTING_ECUS
 	for essence in TechCatalog.ESSENCES:
 		resources[essence] = 0.0
 	for lot in LOTS:
@@ -466,6 +473,10 @@ func soldiers() -> int:
 ## Soldats en réserve à la caserne.
 func home_soldiers() -> int:
 	return ArmyUnits.count(strategy_data.get("units"))
+
+
+func daily_pay() -> float:
+	return ArmyUnits.daily_pay(soldiers())
 
 
 ## Des habitants s’engagent : ils quittent la population, et les postes qu’ils tenaient se vident si les
@@ -889,18 +900,19 @@ func trade(id: String) -> bool:
 	return true
 
 
-func advance_to(timestamp: int, advance_territory: Callable = Callable()) -> Dictionary:
+func advance_to(timestamp: int, advance_territory := Callable(), desert_away := Callable()) -> Dictionary:
 	var start := now
 	var report := {"seconds": maxi(0, timestamp - start), "gains": {}, "finished": [], "rivals": []}
+	var produce_to := _advance_production.bind(report, desert_away)
 	if timestamp <= start:
 		if advance_territory.is_valid():
-			advance_territory.call(_advance_production.bind(report))
+			advance_territory.call(produce_to)
 		return report
 
 	var before := resources.duplicate()
 	if advance_territory.is_valid():
-		advance_territory.call(_advance_production.bind(report))
-	_advance_production(timestamp, report)
+		advance_territory.call(produce_to)
+	produce_to.call(timestamp)
 
 	for id in FACTIONS if not _defer_rivals else {}:
 		var rival: Dictionary = rivals[id]
@@ -924,7 +936,7 @@ func advance_to(timestamp: int, advance_territory: Callable = Callable()) -> Dic
 	return report
 
 
-func _advance_production(timestamp: int, report: Dictionary) -> void:
+func _advance_production(timestamp: int, report: Dictionary, desert_away: Callable) -> void:
 	while true:
 		var next: int = timestamp + 1
 		for job in jobs.values():
@@ -936,7 +948,7 @@ func _advance_production(timestamp: int, report: Dictionary) -> void:
 			next = mini(next, int(waiting["next_at"]))
 		if next > timestamp:
 			break
-		_produce_until(maxi(next, now))
+		_produce_until(maxi(next, now), report, desert_away)
 		for category in jobs.keys():
 			if int(jobs[category]["end"]) <= now:
 				report["finished"].append(_finish(category, jobs[category]["id"]))
@@ -948,7 +960,7 @@ func _advance_production(timestamp: int, report: Dictionary) -> void:
 			report["finished"].append(_log("recherche", "Recherche achevée · " + TechCatalog.TECHNOLOGIES[id]["name"], "La cité maîtrise cette technologie.", now))
 		if not waiting.is_empty() and waiting["next_at"] <= now:
 			_admit_convalescents(waiting, report)
-	_produce_until(timestamp)
+	_produce_until(timestamp, report, desert_away)
 	if strategy_data.has("expedition_credits"):
 		var previous: Dictionary = strategy_data["expedition_credits"]
 		var credits := _expedition_credits()
@@ -970,12 +982,19 @@ func snapshot() -> Dictionary:
 		"lot_levels": lot_levels.duplicate(), "mages": mages, "allegiance": allegiance, "jobs": jobs.duplicate(true),
 		"rivals": rivals.duplicate(true), "chronicle": chronicle.duplicate(true), "strategy": strategy_data.duplicate(true),
 		"population": population, "worker_assignments": worker_assignments(), "population_progress": _population_progress,
+		"payroll_due": payroll_due, "payroll_paid": payroll_paid, "payroll_unpaid": _payroll_unpaid,
 		"unhoused_wounded": maxi(0, population - housing_capacity()),
 		"acquired_technologies": acquired_technologies(), "research": research_in_progress(),
 		"forged_items": forged_items(), "academy_goals": academy_goals.duplicate(true)}
 
 
 func restore(data: Dictionary) -> bool:
+	var saved_payroll_due: Variant = data.get("payroll_due", 0)
+	var saved_payroll_paid: Variant = data.get("payroll_paid", 0.0)
+	var saved_payroll_unpaid: Variant = data.get("payroll_unpaid", false)
+	if not _integer_in_range(saved_payroll_due, 0, 9_007_199_254_740_991) or not saved_payroll_unpaid is bool \
+			or not valid_number(saved_payroll_paid) or saved_payroll_paid < 0.0:
+		return false
 	for key in ["resources", "levels", "jobs", "rivals"]:
 		if not data.get(key) is Dictionary:
 			return false
@@ -1128,6 +1147,9 @@ func restore(data: Dictionary) -> bool:
 		if _worker_total(restored_assignments) > restored_population:
 			return false
 	now = int(data["now"])
+	payroll_due = int(saved_payroll_due) if saved_payroll_due > 0 else now + ArmyUnits.PAY_PERIOD
+	payroll_paid = float(saved_payroll_paid)
+	_payroll_unpaid = saved_payroll_unpaid
 	founded_at = int(saved_foundation)
 	resources = restored_resources
 	_acquired_technologies = restored_technologies
@@ -1230,7 +1252,7 @@ func _schedule(category: String, id: String, price: Dictionary, duration: int) -
 	return true
 
 
-func _produce_until(timestamp: int) -> void:
+func _produce_until(timestamp: int, report: Dictionary, desert_away: Callable) -> void:
 	if timestamp <= now:
 		return
 	# Le stock entier en millièmes de vivres-secondes conserve les pertes
@@ -1241,10 +1263,14 @@ func _produce_until(timestamp: int) -> void:
 	var growth_stock := GROWTH_FOOD_RESERVE * stock_scale
 	var housing := housing_capacity()
 	var army := soldiers()
+	if payroll_due <= now:
+		payroll_due = now + ArmyUnits.PAY_PERIOD
 	while now < timestamp:
 		var rates := production_rates(true)
 		var balance := _food_balance_scaled(rates["vivres"], army)
 		var seconds := timestamp - now
+		if army > 0:
+			seconds = mini(seconds, payroll_due - now)
 		var trend := 0
 		if balance > 0 and population < housing:
 			if stock >= growth_stock:
@@ -1274,7 +1300,14 @@ func _produce_until(timestamp: int) -> void:
 		for resource in rates:
 			if resource != "vivres":
 				var current := float(resources[resource])
-				resources[resource] = minf(current + hours * rates[resource], maxf(current, storage_capacity(resource)))
+				var available: float = current + hours * rates[resource]
+				if resource == "ecus":
+					var due := ArmyUnits.daily_pay(army) * seconds / ArmyUnits.PAY_PERIOD
+					var paid := minf(available, due)
+					_payroll_unpaid = _payroll_unpaid or paid < due - 0.000000001
+					payroll_paid += paid
+					available -= paid
+				resources[resource] = minf(available, maxf(current, storage_capacity(resource)))
 				if not academy_goals.is_empty() and resource in DailyGoals.HARVESTS:
 					DailyGoals.note(academy_goals, resource, hours * rates[resource])
 		# Une réserve héritée ou livrée au-delà du plafond reste disponible.
@@ -1285,7 +1318,45 @@ func _produce_until(timestamp: int) -> void:
 			_change_population(trend)
 			_population_progress = 0
 			army = soldiers()
+		if now >= payroll_due:
+			if army > 0 and _payroll_unpaid and resources["ecus"] <= 0.000000001:
+				var event := _review_payroll(army, desert_away)
+				if not event.is_empty():
+					report["finished"].append(event)
+				army = soldiers()
+			_payroll_unpaid = false
+			payroll_due = now + ArmyUnits.PAY_PERIOD - (now - payroll_due) % ArmyUnits.PAY_PERIOD
 	resources["vivres"] = float(stock) / stock_scale
+
+
+func _review_payroll(army: int, desert_away: Callable) -> Dictionary:
+	var due := ArmyUnits.unpaid_departures(army)
+	var gone := ArmyUnits.remove(strategy_data.get("units", {}), due, true)
+	var training: Array = strategy_data.get("training", [])
+	for job: Dictionary in training.duplicate():
+		if gone == due:
+			break
+		if job.get("kind") == "unit":
+			var leaving := mini(int(job["quantity"]), due - gone)
+			job["quantity"] = int(job["quantity"]) - leaving
+			gone += leaving
+			if job["quantity"] == 0:
+				training.erase(job)
+	var battle: Dictionary = strategy_data.get("battle", {})
+	if gone < due and not battle.has("report") and battle.has("state"):
+		var state: Dictionary = battle["state"]
+		gone += BattleEngine.desert(state, state["forces"]["attacker"]["owner"], due - gone)
+	if gone < due and desert_away.is_valid():
+		var returning: int = desert_away.call(due - gone)
+		strategy_data[SOLDIERS_AWAY_KEY] = maxi(0, int(strategy_data.get(SOLDIERS_AWAY_KEY, 0)) - returning)
+		gone += returning
+	if gone == 0:
+		return {}
+	var housed := welcome_veterans(gone)
+	var detail := "%d soldats quittent l’armée. %d redeviennent habitants." % [gone, housed]
+	if housed < gone:
+		detail += " %d partent faute de logement." % (gone - housed)
+	return record("population", "Solde impayée · désertions", detail)
 
 
 static func _seconds_to_threshold(distance: int, speed: int) -> int:

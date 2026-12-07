@@ -2,6 +2,8 @@
 
 ## Prochaine version
 
+- Vos soldats touchent une solde et peuvent déserter si vos écus s’épuisent. Sur la carte, payez pour garder une case instable ou accélérer un rattachement. Mettez à jour le Mac mini et les iPhone ensemble (protocole 15).
+
 - L’onglet Marché disparaît. Gérez vos routes commerciales depuis le Marché des Halles ou en touchant une route sur la carte.
 - **Garnisons des cités du jeu.** Les cités du jeu se défendent avec une armée à la taille de leur rang : quelques dizaines de gardes au début, comme avant, puis des milliers en milieu de partie et des dizaines de milliers à la fin, jamais plus de 40 % de leurs habitants. Prendre une de leurs cases en fin de partie demande une vraie armée ; l’Aube et les Cendres sont un peu moins défendues que les humains. Les parties en cours passent à la nouvelle garnison au prochain tour quotidien des cités. Mettez à jour le Mac mini et les iPhone ensemble (protocole 14).
 - **Combats de masse.** Le plafond d’un tour selon la taille de l’armée passe de 40 min à 18 min 20 s.

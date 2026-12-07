@@ -216,6 +216,10 @@ func refresh() -> void:
 		_show_staffing(body, id)
 	else:
 		body.add_child(Fiche.words(spec["description"]))
+	if building == "caserne":
+		var payroll := Fiche.words(Format.payroll(game_world.daily_pay()), "caption", Fiche.SECONDARY)
+		body.add_child(payroll)
+		context.live_updates.append(func() -> void: payroll.text = Format.payroll(game_world.daily_pay()))
 	if level >= World.MAX_BUILDING_LEVEL:
 		body.add_child(Fiche.words("Niveau maximum", "body", Fiche.GREEN))
 	else:

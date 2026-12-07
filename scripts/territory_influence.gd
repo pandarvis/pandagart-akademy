@@ -30,6 +30,10 @@ const RULE_VERSION := 1
 const GRACE_KEY := "influence_grace"
 const SINCE := Map.UNSTABLE_KEY
 const WARNED := "unstable_warned"
+const STABILIZE_PERIOD := 24 * 3600
+const STABILIZE_BASE_PRICE := 40
+const STABILIZE_UNTIL := "stabilize_until"
+const STABILIZE_COUNT := "stabilize_count"
 
 
 static func capacity(population: int, academy: int) -> int:
@@ -45,6 +49,31 @@ static func residents_needed(used: int, population: int, academy: int) -> int:
 
 static func is_unstable(plot: Dictionary) -> bool:
 	return plot.has(SINCE)
+
+
+static func loss_at(plot: Dictionary) -> int:
+	return int(plot[SINCE]) + GRACE + int(plot.get(STABILIZE_COUNT, 0)) * STABILIZE_PERIOD
+
+
+static func loss_remaining(plot: Dictionary, now: int) -> int:
+	return maxi(0, loss_at(plot) - maxi(now, int(plot.get(STABILIZE_UNTIL, 0))))
+
+
+static func stabilize_price(plot: Dictionary, now: int) -> int:
+	if not is_unstable(plot) or now >= loss_at(plot) or now < int(plot.get(STABILIZE_UNTIL, 0)):
+		return 0
+	var purchase := int(plot.get(STABILIZE_COUNT, 0)) + 1
+	return STABILIZE_BASE_PRICE * purchase * purchase
+
+
+static func stabilize(plot: Dictionary, now: int) -> void:
+	plot[STABILIZE_COUNT] = int(plot.get(STABILIZE_COUNT, 0)) + 1
+	plot[STABILIZE_UNTIL] = now + STABILIZE_PERIOD
+	plot.erase(WARNED)
+
+
+static func _warning_at(plot: Dictionary) -> int:
+	return maxi(loss_at(plot) - WARNING_BEFORE, int(plot.get(STABILIZE_UNTIL, 0)))
 
 
 ## Population du siège : la capitale (monde du joueur) et ses bourgs.
@@ -103,11 +132,13 @@ static func label(summary: Dictionary) -> String:
 ## Texte de la fiche d'une case instable.
 static func tile_status(plot: Dictionary, missing: int, now: int) -> String:
 	var text := "Instable : il manque %s" % Format.residents(missing)
+	text += ". Production réduite de moitié."
 	if is_unstable(plot):
-		var left := maxi(0, int(plot[SINCE]) + GRACE - now)
-		text += ". Production réduite de moitié. Perdue dans %s sans renfort." % Format.duration(left)
-	else:
-		text += ". Production réduite de moitié."
+		var pause := int(plot.get(STABILIZE_UNTIL, 0)) - now
+		if pause > 0:
+			text += " Compte à rebours suspendu encore %s." % Format.duration(pause)
+		else:
+			text += " Perdue dans %s sans renfort." % Format.duration(loss_remaining(plot, now))
 	return text
 
 
@@ -151,11 +182,11 @@ static func deadlines(atlas: Dictionary, seat: String) -> Array[Dictionary]:
 		var plot: Dictionary = atlas["tiles"][id]
 		if not is_unstable(plot) or atlas["cities"].get(plot["city"], {}).get("seat") != seat:
 			continue
-		var lost := int(plot[SINCE]) + GRACE
+		var lost := loss_at(plot)
 		if not plot.get(WARNED, false):
-			result.append({"tile": id, "kind": "alerte", "at": lost - WARNING_BEFORE,
+			result.append({"tile": id, "kind": "alerte", "at": _warning_at(plot),
 				"title": "Case bientôt perdue · " + Map.title(id, Map.profile_of(atlas)),
-				"body": "Plus que 3 h pour accueillir des habitants avant que la case redevienne neutre."})
+				"body": "La case redeviendra bientôt neutre si la cité manque toujours d’habitants."})
 		result.append({"tile": id, "kind": "perte", "at": lost, "title": "Case perdue · " + Map.title(id, Map.profile_of(atlas)),
 			"body": "Faute d'habitants, la case redevient neutre."})
 	result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] < b["at"])
@@ -176,6 +207,8 @@ static func update(atlas: Dictionary, seat: String, capital_population: int, aca
 			if is_unstable(plot):
 				plot.erase(SINCE)
 				plot.erase(WARNED)
+				plot.erase(STABILIZE_COUNT)
+				plot.erase(STABILIZE_UNTIL)
 				events.append(_event("Case stabilisée · " + Map.title(id, Map.profile_of(atlas)),
 					"Assez d'habitants tiennent à nouveau cette case. Sa production reprend.", at))
 			continue
@@ -186,11 +219,12 @@ static func update(atlas: Dictionary, seat: String, capital_population: int, aca
 				"Il manque %s pour tenir cette case. Sa production baisse de moitié et elle redeviendra neutre dans 24 h." %
 				Format.residents(missing), at))
 			continue
-		var lost := int(plot[SINCE]) + GRACE
-		if at >= lost - WARNING_BEFORE and not plot.get(WARNED, false):
+		var lost := loss_at(plot)
+		var warning := _warning_at(plot)
+		if at >= warning and not plot.get(WARNED, false):
 			plot[WARNED] = true
 			events.append(_event("Case bientôt perdue · " + Map.title(id, Map.profile_of(atlas)),
-				"Plus que 3 h pour accueillir des habitants avant que la case redevienne neutre.", maxi(lost - WARNING_BEFORE, int(plot[SINCE]))))
+				"Il reste %s avant que la case redevienne neutre." % Format.duration(lost - warning), warning))
 		if at >= lost and not (keep.is_valid() and keep.call(id)):
 			var city: String = plot["city"]
 			atlas["tiles"].erase(id)
@@ -212,6 +246,15 @@ static func valid_plot(plot: Dictionary) -> bool:
 	if plot.has(SINCE):
 		var since: Variant = plot[SINCE]
 		if not (since is int or since is float) or not is_finite(float(since)) or floorf(since) != since or since <= 0:
+			return false
+	if plot.has(STABILIZE_COUNT) or plot.has(STABILIZE_UNTIL):
+		for key: String in [STABILIZE_COUNT, STABILIZE_UNTIL]:
+			var value: Variant = plot.get(key)
+			if not (value is int or value is float) or not is_finite(float(value)) or floorf(value) != value or value < 1:
+				return false
+		if not is_unstable(plot) or plot[STABILIZE_COUNT] > 1_000_000 \
+				or plot[STABILIZE_UNTIL] < plot[SINCE] + STABILIZE_PERIOD \
+				or plot[STABILIZE_UNTIL] >= loss_at(plot):
 			return false
 	return plot.get(WARNED, false) is bool and (plot.has(SINCE) or not plot.has(WARNED))
 

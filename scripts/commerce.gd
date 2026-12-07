@@ -228,6 +228,16 @@ static func escorts(atlas: Dictionary, owner: String) -> Dictionary:
 	return total
 
 
+static func desert_escorts(atlas: Dictionary, owner: String, quantity: int) -> int:
+	var remaining := quantity
+	var routes: Dictionary = ensure(atlas)["routes"]
+	for id: String in _routes_of(routes, owner):
+		remaining -= ArmyUnits.remove(routes[id]["escort"], remaining)
+		if remaining == 0:
+			break
+	return quantity - remaining
+
+
 # --- Chemin et vitesse -----------------------------------------------------------------------------
 
 ## Point d’accroche des contrats de passage (séance sur les accords, pas encore implémentée) :
@@ -798,13 +808,13 @@ static func _close(atlas: Dictionary, worlds: Dictionary, routes: Dictionary, id
 # --- Horloge -------------------------------------------------------------------------------------------
 
 ## Prochaine échéance commerciale après `from`, bornée par `limit`.
-static func next_boundary(atlas: Dictionary, from: int, limit: int) -> int:
+static func next_boundary(atlas: Dictionary, from: int, limit: int, owners := {}) -> int:
 	var next := limit
 	var state: Variant = atlas.get(KEY)
 	if not state is Dictionary or not state.get("routes") is Dictionary:
 		return next
 	for route: Variant in state["routes"].values():
-		if route is Dictionary:
+		if route is Dictionary and (owners.is_empty() or owners.has(route["owner"])):
 			var due := _due(route)
 			if due > from:
 				next = mini(next, due)
@@ -937,7 +947,7 @@ static func _finish_trip(atlas: Dictionary, worlds: Dictionary, treasuries: Dict
 		HeroEvents.note_caravan(world, at)
 	else:
 		route["earned"] = int(route["earned"]) + gain
-		treasuries[owner] = int(treasuries.get(owner, 0)) + gain
+		treasuries[owner] = float(treasuries.get(owner, 0.0)) + gain
 
 
 ## Issue d’un voyage arrivé à `at`, sans rien modifier : {attacked} et, si la caravane est attaquée,
@@ -1058,8 +1068,8 @@ static func plan_bots(atlas: Dictionary, at: int) -> void:
 			_open(atlas, capital, row["market"], Bots.escort(bot), at)
 
 
-static func treasury(atlas: Dictionary, capital: String) -> int:
-	return int(ensure(atlas)["treasuries"].get(capital, 0))
+static func treasury(atlas: Dictionary, capital: String) -> float:
+	return float(ensure(atlas)["treasuries"].get(capital, 0.0))
 
 
 # --- Outils ---------------------------------------------------------------------------------------------

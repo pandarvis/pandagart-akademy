@@ -212,7 +212,7 @@ func _test_valley_caravan(goals: GDScript) -> void:
 	_expect(dispatch["ok"] and not goals.has_reward(sender), "Vingt unités en route ne valident pas encore l’objectif")
 	_deliver_goal_caravan(host)
 	_expect(goals.has_reward(sender) and not goals.has_reward(ally), "Vingt unités livrées valident l’objectif de l’expéditrice")
-	_expect(Actions.perform(sender, "goal_claim", ["caravan", str(day)])["ok"] and sender.resources["ecus"] == 5,
+	_expect(Actions.perform(sender, "goal_claim", ["caravan", str(day)])["ok"] and sender.resources["ecus"] == World.STARTING_ECUS + 5,
 		"L’ordre partagé crédite la récompense dans le monde du serveur")
 	host.free()
 

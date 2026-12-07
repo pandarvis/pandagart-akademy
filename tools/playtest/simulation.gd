@@ -291,6 +291,10 @@ static func _visit(robot: Robot, journal: Dictionary, city: World, atlas: Dictio
 			continue
 		var accepted := _submit(robot, journal, city, host, seconds, order)
 		acted = acted or accepted
+		if accepted and order["command"] == "territoire" and order["args"][0] == "claim":
+			var acceleration := robot.accelerate_claim(city, atlas, order["args"][1])
+			if not acceleration.is_empty():
+				_submit(robot, journal, city, host, seconds, acceleration)
 		if accepted and order["command"] == "caravane":
 			for good: String in order["args"][1]:
 				request["goods"].erase(good)

@@ -62,6 +62,10 @@ const GARRISON_BY_RANK := [3 * ArmyUnits.COMPANY, 6 * ArmyUnits.COMPANY, 1_000, 
 const GARRISON_POPULATION_SHARE := 0.4
 ## Garnison gardée dans la cité, recalculée à chaque relevé quotidien (_grow).
 const GARRISON_KEY := "garrison"
+## Recette quotidienne par poste de garnison prévu et par case (capitale comprise).
+const ECUS_PER_GARRISON_POST := 0.105
+## Recette quotidienne supplémentaire par rang pour les escortes et les raids.
+const ECUS_PER_RANK_FOR_AWAY := 12
 ## Ancienne garnison (effectif fixe par rang) : celle d’une carte enregistrée avant la courbe, gardée
 ## jusqu’à son prochain relevé quotidien.
 const LEGACY_GARRISON_PER_RANK := {"garde": 3 * ArmyUnits.COMPANY}
@@ -324,11 +328,26 @@ static func market_level(bot: Dictionary) -> int:
 
 
 ## Niveau que le trésor d’une cité marchande peut payer maintenant, 0 sinon.
-static func market_upgrade(bot: Dictionary, treasury: int) -> int:
+static func market_upgrade(bot: Dictionary, treasury: float) -> int:
 	var next := market_level(bot) + 1
 	if not trades(bot) or next > mini(MAX_MARKET, rank(bot) + MARKET_OVER_RANK):
 		return 0
 	return next if treasury >= int(MARKET_UPGRADE_COST.get(next, 0)) else 0
+
+
+static func pay_army(bot: Dictionary, treasury: float, holdings: int, away: int) -> float:
+	var posts := army_size(garrison_for(bot))
+	var available := treasury + ECUS_PER_GARRISON_POST * posts * holdings + ECUS_PER_RANK_FOR_AWAY * rank(bot)
+	var posted := army_size(garrison(bot))
+	var strength := posted * holdings + away
+	var due := ArmyUnits.daily_pay(strength)
+	var paid := minf(available, due)
+	bot["payroll_paid"] = float(bot.get("payroll_paid", 0.0)) + paid
+	if available < due:
+		var leaving := ceili(float(ArmyUnits.unpaid_departures(strength)) / holdings)
+		var gone := ArmyUnits.remove(bot[GARRISON_KEY], leaving) * holdings
+		bot["population"] = mini(MAX_POPULATION, int(bot["population"]) + gone)
+	return available - paid
 
 
 # --- Tour quotidien -----------------------------------------------------------------------------------
