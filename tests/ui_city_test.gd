@@ -925,10 +925,10 @@ func _verify_refused_order(folder: String) -> void:
 	game.save_folder = folder
 	root.add_child(game)
 	await process_frame
-	game.navigate("marché")
+	game.city.visit_site("porte")
 	game.submit_order(["trade", "aube", "bois", "sell", 0])
 	_expect(game._order_failed and not game._feedback.is_empty() and _find_label(game, game._feedback) != null,
-		"Le marché solo affiche pourquoi la vente à zéro unité est refusée")
+		"La fiche du Marché affiche pourquoi la vente à zéro unité est refusée")
 	game.free()
 
 
@@ -1029,6 +1029,8 @@ func _verify_projected_touches(folder: String) -> void:
 	await process_frame
 	game.tutorial.skip()
 	CityFixture.develop(game.world)
+	game.world.lots["porte"] = "marche"
+	game.world.lot_levels["porte"] = 1
 	game.render(true)
 	var portrait := Vector2i(390, 844)
 	for scale_factor: int in [1, 3]:
@@ -1052,22 +1054,24 @@ func _verify_projected_touches(folder: String) -> void:
 			"academie": stage.SITES["academie"]["position"] + Vector3(1.34, 3.80, -0.78),
 			"atelier": stage.SITES["atelier"]["position"] + Vector3(0.61, 1.34, 0.56),
 			"futaie": stage.SITES["futaie"]["position"] + Vector3.UP * 0.76,
+			"porte": stage.SITES["porte"]["position"] + Vector3.UP * stage.SITES["porte"]["size"] * 0.49,
 			"comptoir": stage.Architecture.TRADER_POSITION + Vector3.UP * 1.31,
 		}
 		for id: String in points:
 			if id == "academie":
 				# La tourelle doit être dégagée du bouton de conseil en haut de la carte.
 				stage.set_camera_view(stage.SITES[id]["position"] + Vector3(0, 0, -0.5), stage.DEFAULT_ZOOM)
-			elif id in ["serre", "futaie"]:
+			elif id in ["serre", "futaie", "porte"]:
 				stage.focus_site(id)
 			else:
 				stage.reset_camera()
 			if id == "comptoir":
 				stage.market_selected.connect(func() -> void:
-					_expect(root.is_input_handled(), "Le relâchement est consommé avant de quitter la carte"), CONNECT_ONE_SHOT)
+					_expect(root.is_input_handled(), "Le relâchement sur le comptoir est consommé"), CONNECT_ONE_SHOT)
 			_touch_at(_project_world_point(game, points[id]))
-			var expected_title: String = "Marché" if id == "comptoir" else World.BUILDINGS[id]["name"]
-			var selected: bool = game.view == "marché" if id == "comptoir" else game.city.selected_site == id and game.city.inspecting
+			var expected_title: String = "Marché des Halles" if id in ["porte", "comptoir"] else World.BUILDINGS[id]["name"]
+			var selected: bool = game.view == "cité" and game.city.inspecting \
+				and game.city.selected_site == ("porte" if id == "comptoir" else id)
 			_expect(selected and game.shell.sheet.visible and game.shell.sheet_title.text == expected_title,
 				"Le toucher ouvre la fiche %s en %s (sélection %s, titre %s)" % [id, window_size, game.city.selected_site, game.shell.sheet_title.text])
 			if game.shell.sheet.visible:
@@ -1254,7 +1258,8 @@ func _verify_city(screenshot_dir: String) -> void:
 		if game.shell.sheet.visible:
 			_press(game, "Fermer")
 		_tap_world_point(game, game.city.stage.Architecture.TRADER_POSITION + Vector3.UP * 1.31)
-		_expect(game.view == "marché", "Le comptoir de la rue ouvre le commerce")
+		_expect(game.view == "cité" and game.city.inspecting and game.city.selected_site == "porte",
+			"Le comptoir de la rue ouvre la parcelle du Marché")
 		_press(game, "Cité")
 		game.city.stage.set_camera_view(Vector3(-0.35, 0, -3.47), 13.5)
 		await _capture(screenshot_dir, "mobile-chateau")
@@ -1956,7 +1961,7 @@ func _verify_lot4_phone(phone: Vector3i, folder: String) -> void:
 		"Lot 4 · un aller-retour vers les Territoires retrouve le cadrage manuel · " + tag)
 	stage.show_plan()
 	await _lot4_settle(game)
-	_touch_button(game.shell._tab_buttons["marché"])
+	_touch_button(game.shell._tab_buttons["expéditions"])
 	await _lot4_settle(game)
 	_touch_button(game.shell._tab_buttons["cité"])
 	await _lot4_settle(game)

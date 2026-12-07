@@ -309,7 +309,7 @@ func _check_navigation_interruption(game: Control) -> void:
 			_expect(link != null and game.shell.scroll.get_global_rect().encloses(link.get_global_rect()),
 				"Les ateliers présentent la destination %s" % caption)
 	game.dismiss_details()
-	game.navigate("marché")
+	game.navigate("territoires")
 	game.navigate("expéditions")
 	game.navigate("chronique")
 	await _settle()

@@ -131,16 +131,22 @@ static func topic(game: Control) -> String:
 		return "campaigns"
 	match game.view:
 		"territoires":
+			if game.trade.opened:
+				return "market"
 			if game.caravan.opened:
 				return "caravan"
 			if game.valley_screen.opened:
 				return "valley"
 			if game.map.selected_cell == "":
 				return "map"
-			return "bot" if game.territory_map()["kingdoms"].has(game.map.selected_cell) else "tile"
+			var atlas: Dictionary = game.territory_map()
+			if atlas["tiles"].get(game.map.selected_cell, {}).get("building") == "marche":
+				return "market"
+			return "bot" if atlas["kingdoms"].has(game.map.selected_cell) else "tile"
 		"expéditions": return "battle" if game.battle.has_battle() else "expedition"
-		"marché": return "market"
 		"chronique": return "chronicle"
+	if game.city.inspecting and game.world.lots.get(game.city.selected_site) == "marche":
+		return "market"
 	if game.city.inspecting and game.city.selected_site == "academie":
 		return {"héros": "heroes", "unités": "units", "recherche": "research",
 			"technologies": "research", "forge": "forge", "armurerie": "armory"}.get(game.city.academy_mode, "city")

@@ -10,7 +10,7 @@ const World = preload("res://scripts/world.gd")
 const Store = preload("res://scripts/world_store.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 
-const TABS := {"cite": "cité", "territoires": "territoires", "marche": "marché"}
+const TABS := {"cite": "cité", "territoires": "territoires"}
 
 
 func _run() -> void:
@@ -42,5 +42,7 @@ func _capture_city(folder: String, prefix: String, scenario: String, world: Worl
 		game.navigate(TABS[tab])
 		game.render(true)
 		await _capture(folder, "%s-%s-%s" % [prefix, tab, scenario])
+	game.city.visit_site("porte")
+	await _capture(folder, "%s-marche-%s" % [prefix, scenario])
 	game.free()
 	await process_frame

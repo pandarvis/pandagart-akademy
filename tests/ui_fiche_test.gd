@@ -330,13 +330,18 @@ func _verify_world_pages(game: Control, width: int, destination: String) -> void
 	_press(game.settlement._settlement_view, "Annuler")
 	game.map.select_cell("-3:0")
 	await _verify_sheet(game, "cité rivale", 1, "", width)
-	game.navigate("marché")
+	game.world.levels["academie"] = 2
+	game.city.visit_site("porte")
+	await _verify_sheet(game, "parcelle du marché", 1, "", width)
+	_expect(_find_label(game.shell.options, "Le Marché des Halles rapporte des écus et chaque niveau ouvre une route commerciale.") != null
+		and _find_button(game.shell.options, "Nouvelle route") == null,
+		"La parcelle explique à quoi sert le marché avant sa construction")
+	game.world.lots["porte"] = "marche"
+	game.world.lot_levels["porte"] = 1
+	game.render(false)
 	await _verify_sheet(game, "marche", 1, destination, width)
-	# Sans marché, l’action principale reste visible et dit pourquoi aucune route ne s’ouvre.
-	var open := _find_button(game.shell.footer, "Nouvelle route")
-	_expect(open != null and open.disabled and _find_label(game.shell.footer,
-		"Bâtissez un marché : chaque niveau ouvre une route.") != null,
-		"Sans marché, « Nouvelle route » indique le bâtiment manquant")
+	var open := _find_button(game.shell.options, "Nouvelle route")
+	_expect(open != null and not open.disabled, "La fiche du marché bâti propose de tracer une route")
 	game.world.strategy_data["heroes"]["flamme"] = true
 	Strategy.select_hero(game.world, "flamme")
 	game.world.strategy_data["units"]["garde"] = 3
@@ -469,7 +474,7 @@ func _verify_settings(game: Control, width: int) -> void:
 	var points := root.get_final_transform().get_scale().y
 	var view := game.get_viewport_rect()
 	var gear: Button = game.shell.settings_button
-	for tab: String in ["cité", "territoires", "marché", "expéditions", "chronique"]:
+	for tab: String in ["cité", "territoires", "expéditions", "chronique"]:
 		game.navigate(tab)
 		for frame in 3:
 			await process_frame

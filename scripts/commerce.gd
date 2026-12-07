@@ -21,7 +21,7 @@ extends RefCounted
 ## L’état vit dans la carte (atlas[KEY]) : le solo et le serveur de vallée le calculent sur la même
 ## horloge (territory.gd, run_map_clock), et l’instantané de la vallée le transmet tel quel.
 ##
-## Interface (2026-12-06) : fiche du marché (market_screen.gd), tracé d’une route sur la carte
+## Interface (2026-12-06) : fiche du marché (market_routes.gd), tracé d’une route sur la carte
 ## (trade_route_sheet.gd), routes et caravanes dessinées par hex_atlas.gd (caravan_position). Une
 ## interception n’écrit plus rien au journal (supprimé) : un avis passager (bilan d’absence, activité),
 ## la notification prévue (forecast, notifications.gd) et la route elle-même sur la carte la signalent.

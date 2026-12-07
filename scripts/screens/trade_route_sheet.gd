@@ -1,7 +1,7 @@
 extends "res://scripts/screens/screen.gd"
 ## Tracer une route commerciale sur la carte, puis la suivre (commerce.gd ; interface du 2026-12-06).
 ##
-## « Nouvelle route » (fiche du marché, market_screen.gd) ouvre la carte des Territoires : les marchés
+## « Nouvelle route » (fiche du marché, market_routes.gd) ouvre la carte des Territoires : les marchés
 ## atteignables y sont mis en valeur (hex_atlas.gd, sync_trade) et la fiche en propose les plus
 ## rentables. Une destination choisie, la fiche dit avant de valider : gain estimé par heure, durée d’un
 ## aller-retour, cases étrangères traversées (plus lentes), risque (pillards, guerre) ; puis l’escorte,
@@ -15,7 +15,7 @@ const Commerce = preload("res://scripts/commerce.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
-const Market = preload("res://scripts/screens/market_screen.gd")
+const Market = preload("res://scripts/screens/market_routes.gd")
 ## Marchés proposés dans la fiche ; la carte montre tous les autres.
 const LIST_LIMIT := 5
 ## Au-delà, le risque s’écrit en rouge.
@@ -92,8 +92,6 @@ func close() -> void:
 				context.navigate("cité")
 			else:
 				context.city.visit_site(back["site"])
-		"marché":
-			context.navigate("marché")
 		_:
 			context.map.selected_cell = back.get("cell", "")
 			context.render(false)

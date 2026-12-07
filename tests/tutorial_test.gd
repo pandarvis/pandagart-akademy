@@ -25,6 +25,7 @@ const EXPECTED_RULES := {
 	"campaigns": ["un renfort préventif pendant la marche ennemie", "même si le site est sans garnison",
 		"Le jeu vous avertit si le renfort arrivera après l’assaut.",
 		"Reprendre une case à un bot ne coûte aucun crédit de butin."],
+	"market": ["touchez le Marché des Halles", "touchez le tracé ou sa caravane"],
 	"population": ["Les blessés de retour entrent en capitale ou au bourg selon les places libres.",
 		"Les autres attendent en convalescence.", "Chaque heure", "1 repas par blessé admis"],
 }
@@ -641,7 +642,7 @@ func _verify_no_floating_iris() -> void:
 	_expect(guide.state["phase"] == "guided" and guide.step_id() == "build_futaie" and guide.state["visits"].get("market")
 		and not guide.state.has("minimized_step") and not guide.state.has("notice"),
 		"L’ancien accueil reprend au premier chantier en gardant les pages lues")
-	for tab in ["cité", "territoires", "marché", "expéditions", "chronique"]:
+	for tab in ["cité", "territoires", "expéditions", "chronique"]:
 		game.navigate(tab)
 		await _settle_layout()
 		_expect_no_floating_iris(game, tab)
@@ -788,9 +789,16 @@ func _verify_legacy(captures: String) -> void:
 	_check_page(game, "bot")
 	game.valley_screen.open()
 	_check_page(game, "valley")
-	for tab in {"marché": "market", "chronique": "chronicle", "expéditions": "expedition"}:
+	game.world.lots["porte"] = "marche"
+	game.world.lot_levels["porte"] = 1
+	game.city.visit_site("porte")
+	_check_page(game, "market")
+	_press(game.shell.options, "Nouvelle route")
+	_check_page(game, "market")
+	game.dismiss_details()
+	for tab in {"chronique": "chronicle", "expéditions": "expedition"}:
 		game.navigate(tab)
-		_check_page(game, {"marché": "market", "chronique": "chronicle", "expéditions": "expedition"}[tab])
+		_check_page(game, {"chronique": "chronicle", "expéditions": "expedition"}[tab])
 	_press(game.shell.options, "Campagnes")
 	_check_page(game, "campaigns")
 	game.tutorial.help_button.pressed.emit()
@@ -828,8 +836,8 @@ func _verify_legacy(captures: String) -> void:
 	_press(book, Text.GUIDED_RESTART)
 	_expect(game.coach.active() and game.coach.step() == "stock" and game.tutorial.book == null,
 		"Le Grimoire retrouve le tutoriel tactile sur la cité")
-	game.navigate("marché")
-	_expect_no_floating_iris(game, "marché après relance")
+	game.city.visit_site("porte")
+	_expect_no_floating_iris(game, "fiche du marché après relance")
 	game.tutorial.help_button.pressed.emit()
 	_expect(game.tutorial.book.title.text == Text.PAGES["market"][0], "Le « ? » du marché ouvre sa page")
 	_press(game.tutorial.book, Text.CLOSE)

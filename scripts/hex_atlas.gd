@@ -1313,6 +1313,9 @@ func _pointer(point:Vector2,down:bool,double_tap:=false) -> void:
 		else: show_overview()
 		return
 	var cell:=Map.key(_cell_at(point))
+	if _trade_plan.get("markets",{}).get(cell,false):
+		location_selected.emit(cell)
+		return
 	if _city_boxes.has(cell) and point.distance_to(screen_for_cell(cell))<6/_points():
 		location_selected.emit(cell)
 		return
@@ -1335,6 +1338,10 @@ func _pointer(point:Vector2,down:bool,double_tap:=false) -> void:
 		if (item.rect as Rect2).has_point(point):
 			_open_secondary(item)
 			return
+	var route:=_trade_route_at(point)
+	if not route.is_empty():
+		trade_route_selected.emit(route)
+		return
 	# Cartouches (20 pt) et repères (23 pt) se dessinent petits, mais leur cible fait
 	# au moins 44 × 44 pt : un toucher voisin choisit la cible la plus proche.
 	var nearest:Variant=null
@@ -1357,6 +1364,23 @@ func _pointer(point:Vector2,down:bool,double_tap:=false) -> void:
 		return
 	# Au-delà du rayon peint de la géographie, la mer décorative ne répond pas.
 	if Map.valid(cell) and Map.distance(Map.coordinates(cell))<=Map.radius(): location_selected.emit(cell)
+
+
+## Choisit le tracé le plus proche, en laissant les marchés prendre la main pendant le tracé.
+func _trade_route_at(point:Vector2) -> String:
+	if _trade_plan.has("markets"): return ""
+	var closest:=""
+	var reach:=10.0/_points()
+	var best:=reach*reach
+	for route:Dictionary in _trade_routes:
+		var path:=_screen_path(route.path)
+		for i in range(1,path.size()):
+			var on_route:=Geometry2D.get_closest_point_to_segment(point,path[i-1],path[i])
+			var distance:=point.distance_squared_to(on_route)
+			if distance<best:
+				closest=route.id
+				best=distance
+	return closest
 
 
 ## Zone tactile d’un cartouche ou d’un repère : son dessin, agrandi à 44 × 44 pt au minimum.

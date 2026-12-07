@@ -56,14 +56,14 @@ func _run() -> void:
 		game.world.resources[good] = float(game.world.storage_capacity(good))
 	game.render(true)
 	var stage = game.city.stage
-	stage.set_camera_view(Layout.SITES["belvedere"]["position"] + Vector3(0, 0, 0.9), 13)
+	stage.set_camera_view(Layout.SITES["porte"]["position"] + Vector3(0, 0, 0.9), 13)
 	game.world.academy_goals["cards"] = [
 		{"id":"build", "progress":0.0, "claimed":false},
 		{"id":"research", "progress":0.0, "claimed":false},
 		{"id":"victory", "progress":0.0, "claimed":false}]
 	game.render(true)
 	game.goals.update_display()
-	game.submit_order(["build", "belvedere", "marche"])
+	game.submit_order(["build", "porte", "marche"])
 	game.goals.update_display()
 	await _sequence("objectif", 24, 9)
 	await _ticks(60)
@@ -123,7 +123,7 @@ func _run() -> void:
 		await _ticks(10)
 	game.navigate("territoires")
 	await _steady("carte")
-	game.navigate("marché")
+	game.city.visit_site("porte")
 	game.goals.update_display()
 	await _sequence("tiroir", 17, 4)
 	await _steady("marche")
