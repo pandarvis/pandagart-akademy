@@ -9,11 +9,11 @@
       "provider": "codex"
     },
     {
-      "scope": "Tâches techniques : une sur deux chez Codex tant que le quota Claude est bas",
+      "scope": "Tâches secondaires : correctifs, écrans, tests, équilibrage, docs",
       "provider": "codex"
     },
     {
-      "scope": "Tout le reste",
+      "scope": "Gros chantiers de règles du jeu",
       "provider": "claude"
     }
   ],
