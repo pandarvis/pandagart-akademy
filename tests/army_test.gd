@@ -8,6 +8,7 @@ const HeroEvents = preload("res://scripts/hero_events.gd")
 const Actions = preload("res://scripts/city_actions.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
+const MassArmyCases = preload("res://tests/support/mass_army_cases.gd")
 
 var catalog: Script
 var stats: Script
@@ -30,8 +31,9 @@ func _initialize() -> void:
 	_test_modifier_conditions()
 	_test_stat_bounds()
 	_test_army()
+	failures += MassArmyCases.new().run()
 	if failures == 0:
-		print("OK — factions, unités, héros, portraits, moral, bouclier, ordre des bonus et statistiques d’armée")
+		print("OK — factions, unités, héros, portraits, moral, bouclier, ordre des bonus, statistiques d’armée et armées de masse")
 	quit(failures)
 
 
@@ -172,7 +174,7 @@ func _test_recruits() -> void:
 		_expect(job["ok"], "Recrutement de l’élite · " + id)
 		if job["ok"]:
 			Actions.advance(city, job["due_at"])
-			_expect(Strategy.army(city)[id] == 1, "Élite livrée dans la réserve · " + id)
+			_expect(Strategy.army(city)[id] == Strategy.ArmyUnits.TRAINING_LOTS[0], "Élite livrée dans la réserve (plus petit lot) · " + id)
 	for id: String in ["agathe", "silve", "izel", "aubin", "ysee", "constance", "bastien"]:
 		var spec: Dictionary = Strategy.HEROES[id]
 		if Strategy.joins_by_quest(id):

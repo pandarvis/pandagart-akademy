@@ -15,6 +15,11 @@ const Commerce = preload("res://scripts/commerce.gd")
 const START := Audit.START
 const DAY := Audit.DAY
 const HOUR := Audit.HOUR
+## Armées de masse (P2) : six et vingt-quatre anciennes unités d’éclaireurs, en soldats ; un ordre
+## de recrutement sans effectif forme le plus petit lot.
+const SCOUT_PARTY := 6 * Strategy.ArmyUnits.COMPANY
+const SCOUT_ARMY := 24 * Strategy.ArmyUnits.COMPANY
+const SCOUT_LOT: int = Strategy.ArmyUnits.TRAINING_LOTS[0]
 const MILESTONES := [1, 3, 5, 7, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60]
 const PRODUCTION := {"futaie": "bois", "clos": "bois", "serre": "herbes",
 	"estacade": "herbes", "tours": "herbes", "rives": "pierre",
@@ -424,10 +429,10 @@ static func _expedition(city: World, reserve: Dictionary, stats: Dictionary) -> 
 	if Strategy.battle_active(city):
 		return
 	var scouts := int(Strategy.army(city)["eclaireur"])
-	if scouts < 6:
-		if _affords(city, Strategy.UNITS["eclaireur"]["cost"], reserve):
+	if scouts < SCOUT_PARTY:
+		if _affords(city, Strategy.unit_price("eclaireur", SCOUT_LOT), reserve):
 			Actions.perform(city, "train_unit", ["eclaireur"])
-	elif Actions.perform(city, "start_battle", ["foret", {"eclaireur": 6}])["ok"]:
+	elif Actions.perform(city, "start_battle", ["foret", {"eclaireur": SCOUT_PARTY}])["ok"]:
 		stats["expeditions"] += 1
 
 
@@ -448,11 +453,11 @@ static func _combat_economy(city: World, stats: Dictionary) -> void:
 	if Strategy.selected_hero(city).is_empty():
 		Actions.perform(city, "train_hero", ["flamme"])
 		return
-	if int(Strategy.army(city)["eclaireur"]) < 24:
+	if int(Strategy.army(city)["eclaireur"]) < SCOUT_ARMY:
 		Actions.perform(city, "train_unit", ["eclaireur"])
 		return
 	var site := "tour" if int(stats["combat_cycle"]) % 3 == 2 else "foret"
-	if Actions.perform(city, "start_battle", [site, {"eclaireur": 24}])["ok"]:
+	if Actions.perform(city, "start_battle", [site, {"eclaireur": SCOUT_ARMY}])["ok"]:
 		stats["combat_cycle"] += 1
 		stats["expeditions"] += 1
 
@@ -462,11 +467,11 @@ static func _campaign(city: World, worlds: Dictionary, atlas: Dictionary, reserv
 	if stats["campaigns"] >= 2 or city.building_level("academie") < 3:
 		return
 	var scouts := int(Strategy.army(city)["eclaireur"])
-	if scouts < 24 and _affords(city, Strategy.UNITS["eclaireur"]["cost"], reserve):
+	if scouts < SCOUT_ARMY and _affords(city, Strategy.unit_price("eclaireur", SCOUT_LOT), reserve):
 		Actions.perform(city, "train_unit", ["eclaireur"])
-	elif scouts >= 24:
+	elif scouts >= SCOUT_ARMY:
 		var target := "2:-2" if stats["campaigns"] == 0 else "-3:0"
-		if War.perform(atlas, worlds, "1", ["envoyer", target, {"eclaireur": 24}])["ok"]:
+		if War.perform(atlas, worlds, "1", ["envoyer", target, {"eclaireur": SCOUT_ARMY}])["ok"]:
 			stats["campaigns"] += 1
 
 
@@ -590,7 +595,7 @@ func _run_probes() -> void:
 static func _train_scouts(city: World, count: int) -> bool:
 	if not Actions.perform(city, "train_hero", ["flamme"])["ok"]:
 		return false
-	for index in count:
+	while int(Strategy.army(city)["eclaireur"]) < count:
 		if not Actions.perform(city, "train_unit", ["eclaireur"])["ok"]:
 			return false
 		var next := 0
@@ -602,7 +607,7 @@ static func _train_scouts(city: World, count: int) -> bool:
 
 static func _probe_forest() -> Dictionary:
 	var findings := {}
-	for amount: int in [6, 12, 24]:
+	for amount: int in [SCOUT_PARTY, 2 * SCOUT_PARTY, SCOUT_ARMY]:
 		var city := World.new(START)
 		Actions.advance(city, START + 2 * HOUR)
 		if not _train_scouts(city, amount):
@@ -651,7 +656,7 @@ static func _probe_tower() -> Dictionary:
 	if not Actions.perform(city, "upgrade", ["academie"])["ok"]:
 		return {}
 	Actions.advance(city, START + 3 * HOUR)
-	if not _train_scouts(city, 24):
+	if not _train_scouts(city, SCOUT_ARMY):
 		return {}
 	Actions.perform(city, "pledge", ["cendres"])
 	var cost := city.expedition_cost("tour")
@@ -668,7 +673,7 @@ static func _probe_tower() -> Dictionary:
 			var fight := _probe_fight(city, site)
 			if fight.get("winner") != "attacker":
 				return {}
-			while Strategy.army(city)["eclaireur"] < 24:
+			while Strategy.army(city)["eclaireur"] < SCOUT_ARMY:
 				var training := Actions.perform(city, "train_unit", ["eclaireur"])
 				if not training["ok"]:
 					return {}
@@ -682,7 +687,7 @@ static func _probe_tower() -> Dictionary:
 
 static func _probe_fight(city: World, site: String) -> Dictionary:
 	var at := city.now
-	var order := Actions.perform(city, "start_battle", [site, {"eclaireur": 24}])
+	var order := Actions.perform(city, "start_battle", [site, {"eclaireur": SCOUT_ARMY}])
 	if not order["ok"]:
 		return {}
 	while Strategy.battle_active(city):
@@ -698,7 +703,7 @@ static func _probe_war() -> Dictionary:
 	var atlas := Territory.map_state(city)
 	var worlds := {"1": city}
 	Actions.advance(city, START + HOUR)
-	if not _train_scouts(city, 24):
+	if not _train_scouts(city, SCOUT_ARMY):
 		return {}
 	var findings := {}
 	for target: String in [Map.RAID_SITES[0], "-3:0"]:

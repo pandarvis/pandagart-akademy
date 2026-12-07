@@ -1,13 +1,15 @@
 extends RefCounted
 
 const PopulationMigration = preload("res://scripts/population_migration.gd")
+const ArmyMigration = preload("res://scripts/army_migration.gd")
 const World = preload("res://scripts/world.gd")
 const TerritoryMigration = preload("res://scripts/territory_migration.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const TerritoryMap = preload("res://scripts/territory_map.gd")
-const SAVE_VERSION := 2
+## 2 : habitants en personnes (P1). 3 : troupes en soldats (P2, armées de masse).
+const SAVE_VERSION := 3
 const MAX_OFFLINE_SECONDS := 24 * 3600
 
 var recovered := false
@@ -66,7 +68,7 @@ func _read_disk(timestamp: int) -> Dictionary:
 		if int(data["version"]) > SAVE_VERSION:
 			result["read_only"] = true
 		var version := int(data["version"])
-		if data["version"] != version or version not in [1, SAVE_VERSION] or not data.get("world") is Dictionary:
+		if data["version"] != version or version not in [1, 2, SAVE_VERSION] or not data.get("world") is Dictionary:
 			continue
 		if not World.valid_number(data.get("revision")) or floorf(data["revision"]) != data["revision"]:
 			continue
@@ -75,6 +77,8 @@ func _read_disk(timestamp: int) -> Dictionary:
 			continue
 		if version == 1:
 			PopulationMigration.world(data["world"])
+		if version < SAVE_VERSION:
+			ArmyMigration.world(data["world"])
 		var candidate := World.new(timestamp)
 		if not candidate.restore(data["world"]):
 			continue

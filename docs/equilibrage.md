@@ -12,27 +12,29 @@ Le joueur ne commence pas au niveau II : il l’atteint en quatre à cinq minute
 | Serre lunaire livrée (herbes, vivres) | 0:50 |
 | Camp de bûcherons II, première amélioration de 45 s | 1:35 |
 | Académie II, chantier de 2 min | 3:35 |
-| Maëlys et 5 gardes rejoignent l’Académie | 3:35 |
+| Maëlys et 50 gardes rejoignent l’Académie | 3:35 |
 | Une bande de pillards campe sur une case voisine | 4:35 |
-| Pillards battus en 1 min 04 s de combat | 5:40 |
-| Case libérée rattachée, premier territoire | 6:10 |
+| Pillards battus en 1 min 11 s de combat | 5:46 |
+| Case libérée rattachée, premier territoire | 6:20 |
 
 - La première construction dure 20 s pour le Camp de bûcherons, 30 s pour la Serre lunaire et 35 s pour le Jardin des simples. Les améliorations gardent leur durée de base (Camp de bûcherons II : 45 s, Académie II : 2 min), puis la courbe s’allonge : Camp de bûcherons III dure 54 min, Académie III plus de 2 h.
 - Le Camp de bûcherons et la Serre livrés emploient chacune un habitant : le bois et les vivres arrivent tout de suite.
 - La fondation finance le Camp de bûcherons, la Serre, le Camp de bûcherons II et l’Académie II, cristaux compris. La production ne suffirait pas : elle se compte en unités par heure. Le Jardin reste possible, mais il faut alors attendre un peu de bois pour l’Académie. La demi-recrue de l’ancienne dotation est devenue la marge du Camp de bûcherons II. Une dotation plus large (Jardin et Camp de bûcherons II payés d’avance) avançait la première arme de J16 à J8 dans l’audit : celle-ci garde exactement les mesures de référence.
-- Au passage au niveau II, Maëlys (héroïne de niveau I) rejoint l’Académie gratuitement avec 5 gardes, avec sa scène d’arrivée. Une seule fois par partie, et par joueur en vallée. Une formation de Maëlys déjà lancée est remboursée. Une partie qui avait déjà passé le niveau II ne reçoit rien. Les autres héros se forment normalement.
-- Une minute plus tard, une bande de pillards (4 fusiliers et 1 tirailleur) campe sur la première case libre voisine de la capitale. Elle ne détruit rien et reste tant qu’on ne la chasse pas. Maëlys et 5 gardes la battent en une minute environ ; 5 gardes sans héros perdent. Le combat se lance depuis la case ou l’onglet **Pillards** des expéditions, sans frais ni crédit de butin. Victoire : 30 bois, 20 herbes et 3 cristaux, et la case peut être rattachée.
+- Au passage au niveau II, Maëlys (héroïne de niveau I) rejoint l’Académie gratuitement avec 50 gardes (une petite troupe venue avec elle, sans prendre d’habitants à la cité), avec sa scène d’arrivée. Une seule fois par partie, et par joueur en vallée. Une formation de Maëlys déjà lancée est remboursée. Une partie qui avait déjà passé le niveau II ne reçoit rien. Les autres héros se forment normalement.
+- Une minute plus tard, une bande de pillards (40 fusiliers et 10 tirailleurs) campe sur la première case libre voisine de la capitale. Elle ne détruit rien et reste tant qu’on ne la chasse pas. Maëlys et 50 gardes la battent en un peu plus d’une minute ; 50 gardes sans héros perdent. Le combat se lance depuis la case ou l’onglet **Pillards** des expéditions, sans frais ni crédit de butin. Victoire : 30 bois, 20 herbes et 3 cristaux, et la case peut être rattachée.
 
 ## Rythme des combats
 
-Un combat garde ses règles, son vainqueur et ses pertes ; seule la durée réelle d’un tour dépend de l’effectif total engagé des deux camps à l’ouverture. Le tour de référence du moteur dure 300 s. Le rythme selon la taille joue ce même tour en 12 s × (effectif / 9)^1,5, entre 5 s et 2 h. Le plafond d’un combat d’expédition reste 72 tours ; une campagne lancée par un joueur sur la carte garde 36 tours de plafond et la guerre de zone après 12 tours.
+Un combat garde ses règles, son vainqueur et ses pertes ; seule la durée réelle d’un tour dépend de l’effectif total engagé des deux camps à l’ouverture. Le tour de référence du moteur dure 300 s. Armées de masse (P2) : le rythme selon la taille joue ce même tour en 12 s × (soldats / 90)^0,75, entre 5 s et 40 min (avant : 12 s × (effectif / 9)^1,5, jusqu’à 2 h, qui aurait fait durer des jours une bataille de dizaines de milliers). Le plafond d’un combat d’expédition reste 72 tours ; une campagne lancée par un joueur sur la carte garde 36 tours de plafond et la guerre de zone après 12 tours.
 
 | Rencontre | Tour | Durée du combat |
 |---|---:|---:|
-| 5 gardes contre 4 | 12 s | 1 min 27 s |
-| Maëlys et 5 gardes contre les pillards | 14 s | 1 min 04 s |
-| 20 gardes contre 20 | 1 min 52 s | 23 min 45 s |
-| 100 gardes contre 100 | 20 min 57 s | 4 h 27 |
+| 50 gardes contre 40 | 12 s | 1 min 27 s |
+| Maëlys et 50 gardes contre les pillards | 13 s | 1 min 11 s |
+| 200 gardes contre 200 | 37 s | 7 min 51 s |
+| 1 000 gardes contre 1 000 | 2 min 03 s | 26 min |
+| 10 000 gardes contre 10 000 | 11 min 31 s | 2 h 58 |
+| Maëlys et 30 000 gardes contre 30 000 fusiliers | 26 min 14 s | 2 h 33 |
 
 Les batailles enregistrées avant ce rythme gardent leur tour de 300 s jusqu’à leur fin. Les sièges des terres d’un joueur par un royaume bot gardent leur rythme de siège en heures : renforts, évacuation et guerre de zone s’y jouent sur la durée.
 
@@ -40,7 +42,7 @@ Les batailles enregistrées avant ce rythme gardent leur tour de 300 s jusqu’�
 
 Règles validées par Kévin le 2026-12-05. Réglages dans `scripts/hero_progress.gd`, mesures par `tools/playtest/heros_niveaux.gd` (rythme) et `tools/hero_levels_audit.gd` (apport). Les contrôles sont dans `tests/strategy_test.gd`, `tests/balance_test.gd`, `tests/war_map_test.gd`, `tests/valley_session_test.gd`, `tests/notifications_test.gd` et `tests/ui_heroes_test.gd`.
 
-- **Expérience des batailles.** Le héros qui mène une bataille gagne de l’XP : expédition (Lanternes, tour, pillards), campagne sur la carte (seule ou commune : chaque héros gagne la sienne) et défense d’une case. Socle contre 6 combattants : victoire 24 XP, issue indécise 12, défaite 8. La taille de l’adversaire (initiaux et renforts) multiplie ce socle par √(effectif / 6), borné de 0,5 à 5 : 2 cerfs-lanternes 14 XP, une garnison de 6 gardes 24, un raid de 24 combattants 48, au plus 120. Une armée rappelée sans combat ne gagne rien.
+- **Expérience des batailles.** Le héros qui mène une bataille gagne de l’XP : expédition (Lanternes, tour, pillards), campagne sur la carte (seule ou commune : chaque héros gagne la sienne) et défense d’une case. Socle contre 60 soldats (6 combattants avant les armées de masse) : victoire 24 XP, issue indécise 12, défaite 8. La taille de l’adversaire (initiaux et renforts) multiplie ce socle par √(soldats / 60), borné de 0,5 à 5 : 20 cerfs-lanternes 14 XP, une garnison de 60 gardes 24, un raid de 240 soldats 48, au plus 120. Les adversaires étant dix fois plus nombreux, l’XP d’une même bataille ne change pas. Une armée rappelée sans combat ne gagne rien.
 - **Aucune pénalité.** Une défaite rapporte un peu d’XP et n’en retire jamais ; le héros n’est ni blessé ni tué et reste disponible.
 - **Étude à l’Académie.** Un héros formé qui ne mène pas la troupe peut être mis à l’étude depuis sa fiche (« Mettre à l’étude », « Rappeler »). Une seule place : un héros à la fois. Le chef mis à l’étude laisse la troupe à un autre héros libre. 1 XP toutes les 10 670 s de partie, soit 8,1 XP par jour : le rang I en 21 jours. Un héros au repos sans étude ne gagne rien. Une notification annonce le passage de rang d’un héros à l’étude.
 - **Niveaux.** 20 niveaux ; chaque niveau coûte au moins autant que le précédent. XP cumulée : niveau 5 (rang I) 170, niveau 10 (rang II) 430, niveau 15 (rang III) 840, niveau 20 (rang IV) 1 290.
@@ -157,8 +159,8 @@ Règles validées par Kévin le 2026-12-06 ; réglages dans [commerce.gd](../scr
 - **Routes tenues** = somme des niveaux des marchés du joueur (Halles I + marché de case II : trois routes). Une route relie la capitale à un marché : un des siens, le Marché des Halles de l’autre cité ou une cité du jeu, à 30 cases au plus. Une seule route par marché.
 - **Voyage.** Une caravane fait l’aller-retour en boucle, sans rien transporter : chaque voyage rapporte **14 × distance^1,5 écus** (distance en cases entre la capitale et le marché, fixée au départ), sans dépenser de ressource. Le voyage dure **2 × (1 h de chargement + temps du chemin)**. Le chemin est le plus court en temps ; une case coûte la moitié du temps d’une armée (plaine 30 min, lande 37 min 30, forêt 45 min, colline 1 h, montagne 1 h 30). Comme le chargement est fixe et le gain plus que proportionnel à la distance, une route plus longue rapporte plus par voyage **et** par heure.
 - **Terres étrangères.** Une case tenue par une autre civilisation (cité du jeu ou autre joueur) se traverse sans péage, **deux fois moins vite**. Point d’accroche des contrats de passage : `Commerce.passage_multiplier` lit `passage_contracts["hôte>invité"].speed` (1,0 rendra la vitesse normale, jusqu’à 0,5 plus rapide) ; la séance sur les accords le remplira.
-- **Pillards.** Chaque case du chemin hors de ses terres expose la caravane : 1 en terre neutre, 0,5 en terre étrangère, 3 sur un repaire, multiplié par (1 + distance à ses terres / 6). Probabilité d’attaque = 1 − e^(−0,01 × exposition), au plus 50 %. La bande compte 2 fusiliers + 1 par 10 points d’exposition (12 au plus) et 1 tirailleur + 1 par 20 points (6 au plus).
-- **Guerre.** Une civilisation en guerre contre le propriétaire (campagne en cours, ou terminée depuis moins de 24 h) intercepte sur ses terres et à une case de ses armées : 30 % par case concernée, au plus 95 %. Sa patrouille : 4 gardes + 2 par case et 2 fusiliers + 1 par case (10 cases comptées au plus).
+- **Pillards.** Chaque case du chemin hors de ses terres expose la caravane : 1 en terre neutre, 0,5 en terre étrangère, 3 sur un repaire, multiplié par (1 + distance à ses terres / 6). Probabilité d’attaque = 1 − e^(−0,01 × exposition), au plus 50 %. La bande compte, en compagnies de 10 soldats, 2 fusiliers + 1 par 10 points d’exposition (12 au plus) et 1 tirailleur + 1 par 20 points (6 au plus) : de 30 à 180 soldats.
+- **Guerre.** Une civilisation en guerre contre le propriétaire (campagne en cours, ou terminée depuis moins de 24 h) intercepte sur ses terres et à une case de ses armées : 30 % par case concernée, au plus 95 %. Sa patrouille : 40 gardes + 20 par case et 20 fusiliers + 10 par case (10 cases comptées au plus).
 - **Interception.** La caravane prise perd l’or de son voyage ; la route reprend **6 h** plus tard. Aucune perte définitive. Le tirage est déterministe (même résultat en solo, sur le serveur et hors ligne).
 - **Escorte.** Des soldats de la réserve sont affectés à une route ; ils quittent la réserve (indisponibles pour les expéditions, campagnes et renforts) et la rejoignent à la fermeture de la route. Attaquée, l’escorte combat les assaillants avec le moteur de bataille (72 tours au plus, avec les technologies et armes de la cité) : victoire ou combat indécis, la caravane passe ; défaite, elle est prise. Les morts sont perdus, les blessés rentrent en convalescence à la capitale. Les cités du jeu escortent leurs caravanes de 2 gardes par rang (4 au rang II, ×1,5 chez les humains), remis à niveau chaque jour.
 - **Cités du jeu.** Chaque jour, une cité trace les routes que son marché peut tenir vers le marché le plus rentable par heure, risque compris ; une cité de l’Aube ou des Cendres en garde une vers un marché de joueur quand il y en a un à portée. Leurs écus vont à leur trésor.
@@ -177,7 +179,7 @@ Règles validées par Kévin le 2026-12-06 ; réglages dans [commerce.gd](../scr
 | Val-du-Cerf | 19 | 23 h 30 | 1 159 | 49,3 | 35 % | 31,9 |
 | Vallée v2 : Brumelac | 22 | 30 h | 1 445 | 48,2 | 45 % | 26,6 |
 
-« Après risque » retire seulement l’or des caravanes prises, sans les 6 h d’arrêt. Une escorte d’une douzaine de gardes repousse la bande qui guette Haut-Regain (`tests/balance_test.gd`). Une route longue escortée rapporte donc 3 à 5 fois une route courte interne ; sans escorte, encore 2,5 à 3 fois en moyenne. Cendrecime, à 2 cases mais dont la halle est en terre étrangère (ralentie), rapporte moins qu’un marché de case à la même distance. Le coût de l’escorte est l’immobilisation des soldats et leurs pertes éventuelles.
+« Après risque » retire seulement l’or des caravanes prises, sans les 6 h d’arrêt. Une escorte de 120 gardes repousse la bande qui guette Haut-Regain (`tests/balance_test.gd`). Une route longue escortée rapporte donc 3 à 5 fois une route courte interne ; sans escorte, encore 2,5 à 3 fois en moyenne. Cendrecime, à 2 cases mais dont la halle est en terre étrangère (ralentie), rapporte moins qu’un marché de case à la même distance. Le coût de l’escorte est l’immobilisation des soldats et leurs pertes éventuelles.
 
 Réglages à ajuster : `GAIN_BASE`, `GAIN_EXPONENT`, `LOAD_SECONDS`, `STEP_SECONDS`, `FOREIGN_SLOWDOWN`, `BANDIT_RATE`, `BANDIT_MAX`, `BANDIT_DISTANCE`, `WAR_TILE_CHANCE`, `HALT_SECONDS`, `BOT_MARKET_LEVEL`, `BOT_ESCORT`.
 
@@ -269,6 +271,45 @@ Aucun écart de règles sur les huit parties. Les capacités et le nombre de cas
 
 Les [captures 430 × 932](captures/population-reelle/) montrent le bandeau, la Serre lunaire et la Prairie des Halles.
 
+## Armées de masse (P2)
+
+Décisions de Kévin du 2026-12-07. Réglages dans [army_units.gd](../scripts/army_units.gd) (échelle, lots, vivres), [strategy.gd](../scripts/strategy.gd) (recrutement, démobilisation), [world.gd](../scripts/world.gd) (vivres et disette) et [battle_engine.gd](../scripts/battle_engine.gd) (compagnie, rythme). Migration dans [army_migration.gd](../scripts/army_migration.gd). Contrôles : `tests/support/mass_army_cases.gd` (joué par `tests/army_test.gd`) et `tests/battle_test.gd` (`_test_mass_battles`).
+
+- **Échelle.** Un ancien effectif d’unité vaut une compagnie de 10 soldats. Maëlys arrive avec 50 gardes, les pillards sont 40 fusiliers et 10 tirailleurs, les repaires (20 cerfs-lanternes ; 40 fusiliers et 20 artilleurs au Voile), les bandes et patrouilles des routes, les garnisons, escortes et raids des cités du jeu sont multipliés par 10. Le rapport de force entre joueurs, cités du jeu et repaires ne change pas.
+- **Un soldat est un habitant qui s’engage.** Recruter N soldats retire N habitants de la capitale dès le lancement de la formation. La capitale garde toujours `MIN_POPULATION` (2 000) habitants : on ne recrute que la population au-delà. Si les habitants sans poste ne suffisent pas, les recrues quittent leur poste (les postes vivriers en dernier, comme pour un départ). La fiche indique « Il restera N habitants », et en rouge le nombre de postes vidés. Les 50 gardes de Maëlys arrivent avec elle et ne prennent personne.
+- **Lots et limite.** On recrute par lots : 50 et 100 à l’Académie I, puis un lot de plus par niveau (500, 1 000, 2 000, 5 000 à l’Académie V). La limite d’un recrutement est le plus petit de trois nombres : le plus grand lot ouvert, les habitants au-delà du minimum, ce que les ressources permettent. Elle remplace l’ancienne limite de 2 + 2 × niveau d’Académie. Une seule formation de troupes à la fois, comme avant.
+- **Prix et durée.** Pour 100 soldats, soit le prix et la durée de dix anciennes unités : garde 80 bois et 40 herbes, 2 min 40 ; éclaireur 50 bois et 30 herbes, 2 min 10 ; arcaniste 50 herbes et 20 cristaux, 4 min ; élites 400 cristaux et 80 essences, 30 min. Le prix d’un lot est arrondi à l’unité supérieure ; la caserne raccourcit la durée comme avant (−12 % par niveau, 40 % au moins). Un lot de 5 000 gardes coûte 4 000 bois et 2 000 herbes et se forme en 2 h 13 sans caserne.
+- **Vivres.** Un soldat mange deux repas par heure, deux fois un habitant : à la caserne, en formation, en expédition, en campagne sur la carte (marche, siège, retour, invitation en attente) et en escorte d’une route. Les soldats hors des murs sont relevés par l’horloge de la carte. Un soldat recruté remplace donc la consommation d’un habitant par deux repas.
+- **Disette.** Pas de nouvelle règle : après six heures de pénurie, quand 7 % des habitants partent, 7 % des soldats de la réserve désertent aussi (arrondi au soldat supérieur), troupe par troupe dans l’ordre du catalogue ; la Chronique l’annonce (« Désertions »). Au minimum de population, une réserve qui mange encore plus que la cité ne produit continue de déserter.
+- **Démobilisation.** « Rendre N gardes à la vie civile », sur la fiche de la troupe (même lot que le recrutement, au plus la réserve) : les soldats redeviennent habitants dans la limite des logements libres, les autres quittent la cité. La formation n’est pas remboursée.
+- **Blessés.** Inchangé : un blessé rentré redevient habitant s’il trouve un logement, sinon il attend en convalescence (un repas par admission).
+- **Moteur de bataille.** Défense et bouclier s’opposent à chaque frappe une fois par compagnie de 10 soldats engagés. À effectifs ×10, les dégâts, les pertes, les barrières, les soins et les dégâts bonus des héros sont ×10, l’initiative et le moral ne changent pas : le vainqueur est celui de l’ancienne échelle et les pertes sont ×10, à l’arrondi près (`tests/battle_test.gd` le vérifie sur dix rencontres, de 50 contre 40 à 3 000 contre 3 000). Le moteur garde par défaut une compagnie d’un combattant, utilisée par les mesures d’apport des héros (fiche « 200 gardes menés par Orren battent jusqu’à 250 gardes », mesurée sur 20 contre 25).
+- **Rythme.** 12 s × (soldats / 90)^0,75 par tour, entre 5 s et 40 min (voir [Rythme des combats](#rythme-des-combats)). Une escarmouche de 90 soldats garde son tour de 12 s ; 10 000 contre 10 000 se joue en 3 h environ, des dizaines de milliers en quelques heures.
+- **XP des héros.** Socle contre 60 soldats : une bataille rapporte la même XP qu’avant à rapport de force égal ; le plafond (120 XP) et la courbe sur 20 niveaux ne changent pas.
+- **Choix d’effectif.** Les boutons − et + des expéditions, campagnes et escortes avancent par pas ronds : 1 jusqu’à 10 soldats, puis 10, 50, 100, 500… (dix pressions au plus pour toute la réserve). Les effectifs s’affichent en format court dès mille soldats (« 1,2 k », « 34 k »).
+- **Parties en cours.** Au chargement (solo v3, vallée v7, protocole 13), chaque ancienne unité devient dix soldats : réserve, formations, expédition en cours (avec sa compagnie de 10 et ses reliquats de dégâts ×10 : elle se termine comme avant), bilans, campagnes de la carte, renforts, retours, escortes des routes et blessés en convalescence. Le rythme d’une bataille déjà commencée ne change pas.
+
+### Échelle visée
+
+| Moment | Population de la capitale | Armée possible |
+|---|---:|---|
+| Premières minutes (Académie II) | 4 000 à 14 000 | Maëlys et 50 gardes, puis des lots de 50 à 500 : quelques centaines |
+| J7 (Académie IV) | 68 000 | lots de 2 000 : quelques milliers |
+| J30 et après (Académie V) | 106 000 | lots de 5 000 : des dizaines de milliers, au prix de leurs vivres (20 000 soldats mangent 40 000 repas par heure) |
+
+### Mesures avant et après (`tests/balance_test.gd`, Godot 4.7.2)
+
+| Repère | Avant (main) | Après |
+|---|---:|---:|
+| Académie II (premières minutes) | 3 min 35 s | 3 min 35 s |
+| Combat de Maëlys contre les pillards | 1 min 04 s | 1 min 11 s |
+| Case libérée rattachée | 6 min 10 s | 6 min 20 s |
+| Capitale complète, 4 et 6 visites par jour | J50,09 · J46,09 | J50,09 · J46,09 |
+| Attente sans action utile (hors influence pleine) | 1,0 h | 1,0 h |
+| Joueur parfait « combat sans carte » (trois scénarios) | J37,00 à J37,03 | J36,98 |
+
+L’audit économique recrute ses 60 éclaireurs (6 avant) d’un seul lot : mêmes dates. Le joueur parfait recrute par lots de 50 au lieu d’une unité par ordre et gagne environ une heure. Personne ne finit plus vite.
+
 ## Capacité d’influence
 
 Un territoire immense sans habitants ne tient pas. Valeurs retenues ([territory_influence.gd](../scripts/territory_influence.gd)) :
@@ -296,7 +337,7 @@ Consignes de Kévin (2026-12-06) : pas de bots hyper expansionnistes ; ils **év
 - **Influence.** Les bots calculent leur capacité avec ⌊habitants / 2 000⌋ + 2 × rang. Les terres en excès deviennent instables, produisent moitié moins, puis redeviennent neutres après 24 h.
 - **Expansion modérée.** Une case tous les 2 jours au plus ; 2 cases par rang, 10 au plus, jamais au-delà de la capacité. La cité avance d’abord vers l’essence libre la plus proche (8 pas au plus). Sinon, elle prend le meilleur gisement à 3 pas de sa capitale : sa spécialité, puis les biens qui lui manquent.
 - **Aube et Cendres (Clairval, Val-du-Cerf, Cendrecime, Brumelac).** Agressivité 0 : elles ne déclarent jamais de guerre. Marché de niveau II au départ ; chaque jour, leur trésor paie le niveau suivant (1 500, 4 000 puis 8 000 écus), jusqu’à rang + 1 (V au plus). Une route par niveau : une vers un marché de joueur quand il y en a un à portée (30 cases), les autres vers les marchés les plus rentables par heure (leurs voisines). Elles se défendent avec leur garnison.
-- **Humains (Haut-Regain, Silexbourg).** Agressivité 0,8 ; marché de niveau I (une route). Garnison et escortes × 1,5, plus 2 fusiliers par rang. Un raid vise la case de joueur la plus menacée qui **touche** leurs terres. Il part de 6 gardes et 2 fusiliers par rang. Une case prise devient humaine (influence comprise).
+- **Humains (Haut-Regain, Silexbourg).** Agressivité 0,8 ; marché de niveau I (une route). Garnison et escortes × 1,5 (arrondi à la compagnie de 10), plus 20 fusiliers par rang. Un raid vise la case de joueur la plus menacée qui **touche** leurs terres. Il part de 60 gardes et 20 fusiliers par rang. Une case prise devient humaine (influence comprise).
 - **Garde-fous des raids.** Un siège est épargné tant que son Académie est sous le niveau **III**. Il l’est aussi s’il a 2 niveaux d’Académie de retard sur l’autre siège, si sa capitale a faim, s’il a des terres instables, ou pendant **10 jours** après un raid, quelle que soit la cité. Une même cité humaine attend 12 jours entre deux raids. Chance quotidienne = 25 % × menace, à partir d’une menace de 0,30.
 - **Menace** (fiche de la cité et raids) = agressivité / (1 + production du siège / (200 × rang) + 0,5 × défenses). La production est la somme des productions par heure du siège. Chaque niveau de mur, de fortin ou de guet intact compte une défense. Repères avec un siège développé (1 500 à 2 000 /h au rang V) : menace 0,27 à 0,32 sans défense, 0,23 à 0,27 avec un fortin de niveau I.
 - **Interceptions.** Une cité en guerre contre un joueur (raid humain, ou cité attaquée qui se défend) intercepte ses caravanes sur ses terres et près de ses armées, comme toute civilisation ([Commerce](#commerce)). Hors guerre, rien.
@@ -341,12 +382,12 @@ Même protocole que [Vallée v3](playtest/geographie-v3.md) : 45 jours à ×1000
 | `LANDS_PER_RANK` · `MAX_LAND` | 2 · 10 | Terres hors capitale par rang ; plafond. |
 | `EXPANSION_DAYS` | 2 | Jours entre deux nouvelles cases. |
 | `HOME_RADIUS` · `ESSENCE_RADIUS` | 3 · 8 | Portée des cases ordinaires ; des essences convoitées. |
-| `GARRISON_PER_RANK` · `ESCORT_PER_RANK` | 3 · 2 gardes | Garnison d’une case, escorte d’une caravane, par rang. |
+| `GARRISON_PER_RANK` · `ESCORT_PER_RANK` | 30 · 20 gardes | Garnison d’une case, escorte d’une caravane, par rang (3 et 2 avant P2). |
 | `TRADER_MARKET_START` · `MARKET_OVER_RANK` · `MARKET_UPGRADE_COST` | II · +1 · 1 500 / 4 000 / 8 000 | Marché des cités marchandes. |
 | `FACTION_AGGRESSIVENESS` | Aube 0 · Cendres 0 · humains 0,8 | 0 : jamais de guerre offensive. |
 | `HUMAN_THREAT_ACADEMY` | III | Académie sous laquelle un siège n’est jamais visé. |
-| `HUMAN_ARMY_FACTOR` · `HUMAN_FUSILIERS_PER_RANK` | 1,5 · 2 | Garnison et escortes humaines. |
-| `HUMAN_RAID_PER_RANK` | 6 gardes · 2 fusiliers | Armée d’un raid (rang III : 18 gardes et 6 fusiliers). |
+| `HUMAN_ARMY_FACTOR` · `HUMAN_FUSILIERS_PER_RANK` | 1,5 · 20 | Garnison et escortes humaines. |
+| `HUMAN_RAID_PER_RANK` | 60 gardes · 20 fusiliers | Armée d’un raid (rang III : 180 gardes et 60 fusiliers). |
 | `HUMAN_RAID_REACH` | 1 | Pas entre les terres humaines et la case visée (1 : frontière commune). |
 | `HUMAN_RAID_DAILY_CHANCE` · `RAID_MIN_THREAT` | 0,25 · 0,30 | Chance quotidienne × menace ; seuil de la menace. |
 | `RAID_COOLDOWN` · `SEAT_RESPITE` · `LAGGING_GAP` | 12 j · 10 j · 2 | Délai entre deux raids d’une cité ; répit d’un siège ; retard d’Académie épargné. |

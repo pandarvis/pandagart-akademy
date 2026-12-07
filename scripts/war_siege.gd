@@ -80,6 +80,10 @@ static func _begin(origin: String, destination: String, armies: Array, tiles: Di
 		"battle": {}, "unopposed_partner": {}, "reinforcements": [], "evacuation": {},
 		"result": {}, "retreats": [],
 	}
+	# Soldats par compagnie de la bataille (battle_engine.gd) : le jeu engage ses campagnes avec
+	# army_units.gd COMPANY ; sans option, une compagnie d’un combattant.
+	if int(options.get("company", 1)) > 1:
+		state["company"] = int(options["company"])
 	if not supplied.is_empty():
 		state.erase("march")
 		state["marches"] = supplied
@@ -273,7 +277,7 @@ static func _arrive(state: Dictionary) -> void:
 	@warning_ignore("integer_division")
 	var started_at := _clock_ms(state) / March.MS_PER_SECOND
 	var terrain: String = state["tile"]["terrain"]
-	var battle := Battle.begin(attacker, state["defender"], terrain, started_at)
+	var battle := Battle.begin(attacker, state["defender"], terrain, started_at, int(state.get("company", 1)))
 	state["battle"] = battle
 	state["status"] = "besieging"
 	_enroll_opening_reinforcements(state)
@@ -284,7 +288,7 @@ static func _arrive(state: Dictionary) -> void:
 		else:
 			attacker["owner"] = partner["owner"]
 			attacker["units"] = partner["units"]
-			var other := Battle.begin(attacker, state["defender"], terrain, started_at)
+			var other := Battle.begin(attacker, state["defender"], terrain, started_at, int(state.get("company", 1)))
 			state["unopposed_partner"] = Battle.report(other)["forces"]["attacker"]["sources"]
 	if battle["status"] == "active" and state.get("size_rhythm", false):
 		_pace_by_size(state, battle)

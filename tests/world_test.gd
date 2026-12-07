@@ -146,7 +146,7 @@ func _check_solo_recovery() -> void:
 	healthy.resources["ecus"] = 50.0
 	healthy.strategy_data["heroes"]["flamme"] = true
 	Strategy.select_hero(healthy, "flamme")
-	healthy.strategy_data["units"]["eclaireur"] = 6
+	healthy.strategy_data["units"]["eclaireur"] = 60
 	_expect(Store.new(folder).save(healthy), "La révision saine est sauvegardée")
 	var newer := healthy.snapshot()
 	newer["resources"]["ecus"] = 75.0
@@ -174,16 +174,16 @@ func _check_solo_recovery() -> void:
 	_expect_recovery(folder, newer, "M04 · stock de vivres hors limites")
 	newer["resources"]["vivres"] = healthy.resources["vivres"]
 
-	_expect(Strategy.start_battle(healthy, "foret", {"eclaireur": 6})["ok"], "Une expédition engage les unités")
+	_expect(Strategy.start_battle(healthy, "foret", {"eclaireur": 60})["ok"], "Une expédition engage les unités")
 	var intact := healthy.snapshot()["strategy"] as Dictionary
 	newer["strategy"] = intact.duplicate(true)
 	var forces: Dictionary = newer["strategy"]["battle"]["state"]["forces"]
 	forces.erase("defender")
 	_expect_recovery(folder, newer, "I08 · bataille sans défenseur")
 	forces["defender"] = intact["battle"]["state"]["forces"]["defender"].duplicate(true)
-	forces["attacker"]["sources"]["attacker"]["survivors"]["eclaireur"] = 7
+	forces["attacker"]["sources"]["attacker"]["survivors"]["eclaireur"] = 61
 	_expect_recovery(folder, newer, "I08 · effectif supérieur aux unités engagées")
-	forces["attacker"]["sources"]["attacker"]["survivors"]["eclaireur"] = 6
+	forces["attacker"]["sources"]["attacker"]["survivors"]["eclaireur"] = 60
 	newer["resources"]["herbes"] = healthy.resources["herbes"]
 	_write_revision(folder, newer)
 	var store := Store.new(folder)
@@ -193,7 +193,7 @@ func _check_solo_recovery() -> void:
 	Actions.advance(resumed, START + 6 * 3600)
 	var survivors: Dictionary = Strategy.army(resumed)
 	_expect(not Strategy.battle_active(resumed) and survivors["eclaireur"] > 0
-		and survivors["eclaireur"] <= 6, "I08 · la bataille saine rend ses survivants")
+		and survivors["eclaireur"] <= 60, "I08 · la bataille saine rend ses survivants")
 	_expect(store.save(resumed), "I08 · le bilan se sauvegarde")
 	resumed = Store.new(folder).load_world(START + 6 * 3600)
 	Actions.advance(resumed, START + 6 * 3600 + 1)
@@ -211,7 +211,7 @@ func _expect_recovery(folder: String, damaged: Dictionary, label: String) -> voi
 	_expect(restored, label + " laisse la révision saine récupérable")
 	if restored:
 		Actions.advance(recovered, START + 60)
-		_expect(recovered.now == START + 60 and Strategy.army(recovered)["eclaireur"] == 6,
+		_expect(recovered.now == START + 60 and Strategy.army(recovered)["eclaireur"] == 60,
 			label + " permet de reprendre avec les unités de la révision saine")
 
 

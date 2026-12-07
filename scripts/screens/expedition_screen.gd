@@ -124,9 +124,11 @@ func _deployment_row(parent: Container, selection: Dictionary, id: String, maxim
 	var title := Fiche.words(Strategy.UNITS[id]["name"])
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(title)
+	# Armées de masse (P2) : un pas adapté à la réserve (army_units.gd).
+	var step := Strategy.ArmyUnits.picker_step(maximum)
 	var less := Fiche.button("−")
 	less.name = "Retirer_" + id
-	less.accessibility_name = "Retirer une unité · " + title.text
+	less.accessibility_name = "Retirer %s · %s" % [Format.soldiers(step), title.text]
 	row.add_child(less)
 	var count := Fiche.words("", "body", Fiche.GREEN)
 	count.custom_minimum_size.x = 32
@@ -134,7 +136,7 @@ func _deployment_row(parent: Container, selection: Dictionary, id: String, maxim
 	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(count)
 	var more := Fiche.button("+")
-	more.accessibility_name = "Ajouter une unité · " + title.text
+	more.accessibility_name = "Ajouter %s · %s" % [Format.soldiers(step), title.text]
 	row.add_child(more)
 	var adjust := func(change: int) -> void:
 		var previous := mini(int(_deployment.get(id, maximum)), maximum)
@@ -143,12 +145,12 @@ func _deployment_row(parent: Container, selection: Dictionary, id: String, maxim
 			selection[id] = chosen
 		else:
 			selection.erase(id)
-		count.text = "%s / %s" % [chosen, maximum]
+		count.text = "%s / %s" % [Format.troops(chosen), Format.troops(maximum)]
 		less.disabled = chosen == 0
 		more.disabled = chosen == maximum
 		if change != 0:
 			_deployment[id] = chosen
 			context.shell.refresh_live()
-	less.pressed.connect(adjust.bind(-1))
-	more.pressed.connect(adjust.bind(1))
+	less.pressed.connect(adjust.bind(-step))
+	more.pressed.connect(adjust.bind(step))
 	adjust.call(0)

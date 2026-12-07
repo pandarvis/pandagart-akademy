@@ -3,6 +3,13 @@ extends RefCounted
 
 const SETTINGS_PATH := "user://appareil.cfg"
 const RELEASES := {
+	# Prochaine version : notes ajoutées ticket après ticket, à compléter au moment de la publier.
+	"0.11.0": {
+		"notes": [
+			"Vos soldats sont des habitants qui s’engagent : recrutez-les par centaines, puis par milliers, et rendez-les à la vie civile quand vous voulez.",
+			"Un soldat mange deux repas par heure : gardez des vivres pour votre armée.",
+		],
+	},
 	"0.10.0": {
 		"notes": [
 			"Découvrez la ville des Lanternes : rues courbes, places, marché, forges, cultures et faubourg des Hauts au-delà du pont.",

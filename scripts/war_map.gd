@@ -10,6 +10,7 @@ const World = preload("res://scripts/world.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
+const ArmyUnits = preload("res://scripts/army_units.gd")
 
 const INVITATION_SECONDS := 24 * 3600
 const SIEGE_LIMIT_SECONDS := 72 * 3600
@@ -749,6 +750,42 @@ static func seat_view(atlas: Dictionary, seat: String) -> Dictionary:
 	return result
 
 
+## Soldats d’un siège engagés dans les campagnes de la carte (P2 : sa capitale les nourrit) : armée qui
+## attend un allié, contingents en marche, survivants et blessés d’un siège, renforts en route, retours.
+static func soldiers_of(atlas: Dictionary, seat: String) -> int:
+	var total := 0
+	for campaign: Variant in atlas.get("wars", {}).values():
+		if not campaign is Dictionary:
+			continue
+		var pending: Variant = campaign.get("army")
+		if pending is Dictionary and pending.get("owner") == seat:
+			total += ArmyUnits.count(pending.get("units"))
+		var state: Variant = campaign.get("state")
+		if not state is Dictionary:
+			continue
+		var status: String = str(state.get("status", "finished"))
+		if status in ["marching", "arrived"]:
+			for army: Variant in state.get("contingents", []):
+				if army is Dictionary and army.get("owner") == seat:
+					total += ArmyUnits.count(army.get("units"))
+		elif status == "besieging" and state.get("battle") is Dictionary:
+			for force: Variant in state["battle"].get("forces", {}).values():
+				var source: Variant = force.get("sources", {}).get(seat) if force is Dictionary else null
+				if source is Dictionary:
+					total += ArmyUnits.count(source.get("survivors")) + ArmyUnits.count(source.get("wounded"))
+		if status in ["marching", "arrived", "besieging"]:
+			for order: Variant in state.get("reinforcements", []):
+				if order is Dictionary and order.get("status") == "marching" and order.get("march") is Dictionary:
+					var army: Variant = order["march"].get("army")
+					if army is Dictionary and army.get("owner") == seat:
+						total += ArmyUnits.count(army.get("units"))
+		for retreat: Variant in state.get("retreats", []):
+			var back: Variant = retreat.get("army") if retreat is Dictionary else null
+			if back is Dictionary and retreat.get("status") in ["marching", "waiting"] and back.get("owner") == seat:
+				total += ArmyUnits.count(back.get("units")) + ArmyUnits.count(back.get("wounded"))
+	return total
+
+
 static func _trip_view(trip: Dictionary, viewer: String) -> Dictionary:
 	var army: Dictionary = trip["army"]
 	var row := {"seat": army["owner"], "hero": army.get("hero", ""),
@@ -790,7 +827,7 @@ static func _begin_campaign(tiles: Dictionary, trips: Array, at: int, size_rhyth
 	var origin: String = first["path"][0]
 	var target: String = first["path"][-1]
 	var options := {"marches": trips, "battle_limit_ms": SIEGE_LIMIT_SECONDS * 1000, "battle_time_factor": SIEGE_TIME_FACTOR,
-		"size_rhythm": size_rhythm}
+		"size_rhythm": size_rhythm, "company": ArmyUnits.COMPANY}
 	if trips.size() == 2:
 		return Siege.begin_joint(origin, target, first["army"], trips[1]["army"], tiles, at, options)
 	return Siege.begin(origin, target, first["army"], tiles, at, options)

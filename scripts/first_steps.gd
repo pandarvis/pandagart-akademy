@@ -2,7 +2,8 @@ extends RefCounted
 ## Premières minutes d’une partie, sans tutoriel qui dirige.
 ##
 ## L’Académie note l’heure de son passage au niveau II (world.gd, clé first_steps).
-## À ce moment, Maëlys rejoint gratuitement l’Académie avec cinq gardes : une seule
+## À ce moment, Maëlys rejoint gratuitement l’Académie avec cinquante gardes (une petite troupe venue
+## avec elle, pas des habitants de la cité ; P2) : une seule
 ## fois par partie, et par joueur en vallée (chaque siège a sa cité). Une minute
 ## plus tard, une petite bande de pillards campe sur une case libre voisine de la
 ## capitale. Elle ne détruit rien. Battue (combat « pillards » de strategy.gd), elle
@@ -12,11 +13,12 @@ extends RefCounted
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Map = preload("res://scripts/territory_map.gd")
+const ArmyUnits = preload("res://scripts/army_units.gd")
 
 const KEY := World.FIRST_STEPS_KEY
 const HERO := "flamme"
 const GUARD := "garde"
-const GUARDS := 5
+const GUARDS := 5 * ArmyUnits.COMPANY
 const PILLAGERS_DELAY := 60
 const SITE := Strategy.PILLAGERS
 ## Une ligne au plus sur l’attaque spéciale du héros, montrée avant le combat.

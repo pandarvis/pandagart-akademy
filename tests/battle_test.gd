@@ -2,6 +2,8 @@ extends "res://tests/support/muted_scene_tree.gd"
 
 var battle: Script
 var failures := 0
+## Soldats par compagnie du jeu (army_units.gd).
+const COMPANY := 10
 
 
 func _initialize() -> void:
@@ -23,8 +25,9 @@ func _initialize() -> void:
 	_test_hero_effects()
 	_test_end()
 	_test_rhythm_by_size()
+	_test_mass_battles()
 	if failures == 0:
-		print("OK — initiative, dégâts, pertes, renforts, rattrapage, héros, bilan et rythme selon la taille")
+		print("OK — initiative, dégâts, pertes, renforts, rattrapage, héros, bilan, rythme selon la taille et armées de masse")
 	quit(failures)
 
 
@@ -294,18 +297,22 @@ func _expect(condition: bool, message: String) -> void:
 
 # Le rythme selon la taille ne change que la durée réelle d’un tour : mêmes frappes,
 # même vainqueur, mêmes pertes que l’ancien rythme de 300 s pour une même rencontre.
+# Armées de masse (P2) : effectifs en soldats, compagnie de 10 ; le tour dure
+# 12 s × (soldats / 90)^0,75, entre 5 s et 40 min.
 func _test_rhythm_by_size() -> void:
 	var encounters := [
-		[{"units": {"garde": 5}}, {"units": {"garde": 4}}, 1, 2],
-		[{"units": {"garde": 5}, "context": {"hero": "flamme"}}, {"units": {"tirailleur": 3, "fusilier": 1}}, 0, 2],
-		[{"units": {"garde": 20}}, {"units": {"garde": 20}}, 15, 30],
-		[{"units": {"garde": 20}, "context": {"hero": "runes"}}, {"units": {"legionnaire_cendres": 20}}, 5, 30],
-		[{"units": {"garde": 100}}, {"units": {"garde": 100}}, 120, 600],
-		[{"units": {"garde": 100}, "context": {"hero": "flamme"}}, {"units": {"fusilier": 100}}, 60, 600],
+		[{"units": {"garde": 50}}, {"units": {"garde": 40}}, 1, 2],
+		[{"units": {"garde": 50}, "context": {"hero": "flamme"}}, {"units": {"tirailleur": 30, "fusilier": 10}}, 0, 2],
+		[{"units": {"garde": 200}}, {"units": {"garde": 200}}, 5, 15],
+		[{"units": {"garde": 200}, "context": {"hero": "runes"}}, {"units": {"legionnaire_cendres": 200}}, 1, 15],
+		[{"units": {"garde": 1000}}, {"units": {"garde": 1000}}, 15, 60],
+		[{"units": {"garde": 1000}, "context": {"hero": "flamme"}}, {"units": {"fusilier": 1000}}, 5, 60],
+		[{"units": {"garde": 10_000}}, {"units": {"garde": 10_000}}, 90, 360],
+		[{"units": {"garde": 30_000}, "context": {"hero": "flamme"}}, {"units": {"fusilier": 30_000}}, 90, 480],
 	]
 	for spec: Array in encounters:
-		var old: Dictionary = battle.begin(spec[0], spec[1], "plaine", 1_800_000_000)
-		var paced: Dictionary = battle.begin(spec[0], spec[1], "plaine", 1_800_000_000)
+		var old: Dictionary = battle.begin(spec[0], spec[1], "plaine", 1_800_000_000, COMPANY)
+		var paced: Dictionary = battle.begin(spec[0], spec[1], "plaine", 1_800_000_000, COMPANY)
 		battle.pace_by_size(paced)
 		battle.advance(old, 30 * 86_400)
 		# Le rythme propre se suit sur l’horloge réelle, seconde après seconde convertie.
@@ -322,21 +329,79 @@ func _test_rhythm_by_size() -> void:
 		var minutes: float = after["duration_seconds"] / 60.0
 		_expect(minutes >= spec[2] and minutes <= spec[3],
 			"%s dure %.1f min, attendu entre %s et %s min" % [place, minutes, spec[2], spec[3]])
-	_expect(battle.turn_seconds_for(9) == 12 and battle.turn_seconds_for(40) > 60
-		and battle.turn_seconds_for(200) >= 1200 and battle.turn_seconds_for(1_000_000) == battle.MAX_TURN_SECONDS,
-		"Le tour dure 12 s à 5 contre 4, deux minutes vers 20 contre 20, vingt minutes vers 100 contre 100")
+	_expect(battle.turn_seconds_for(90) == 12 and battle.turn_seconds_for(2_000) >= 100
+		and battle.turn_seconds_for(2_000) <= 150 and battle.turn_seconds_for(20_000) >= 600
+		and battle.turn_seconds_for(20_000) <= 750 and battle.turn_seconds_for(10) == battle.MIN_TURN_SECONDS
+		and battle.turn_seconds_for(100_000_000) == battle.MAX_TURN_SECONDS and battle.MAX_TURN_SECONDS == 2400,
+		"Le tour dure 12 s à 50 contre 40, deux minutes vers 1 000 contre 1 000, onze minutes vers 10 000 contre 10 000, 40 min au plus")
 	# Une bataille enregistrée avant le rythme selon la taille garde son tour de 300 s.
 	var legacy: Dictionary = battle.begin({"units": {"garde": 5}}, {"units": {"garde": 4}}, "", 1_800_000_000)
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(legacy))
+	saved.erase("company")
 	_expect(battle.valid_saved_state(saved) and not saved.has("turn_ms") and battle.turn_ms(saved) == battle.BASE_TURN_MS
-		and battle.engine_ms_at(saved, 60_000) == 60_000, "Une bataille en cours d’une ancienne sauvegarde garde son rythme")
-	var paced: Dictionary = battle.begin({"units": {"garde": 5}}, {"units": {"garde": 4}}, "", 1_800_000_000)
+		and battle.engine_ms_at(saved, 60_000) == 60_000 and battle.company(saved) == 1,
+		"Une bataille en cours d’une ancienne sauvegarde garde son rythme et sa compagnie d’un combattant")
+	var paced: Dictionary = battle.begin({"units": {"garde": 50}}, {"units": {"garde": 40}}, "", 1_800_000_000, COMPANY)
 	battle.pace_by_size(paced)
 	var reloaded: Dictionary = JSON.parse_string(JSON.stringify(paced))
-	_expect(battle.valid_saved_state(reloaded) and battle.turn_ms(reloaded) == 12_000,
-		"Le rythme d’une bataille en cours est enregistré avec elle")
+	_expect(battle.valid_saved_state(reloaded) and battle.turn_ms(reloaded) == 12_000 and battle.company(reloaded) == COMPANY,
+		"Le rythme et la compagnie d’une bataille en cours sont enregistrés avec elle")
 	reloaded["turn_ms"] = 0
 	_expect(not battle.valid_saved_state(reloaded), "Un rythme nul est refusé au chargement")
+	reloaded["turn_ms"] = 7_200_000
+	_expect(battle.valid_saved_state(reloaded), "Un tour de deux heures d’avant P2 reste lisible au chargement")
+	reloaded["company"] = 0
+	_expect(not battle.valid_saved_state(reloaded), "Une compagnie nulle est refusée au chargement")
+
+
+# Armées de masse (P2) : à effectifs ×10 et compagnie de 10, une bataille de milliers contre
+# milliers garde le vainqueur de l’ancienne échelle (pertes ×10 à l’arrondi près) et se joue en
+# quelques heures, jamais en jours.
+func _test_mass_battles() -> void:
+	var encounters := [
+		[{"garde": 5}, {"garde": 4}, ""],
+		[{"garde": 5}, {"fusilier": 4, "tirailleur": 1}, "flamme"],
+		[{"garde": 5}, {"fusilier": 4, "tirailleur": 1}, ""],
+		[{"garde": 20}, {"garde": 20}, ""],
+		[{"garde": 20}, {"legionnaire_cendres": 20}, "runes"],
+		[{"garde": 60}, {"fusilier": 50}, ""],
+		[{"garde": 100}, {"fusilier": 100}, "flamme"],
+		[{"eclaireur": 6}, {"cerf_lanterne": 2}, "flamme"],
+		[{"garde": 300}, {"garde": 300}, ""],
+		[{"garde": 3000}, {"fusilier": 3000}, "flamme"],
+	]
+	for spec: Array in encounters:
+		var small: Dictionary = battle.begin({"units": spec[0], "context": {"hero": spec[2]}}, {"units": spec[1]}, "plaine", 1_800_000_000)
+		var large: Dictionary = battle.begin({"units": _times(spec[0], COMPANY), "context": {"hero": spec[2]}},
+			{"units": _times(spec[1], COMPANY)}, "plaine", 1_800_000_000, COMPANY)
+		battle.pace_by_size(large)
+		battle.advance(small, 30 * 86_400)
+		battle.advance(large, 30 * 86_400)
+		var before: Dictionary = battle.report(small)
+		var after: Dictionary = battle.report(large)
+		var place := "%s soldats contre %s" % [_total(_times(spec[0], COMPANY)), _total(_times(spec[1], COMPANY))]
+		_expect(before["status"] == "finished" and after["winner"] == before["winner"],
+			"Même vainqueur qu’à l’ancienne échelle · " + place)
+		for role: String in ["attacker", "defender"]:
+			var gap := absi(int(after["forces"][role]["survivors"]) - COMPANY * int(before["forces"][role]["survivors"]))
+			_expect(gap <= COMPANY * maxi(2, _total(spec[0]) / 10), "Survivants à l’échelle ×10 · %s · %s" % [place, role])
+		_expect(battle.real_seconds(large) <= 8 * 3600, "%s : la bataille dure au plus quelques heures (%.1f h)" % [
+			place, battle.real_seconds(large) / 3600.0])
+	# Des dizaines de milliers : plusieurs heures, pas des jours.
+	var army: Dictionary = battle.begin({"units": {"garde": 25_000, "arcaniste": 5_000}, "context": {"hero": "flamme"}},
+		{"units": {"fusilier": 20_000, "tirailleur": 8_000, "artilleur": 2_000}}, "colline", 1_800_000_000, COMPANY)
+	battle.pace_by_size(army)
+	battle.advance(army, 30 * 86_400)
+	var hours: float = battle.real_seconds(army) / 3600.0
+	_expect(army["status"] == "finished" and hours >= 1.0 and hours <= 12.0,
+		"30 000 contre 30 000 : %.1f h de bataille, entre 1 h et 12 h" % hours)
+
+
+func _times(units: Dictionary, factor: int) -> Dictionary:
+	var result := {}
+	for unit: String in units:
+		result[unit] = int(units[unit]) * factor
+	return result
 
 
 func _total(units: Dictionary) -> int:

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Pure lecture de la case et de l'instantané militaire déjà filtré pour le siège.
 const Map = preload("res://scripts/territory_map.gd")
+const Format = preload("res://scripts/ui_format.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const Cities = preload("res://scripts/map_city_art.gd")
 
@@ -49,5 +50,5 @@ static func troops(wars: Dictionary, id: String, viewer: String) -> Array[Dictio
 
 static func army_text(group: Dictionary) -> String:
 	var count: int = group.strength
-	var strength := "Effectif inconnu" if count < 0 else "%d soldat%s" % [count, "" if count == 1 else "s"]
+	var strength := "Effectif inconnu" if count < 0 else "%s soldat%s" % [Format.troops(count), "" if count == 1 else "s"]
 	return "%s · %s · %s" % ["Votre armée" if group.mine else "Armée en vue", group.status, strength]

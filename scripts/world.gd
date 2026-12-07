@@ -6,6 +6,7 @@ const RelicCatalog = preload("res://scripts/relic_catalog.gd")
 const TerritoryMap = preload("res://scripts/territory_map.gd")
 const DailyGoals = preload("res://scripts/daily_goals.gd")
 const ArmyCatalog = preload("res://scripts/army_catalog.gd")
+const ArmyUnits = preload("res://scripts/army_units.gd")
 const QuestEffects = preload("res://scripts/quest_effects.gd")
 
 const BUILDINGS := {
@@ -54,6 +55,11 @@ const WORKER_SLOTS_PER_LEVEL := 2 * PopulationUnits.COHORT
 const PRODUCTION_LEVEL_EXPONENT := 0.9
 const PRODUCTION_STAFFING_EXPONENT := 0.8
 const FOOD_PER_RESIDENT := 1
+## Armées de masse (P2) : un soldat mange deux fois plus qu’un habitant.
+const FOOD_PER_SOLDIER := ArmyUnits.FOOD_PER_SOLDIER * FOOD_PER_RESIDENT
+## Clé de strategy_data : soldats de la cité hors de ses murs (campagnes sur la carte, escortes des
+## routes), relevés par l’horloge de la carte (territory.gd) pour la consommation de vivres.
+const SOLDIERS_AWAY_KEY := "soldiers_away"
 const STARTING_FOOD_STOCK := float(STARTING_POPULATION * FOOD_PER_RESIDENT * 6)
 const GROWTH_FOOD_RESERVE := 12 * PopulationUnits.COHORT
 const POPULATION_STEP := SECONDS_PER_HOUR
@@ -426,11 +432,55 @@ func release_workers(site: String, count: int) -> bool:
 
 
 func food_balance_per_hour() -> float:
-	return float(_food_balance_scaled(production_rates(true)["vivres"])) / FOOD_RATE_SCALE
+	return float(_food_balance_scaled(production_rates(true)["vivres"], soldiers())) / FOOD_RATE_SCALE
 
 
-func _food_balance_scaled(produced: float) -> int:
-	return roundi(produced * FOOD_RATE_SCALE) - population * FOOD_PER_RESIDENT * FOOD_RATE_SCALE
+## Repas consommés par heure à la capitale : habitants et soldats de la cité.
+func food_consumption_per_hour() -> int:
+	return population * FOOD_PER_RESIDENT + soldiers() * FOOD_PER_SOLDIER
+
+
+func _food_balance_scaled(produced: float, army: int) -> int:
+	return roundi(produced * FOOD_RATE_SCALE) - (population * FOOD_PER_RESIDENT + army * FOOD_PER_SOLDIER) * FOOD_RATE_SCALE
+
+
+## Soldats que la capitale nourrit (P2) : réserve, recrues en formation, troupe d’expédition et soldats
+## hors des murs (campagnes, escortes ; SOLDIERS_AWAY_KEY).
+func soldiers() -> int:
+	var total := home_soldiers() + maxi(0, int(strategy_data.get(SOLDIERS_AWAY_KEY, 0)))
+	var training: Variant = strategy_data.get("training")
+	if training is Array:
+		for job: Variant in training:
+			if job is Dictionary and job.get("kind") == "unit" and valid_number(job.get("quantity")):
+				total += maxi(0, int(job["quantity"]))
+	var battle: Variant = strategy_data.get("battle")
+	if battle is Dictionary and not battle.has("report") and battle.get("state") is Dictionary:
+		var attacker: Variant = battle["state"].get("forces", {}).get("attacker")
+		if attacker is Dictionary and attacker.get("sources") is Dictionary:
+			var source: Variant = attacker["sources"].get(attacker.get("owner", ""))
+			if source is Dictionary:
+				total += ArmyUnits.count(source.get("survivors")) + ArmyUnits.count(source.get("wounded"))
+	return total
+
+
+## Soldats en réserve à la caserne.
+func home_soldiers() -> int:
+	return ArmyUnits.count(strategy_data.get("units"))
+
+
+## Des habitants s’engagent : ils quittent la population, et les postes qu’ils tenaient se vident si les
+## habitants sans poste ne suffisent pas (postes vivriers en dernier).
+func enlist(quantity: int) -> void:
+	population = maxi(MIN_POPULATION, population - maxi(quantity, 0))
+	_release_surplus_workers()
+
+
+## Des soldats rendus à la vie civile redeviennent habitants dans la limite des logements libres ; les
+## autres quittent la cité. Renvoie le nombre d’habitants accueillis.
+func welcome_veterans(quantity: int) -> int:
+	var housed := mini(maxi(quantity, 0), maxi(0, housing_capacity() - population))
+	population += housed
+	return housed
 
 
 func food_reserve_hours() -> float:
@@ -1190,9 +1240,10 @@ func _produce_until(timestamp: int) -> void:
 	var storage := storage_capacity("vivres") * stock_scale
 	var growth_stock := GROWTH_FOOD_RESERVE * stock_scale
 	var housing := housing_capacity()
+	var army := soldiers()
 	while now < timestamp:
 		var rates := production_rates(true)
-		var balance := _food_balance_scaled(rates["vivres"])
+		var balance := _food_balance_scaled(rates["vivres"], army)
 		var seconds := timestamp - now
 		var trend := 0
 		if balance > 0 and population < housing:
@@ -1200,7 +1251,7 @@ func _produce_until(timestamp: int) -> void:
 				trend = 1
 			else:
 				seconds = mini(seconds, _seconds_to_threshold(growth_stock - stock, balance))
-		elif balance < 0 and population > MIN_POPULATION:
+		elif balance < 0 and (population > MIN_POPULATION or home_soldiers() > 0):
 			if stock == 0:
 				trend = -1
 			else:
@@ -1214,6 +1265,7 @@ func _produce_until(timestamp: int) -> void:
 				# Fin d’un malus de croissance : l’attente déjà faite suffit au délai normal.
 				_change_population(trend)
 				_population_progress = 0
+				army = soldiers()
 				continue
 			seconds = mini(seconds, period - absi(_population_progress))
 		# Effets temporaires d’une quête : production et croissance changent à l’heure exacte.
@@ -1232,6 +1284,7 @@ func _produce_until(timestamp: int) -> void:
 		if absi(_population_progress) == period:
 			_change_population(trend)
 			_population_progress = 0
+			army = soldiers()
 	resources["vivres"] = float(stock) / stock_scale
 
 
@@ -1246,6 +1299,33 @@ func _change_population(trend: int) -> void:
 		return
 	var departures := PopulationUnits.departures(population, DEPARTURE_RATIO)
 	population = maxi(MIN_POPULATION, population - departures)
+	_desert(DEPARTURE_RATIO)
+	_release_surplus_workers()
+
+
+## La disette touche aussi l’armée (P2) : à chaque départ d’habitants, la même part des soldats de la
+## réserve quitte la caserne (arrondie au soldat supérieur), troupe par troupe dans l’ordre du catalogue.
+func _desert(ratio: float) -> void:
+	var units: Variant = strategy_data.get("units")
+	var home := home_soldiers()
+	if home <= 0 or not units is Dictionary:
+		return
+	# 100 × 0,07 vaut 7,000…01 en virgule flottante : la marge évite un déserteur de trop.
+	var leaving := mini(home, ceili(home * ratio - 0.000001))
+	var gone := leaving
+	for unit: String in ArmyCatalog.UNITS:
+		if leaving <= 0:
+			break
+		var present := maxi(0, int(units.get(unit, 0)))
+		var lost := mini(present, ceili(present * ratio - 0.000001))
+		lost = mini(lost, leaving)
+		if lost > 0:
+			units[unit] = present - lost
+			leaving -= lost
+	record("population", "Désertions", "La disette frappe la caserne : %s soldats quittent l’armée." % (gone - leaving))
+
+
+func _release_surplus_workers() -> void:
 	var surplus := -free_workers()
 	if surplus <= 0:
 		return

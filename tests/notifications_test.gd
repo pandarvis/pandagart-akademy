@@ -144,8 +144,9 @@ func _check_interception() -> void:
 	_expect(lost.size() == 1 and int(lost[0]["date"]) == NOON + due - city.now and lost[0]["titre"] == "Caravane interceptée"
 		and String(lost[0]["texte"]).contains(String(atlas["kingdoms"]["-12:10"]["name"])) and String(lost[0]["texte"]).contains("reprend dans " + Notifications.Format.duration(Commerce.HALT_SECONDS)),
 		"Interception · la caravane qui sera prise est annoncée à son retour : %s" % [lost])
-	city.strategy_data["units"]["garde"] = 40
-	_expect(Actions.perform(city, "commerce", ["escorte", id, {"garde": 40}])["ok"]
+	# Armées de masse (P2) : 400 gardes, comme 40 avant.
+	city.strategy_data["units"]["garde"] = 400
+	_expect(Actions.perform(city, "commerce", ["escorte", id, {"garde": 400}])["ok"]
 		and Notifications.deadlines(city, city.now, NOON).all(func(event: Dictionary) -> bool: return event["kind"] != "interception"),
 		"Interception · une escorte qui repoussera les pillards retire l’annonce")
 

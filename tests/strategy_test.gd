@@ -56,7 +56,7 @@ func _test_roster(strategy: Script, world_script: Script) -> void:
 	var training: Dictionary = strategy.train_hero(city, "flamme")
 	_expect(training["ok"] and strategy.hero_status(city, "flamme")["training"], "Le premier héros est accessible dès la fondation")
 	_expect(not strategy.train_hero(city, "runes")["ok"], "Une formation de héros à la fois")
-	var soldiers: Dictionary = strategy.train_units(city, "garde", 2)
+	var soldiers: Dictionary = strategy.train_units(city, "garde", 50)
 	_expect(soldiers["ok"] and strategy.army(city)["garde"] == 0, "Une troupe est formée indépendamment du héros et rejoint son armée à l’échéance")
 	city.strategy_data["training"][0].erase("started_at")
 	var reopened = world_script.new(START)
@@ -73,7 +73,7 @@ func _test_roster(strategy: Script, world_script: Script) -> void:
 	reopened.advance_to(int(training["due_at"]))
 	_expect(strategy.advance(reopened, START + 150).size() == 1, "La formation du héros est signalée à son échéance")
 	_expect(strategy.select_hero(reopened, "flamme")["ok"] and strategy.selected_hero(reopened) == "flamme", "Le héros formé peut être déployé")
-	_expect(strategy.army(reopened)["garde"] == 2 and strategy.advance(reopened, START + 150).is_empty(), "Les gardes ne rejoignent l’armée qu’une fois")
+	_expect(strategy.army(reopened)["garde"] == 50 and strategy.advance(reopened, START + 150).is_empty(), "Les gardes ne rejoignent l’armée qu’une fois")
 
 
 func _test_order_refusals(world_script: Script) -> void:
@@ -141,12 +141,14 @@ func _test_hero_levels() -> void:
 	_expect(frost["percent"] <= 100.0 and pierce["shield_bypass_percent"] <= 100.0,
 		"Héros · une retenue de riposte et une percée restent sous 100 %")
 	# Expérience des batailles : victoire > issue indécise > défaite > 0, selon la taille de l’adversaire.
-	for enemies: int in [2, 6, 24, 96]:
+	# Armées de masse (P2) : effectifs en soldats, socle contre 60 soldats.
+	for enemies: int in [20, 60, 240, 960]:
 		_expect(Progress.battle_xp("victory", enemies) > Progress.battle_xp("draw", enemies)
 			and Progress.battle_xp("draw", enemies) > Progress.battle_xp("defeat", enemies)
 			and Progress.battle_xp("defeat", enemies) > 0, "Héros · la victoire rapporte plus qu’une défaite · %d" % enemies)
-	_expect(Progress.battle_xp("victory", 24) > Progress.battle_xp("victory", 6)
-		and Progress.battle_xp("victory", 6) > Progress.battle_xp("victory", 2),
+	_expect(Progress.battle_xp("victory", 240) > Progress.battle_xp("victory", 60)
+		and Progress.battle_xp("victory", 60) > Progress.battle_xp("victory", 20)
+		and Progress.battle_xp("victory", 60) == Progress.BATTLE_XP["victory"],
 		"Héros · un adversaire plus nombreux rapporte plus d’XP")
 	_expect(Progress.battle_xp("victory", 1_000_000) == roundi(Progress.BATTLE_XP["victory"] * Progress.MAX_SIZE_FACTOR),
 		"Héros · l’XP d’une bataille reste bornée")
@@ -154,12 +156,12 @@ func _test_hero_levels() -> void:
 
 func _test_hero_battle_xp() -> void:
 	var city := _city_with_heroes(["flamme", "runes"])
-	city.strategy_data["units"]["eclaireur"] = 6
+	city.strategy_data["units"]["eclaireur"] = 60
 	var context := Strategy.combat_context(city, "flamme")
 	_expect(context.get("hero_level") == 1, "Héros · le contexte de combat porte le niveau du héros")
 	_expect(Actions.perform(city, "start_battle", ["foret"])["ok"], "Héros · Maëlys mène une expédition")
 	Actions.advance(city, START + 6 * 3600)
-	var expected := Progress.battle_xp("victory", 2)
+	var expected := Progress.battle_xp("victory", 20)
 	_expect(Strategy.battle(city).get("report", {}).get("winner") == "attacker" and Strategy.hero_xp(city, "flamme") == expected,
 		"Héros · une expédition victorieuse rapporte l’XP d’une victoire contre deux cerfs")
 	_expect(Strategy.hero_xp(city, "runes") == 0, "Héros · un héros au repos sans étude ne gagne rien")
@@ -172,11 +174,11 @@ func _test_hero_battle_xp() -> void:
 	var beaten := _city_with_heroes(["flamme"])
 	beaten.strategy_data[Strategy.PROGRESS_KEY]["flamme"]["xp"] = Progress.xp_for(5) - 1
 	Strategy.ensure(beaten)
-	beaten.strategy_data["units"]["garde"] = 1
-	_expect(Actions.perform(beaten, "start_battle", ["foret"])["ok"], "Héros · un garde seul tente les Lanternes")
+	beaten.strategy_data["units"]["garde"] = 10
+	_expect(Actions.perform(beaten, "start_battle", ["foret"])["ok"], "Héros · dix gardes seuls tentent les Lanternes")
 	Actions.advance(beaten, START + 6 * 3600)
-	_expect(Strategy.battle(beaten).get("report", {}).get("winner") == "defender", "Héros · un garde seul perd aux Lanternes")
-	_expect(Strategy.hero_xp(beaten, "flamme") == Progress.xp_for(5) - 1 + Progress.battle_xp("defeat", 2),
+	_expect(Strategy.battle(beaten).get("report", {}).get("winner") == "defender", "Héros · dix gardes seuls perdent aux Lanternes")
+	_expect(Strategy.hero_xp(beaten, "flamme") == Progress.xp_for(5) - 1 + Progress.battle_xp("defeat", 20),
 		"Héros · une défaite rapporte un peu d’XP et n’en retire aucune")
 	_expect(Strategy.hero_level(beaten, "flamme") == 5 and beaten.chronicle.any(func(event: Dictionary) -> bool:
 		return event["title"] == "Maëlys Braisevive atteint le rang I"), "Héros · même une défaite peut faire passer un rang")
@@ -229,7 +231,7 @@ func _test_hero_study() -> void:
 	_expect(not Actions.perform(city, "recall_hero", ["vie"])["ok"], "Héros · on ne rappelle qu’un héros à l’étude")
 	# Un héros engagé (bataille en cours) ne peut pas partir à l’étude.
 	var busy := _city_with_heroes(["flamme"])
-	busy.strategy_data["units"]["eclaireur"] = 6
+	busy.strategy_data["units"]["eclaireur"] = 60
 	Actions.perform(busy, "start_battle", ["foret"])
 	_expect(not Actions.perform(busy, "study_hero", ["flamme"])["ok"], "Héros · un héros en bataille ne peut pas étudier")
 
@@ -350,7 +352,7 @@ func _test_bastien_and_constance() -> void:
 	Strategy.ensure(city)
 	city.strategy_data["heroes"]["flamme"] = true
 	city.strategy_data["selected_hero"] = "flamme"
-	city.strategy_data["units"]["garde"] = 40
+	city.strategy_data["units"]["garde"] = 400
 	HeroEvents.note_expedition_victory(city, "foret", city.now)
 	HeroEvents.note_expedition_victory(city, Strategy.PILLAGERS, city.now)
 	HeroEvents.note_campaign_victory(city, "aube", city.now)
@@ -358,7 +360,7 @@ func _test_bastien_and_constance() -> void:
 	Actions.advance(city, city.now + 1)
 	_expect(not Strategy.hero_status(city, "bastien")["trained"] and not Strategy.hero_status(city, "constance")["trained"],
 		"Bastien et Constance · ni les esprits, ni les pillards, ni une case vide évacuée ne les font venir")
-	var order := Actions.perform(city, "start_battle", ["tour", {"garde": 40}])
+	var order := Actions.perform(city, "start_battle", ["tour", {"garde": 400}])
 	_expect(order["ok"], "Bastien · l’assaut de la Garnison du Voile commence")
 	Actions.advance(city, START + 6 * 3600)
 	var won: bool = Strategy.battle(city).get("report", {}).get("winner") == "attacker"

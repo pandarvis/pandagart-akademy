@@ -7,6 +7,7 @@ const SLATE := Color("#53647a")
 const TIMBER := Color("#ac8262")
 const WINDOW := Color("#ffe2a4")
 const Ui = preload("res://scripts/ui.gd")
+const Format = preload("res://scripts/ui_format.gd")
 const ESSENCE_LIGHT := {
 	"ambre_de_lisiere": Color("#ffd183"),
 	"givre_de_scories": Color("#caf2f5"),
@@ -323,7 +324,7 @@ func army_marker(base: Vector2, tint: Color) -> void:
 
 
 ## Une, deux ou trois silhouettes donnent le sens de la colonne. L’effectif
-## imprimé comprend chaque soldat de l’ordre reçu, même au-delà de trois.
+## imprimé comprend chaque soldat de l’ordre reçu, même au-delà de trois, en format compact (« 1,2 k »).
 func marching_company(base: Vector2, heading: Vector2, tint: Color, strength: int, phase: float) -> void:
 	var facing := -1.0 if heading.x < 0 else 1.0
 	var count := 1 if strength < 0 else mini(strength, 3)
@@ -342,7 +343,7 @@ func marching_company(base: Vector2, heading: Vector2, tint: Color, strength: in
 			_poly(staff, [Vector2.ZERO,Vector2(-facing*9,0),Vector2(-facing*6,5),Vector2(0,4)], tint)
 	if strength < 0:
 		return
-	var text := str(strength)
+	var text := Format.troops(strength)
 	var extent := Ui.SANS.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x + 7
 	var corner := base + Vector2(4, 4)
 	_canvas.draw_rect(Rect2(corner, Vector2(extent, 17)), Ui.HUD)

@@ -142,7 +142,7 @@ static func per_hour(value: float) -> String:
 ## État de la caravane d’une route, en une ligne courte.
 static func status_text(route: Dictionary, now: int) -> String:
 	var soldiers := Commerce.escort_size(route.get("escort", {}))
-	var guard := " · escortée (%d)" % soldiers if soldiers > 0 else ""
+	var guard := " · escortée (%s)" % Format.troops(soldiers) if soldiers > 0 else ""
 	if route["status"] == "running":
 		return "Retour dans %s · %s écus%s" % [Format.duration(maxi(0, int(route["trip_due_at"]) - now)),
 			Format.number(int(route["gain"])), guard]

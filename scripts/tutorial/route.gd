@@ -26,7 +26,7 @@ static func matches(step: String, order: Array, target: String) -> bool:
 		"claim": return order.size() >= 4 and order.slice(0, 2) == ["territoire", "claim"]
 		"deposit": return not target.is_empty() and order.size() >= 4 and order.slice(0, 3) == ["territoire", "workers", target] and int(order[3]) > 0
 		"research": return order == ["research", RESEARCH]
-		"recruit": return order == ["train_unit", GUARD]
+		"recruit": return order.slice(0, 2) == ["train_unit", GUARD]
 		"battle": return order.slice(0, 2) == ["start_battle", ENCOUNTER]
 		"caravan": return order == ["caravane"]
 		"academy": return order == ["upgrade", "academie"]
@@ -201,7 +201,7 @@ static func lesson(game: Control, spec: Array, state: Dictionary) -> Array:
 				words %= [study["name"], Format.duration(study["duration"]), study["economic_effects"][0]["percent"]]
 		"recruit":
 			if state.get("opening", false):
-				if not world.can_afford(Strategy.UNITS[GUARD]["cost"]) and assignment_order(world)[0] == "assign_worker":
+				if not world.can_afford(Strategy.unit_price(GUARD, Strategy.ArmyUnits.TRAINING_LOTS[0])) and assignment_order(world)[0] == "assign_worker":
 					return [Text.STAFF_GROVE, "Voir la population"]
 			else:
 				words %= Strategy.GUIDED_GUARD_COUNT

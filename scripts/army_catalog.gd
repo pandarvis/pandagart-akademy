@@ -8,7 +8,8 @@ const FACTIONS := {
 }
 
 const STAT_KEYS := ["attack", "defense", "shield", "hp", "morale", "initiative", "efficiency"]
-const GUARD_TRAINING_COST := {"bois": 8, "herbes": 4}
+## Prix de 100 gardes (army_units.gd COST_LOT), soit 8 bois et 4 herbes pour dix gardes.
+const GUARD_TRAINING_COST := {"bois": 80, "herbes": 40}
 
 # hp représente les PV d’un seul combattant. shield est une protection fixe.
 # morale et efficiency sont exprimés de 0 à 100. Pour le futur moteur, la part

@@ -307,8 +307,12 @@ static func battle_casualties(detail: String) -> String:
 	var brief := PackedStringArray()
 	for item: String in detail.split(" · "):
 		var count := item.get_slice(" ", 0)
-		if count.is_valid_int():
-			var plural := int(count) > 1
+		# Effectif compact d’une armée de masse (P2) : « 1,2 k survivants » (espace insécable avant k).
+		var digits := count.get_slice(" ", 0)
+		var compact := digits != count and digits.replace(",", "").is_valid_int() \
+			and count.get_slice(" ", 1) in ["k", "M"]
+		if count.is_valid_int() or compact:
+			var plural := compact or int(count) > 1
 			match item.get_slice(" ", 1):
 				"survivant", "survivants":
 					item = count + (" combattants aptes" if plural else " combattant apte")

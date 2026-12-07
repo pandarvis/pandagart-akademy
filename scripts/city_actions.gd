@@ -11,8 +11,9 @@ const FirstSteps = preload("res://scripts/first_steps.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const StoryQuests = preload("res://scripts/story_quests.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const ArmyUnits = preload("res://scripts/army_units.gd")
 const ARITY := {"upgrade": 1, "build": 2, "train_mage": 0, "pledge": 1, "patrol": 1,
-	"train_hero": 1, "select_hero": 1, "study_hero": 1, "recall_hero": 1, "train_unit": 1,
+	"train_hero": 1, "select_hero": 1, "study_hero": 1, "recall_hero": 1, "train_unit": 2, "demobilize": 2,
 	"start_battle": 1, "battle_reinforce": 2, "end_battle": 0, "assign_worker": 1, "release_worker": 1,
 	"research": 1, "forge": 1, "equip_artifact": 2, "equip_weapon": 2,
 	"goal_claim": 2, "academy_quest": 1, "academy_ceremony": 0, "story_quest": 2}
@@ -96,15 +97,18 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 	if not ARITY.has(command):
 		return _failure("Ordre de cité inconnu.")
 	var custom_army := command == "start_battle" and args.size() == 2
+	# Recrutement (P2) : ["train_unit", troupe, effectif] ; sans effectif, le plus petit lot.
+	if command == "train_unit" and args.size() == 1:
+		args = args + [int(ArmyUnits.TRAINING_LOTS[0])]
 	if not custom_army and args.size() != ARITY[command]:
 		return _failure("Nombre d’arguments incorrect pour cet ordre.")
 	for index in args.size():
 		if custom_army and index == 1:
 			if not args[index] is Dictionary or args[index].size() > Strategy.UNITS.size():
 				return _failure("Effectifs de l’expédition invalides.")
-		elif command == "battle_reinforce" and index == 1:
+		elif command in ["battle_reinforce", "train_unit", "demobilize"] and index == 1:
 			if not args[index] is int or args[index] < 1:
-				return _failure("Le nombre de renforts doit être un entier strictement positif.")
+				return _failure("Le nombre de soldats doit être un entier strictement positif.")
 		elif not args[index] is String or args[index].length() > 32:
 			return _failure("Argument %s invalide pour cet ordre." % (index + 1))
 	match command:
@@ -124,7 +128,8 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 		"select_hero": return Strategy.select_hero(world, args[0])
 		"study_hero": return Strategy.start_study(world, args[0])
 		"recall_hero": return Strategy.recall_study(world, args[0])
-		"train_unit": return Strategy.train_units(world, args[0], 1)
+		"train_unit": return Strategy.train_units(world, args[0], args[1])
+		"demobilize": return Strategy.demobilize(world, args[0], args[1])
 		"start_battle", "patrol":
 			return Strategy.start_battle(world, args[0], args[1] if custom_army else Strategy.garrison(world))
 		"battle_reinforce": return Strategy.reinforce_battle(world, args[0], args[1])

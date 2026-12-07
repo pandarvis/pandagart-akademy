@@ -3,6 +3,7 @@ extends "res://scripts/screens/screen.gd"
 const Strategy = preload("res://scripts/strategy.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
+const ArmyUnits = preload("res://scripts/army_units.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const AbsenceReport = preload("res://scripts/absence_report.gd")
 const WAR_PHASES := {"invited": "Invitation en attente", "marching": "En marche",
@@ -359,30 +360,35 @@ func _army_unit(parent: Container, id: String, maximum: int, units: Dictionary, 
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(title)
+	# Armées de masse (P2) : chaque pression ajoute ou retire un pas adapté à la réserve (army_units.gd).
+	var step := ArmyUnits.picker_step(maximum)
 	var less := Fiche.button("−")
-	less.accessibility_name = "Retirer une unité · " + title.text
+	less.accessibility_name = "Retirer %s · %s" % [Format.soldiers(step), title.text]
 	row.add_child(less)
 	var count := Fiche.words("", "caption", Fiche.GREEN)
 	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	row.add_child(count)
 	var more := Fiche.button("+")
-	more.accessibility_name = "Ajouter une unité · " + title.text
+	more.accessibility_name = "Ajouter %s · %s" % [Format.soldiers(step), title.text]
 	row.add_child(more)
 	var change := func(step: int) -> void:
 		if order_pending and step != 0:
 			return
 		var amount := clampi(int(units.get(id, 0)) + step, 0, maximum)
+		if step < 0 and amount > 0 and amount % absi(step) != 0 and int(units.get(id, 0)) == maximum:
+			# Depuis le maximum, le premier retrait revient au pas rond inférieur.
+			amount = maxi(0, amount - amount % absi(step) + absi(step))
 		if amount > 0:
 			units[id] = amount
 		else:
 			units.erase(id)
-		count.text = "%s / %s" % [amount, maximum]
+		count.text = "%s / %s" % [Format.troops(amount), Format.troops(maximum)]
 		less.disabled = order_pending or amount == 0
 		more.disabled = order_pending or amount == maximum
 		update.call()
-	less.pressed.connect(change.bind(-1))
-	more.pressed.connect(change.bind(1))
+	less.pressed.connect(change.bind(-step))
+	more.pressed.connect(change.bind(step))
 	return change
 
 

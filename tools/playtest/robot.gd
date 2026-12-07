@@ -35,7 +35,10 @@ const PREPARATION_INTERVAL := 8 * HOUR
 const TRADE_INTERVAL := HOUR
 ## Le commerçant escorte ses routes exposées avec quelques gardes.
 const ESCORT_RISK := 0.15
-const ESCORT_GUARDS := 4
+## Armées de masse (P2) : effectifs en soldats, anciennes unités × Strategy.ArmyUnits.COMPANY.
+const ESCORT_GUARDS := 4 * Strategy.ArmyUnits.COMPANY
+const SCOUT_PARTY := 6 * Strategy.ArmyUnits.COMPANY
+const WARRIOR_SCOUTS := 10 * Strategy.ArmyUnits.COMPANY
 const ROUTE_SEARCH := 6 * HOUR
 
 var profile: String
@@ -410,7 +413,7 @@ func _army(city: World, atlas: Dictionary) -> Dictionary:
 		return _order("train_hero", ["flamme"], Strategy.hero_status(city, "flamme")["message"])
 	var troops := Strategy.garrison(city)
 	var scouts := int(troops.get("eclaireur", 0))
-	if scouts >= 6 and Strategy.battle_blocker(city, "foret").is_empty():
+	if scouts >= SCOUT_PARTY and Strategy.battle_blocker(city, "foret").is_empty():
 		if profile == "guerrier" and not needs_victory and city.now - _last_campaign >= DAY and city.building_level("academie") >= 2:
 			var target := _campaign_target(atlas)
 			if not target.is_empty():
@@ -418,7 +421,7 @@ func _army(city: World, atlas: Dictionary) -> Dictionary:
 		var enough_room := city.expedition_reward_wait() > 0 or _room_for_loot(city, "foret")
 		if enough_room and (needs_victory or city.now - _last_expedition >= 3 * HOUR):
 			return _priced(city, "start_battle", ["foret", troops], city.expedition_cost("foret"))
-	if scouts < (10 if profile == "guerrier" else 6) and Strategy.army(city).get("eclaireur", 0) < 10:
+	if scouts < (WARRIOR_SCOUTS if profile == "guerrier" else SCOUT_PARTY) and Strategy.army(city).get("eclaireur", 0) < WARRIOR_SCOUTS:
 		return _order("train_unit", ["eclaireur"], Strategy.unit_status(city, "eclaireur")["message"])
 	return {}
 

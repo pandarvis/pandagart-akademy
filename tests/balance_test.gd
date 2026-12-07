@@ -21,6 +21,8 @@ const Progress = preload("res://scripts/hero_progress.gd")
 const Commerce = preload("res://scripts/commerce.gd")
 const DAY := 86_400
 const HOUR := 3600
+## Armées de masse (P2) : la troupe des Lanternes compte 120 éclaireurs (douze avant).
+const SCOUT_TROOP := 12 * Strategy.ArmyUnits.COMPANY
 var failures := 0
 
 
@@ -214,18 +216,22 @@ func _check_commerce() -> void:
 	city.lot_levels["porte"] = World.MAX_BUILDING_LEVEL
 	atlas["tiles"]["-1:2"]["level"] = World.MAX_BUILDING_LEVEL
 	_expect(Commerce.capacity(atlas, "1", city) == 10, "Deux marchés au niveau V tiennent dix routes")
-	# Coût de l’escorte : une douzaine de gardes repousse la bande qui guette Haut-Regain.
+	# Coût de l’escorte : cent vingt gardes (une douzaine avant les armées de masse) repoussent la bande
+	# qui guette Haut-Regain.
 	var raiders := Commerce.bandit_force(float(long["risk"]["exposure"]))
-	var fight := Commerce._defend({"escort": {"garde": 12}}, city, raiders, "plaine")
-	_expect(fight["saved"], "Douze gardes défendent la caravane de Haut-Regain contre %s" % raiders)
+	var fight := Commerce._defend({"escort": {"garde": 120}}, city, raiders, "plaine")
+	_expect(fight["saved"], "Cent vingt gardes défendent la caravane de Haut-Regain contre %s" % raiders)
 
 
+## Armées de masse (P2) : 120 éclaireurs (douze avant) ; chaque recrue est un habitant qui s’engage et
+## chaque blessé rentré redevient habitant, dans la limite des logements.
 func _check_forest_wins() -> void:
 	var city := _combat_city()
 	var people := city.population
 	var wounds := 0
+	var recruits := 0
 	for index in 12:
-		var order := Strategy.start_battle(city, "foret", {"eclaireur": 12})
+		var order := Strategy.start_battle(city, "foret", {"eclaireur": SCOUT_TROOP})
 		_expect(order["ok"], "Le départ %d reste possible" % (index + 1))
 		if not order["ok"]:
 			return
@@ -240,15 +246,19 @@ func _check_forest_wins() -> void:
 			"La victoire %d respecte le logement" % (index + 1))
 		_expect(battle["reward"].is_empty() == (index >= 8), "Seuls les huit premiers départs donnent du butin")
 		Strategy.close_battle(city)
-		var missing := 12 - int(Strategy.army(city)["eclaireur"])
-		if missing > 0:
+		while int(Strategy.army(city)["eclaireur"]) < SCOUT_TROOP:
+			var missing := mini(SCOUT_TROOP - int(Strategy.army(city)["eclaireur"]),
+				int(Strategy.unit_status(city, "eclaireur")["max_train"]))
 			var training := Strategy.train_units(city, "eclaireur", missing)
 			_expect(training["ok"], "Les blessés sont remplacés")
 			if not training["ok"]:
 				return
+			recruits += missing
 			Actions.advance(city, int(training["due_at"]))
-	_expect(wounds == 12 and city.population == people + 2 and int(city.strategy_data.get("convalescence", {}).get("count", 0)) == 10,
-		"Douze blessés occupent deux logements et laissent dix convalescents")
+	var waiting := int(city.strategy_data.get("convalescence", {}).get("count", 0))
+	_expect(wounds > 0 and waiting > 0 and city.population <= city.housing_capacity()
+		and city.population - people + recruits + waiting == wounds,
+		"Les blessés occupent les logements libres, les autres attendent en convalescence (%d blessés, %d en attente)" % [wounds, waiting])
 	_expect(city.chronicle.any(func(entry: Dictionary) -> bool: return "blessés en convalescence" in entry["detail"]),
 		"La chronique annonce les blessés en convalescence")
 	_expect(Format.cost(city.expedition_reward("foret")).begins_with("Les repaires se sont vidés. Prochain butin dans "),
@@ -266,7 +276,7 @@ func _combat_city() -> World:
 	city.pledge("cendres")
 	city.strategy_data["heroes"]["flamme"] = true
 	city.strategy_data["selected_hero"] = "flamme"
-	city.strategy_data["units"]["eclaireur"] = 12
+	city.strategy_data["units"]["eclaireur"] = SCOUT_TROOP
 	return city
 
 
@@ -275,14 +285,14 @@ func _check_expedition_recharge() -> void:
 	var first := city.now
 	var herbs: float = city.resources["herbes"]
 	city.resources["herbes"] = 0.0
-	_expect(not Strategy.start_battle(city, "foret", {"eclaireur": 12})["ok"]
+	_expect(not Strategy.start_battle(city, "foret", {"eclaireur": SCOUT_TROOP})["ok"]
 		and not city.strategy_data.has("expedition_credits"), "Un ordre refusé ne réserve aucun crédit")
 	city.resources["herbes"] = herbs
 	for index in 8:
-		_expect(Strategy.start_battle(city, "foret", {"eclaireur": 12})["ok"], "Un crédit est réservé au départ")
+		_expect(Strategy.start_battle(city, "foret", {"eclaireur": SCOUT_TROOP})["ok"], "Un crédit est réservé au départ")
 		Actions.advance(city, city.now + 180)
 		Strategy.close_battle(city)
-		city.strategy_data["units"]["eclaireur"] = 12
+		city.strategy_data["units"]["eclaireur"] = SCOUT_TROOP
 	var saved := World.new(first)
 	_expect(saved.restore(JSON.parse_string(JSON.stringify(city.snapshot()))), "Le seau vide survit à la sauvegarde")
 	Actions.advance(saved, first + 3 * HOUR - 1)
@@ -292,7 +302,7 @@ func _check_expedition_recharge() -> void:
 	Actions.advance(boundary, first + 3 * HOUR)
 	_expect(boundary.strategy_data.get("expedition_credits") == {"count": 1, "next_at": first + 6 * HOUR},
 		"Un seul crédit revient à la première échéance, puis la recharge continue")
-	_expect(Strategy.start_battle(saved, "foret", {"eclaireur": 12})["ok"], "Un départ sans crédit peut traverser l’échéance")
+	_expect(Strategy.start_battle(saved, "foret", {"eclaireur": SCOUT_TROOP})["ok"], "Un départ sans crédit peut traverser l’échéance")
 	var en_route := World.new(saved.now)
 	_expect(en_route.restore(JSON.parse_string(JSON.stringify(saved.snapshot()))), "Le départ sans crédit est sauvegardé")
 	Actions.advance(en_route, first + 3 * HOUR + 180)
@@ -321,6 +331,8 @@ func _check_expedition_recharge() -> void:
 
 func _check_convalescence() -> void:
 	var city := _combat_city()
+	# Sans soldats à nourrir (P2 : deux repas par heure), le compte des repas reste celui des habitants.
+	city.strategy_data["units"]["eclaireur"] = 0
 	city.population = city.housing_capacity()
 	city.receive_wounded(3)
 	var saved := World.new(city.now)
@@ -448,8 +460,9 @@ func _check_hero_training() -> void:
 	city.lot_levels["bosquet"] = 2
 	_expect(Strategy.hero_status(city, "flamme")["seconds"] < 2 * HOUR, "La bibliothèque accélère la formation des héros")
 	var first: Dictionary = Strategy.HEROES["flamme"]["cost"]
-	_expect(first.get("bois", 0) >= 5 * Catalog.GUARD_TRAINING_COST["bois"] and first.get("herbes", 0) >= 5 * Catalog.GUARD_TRAINING_COST["herbes"],
-		"Maëlys, héroïne de niveau I, coûte au moins cinq gardes")
+	var guards := Strategy.unit_price("garde", FirstSteps.GUARDS)
+	_expect(first.get("bois", 0) >= guards["bois"] and first.get("herbes", 0) >= guards["herbes"],
+		"Maëlys, héroïne de niveau I, coûte au moins cinquante gardes (cinq avant les armées de masse)")
 
 
 # Une sauvegarde d’avant la formation en heures garde ses héros et l’échéance de la formation en cours.

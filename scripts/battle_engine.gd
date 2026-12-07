@@ -24,13 +24,23 @@ const COUNTS := ["initial", "reinforcements", "survivors", "dead", "wounded"]
 # tour de référence dure BASE_TURN_SECONDS. Une bataille qui porte turn_ms joue
 # chaque tour en turn_ms millisecondes réelles. Les mêmes frappes se suivent dans
 # le même ordre : seul le rythme change, jamais le vainqueur ni les pertes.
-# 9 combattants (5 contre 4) jouent un tour en 12 s, 40 en environ 2 min,
-# 200 en environ 21 min. Sans turn_ms (anciennes sauvegardes), le tour garde
-# sa durée de référence.
-const RHYTHM_REFERENCE_COMBATANTS := 9
+# Armées de masse (P2) : le tour dure 12 s × (soldats / 90)^0,75, entre 5 s et
+# 40 min. 90 soldats (50 contre 40) jouent un tour en 12 s, 2 000 en environ
+# 2 min, 20 000 en environ 11 min et 60 000 en environ 26 min : une escarmouche
+# dure quelques minutes, une bataille de dizaines de milliers quelques heures,
+# jamais des jours. Sans turn_ms (anciennes sauvegardes), le tour garde sa durée
+# de référence.
+const RHYTHM_REFERENCE_COMBATANTS := 90
 const RHYTHM_REFERENCE_SECONDS := 12.0
 const MIN_TURN_SECONDS := 5
-const MAX_TURN_SECONDS := 7200
+const MAX_TURN_SECONDS := 2400
+# Compagnie : défense et bouclier s’opposent à chaque frappe une fois par
+# compagnie de soldats engagés (army_units.gd). Le jeu engage ses batailles avec
+# une compagnie de 10 soldats : 50 gardes contre 40 se battent exactement comme
+# 5 contre 4 avec une compagnie d’un combattant, la valeur par défaut du moteur.
+const MAX_COMPANY := 1000
+# Plus long tour admis dans une sauvegarde : celui du rythme d’avant P2 (2 h).
+const LEGACY_MAX_TURN_SECONDS := 7200
 
 
 ## Chaque camp fournit {units: {id: effectif}, owner?, allies?, context?,
@@ -39,10 +49,12 @@ const MAX_TURN_SECONDS := 7200
 ## deux camps. Les fortifications du défenseur s'ajoutent aux technologies.
 ## Les bonus de mortalité et d'infirmerie sont exprimés en points de pourcentage.
 ## started_at est l'horodatage Unix en secondes fourni par l'appelant.
-static func begin(attacker: Dictionary, defender: Dictionary, terrain := "", started_at := 0) -> Dictionary:
+## company : soldats par compagnie (voir MAX_COMPANY), 1 par défaut.
+static func begin(attacker: Dictionary, defender: Dictionary, terrain := "", started_at := 0,
+		company := 1) -> Dictionary:
 	var state := {
 		"started_at": started_at, "elapsed_ms": 0, "terrain": terrain,
-		"status": "active", "winner": "",
+		"status": "active", "winner": "", "company": clampi(company, 1, MAX_COMPANY),
 		"forces": {
 			"attacker": _new_force("attacker", attacker, terrain),
 			"defender": _new_force("defender", defender, terrain),
@@ -53,11 +65,16 @@ static func begin(attacker: Dictionary, defender: Dictionary, terrain := "", sta
 
 
 ## Durée réelle d'un tour, en secondes, pour l'effectif total engagé des deux
-## camps. Croît comme l'effectif à la puissance 1,5 (racine carrée exacte en
+## camps. Croît comme l'effectif à la puissance 0,75 (racines carrées exactes en
 ## virgule flottante : même résultat sur toutes les machines).
 static func turn_seconds_for(combatants: int) -> int:
-	var ratio := float(maxi(combatants, 1)) / RHYTHM_REFERENCE_COMBATANTS
-	return clampi(roundi(RHYTHM_REFERENCE_SECONDS * ratio * sqrt(ratio)), MIN_TURN_SECONDS, MAX_TURN_SECONDS)
+	var root := sqrt(float(maxi(combatants, 1)) / RHYTHM_REFERENCE_COMBATANTS)
+	return clampi(roundi(RHYTHM_REFERENCE_SECONDS * root * sqrt(root)), MIN_TURN_SECONDS, MAX_TURN_SECONDS)
+
+
+## Soldats par compagnie de cette bataille (1 pour une bataille enregistrée avant P2).
+static func company(state: Dictionary) -> int:
+	return int(state.get("company", 1))
 
 
 ## Fixe le rythme d'une bataille qui commence d'après les combattants des deux
@@ -116,7 +133,7 @@ static func advance(state: Dictionary, seconds: float) -> Dictionary:
 		state["elapsed_ms"] = int(state["elapsed_ms"]) + step
 		remaining -= step
 		if attacker["initiative"] >= INITIATIVE_LIMIT or defender["initiative"] >= INITIATIVE_LIMIT:
-			_resolve(attacker, defender)
+			_resolve(attacker, defender, company(state))
 			_check_end(state)
 	return state
 
@@ -157,7 +174,9 @@ static func valid_saved_state(state: Variant) -> bool:
 	if not _valid_saved_battle(state) or not _whole(state.get("elapsed_ms")) or not state.get("terrain") is String:
 		return false
 	if state.has("turn_ms") and (not _whole(state["turn_ms"]) or state["turn_ms"] < 1
-			or state["turn_ms"] > MAX_TURN_SECONDS * 1000):
+			or state["turn_ms"] > LEGACY_MAX_TURN_SECONDS * 1000):
+		return false
+	if state.has("company") and (not _whole(state["company"]) or state["company"] < 1 or state["company"] > MAX_COMPANY):
 		return false
 	for role in ROLES:
 		var force: Dictionary = state["forces"][role]
@@ -360,13 +379,13 @@ static func _fill_gauges(force: Dictionary, rate: int, milliseconds: int) -> voi
 # Les actifs pleins se déclenchent au prochain événement de frappe, quel que soit
 # le camp prêt. Les protections et le moral s'appliquent avant les deux frappes
 # simultanées. Les soins résorbent les dégâts partiels après les frappes.
-static func _resolve(attacker: Dictionary, defender: Dictionary) -> void:
+static func _resolve(attacker: Dictionary, defender: Dictionary, soldiers := 1) -> void:
 	var attack_effect := _activate_hero(attacker, defender)
 	var defense_effect := _activate_hero(defender, attacker)
 	var attack_profile := _profile(attacker)
 	var defense_profile := _profile(defender)
-	_strike(attacker, defender, attack_profile, defense_profile)
-	_strike(defender, attacker, defense_profile, attack_profile)
+	_strike(attacker, defender, attack_profile, defense_profile, soldiers)
+	_strike(defender, attacker, defense_profile, attack_profile, soldiers)
 	_heal(attacker, attack_effect)
 	_heal(defender, defense_effect)
 
@@ -470,7 +489,7 @@ static func _unit_stats(unit: String, context: Dictionary, morale_boost: float) 
 	return stats
 
 
-static func _strike(force: Dictionary, target: Dictionary, attack: Dictionary, defense: Dictionary) -> void:
+static func _strike(force: Dictionary, target: Dictionary, attack: Dictionary, defense: Dictionary, soldiers := 1) -> void:
 	if force["initiative"] < INITIATIVE_LIMIT:
 		return
 	force["initiative"] = int(force["initiative"]) - INITIATIVE_LIMIT
@@ -484,7 +503,10 @@ static func _strike(force: Dictionary, target: Dictionary, attack: Dictionary, d
 			return
 	force["strikes"] = int(force["strikes"]) + 1
 	var shield: float = defense["shield"] * (1.0 - float(force["shield_bypass_percent"]) / 100.0)
-	var damage := _scaled((maxf(attack["attack"] - shield - defense["defense"], 0.0) + force["pending_damage"]) * (1.0 - held))
+	# Les protections s’opposent une fois par compagnie : à effectifs ×10 et compagnie de 10, les
+	# dégâts, les pertes et les effets des héros sont ×10 et le vainqueur ne change pas.
+	var armor := (shield + float(defense["defense"])) * soldiers
+	var damage := _scaled((maxf(attack["attack"] - armor, 0.0) + force["pending_damage"]) * (1.0 - held))
 	force["pending_damage"] = 0.0
 	force["shield_bypass_percent"] = 0.0
 	var absorbed := mini(damage, int(target["barrier"]))

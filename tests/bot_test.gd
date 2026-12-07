@@ -572,14 +572,17 @@ func _check_human_restraint() -> void:
 func _check_armies() -> void:
 	var trader := {"faction": "aube", "rank": 2}
 	var human := {"faction": "humains", "rank": 2}
-	_expect(Bots.garrison(trader) == {"garde": 6} and Bots.escort(trader) == Commerce.BOT_ESCORT,
-		"Au rang II, une cité marchande garde 6 gardes et escorte de 4 gardes, comme avant")
+	# Armées de masse (P2) : les anciens effectifs × 10 soldats, même rapport de force.
+	_expect(Bots.garrison(trader) == {"garde": 60} and Bots.escort(trader) == Commerce.BOT_ESCORT and Commerce.BOT_ESCORT == {"garde": 40},
+		"Au rang II, une cité marchande garde 60 gardes et escorte de 40 gardes (6 et 4 avant P2)")
+	_expect(Bots.garrison(human) == {"garde": 90, "fusilier": 40} and Bots.garrison({"faction": "humains", "rank": 1}) == {"garde": 50, "fusilier": 20},
+		"La garnison humaine reste ×10 de l’ancienne, arrondie à la compagnie (rang I : 50 gardes, comme 5 avant)")
 	_expect(Bots.army_size(Bots.garrison(human)) > Bots.army_size(Bots.garrison(trader)),
 		"À rang égal, la garnison humaine est plus forte")
 	_expect(Bots.army_size(Bots.garrison({"faction": "aube", "rank": 5})) > Bots.army_size(Bots.garrison(trader)),
 		"La garnison grandit avec le rang")
-	_expect(Bots.raid_force({"faction": "humains", "rank": 3}) == {"garde": 18, "fusilier": 6},
-		"Au rang III, un raid humain compte 18 gardes et 6 fusiliers")
+	_expect(Bots.raid_force({"faction": "humains", "rank": 3}) == {"garde": 180, "fusilier": 60},
+		"Au rang III, un raid humain compte 180 gardes et 60 fusiliers (18 et 6 avant P2)")
 	var atlas := Territory.new_map(START)
 	atlas["kingdoms"][HAUT_REGAIN]["rank"] = 4
 	var tiles := WarMap._battlefield(atlas, HAUT_REGAIN)

@@ -19,6 +19,7 @@ extends RefCounted
 ##   HUMAN_THREAT_ACADEMY, ni contre un siège en difficulté (spared_reason).
 
 const PopulationUnits = preload("res://scripts/population_units.gd")
+const ArmyUnits = preload("res://scripts/army_units.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
 const DAY := 86_400
@@ -52,8 +53,9 @@ const ESSENCE_RADIUS := 8
 const HOME_RADIUS := 3
 
 # --- Armées (les mêmes pour l’attaque d’une cité, ses escortes et ses raids) --------------------------
-const GARRISON_PER_RANK := {"garde": 3}
-const ESCORT_PER_RANK := {"garde": 2}
+## En soldats (P2) : les anciens effectifs × ArmyUnits.COMPANY, même rapport de force qu’avant.
+const GARRISON_PER_RANK := {"garde": 3 * ArmyUnits.COMPANY}
+const ESCORT_PER_RANK := {"garde": 2 * ArmyUnits.COMPANY}
 
 # --- Prospérité et commerce (Aube, Cendres) ---------------------------------------------------------
 const TRADING_FACTIONS := ["aube", "cendres"]
@@ -73,9 +75,9 @@ const FACTION_AGGRESSIVENESS := {"aube": 0.0, "cendres": 0.0, "humains": 0.8}
 const HUMAN_THREAT_ACADEMY := 3
 ## Garnison, escortes et raids des humains : armée des autres cités × HUMAN_ARMY_FACTOR, plus des fusiliers.
 const HUMAN_ARMY_FACTOR := 1.5
-const HUMAN_FUSILIERS_PER_RANK := 2
-## Raid : gardes et fusiliers par rang (rang 3 : 18 gardes et 6 fusiliers).
-const HUMAN_RAID_PER_RANK := {"garde": 6, "fusilier": 2}
+const HUMAN_FUSILIERS_PER_RANK := 2 * ArmyUnits.COMPANY
+## Raid : gardes et fusiliers par rang (rang 3 : 180 gardes et 60 fusiliers).
+const HUMAN_RAID_PER_RANK := {"garde": 6 * ArmyUnits.COMPANY, "fusilier": 2 * ArmyUnits.COMPANY}
 ## Une case de joueur est à portée de raid à HUMAN_RAID_REACH pas au plus des terres humaines
 ## (1 : seules les cases qui touchent leurs terres, à leur frontière).
 const HUMAN_RAID_REACH := 1
@@ -248,7 +250,8 @@ static func _army(bot: Dictionary, per_rank: Dictionary) -> Dictionary:
 	var human: bool = bot.get("faction", "") == "humains"
 	for unit: String in per_rank:
 		var count := int(per_rank[unit]) * rank(bot)
-		units[unit] = ceili(count * HUMAN_ARMY_FACTOR) if human else count
+		# Les humains arrondissent leur renfort à la compagnie supérieure, comme l’ancien effectif à l’unité.
+		units[unit] = ceili(count * HUMAN_ARMY_FACTOR / ArmyUnits.COMPANY) * ArmyUnits.COMPANY if human else count
 	if human and per_rank == GARRISON_PER_RANK:
 		units["fusilier"] = HUMAN_FUSILIERS_PER_RANK * rank(bot)
 	return units
