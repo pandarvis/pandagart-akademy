@@ -4,8 +4,10 @@ Captures 430 × 932 (une en 390 × 844) prises sur la base intégrée : main `90
 \+ correction de l’entrée « Jouer à deux » / « Votre vallée ». Rendu GL Compatibility, Godot 4.7.1, Windows, RTX 2080,
 pilote audio Dummy. Ce sont les framebuffers de `main.tscn`, onglet Territoires, HUD complet.
 
+Commande avec le Godot 4.7.2 standard du poste de vérification.
+
 ```sh
-PANDAGART_ATLAS_CAPTURES=<dossier> Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy \
+PANDAGART_ATLAS_CAPTURES=build/captures/carte-v2 "C:/Users/gilge/AppData/Local/Temp/Pandagart-Godot/Godot_v4.7.2-stable_win64_console.exe" --audio-driver Dummy \
   --rendering-method gl_compatibility --resolution 430x932 --path . res://tests/atlas_integration_capture.tscn -- --atlas-capture
 ```
 

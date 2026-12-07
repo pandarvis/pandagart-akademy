@@ -88,7 +88,7 @@ L’ambiance tourne seulement si tout est réuni (`city_stage.gd`, `ambience_all
 Contrôles automatiques dans `tests/ui_city_test.gd` (`_verify_lot5`, joué par `[verify]`), partie « Bourg III » (Académie III, scierie, mur, marché, carrière, jardin, infirmerie, tous les postes pourvus) à 430 × 932. Le script `tests/city_lot5_capture.gd` les rejoue seul, prend les captures et les photogrammes des GIF :
 
 ```powershell
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_lot5_capture.gd -- docs/ville-v2/lot-5
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_lot5_capture.gd -- docs/ville-v2/lot-5
 # puis, pour chaque séquence de docs/ville-v2/lot-5/images/ :
 ffmpeg -framerate 15 -i images/rue-vivante/%03d.png -vf "split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" -loop 0 rue-vivante.gif
 ```

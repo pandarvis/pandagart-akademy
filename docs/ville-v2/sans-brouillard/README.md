@@ -112,7 +112,7 @@ relief lit une fois chaque sommet (1,5 s sans cache, 39 ms avec).
 Elles se refont avec (« avant » : la révision `2bba687`) :
 
 ```powershell
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_countryside_capture.gd -- docs/ville-v2/sans-brouillard apres
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_countryside_capture.gd -- docs/ville-v2/sans-brouillard apres
 ```
 
 ## Recette

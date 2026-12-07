@@ -36,8 +36,10 @@ Correction :
 
 ## Captures (430 × 932, GL Compatibility, Godot 4.7.1, Windows, pilote audio Dummy)
 
+Commande avec le Godot 4.7.2 standard du poste de vérification.
+
 ```sh
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --rendering-method gl_compatibility \
+"C:/Users/gilge/AppData/Local/Temp/Pandagart-Godot/Godot_v4.7.2-stable_win64_console.exe" --audio-driver Dummy --rendering-method gl_compatibility \
   --resolution 430x932 --path . res://tools/map_markers_capture.tscn -- --markers-capture apres
 ```
 

@@ -58,7 +58,7 @@ Un toucher retient les sites à moins de 47 unités. Si plusieurs sites sont pre
 Contrôles automatiques dans `tests/ui_city_test.gd` (`_verify_lot4`, joué par `[verify]`), avec de vrais `InputEventScreenTouch` / `InputEventScreenDrag` injectés dans le viewport, à 430 × 932 et 390 × 844, marges sûres d’iPhone simulées (encoche 59 / 47 points, barre d’accueil 34 points). Le script `tests/city_lot4_capture.gd` les rejoue seul et prend les captures :
 
 ```powershell
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_lot4_capture.gd -- docs/ville-v2/lot-4
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_lot4_capture.gd -- docs/ville-v2/lot-4
 ```
 
 - Bandeau : Académie et Plan en zone sûre, cinq onglets de 48 points au-dessus de la barre d’accueil, zone de cadrage entre le bandeau et les onglets.

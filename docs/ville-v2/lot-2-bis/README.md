@@ -4,8 +4,10 @@ Retour de Kévin sur le lot 2 : « Les différences de niveau avec les bâtiment
 
 Captures 430 × 932 produites par `tests/city_levels_capture.gd`, Godot 4.7.1 (rendu Compatibility), `--audio-driver Dummy`, interface masquée :
 
+Commande avec le Godot 4.7.2 standard du poste de vérification.
+
 ```powershell
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_levels_capture.gd -- docs/ville-v2/lot-2-bis
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_levels_capture.gd -- docs/ville-v2/lot-2-bis
 ```
 
 Modes d’atelier du même script : `-- <dossier> planches` (les trois planches des familles seules) et `-- <dossier> famille forge serre …` (gros plan I à V d’une ou plusieurs familles).

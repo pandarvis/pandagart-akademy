@@ -125,19 +125,26 @@ func _capacity() -> void:
 	# Un marché bâti sur une case compte aussi : niveau II, deux routes de plus.
 	atlas["tiles"][OWN_MARKET] = {"city": atlas["seats"]["1"]["capital"], "building": "marche", "level": 2}
 	_expect(Commerce.capacity(atlas, "1", city) == 3, "Commerce · Halles I + marché de case II : trois routes")
-	_expect(_open(city, CLAIRVAL)["ok"] and _open(city, OWN_MARKET)["ok"], "Commerce · les deux routes suivantes s’ouvrent, dont une vers son propre marché")
+	city.strategy_data["units"]["garde"] = 5
+	var escorted := Actions.perform(city, "commerce", ["ouvrir", CLAIRVAL, {"garde": 3}])
+	_expect(escorted["ok"] and _open(city, OWN_MARKET)["ok"], "Commerce · les deux routes suivantes s’ouvrent, dont une vers son propre marché")
 	_expect(not _open(city, REGAIN)["ok"] and Commerce.routes_of(atlas, "1").size() == 3, "Commerce · pas de quatrième route")
 	_expect(Territory.build_options(city, OWN_MARKET).is_empty() and "marche" in Territory.BUILDINGS
 		and "marche" in Territory._build_options({"city": "0:0", "building": "", "level": 0}, "0:1"),
 		"Commerce · le marché se bâtit sur une case libre du territoire")
-	# Le marché de case disparaît : les routes en trop ferment, les plus récentes d’abord.
+	# Reprise d’une carte JSON : le marché de case disparaît et les routes en trop ferment de la plus récente à la plus ancienne.
+	atlas[Commerce.KEY] = JSON.parse_string(JSON.stringify(atlas[Commerce.KEY]))
+	atlas[Commerce.KEY]["routes"]["99"] = {"owner": "1"}
 	atlas["tiles"].erase(OWN_MARKET)
 	var events := {"1": []}
 	Commerce.advance(atlas, {"1": city}, city.now + 1, events)
 	_expect(Commerce.routes_of(atlas, "1").size() == 1 and _route(city, CENDRECIME) != ""
-		and events["1"].any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée"))
-		and not city.chronicle.any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée")),
-		"Commerce · un marché perdu ferme les routes en trop, avec un avis et sans entrée de journal")
+		and events["1"].size() == 2 and "Le marché n’existe plus" in events["1"][0]["detail"]
+		and "Vos marchés ne tiennent plus" in events["1"][1]["detail"]
+		and Strategy.army(city)["garde"] == 5,
+		"Commerce · la reprise écarte la route mal formée, ferme les routes en ordre et rend l’escorte")
+	_expect(not city.chronicle.any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée")),
+		"Commerce · la fermeture d’une route reste absente du journal")
 	_expect(Actions.perform(city, "commerce", ["fermer", _route(city, CENDRECIME)])["ok"] and Commerce.routes_of(atlas, "1").is_empty(),
 		"Commerce · le joueur peut fermer une route")
 

@@ -403,9 +403,13 @@ Sur 60 jours, le profil 24 h/24 effectue 178 préparatifs. Quand les premiers ch
 
 Avec les nouveaux filons, l’audit à quatre visites forge le Prisme d’ambre à J16 et 14 h, le Sceau des Lanternes à J25 et termine les recherches à J111. À six visites, ces jalons arrivent à J15 et 8 h, J23 et 5 h, puis J109 et 11 h. Les dates et les attentes de chacun des robots à J60 figurent dans les résultats. [Résultats du test grandeur nature](playtest/resultats.md)
 
-```text
-godot --headless --path . --script res://tools/economy_audit.gd
-godot --headless --path . --script res://tests/balance_test.gd
+Pour rejouer ces simulations sur le PC de vérification, utilise Godot 4.7.2 standard, build `4.7.2.stable.official.ed1daf0bf`, comme sur le Mac mini.
+
+```powershell
+$godot = 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe'
+& $godot --headless --audio-driver Dummy --path . --import
+& $godot --headless --audio-driver Dummy --path . --script res://tools/economy_audit.gd
+& $godot --headless --audio-driver Dummy --path . --script res://tests/balance_test.gd
 ```
 
 ## Carte v2 — écarts entre les deux géographies

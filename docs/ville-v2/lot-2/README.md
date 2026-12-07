@@ -2,8 +2,10 @@
 
 Captures 430 × 932 produites par `tests/city_models_capture.gd`, Godot 4.7.1 (rendu Compatibility), `--audio-driver Dummy`, interface masquée :
 
+Commande avec le Godot 4.7.2 standard du poste de vérification.
+
 ```powershell
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_models_capture.gd -- docs/ville-v2/lot-2
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_models_capture.gd -- docs/ville-v2/lot-2
 ```
 
 | Capture | Ce qu’on y voit | À comparer avec |
