@@ -26,7 +26,8 @@ static func advance(world: World, timestamp: int, atlas := {}, seat := "1") -> D
 	return _advance_seat(world, timestamp, map, seat)
 
 
-static func advance_map(worlds: Dictionary, timestamp: int, atlas: Dictionary) -> Dictionary:
+static func advance_map(worlds: Dictionary, timestamp: int, atlas: Dictionary,
+		next_delivery := Callable(), advance_deliveries := Callable()) -> Dictionary:
 	var reports := {}
 	var before := {}
 	var events := {}
@@ -42,7 +43,10 @@ static func advance_map(worlds: Dictionary, timestamp: int, atlas: Dictionary) -
 			report["seconds"] += step["seconds"]
 			report["finished"].append_array(step["finished"])
 			report["rivals"].append_array(step["rivals"])
-	Territory.run_map_clock(atlas, worlds, timestamp, events, step_cities, _next_strategy_event.bind(worlds))
+	var next_event := func(from: int, limit: int) -> int:
+		var next := _next_strategy_event(from, limit, worlds)
+		return int(next_delivery.call(from, next)) if next_delivery.is_valid() else next
+	Territory.run_map_clock(atlas, worlds, timestamp, events, step_cities, next_event, advance_deliveries)
 	for seat: String in worlds:
 		var report: Dictionary = reports[seat]
 		report["finished"].append_array(events[seat])

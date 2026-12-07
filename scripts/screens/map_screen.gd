@@ -102,7 +102,7 @@ func refresh() -> void:
 
 
 func territory_changed(atlas: Dictionary) -> bool:
-	for key in ["tiles", "kingdoms", "bot_tiles"]:
+	for key in ["tiles", "kingdoms", "bot_tiles", "blockades"]:
 		if context._remote_territory.get(key) != atlas.get(key):
 			return true
 	var commerce: Dictionary = atlas.get(Commerce.KEY, {})

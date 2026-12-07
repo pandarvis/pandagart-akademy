@@ -39,6 +39,7 @@ const Format = preload("res://scripts/ui_format.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const ArmyUnits = preload("res://scripts/army_units.gd")
 const Diplomacy = preload("res://scripts/diplomacy.gd")
+const Blockades = preload("res://scripts/blockades.gd")
 
 const KEY := "commerce"
 ## Bilan commercial d’une cité, dans world.strategy_data : voyages, écus, interceptions.
@@ -227,6 +228,8 @@ static func escorts(atlas: Dictionary, owner: String) -> Dictionary:
 	var total := {}
 	var routes: Dictionary = ensure(atlas)["routes"]
 	for id: String in routes_of(atlas, owner):
+		if not routes[id].get("blockade_fight", {}).get("id", "").is_empty():
+			continue
 		for unit: String in routes[id]["escort"]:
 			total[unit] = int(total.get(unit, 0)) + int(routes[id]["escort"][unit])
 	return total
@@ -236,6 +239,8 @@ static func desert_escorts(atlas: Dictionary, owner: String, quantity: int) -> i
 	var remaining := quantity
 	var routes: Dictionary = ensure(atlas)["routes"]
 	for id: String in _routes_of(routes, owner):
+		if not routes[id].get("blockade_fight", {}).get("id", "").is_empty():
+			continue
 		remaining -= ArmyUnits.remove(routes[id]["escort"], remaining)
 		if remaining == 0:
 			break
@@ -287,7 +292,7 @@ static func entry_seconds(atlas: Dictionary, owner: String, id: String) -> int:
 
 ## Plus court chemin terrestre (en temps) de la capitale `origin` vers chaque case à portée, ou vers
 ## `target` seul. Renvoie {cost: {case: secondes}, previous: {case: case}}.
-static func _search(atlas: Dictionary, owner: String, origin: String, target := "") -> Dictionary:
+static func _search(atlas: Dictionary, owner: String, origin: String, target := "", blocked := {}) -> Dictionary:
 	var center := Map.coordinates(origin)
 	var goal := Map.coordinates(target) if not target.is_empty() else Vector2i.ZERO
 	var floor_step := float(STEP_SECONDS["plaine"]) * _fastest_passage(atlas)
@@ -311,7 +316,7 @@ static func _search(atlas: Dictionary, owner: String, origin: String, target := 
 			if Map.distance(next, center) > MAX_DISTANCE + DETOUR:
 				continue
 			var id := Map.key(next)
-			if done.has(id):
+			if done.has(id) or blocked.has(id):
 				continue
 			var seconds := entry_seconds(atlas, owner, id)
 			if seconds == 0:
@@ -338,10 +343,40 @@ static func _path_to(search: Dictionary, target: String) -> Array:
 	return path
 
 
-static func find_path(atlas: Dictionary, owner: String, origin: String, market: String) -> Array:
+static func find_path(atlas: Dictionary, owner: String, origin: String, market: String, at := 0) -> Array:
 	if origin.is_empty() or not Map.valid(market) or origin == market:
 		return []
-	return _path_to(_search(atlas, owner, origin, market), market)
+	return _path_to(_search(atlas, owner, origin, market, Blockades.blocked_cells(atlas, owner, at)), market)
+
+
+## Les livraisons ponctuelles gardent leur durée annoncée. On répartit cette durée sur
+## les cases du trajet commercial, dans la proportion des temps de traversée.
+static func delivery_blockade(atlas: Dictionary, owner: String, origin: String, destination: String,
+		start: int, due: int, from: int, limit: int) -> Dictionary:
+	var blocked := Blockades.blocked_cells(atlas, owner, limit)
+	if blocked.is_empty() or due <= from or start >= limit:
+		return {}
+	var path := find_path(atlas, owner, origin, destination)
+	if path.is_empty():
+		# Les anciennes livraisons ne demandaient pas de trajet terrestre.
+		path = [origin, destination]
+	var travel := 0
+	var steps := []
+	for cell: String in path.slice(1):
+		var step := maxi(1, entry_seconds(atlas, owner, cell))
+		travel += step
+		steps.append(step)
+	var elapsed := 0
+	for index in steps.size():
+		var previous := elapsed
+		elapsed += int(steps[index])
+		var at := start + ceili(float(elapsed) * (due - start) / travel)
+		var cell: String = path[index + 1]
+		if at > limit:
+			break
+		if at > from and blocked.has(cell) and not Blockades.hostile(atlas, cell, owner, at).is_empty():
+			return {"cell": cell, "at": at, "return_at": at + maxi(1, ceili(float(previous) * (due - start) / travel))}
+	return {}
 
 
 static func _push(heap: Array, item: Array) -> void:
@@ -503,7 +538,7 @@ static func interceptor_force(cells: int) -> Dictionary:
 static func estimate(atlas: Dictionary, owner: String, market: String, at: int, path := []) -> Dictionary:
 	var origin := origin_of(atlas, owner)
 	if path.is_empty():
-		path = find_path(atlas, owner, origin, market)
+		path = find_path(atlas, owner, origin, market, at)
 	var seconds := trip_seconds(atlas, owner, path)
 	if path.is_empty() or seconds == 0:
 		return {}
@@ -552,7 +587,7 @@ static func route_options(atlas: Dictionary, owner: String, at: int, world = nul
 	var origin := origin_of(atlas, owner)
 	if origin.is_empty():
 		return []
-	var search := _search(atlas, owner, origin)
+	var search := _search(atlas, owner, origin, "", Blockades.blocked_cells(atlas, owner, at))
 	var options := []
 	var all := markets(atlas, world, owner)
 	var ids: Array = all.keys()
@@ -605,13 +640,22 @@ static func escort_size(escort: Dictionary) -> int:
 ## vide quand la route est arrêtée. La durée du voyage fixée au départ fait foi : le chemin relu
 ## maintenant est remis à son échelle.
 static func caravan_position(atlas: Dictionary, route: Dictionary, at: int) -> Dictionary:
+	var fight: Dictionary = route.get("blockade_fight", {})
+	if not fight.is_empty():
+		return {"cell": fight["previous"], "next": fight["cell"], "fraction": 0.8, "leg": "blocus"}
+	var turnback: Dictionary = route.get("turnback", {})
+	if not turnback.is_empty():
+		var steps: Array[float] = []
+		for duration in turnback["steps"]:
+			steps.append(float(duration))
+		return _walk(turnback["path"], steps, maxf(0.0, at - int(turnback["at"])), "demi-tour")
 	var path: Array = route.get("path", [])
 	if route.get("status") != "running" or path.size() < 2:
 		return {}
 	var steps: Array[float] = []
 	var travel := 0.0
-	for index in range(1, path.size()):
-		var seconds := float(maxi(1, entry_seconds(atlas, String(route["owner"]), path[index])))
+	for duration in _steps(atlas, route):
+		var seconds := float(duration)
 		steps.append(seconds)
 		travel += seconds
 	var start := int(route["trip_started_at"])
@@ -640,12 +684,125 @@ static func _walk(path: Array, steps: Array[float], elapsed: float, leg: String)
 	return {"cell": path[-1], "next": path[-1], "fraction": 0.0, "leg": leg}
 
 
+static func _steps(atlas: Dictionary, route: Dictionary) -> Array:
+	if route.has("step_seconds"):
+		return route["step_seconds"]
+	var result := []
+	for cell: String in route["path"].slice(1):
+		result.append(maxi(1, entry_seconds(atlas, route["owner"], cell)))
+	return result
+
+
+## Utilise les mêmes temps d'entrée que la caravane dessinée sur la carte.
+static func _blockade_crossing(atlas: Dictionary, route: Dictionary, from: int, limit: int) -> Dictionary:
+	var path: Array = route["path"]
+	if route["status"] != "running" or route.has("blockade_fight") or route.has("turnback") or path.size() < 2:
+		return {}
+	var blocked := Blockades.blocked_cells(atlas, route["owner"], limit)
+	if blocked.is_empty() or not path.any(func(cell: String) -> bool: return blocked.has(cell)):
+		return {}
+	var steps := _steps(atlas, route)
+	var travel := 0
+	for step in steps:
+		travel += int(step)
+	var start := int(route["trip_started_at"])
+	var scale := float(int(route["trip_due_at"]) - start) / (2 * (LOAD_SECONDS + travel))
+	var elapsed := 0
+	for back: bool in [false, true]:
+		for offset in steps.size():
+			var index := steps.size() - offset - 1 if back else offset
+			elapsed += int(steps[index])
+			var cell: String = path[index if back else index + 1]
+			var at := start + ceili(elapsed * scale)
+			if at > limit:
+				return {}
+			if at > from and at > int(route.get("cleared_at", 0)) and blocked.has(cell) \
+					and not Blockades.hostile(atlas, cell, route["owner"], at).is_empty():
+				return {"at": at, "cell": cell, "previous": path[index + 1 if back else index],
+					"index": index, "back": back}
+		elapsed += LOAD_SECONDS
+	return {}
+
+
+static func _stop_at_blockade(atlas: Dictionary, worlds: Dictionary, id: String, route: Dictionary,
+		gate: Dictionary, at: int, events: Dictionary) -> void:
+	if escort_size(route["escort"]) == 0:
+		_turn_back(atlas, route, gate, at, events)
+	else:
+		route["blockade_fight"] = gate.merged({"id": "", "route": id}, true)
+		_resume_blockade(atlas, worlds, route, at, events)
+
+
+static func _resume_blockade(atlas: Dictionary, worlds: Dictionary, route: Dictionary, at: int, events: Dictionary) -> void:
+	var hold: Dictionary = route.get("blockade_fight", {})
+	if hold.is_empty():
+		return
+	var owner: String = route["owner"]
+	var world = worlds.get(owner)
+	if hold["id"].is_empty():
+		var row := Blockades.hostile(atlas, hold["cell"], owner, at)
+		if not row.is_empty():
+			if escort_size(route["escort"]) == 0:
+				_turn_back(atlas, route, hold, at, events)
+				return
+			if not row.has("fight"):
+				var army := {"owner": owner, "home_city": origin_of(atlas, owner), "units": route["escort"],
+					"context": Strategy.combat_context(world, "") if world != null else {}}
+				hold["id"] = WarMap.engage_blockade(atlas, worlds, hold["cell"], army, {"route": hold["route"]}, at, events)
+				if hold["id"].is_empty():
+					_turn_back(atlas, route, hold, at, events)
+			return
+	else:
+		var fight: Dictionary = atlas["wars"][hold["id"]]
+		if not fight["blockade_fight"].get("settled", false):
+			return
+		var report := Battle.report(fight["state"]["battle"])
+		var source: Dictionary = report["forces"]["attacker"]["sources"].get(owner, {})
+		var survivors: Dictionary = source.get("survivors", {})
+		route["escort"] = survivors.duplicate()
+		if world != null:
+			world.receive_wounded(ArmyUnits.count(source.get("wounded", {})))
+		if report["winner"] != "attacker":
+			_turn_back(atlas, route, hold, at, events)
+			return
+		if world != null:
+			_note(world, "defended", 1)
+	var delay := at - int(hold["at"])
+	route["trip_started_at"] = int(route["trip_started_at"]) + delay
+	route["trip_due_at"] = int(route["trip_due_at"]) + delay
+	route["cleared_at"] = at
+	route.erase("blockade_fight")
+
+
+static func _turn_back(atlas: Dictionary, route: Dictionary, gate: Dictionary, at: int, events: Dictionary) -> void:
+	var path: Array = route["path"]
+	var steps := _steps(atlas, route)
+	var index := int(gate["index"])
+	if gate["back"]:
+		path = path.slice(index + 1)
+		steps = steps.slice(index + 1)
+	else:
+		path = path.slice(0, index + 1)
+		steps = steps.slice(0, index)
+		path.reverse()
+		steps.reverse()
+	var duration := 0
+	for step in steps:
+		duration += int(step)
+	route.erase("blockade_fight")
+	route["turnback"] = {"path": path, "steps": steps, "at": at}
+	route["trip_due_at"] = at + maxi(1, duration)
+	route["gain"] = 0
+	_notify(events, route["owner"], "Caravane refoulée · " + _market_name(atlas, route["market"]),
+		"Le blocus de %s a fait rebrousser chemin à votre caravane." % Map.title(gate["cell"], Map.profile_of(atlas)), at)
+
+
 ## Issue prévue du voyage en cours d’une route (notifications.gd) : {at, attacked, lost, enemy, market}.
 ## Le tirage et le combat de l’escorte sont déterministes : sauf changement d’ici là (guerre, escorte,
 ## terres), l’issue réelle sera celle-ci. Vide si la route est arrêtée.
 static func forecast(atlas: Dictionary, id: String, world) -> Dictionary:
 	var route: Dictionary = ensure(atlas)["routes"].get(id, {})
-	if route.is_empty() or route["status"] != "running":
+	if route.is_empty() or route["status"] != "running" or route.has("turnback") or route.has("blockade_fight"):
 		return {}
 	var at := int(route["trip_due_at"])
 	var result := _outcome(atlas, id, route, at, world, true)
@@ -695,6 +852,8 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 	var route: Dictionary = state["routes"].get(args[1], {})
 	if route.is_empty() or route["owner"] != seat:
 		return _failure("Cette route ne relève pas de votre cité.")
+	if route.has("blockade_fight"):
+		return _failure("Attendez la fin du combat de l’escorte.")
 	if action == "fermer":
 		_close(atlas, worlds, state["routes"], args[1], int(world.now), {}, "")
 		return {"ok": true, "message": "Route fermée. L’escorte rentre à la capitale."}
@@ -744,7 +903,7 @@ static func _assign_escort(world, route: Dictionary, wanted: Dictionary) -> void
 
 static func _open(atlas: Dictionary, owner: String, market: String, escort: Dictionary, at: int) -> String:
 	var state := ensure(atlas)
-	var path := find_path(atlas, owner, origin_of(atlas, owner), market)
+	var path := find_path(atlas, owner, origin_of(atlas, owner), market, at)
 	if path.is_empty():
 		return ""
 	var id := str(int(state["next_id"]))
@@ -762,11 +921,14 @@ static func _start_trip(atlas: Dictionary, route: Dictionary, at: int) -> bool:
 	var owner: String = route["owner"]
 	var path: Array = route["path"]
 	var seconds := trip_seconds(atlas, owner, path) if not path.is_empty() else 0
-	if seconds == 0 or at - int(route.get("path_at", 0)) >= PATH_REFRESH:
-		path = find_path(atlas, owner, origin_of(atlas, owner), route["market"])
+	var blocked := Blockades.blocked_cells(atlas, owner, at)
+	if seconds == 0 or route.has("turnback") or at - int(route.get("path_at", 0)) >= PATH_REFRESH \
+			or path.slice(1).any(func(cell: String) -> bool: return blocked.has(cell)):
+		path = find_path(atlas, owner, origin_of(atlas, owner), route["market"], at)
 		route["path_at"] = at
 		seconds = trip_seconds(atlas, owner, path)
 	route["path"] = path
+	route.erase("turnback")
 	if path.is_empty() or seconds == 0:
 		route["status"] = "halted"
 		route["resume_at"] = at + HALT_SECONDS
@@ -778,6 +940,8 @@ static func _start_trip(atlas: Dictionary, route: Dictionary, at: int) -> bool:
 	route.erase("lost_cell")
 	route["trip_started_at"] = at
 	route["trip_due_at"] = at + seconds
+	route.erase("step_seconds")
+	route["step_seconds"] = _steps(atlas, route)
 	route["gain"] = trip_gain(Map.distance(Map.coordinates(origin), Map.coordinates(route["market"])))
 	return true
 
@@ -809,7 +973,13 @@ static func next_boundary(atlas: Dictionary, from: int, limit: int, owners := {}
 	if not state is Dictionary or not state.get("routes") is Dictionary:
 		return next
 	for route: Variant in state["routes"].values():
-		if route is Dictionary and (owners.is_empty() or owners.has(route["owner"])):
+		if route is Dictionary:
+			if not Blockades.rows(atlas).is_empty():
+				var gate := _blockade_crossing(atlas, route, from, next)
+				if not gate.is_empty():
+					next = mini(next, int(gate["at"]))
+			if not owners.is_empty() and not owners.has(route["owner"]):
+				continue
 			var due := _due(route)
 			if due > from:
 				next = mini(next, due)
@@ -817,14 +987,14 @@ static func next_boundary(atlas: Dictionary, from: int, limit: int, owners := {}
 
 
 static func _due(route: Dictionary) -> int:
-	if route.get("suspended", false):
+	if route.get("suspended", false) or route.has("blockade_fight"):
 		return NEVER
 	return int(route["trip_due_at"]) if route["status"] == "running" else int(route["resume_at"])
 
 
 ## Règle les voyages arrivés jusqu’à `at` : gain, interception, défense de l’escorte, reprise.
 ## worlds : siège → cité. events : siège → avis passagers ajoutés pendant l’avance (_notify).
-static func advance(atlas: Dictionary, worlds: Dictionary, at: int, events: Dictionary) -> void:
+static func advance(atlas: Dictionary, worlds: Dictionary, at: int, events: Dictionary, from := -1) -> void:
 	var state := ensure(atlas)
 	_sync_capitals(atlas, worlds)
 	var routes: Dictionary = state["routes"]
@@ -839,12 +1009,21 @@ static func advance(atlas: Dictionary, worlds: Dictionary, at: int, events: Dict
 	for id: String in newest_first:
 		var route: Dictionary = routes[id]
 		var owner: String = route["owner"]
+		_resume_blockade(atlas, worlds, route, at, events)
+		if route.has("blockade_fight"):
+			continue
 		if atlas.get("seats", {}).has(owner) and not worlds.has(owner):
 			continue
 		var reason := _closing_reason(atlas, route, all, _routes_of(routes, owner).find(id))
 		if not reason.is_empty():
 			_close(atlas, worlds, routes, id, at, events, reason)
 	_apply_war(atlas, routes, at, events)
+	if not Blockades.rows(atlas).is_empty():
+		for id: String in routes:
+			var route: Dictionary = routes[id]
+			var gate := _blockade_crossing(atlas, route, at - 1 if from < 0 else from, at)
+			if not gate.is_empty():
+				_stop_at_blockade(atlas, worlds, id, route, gate, at, events)
 	while true:
 		var due := -1
 		for route: Dictionary in routes.values():
@@ -870,6 +1049,8 @@ static func _apply_war(atlas: Dictionary, routes: Dictionary, at: int, events: D
 	ids.sort_custom(func(a: String, b: String) -> bool: return int(a) < int(b))
 	for id: String in ids:
 		var route: Dictionary = routes[id]
+		if route.has("blockade_fight"):
+			continue
 		var cut := war_cut(atlas, route["owner"], route["market"], at)
 		if cut == route.get("suspended", false):
 			continue
@@ -881,6 +1062,7 @@ static func _apply_war(atlas: Dictionary, routes: Dictionary, at: int, events: D
 			route["resume_at"] = 0
 			route.erase("blocked")
 			route.erase("lost_cell")
+			route.erase("turnback")
 			_notify(events, route["owner"], "Route suspendue · " + _market_name(atlas, route["market"]),
 				"La guerre contre %s coupe le commerce. La route reprendra à la paix." % partner, at)
 		else:
@@ -894,7 +1076,7 @@ static func _settle(atlas: Dictionary, worlds: Dictionary, state: Dictionary, id
 		events: Dictionary) -> void:
 	var route: Dictionary = state["routes"][id]
 	var owner: String = route["owner"]
-	if route["status"] == "running":
+	if route["status"] == "running" and not route.has("turnback"):
 		_finish_trip(atlas, worlds, state["treasuries"], id, route, at, events)
 		if route["status"] == "halted":
 			return
@@ -1077,7 +1259,8 @@ static func plan_bots(atlas: Dictionary, at: int) -> void:
 			state["treasuries"][capital] = treasury(atlas, capital) - int(Bots.MARKET_UPGRADE_COST[upgrade])
 			bot["market"] = upgrade
 		for id: String in routes_of(atlas, capital):
-			state["routes"][id]["escort"] = Bots.escort(bot)
+			if not state["routes"][id].has("blockade_fight"):
+				state["routes"][id]["escort"] = Bots.escort(bot)
 		var limit := Bots.market_level(bot)
 		var held := routes_of(atlas, capital)
 		if held.size() >= limit:

@@ -32,7 +32,8 @@ const PORT := 24422
 ## 14 : garnison des cités du jeu gardée dans la carte, selon la courbe par rang (« garrison »).
 ## 15 : solde des soldats et ordres d’influence achetée sur les cases.
 ## 16 : état de guerre entre nations (camps, préavis de 12 h, paix séparée, tribut ; carte « diplomacy »).
-const PROTOCOL := 16
+## 17 : postes, troupes stationnées et batailles de blocus sur la carte commune.
+const PROTOCOL := 17
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
@@ -348,6 +349,11 @@ func _load_caravans(caravans: Variant) -> bool:
 		var route := _caravan(id, seat, destination, cargo, int(started_at), int(due_at))
 		if returning:
 			route["returning"] = true
+			var return_at: Variant = caravan.get("blockade_return_at", 0)
+			if not World.valid_number(return_at) or return_at < 0 or int(return_at) != return_at:
+				return false
+			if return_at > 0:
+				route["blockade_return_at"] = int(return_at)
 		_caravans.append(route)
 		active[str(seat)][id] = true
 	return true
@@ -913,8 +919,9 @@ func _advance_arrivals(now: int, due: Array) -> Dictionary:
 			_settle_caravan_returns()
 			_merge_reports(reports, _advance_cities(arrival))
 			at = arrival
-		_caravans.erase(caravan)
-		_deliver_caravan(caravan, reports)
+		if _caravans.has(caravan):
+			_caravans.erase(caravan)
+			_deliver_caravan(caravan, reports)
 	if at < now:
 		_settle_caravan_returns()
 		_merge_reports(reports, _advance_cities(now))
@@ -922,8 +929,42 @@ func _advance_arrivals(now: int, due: Array) -> Dictionary:
 
 
 func _advance_cities(at: int) -> Dictionary:
-	var reports := Actions.advance_map(_war_worlds(), at, territory_map)
+	var reports := Actions.advance_map(_war_worlds(), at, territory_map, _next_caravan_blockade, _check_caravan_blockades)
 	return {1: reports["1"], 2: reports["2"]}
+
+
+func _next_caravan_blockade(from: int, limit: int) -> int:
+	var next := limit
+	for caravan: Dictionary in _caravans:
+		if caravan.get("returning", false):
+			var due := int(caravan.get("blockade_return_at", 0))
+			if due > from:
+				next = mini(next, due)
+		else:
+			var gate := _caravan_blockade(caravan, from, next)
+			if not gate.is_empty():
+				next = mini(next, int(gate["at"]))
+	return next
+
+
+func _caravan_blockade(caravan: Dictionary, from: int, limit: int) -> Dictionary:
+	return Commerce.delivery_blockade(territory_map, str(caravan["from_seat"]), caravan["origin"],
+		caravan["destination"], int(caravan["started_at"]), int(caravan["due_at"]), from, limit)
+
+
+func _check_caravan_blockades(from: int, at: int, events: Dictionary) -> void:
+	for index in _caravans.size():
+		var caravan: Dictionary = _caravans[index]
+		if caravan.get("returning", false):
+			continue
+		var gate := _caravan_blockade(caravan, from, at)
+		if gate.is_empty():
+			continue
+		_caravans[index] = caravan.merged({"returning": true, "blockade_return_at": gate["return_at"]}, true)
+		var seat := str(caravan["from_seat"])
+		WarMap.Blockades.notice(territory_map, _war_worlds(), gate["cell"], [seat],
+			"Caravane refoulée par un blocus", at, events)
+	_settle_caravan_returns()
 
 
 func _war_worlds() -> Dictionary:
@@ -1028,6 +1069,8 @@ func _settle_caravan_returns(seat := 0) -> void:
 		if not caravan.get("returning", false) or (seat != 0 and seat != from):
 			continue
 		var sender: World = _worlds[from]
+		if int(caravan.get("blockade_return_at", 0)) > sender.now:
+			continue
 		var cargo: Dictionary = caravan["cargo"]
 		var remaining := {}
 		for resource: String in cargo:
@@ -1060,6 +1103,7 @@ func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void
 	var map_view := territory_map.duplicate()
 	map_view.erase("wars")
 	map_view.erase("next_war_id")
+	map_view["blockade_deadlines"] = WarMap.blockade_deadlines(territory_map, str(seat), world.now)
 	map_view["bourg_food"] = Territory.bourg_food_estimates(world, territory_map, str(seat))
 	map_view["bourg_food"].merge(Territory.bourg_food_estimates(neighbor_world, territory_map, str(other)))
 	var reply := _empty_report() if report.is_empty() else report

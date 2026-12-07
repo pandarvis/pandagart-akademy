@@ -49,6 +49,7 @@ var _army_markers: Array[Dictionary] = []
 var _sieges := {}
 var _caravan_destinations := {}
 var _caravans: Array = []
+var _blockade_stamp := 0
 var _trade_routes: Array = []
 var _trade_plan := {}
 var _trade: Node2D
@@ -171,6 +172,10 @@ func sync(atlas: Dictionary, seat: String, selected: String) -> void:
 	var old_claim:=_pending_claim
 	_pending_claim=_claim_at(atlas,selected)
 	var was_seat:=_seat
+	var blockade_stamp := hash([atlas.get("blockades", {}), atlas.get("diplomacy", {}),
+		atlas.get("seats", {}).get(seat, {}).get("at", 0)]) if atlas.has("blockades") else 0
+	var blockade_changed := blockade_stamp != _blockade_stamp
+	_blockade_stamp = blockade_stamp
 	var changed:=stamp!=_stamp
 	var selection_changed:=selected!=_selected
 	# Une case bâtie (ferme, scierie, carrière) change le rang de son gisement.
@@ -192,6 +197,7 @@ func sync(atlas: Dictionary, seat: String, selected: String) -> void:
 	elif changed or selection_changed or _sectors_dirty:
 		_refresh()
 	if selection_changed or _pending_claim!=old_claim: _lands.queue_redraw()
+	if blockade_changed: _objects.queue_redraw()
 
 ## Une autre géographie (passage du solo à une vallée) : nouveau fond peint, nouveaux
 ## reliefs et nouvelles routes. Le fond suit le profil actif (Map.use_map de l’appelant).
@@ -1071,9 +1077,27 @@ func _place_secondary(item:Dictionary,limit:int) -> bool:
 		return true
 	return false
 
+func _draw_blockades(unit: float) -> void:
+	var at := int(_data.get("seats", {}).get(_seat, {}).get("at", 0))
+	for cell: String in Commerce.Blockades.rows(_data):
+		var row: Dictionary = Commerce.Blockades.rows(_data)[cell]
+		if not Commerce.Blockades.active(_data, cell, row, at) \
+				or Commerce.Diplomacy.enemies(_data, row["army"]["owner"], at).is_empty():
+			continue
+		var point := screen_for_cell(cell) + Vector2(0, -minf(13.0 * unit, cell_width_points() * unit * 0.3))
+		if not Rect2(Vector2.ZERO, size).has_point(point):
+			continue
+		var radius := 8.0 * unit
+		_objects.draw_circle(point, radius, Color("#71362f"), true, -1.0, true)
+		_objects.draw_arc(point, radius, 0.0, TAU, 20, Color("#ffdd9c"), unit, true)
+		var bar := Vector2(4.0, 0.0) * unit
+		_objects.draw_line(point - bar, point + bar, Color("#ffdd9c"), 2.0 * unit, true)
+
+
 func _draw_secondary() -> void:
 	var art:=Art.new(_objects)
 	var unit:=1.0/_points()
+	_draw_blockades(unit)
 	for item:Dictionary in _secondary:
 		var tint:Color=SEAT_TINTS.get(str(item.extra.get("seat","1")),KINGDOM_TINT)
 		if item.kind=="army":

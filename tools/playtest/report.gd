@@ -52,6 +52,9 @@ static func events(notes: Dictionary, completed: Array, start: int, city: World,
 				or title == "Départ d’une armée bot"):
 			# Guerre (diplomacy.gd) : déclarations, paix, tributs et attaques des cités du jeu.
 			notes.get_or_add("diplomacy", []).append({"seconds": seconds, "title": title, "detail": event["detail"]})
+		if title in ["Blocus posé contre vous", "Blocus attaqué", "Blocus tombé", "Le blocus tient"] \
+				or title.begins_with("Caravane refoulée"):
+			notes.get_or_add("blockades", []).append({"seconds": seconds, "title": title, "detail": event["detail"]})
 		var outcome := ""
 		if event["category"] == "combat" and (title.begins_with("Victoire · ") or title.begins_with("Défaite · ")
 				or title.begins_with("Bataille indécise · ")):

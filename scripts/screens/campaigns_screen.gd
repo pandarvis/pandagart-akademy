@@ -14,7 +14,7 @@ const WAR_PHASES := {"invited": "Invitation en attente", "marching": "En marche"
 const WAR_OUTCOMES := {"victory": "Victoire de l’attaque", "rout": "La défense a repoussé l’attaque",
 	"draw": "Siège sans vainqueur", "expired": AbsenceReport.EXPIRED_INVITATION, "recalled": "Armée rappelée",
 	"withdrawn": "Invitation retirée", "declined": "Invitation déclinée",
-	"arrived": "Armée arrivée"}
+	"arrived": "Armée arrivée", "stationed": "Armée stationnée"}
 const Format = preload("res://scripts/ui_format.gd")
 const EVACUATION_WARNING := "Évacuer protège les habitants. Les bâtiments de la case seront perdus."
 
@@ -125,6 +125,10 @@ func finish_order(result: Dictionary) -> bool:
 	order_pending = false
 	context._order_failed = not result.get("ok", false)
 	context._feedback = result.get("message", "Cet ordre n’est plus disponible.")
+	if not context._order_failed and order_action in ["poste_blocus", "garnir_blocus", "stationner"]:
+		order_action = ""
+		order_target = ""
+		return false
 	# Les ordres diplomatiques (déclarer, paix) laissent la fiche ouverte : ils n’ouvrent aucune campagne.
 	if not context._order_failed and is_viewing() and not str(result.get("war_id", "")).is_empty():
 		_enter_campaigns(result["war_id"])
@@ -237,13 +241,17 @@ func add_war_actions(parent: Container, tile: String) -> void:
 		if war["target"] != tile or war["status"] in ["finished", "retreating"]:
 			continue
 		active = true
-		var label := "Voir le siège" if war["status"] == "besieging" else "Suivre la campagne"
+		var label := "Voir la bataille du blocus" if war.get("blockade_fight", false) \
+			else ("Voir le siège" if war["status"] == "besieging" else "Suivre la campagne")
 		action_button(parent, label, _open_campaigns.bind(id), false, true)
 		add_siege_actions(parent, id, war)
 	if active:
 		return
 	var seat: String = context.territory_seat()
 	var owner := Diplomacy.owner_of(atlas, tile)
+	if not WarMap.Blockades.hostile(atlas, tile, seat, _war_now()).is_empty():
+		action_button(parent, "Attaquer le blocus", _compose_war.bind("envoyer", tile), false, true)
+		return
 	if tile in Map.RAID_SITES and owner.is_empty():
 		action_button(parent, "Envoyer une armée", _compose_war.bind("envoyer", tile), false, true)
 	elif Diplomacy.is_nation(atlas, owner) and owner != seat:
@@ -253,6 +261,54 @@ func add_war_actions(parent: Container, tile: String) -> void:
 			action_button(parent, "Envoyer une armée", _compose_war.bind("envoyer", tile), false, true)
 		elif Diplomacy.capital_of(atlas, owner) != tile:
 			parent.add_child(Fiche.words(refusal, "caption", Fiche.SECONDARY))
+
+
+func add_blockade_actions(parent: Container, cell: String) -> void:
+	var atlas: Dictionary = context.territory_map()
+	var seat: String = context.territory_seat()
+	var at := _war_now()
+	var blocks := WarMap.Blockades.rows(atlas)
+	var row: Dictionary = blocks.get(cell, {})
+	var at_war := not Diplomacy.enemies(atlas, seat, at).is_empty()
+	if row.is_empty():
+		if not at_war:
+			return
+		if WarMap.Blockades.post_blocker(atlas, seat, cell, at).is_empty():
+			action_button(parent, "Construire un poste de blocus", _compose_war.bind("poste_blocus", cell), false, true)
+		elif WarMap.Blockades.neutral(atlas, cell):
+			action_button(parent, "Faire stationner une armée", _compose_war.bind("stationner", cell), false, true)
+		return
+	var army: Dictionary = row["army"]
+	var post: bool = row["kind"] == "post"
+	var friendly: bool = army["owner"] == seat
+	var ready: bool = WarMap.Blockades.active(atlas, cell, row, at)
+	var title := "Poste de blocus" if post else "Armée stationnée"
+	var count := WarMap.ArmyUnits.count(army["units"])
+	if row.has("stationing"):
+		if friendly:
+			parent.add_child(Fiche.words("Une armée est en route vers cette case.", "caption", Fiche.SECONDARY))
+		return
+	parent.add_child(Fiche.words(title, "section"))
+	var nation := Diplomacy.name_of(atlas, army["owner"])
+	parent.add_child(Fiche.words("%s · %s soldats" % [nation, Format.troops(count)], "body"))
+	if post:
+		parent.add_child(Fiche.words("Entretien quotidien · %s écus" % Format.grouped(WarMap.Blockades.DAILY_ECUS), "caption"))
+		if at < int(row["built_at"]):
+			context.shell.territory_clock("Chantier du poste", int(row["built_at"]))
+		elif count == 0:
+			parent.add_child(Fiche.words("Garnison nécessaire", "caption", Fiche.RED))
+		elif not row["paid"]:
+			parent.add_child(Fiche.words("Entretien en attente", "caption", Fiche.SECONDARY))
+	var enemies := Diplomacy.enemies(atlas, army["owner"], at).keys() if ready else []
+	if not enemies.is_empty():
+		parent.add_child(Fiche.words("Arrête les armées et les caravanes de %s." % _nation_names(atlas, enemies), "body"))
+	if friendly and not row.has("fight"):
+		if at_war and not post and not row["enabled"] and count > 0:
+			action_button(parent, "Bloquer", func() -> void: context.submit_order(["guerre", "bloquer", cell]), false, true)
+		if at_war and post and count == 0:
+			action_button(parent, "Garnir le poste", _compose_war.bind("garnir_blocus", cell), false, true)
+		action_button(parent, "Démonter le poste" if post else "Rappeler l’armée",
+			func() -> void: context.submit_order(["guerre", "lever_blocus", cell]), false, true)
 
 
 ## Diplomatie minimale (guerre, 2026-12-07) sur une fiche existante : celle d’une cité du jeu ou de la
@@ -375,14 +431,16 @@ func show_army_composition() -> void:
 	var action: String = order_action
 	var reference: String = order_target
 	var war: Dictionary = wars.get(reference, {})
-	var target: String = reference if action == "envoyer" else war.get("target", "")
+	var cell_order: bool = action in ["poste_blocus", "garnir_blocus", "stationner"]
+	var target: String = reference if action == "envoyer" or cell_order else war.get("target", "")
 	var parent: VBoxContainer = context.shell.options
 	var title := {"envoyer": "Envoyer une armée", "rejoindre": "Rejoindre l’expédition",
-		"renfort": "Envoyer des renforts"}
+		"renfort": "Envoyer des renforts", "stationner": "Faire stationner une armée",
+		"poste_blocus": "Construire un poste de blocus", "garnir_blocus": "Garnir le poste"}
 	context.shell.heading(title[action], "", war_place(target), Ui.NAV_EMBLEMS["expéditions"])
 	var hero := Strategy.selected_hero(game_world)
 	var hero_blocker := ""
-	if action != "renfort":
+	if action != "renfort" and not cell_order:
 		if hero.is_empty():
 			hero_blocker = "Il vous faut un héros formé."
 			parent.add_child(Fiche.words(hero_blocker, "caption", Fiche.RED))
@@ -401,12 +459,18 @@ func show_army_composition() -> void:
 	var has_reserve: bool = context.battle.reserve_count(available) > 0
 	var units: Dictionary = _war_units
 	var refresh_rows: Array[Callable] = []
-	var seconds := _estimate_march(target, action, war)
+	var seconds := WarMap.Blockades.POST_SECONDS if action == "poste_blocus" \
+		else (0 if action == "garnir_blocus" else _estimate_march(target, action, war))
 	var estimate := "Estimation de marche · %s" % Format.duration(seconds)
 	if seconds == 0:
 		estimate = "Arrivée immédiate"
 	elif seconds < 0:
 		estimate = "Aucun trajet terrestre autorisé."
+	if action == "poste_blocus":
+		estimate = "Chantier · %s" % Format.duration(seconds)
+		var price: Dictionary = WarMap.Blockades.POST_PRICE
+		parent.add_child(Fiche.words("%d bois · %d pierre · %d écus" % [price["bois"], price["pierre"], price["ecus"]], "body"))
+		parent.add_child(Fiche.words("%d écus par jour, en plus de la solde." % WarMap.Blockades.DAILY_ECUS, "caption"))
 	var arrival_label := Fiche.words(estimate, "caption", Fiche.RED if seconds < 0 else Fiche.GREEN)
 	var late_warning: Label
 	var assault_at := 0
@@ -427,6 +491,8 @@ func show_army_composition() -> void:
 			arrival_label.text = "Arrivée prévue · %s" % war_date(arrival)
 			late_warning.visible = assault_at > 0 and arrival > assault_at
 		var blocker := order_blocker()
+		if blocker.is_empty() and action == "poste_blocus" and not game_world.can_afford(WarMap.Blockades.POST_PRICE):
+			blocker = "Il manque des ressources pour construire le poste."
 		if blocker.is_empty() and action == "rejoindre" and not can_join(war):
 			blocker = "Cette invitation n’est plus disponible. Revenez aux campagnes."
 		elif blocker.is_empty() and action == "renfort" and not _can_reinforce(war):
@@ -636,8 +702,15 @@ func _show_campaign(id: String, war: Dictionary) -> void:
 
 func show_status(parent: Container, war: Dictionary) -> void:
 	var status: String = war["status"]
-	parent.add_child(Fiche.words(WAR_PHASES.get(status, "Campagne"), "body", Fiche.GREEN))
-	if status == "besieging":
+	var battle_at_blockade: bool = war.get("blockade_fight", false)
+	var caption: String = WAR_PHASES.get(status, "Campagne")
+	if war.get("interrupted", false):
+		parent.add_child(Fiche.words("Armée arrêtée par un blocus", "body", Fiche.RED))
+		return
+	if status == "besieging" and battle_at_blockade:
+		caption = "Bataille du blocus en cours"
+	parent.add_child(Fiche.words(caption, "body", Fiche.GREEN))
+	if status == "besieging" and not battle_at_blockade:
 		parent.add_child(Fiche.words("Siège : la production de cette case est arrêtée.", "caption", Fiche.RED))
 	var due := _campaign_deadline(war)
 	if due <= 0 or status == "invited":
@@ -745,7 +818,7 @@ func _reinforce_side(war: Dictionary) -> String:
 
 func _can_evacuate(war: Dictionary) -> bool:
 	return war.get("status") == "besieging" and war.get("defender") == context.territory_seat() \
-		and war.get("evacuation", {}).is_empty()
+		and war.get("evacuation", {}).is_empty() and not war.get("blockade_fight", false)
 
 
 func add_siege_actions(parent: Container, id: String, war: Dictionary, in_footer := false) -> void:

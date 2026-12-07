@@ -146,6 +146,16 @@ Rejeu après l’état de guerre entre nations ([README](../../README.md#guerre-
 - **Commerce** : les routes du Guerrier vers les marchés de ses ennemis sont suspendues pendant ses guerres, puis reprennent : 54 voyages et 15 613 écus à J60, contre 59 voyages et 19 120 écus avant.
 - **Cibles** : aucun robot n’est Grand Maître à J60 (la cible demande au moins 30 jours) ; titres de Maître inchangés, de J2,87 à J15,88. Aucune ressource négative ni autre écart de règles relevé.
 
+## Blocus
+
+Rejeu avec Godot 4.7.2 sur la vallée v3, 60 jours à ×1000. Les sept profils et les huit cités sont arrivés à J60. Les contrôles relèvent zéro écart de règles et aucune cité n’a atteint Grand Maître. Les journaux sont sous `build/playtest/blocus`.
+
+La sonde du Guerrier relève zéro poste aux 61 pointages quotidiens de J0 à J60. Il a réglé huit batailles de guerre ordinaires et enregistré 67 voyages aboutis pour 43 970 écus à J60. Les scénarios ciblés ci-dessous mesurent les effets du blocus.
+
+La suite `war_map_test` provoque les situations qui dépendent du placement d’un blocus. Elle vérifie la pose par une cité humaine sur le trajet d’une caravane ennemie, le refus des travaux hors influence ou en paix, la solde de la garnison, le démontage, et la fermeture du poste à zéro écu. Une armée adverse déclenche un combat que la partie peut reprendre après lecture de la sauvegarde. Sans escorte, une caravane revient et la route cherche un détour. Avec une escorte victorieuse, elle termine son voyage. Les cases bloquées restent franchissables pour les cités neutres ou alliées.
+
+L’entretien de 900 écus par jour représente environ un quart à un tiers des rentrées brutes habituelles relevées lors du rejeu de la solde. Plusieurs postes engagent une part importante des recettes avant même de payer les garnisons.
+
 ## Décisions pour Kévin
 
 - **Garnisons en fin de jeu.** Le Guerrier a engagé jusqu’à 20 000 soldats contre 330 défenseurs. Les garnisons des cités du jeu croissaient à raison d’un effectif fixe par rang. Leur faire suivre l’échelle des armées des joueurs tout en gardant les petites garnisons de départ demande une courbe distincte par rang. **Appliqué** : voir [Garnisons](#garnisons).

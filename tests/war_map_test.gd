@@ -52,6 +52,12 @@ func _run() -> void:
 	_test_preventive_reinforcement(true)
 	_test_invalid_march_rows()
 	_test_war_cuts_trade()
+	_test_blockade_orders()
+	_test_blockade_battle()
+	_test_blockade_caravan(false)
+	_test_blockade_caravan(true)
+	_test_blockade_allied_passage()
+	_test_blockade_bots()
 	_test_human_campaign()
 	_test_defeat_return()
 	_test_economic_deterrence()
@@ -276,6 +282,172 @@ func _test_invalid_march_rows() -> void:
 
 ## Guerre (2026-12-07) : personne ne perd sa cité ; la guerre suspend la route vers Clairval à la fin du
 ## préavis, l’attaque est refusée avant et permise après ; la paix séparée rétablit la route.
+func _test_blockade_orders() -> void:
+	var world := World.new(START)
+	var worlds := {"1": world}
+	var atlas := Territory.map_state(world)
+	_prepare_army(world, 500)
+	for resource in ["ecus", "bois", "pierre"]:
+		world.resources[resource] = 100_000.0
+	var capital: String = atlas["seats"]["1"]["capital"]
+	var neutral: String = WarMap.March.neighbors(capital).filter(func(id: String) -> bool:
+		return WarMap._owner(atlas, id).is_empty() and Map.terrain(Map.coordinates(id)) != "eau")[0]
+	_expect(not WarMap.perform(atlas, worlds, "1", ["poste_blocus", capital, {"garde": 100}])["ok"],
+		"Un poste de blocus est refusé en paix")
+	_expect(WarMap.perform(atlas, worlds, "1", ["declarer", "-3:0"])["ok"], "Guerre pour le scénario de blocus")
+	Actions.advance(world, START + Diplomacy.NOTICE_SECONDS)
+	_expect(not WarMap.perform(atlas, worlds, "1", ["poste_blocus", neutral, {"garde": 100}])["ok"],
+		"Un poste de blocus est refusé hors influence")
+	_expect(WarMap.perform(atlas, worlds, "1", ["poste_blocus", capital, {"garde": 100}])["ok"],
+		"Un chantier de blocus peut démarrer sur une case tenue pendant la guerre")
+	_expect(WarMap.perform(atlas, worlds, "1", ["stationner", neutral, {"garde": 100}])["ok"],
+		"Une armée peut rejoindre une case neutre")
+	_expect(not WarMap.perform(atlas, worlds, "1", ["bloquer", neutral])["ok"],
+		"Une armée en marche ne bloque pas la case")
+	Actions.advance(world, world.now + 4 * HOUR)
+	_expect(WarMap.perform(atlas, worlds, "1", ["bloquer", neutral])["ok"], "Une armée stationnée peut bloquer la case")
+	_expect(WarMap.soldiers_of(atlas, "1") == 200, "La garnison et les troupes stationnées restent à la solde")
+	var post: Dictionary = WarMap.Blockades.rows(atlas).get(capital, {})
+	if post.is_empty():
+		return
+	var blocks := WarMap.Blockades.blocked_cells(atlas, "-3:0", world.now)
+	_expect(blocks.has(capital) and blocks.has(neutral), "Les deux sortes de blocus arrêtent le camp adverse")
+	_expect(WarMap.Blockades.blocked_cells(atlas, "2:-2", world.now).is_empty() \
+		and WarMap.Blockades.blocked_cells(atlas, "1", world.now).is_empty(), "Les neutres et la cité qui bloque passent")
+	var due := int(post["upkeep_at"])
+	world.resources["ecus"] = 1000.0
+	WarMap.advance(atlas, worlds, due - 1, due, {})
+	_expect(post["paid"] and float(world.resources["ecus"]) == 100.0, "L’entretien du poste est débité une fois par jour")
+	world.resources["ecus"] = 0.0
+	due = int(post["upkeep_at"])
+	WarMap.advance(atlas, worlds, due - 1, due, {})
+	_expect(not post["paid"] and float(world.resources["ecus"]) == 0.0 \
+		and not WarMap.Blockades.blocked_cells(atlas, "-3:0", due).has(capital),
+		"À zéro écu le poste cesse de bloquer sans dette")
+	var reserve := int(Strategy.army(world)["garde"])
+	_expect(WarMap.perform(atlas, worlds, "1", ["lever_blocus", capital])["ok"] \
+		and not WarMap.Blockades.rows(atlas).has(capital) and int(Strategy.army(world)["garde"]) == reserve + 100,
+		"Démonter rend les soldats à la réserve")
+
+
+func _test_blockade_battle() -> void:
+	var guard := World.new(START)
+	var attacker := World.new(START)
+	var worlds := {"1": guard, "2": attacker}
+	var atlas := Territory.new_map(START, true)
+	_prepare_army(guard, 20)
+	_prepare_army(attacker, 3000)
+	guard.resources["ecus"] = 1000.0
+	attacker.resources["ecus"] = 10_000.0
+	var neutral := "1:0"
+	_expect(WarMap.perform(atlas, worlds, "1", ["declarer", "2"])["ok"], "Préavis de la bataille de blocus")
+	Actions.advance_map(worlds, START + 12 * HOUR, atlas)
+	var stationed := WarMap.perform(atlas, worlds, "1", ["stationner", neutral, {"garde": 20}])
+	_expect(stationed["ok"], "Une armée de vingt gardes part stationner")
+	if not stationed["ok"]:
+		return
+	Actions.advance_map(worlds, int(stationed["arrival_at"]), atlas)
+	_expect(WarMap.perform(atlas, worlds, "1", ["bloquer", neutral])["ok"], "Le détachement ferme la case")
+	_expect(WarMap.Blockades.hostile(atlas, neutral, "-3:0", attacker.now).is_empty(),
+		"Les voyageurs d’une cité neutre franchissent le détachement")
+	var attack := WarMap.perform(atlas, worlds, "2", ["envoyer", neutral, {"garde": 3000}])
+	_expect(attack["ok"], "Une armée peut attaquer un blocus sur une case neutre")
+	if not attack["ok"]:
+		return
+	Actions.advance_map(worlds, int(attack["arrival_at"]), atlas)
+	var stopped: Dictionary = WarMap.seat_view(atlas, "2")[attack["war_id"]]
+	_expect(stopped.get("interrupted", false) and stopped["marches"][0]["position"] != neutral,
+		"L’armée reste au bord de la case tant que le combat est en cours")
+	_expect(WarMap.seat_view(atlas, "1").values().any(func(row: Dictionary) -> bool:
+		return row["target"] == neutral and row["status"] == "besieging"),
+		"L’armée ennemie rencontre une bataille automatique au rythme normal")
+	atlas = JSON.parse_string(JSON.stringify(atlas))
+	_expect(Territory.valid_map(atlas, ["1", "2"]),
+		"Une bataille de blocus en cours peut être sauvegardée")
+	Actions.advance_map(worlds, attacker.now + 12 * HOUR, atlas)
+	_expect(not atlas.get("blockades", {}).has(neutral) and not atlas["tiles"].has(neutral),
+		"La victoire chasse le détachement sans prendre la case")
+
+
+func _test_blockade_bots() -> void:
+	var world := World.new(START)
+	var worlds := {"1": world}
+	var atlas := Territory.map_state(world)
+	var human: String = atlas["kingdoms"].keys().filter(func(capital: String) -> bool:
+		return Bots.is_raider(atlas["kingdoms"][capital]))[0]
+	_expect(WarMap.perform(atlas, worlds, "1", ["declarer", human])["ok"], "Guerre contre un royaume humain")
+	var state := Commerce.ensure(atlas)
+	state["treasuries"][human] = 50_000.0
+	state["routes"]["fixture"] = {"owner": "1", "market": "-3:0", "path": ["0:0", human, "-3:0"]}
+	for day in 32:
+		WarMap.plan_bot_blockades(atlas, worlds, START + 12 * HOUR + day * 24 * HOUR, {})
+	var posts := WarMap.Blockades.rows(atlas)
+	_expect(posts.size() == 1 and posts.has(human) and float(state["treasuries"][human]) < 50_000.0,
+		"Une cité humaine choisit sa case traversée par les caravanes ennemies et paie son poste")
+
+
+func _test_blockade_allied_passage() -> void:
+	var guard := World.new(START)
+	var ally := World.new(START)
+	var worlds := {"1": guard, "2": ally}
+	var atlas := Territory.new_map(START, true)
+	_prepare_army(guard, 100)
+	guard.resources["ecus"] = 10_000.0
+	var enemy := "-3:0"
+	_expect(WarMap.perform(atlas, worlds, "1", ["declarer", enemy])["ok"], "Guerre pour le passage des alliés")
+	_expect(WarMap.perform(atlas, worlds, "2", ["declarer", enemy])["ok"], "La seconde cité rejoint le même camp")
+	Actions.advance_map(worlds, START + 12 * HOUR, atlas)
+	var marched := WarMap.perform(atlas, worlds, "1", ["stationner", "1:0", {"garde": 10}])
+	_expect(marched["ok"], "La première cité envoie des gardes sur une case neutre")
+	if not marched["ok"]:
+		return
+	Actions.advance_map(worlds, int(marched["arrival_at"]), atlas)
+	_expect(WarMap.perform(atlas, worlds, "1", ["bloquer", "1:0"])["ok"], "Les gardes barrent la case")
+	_expect(Diplomacy.relation(atlas, "1", "2", ally.now) == Diplomacy.FRIEND \
+		and WarMap.Blockades.blocked_cells(atlas, "2", ally.now).is_empty() \
+		and WarMap.Blockades.blocked_cells(atlas, enemy, ally.now).has("1:0"),
+		"Une case bloquée pour l’ennemi reste franchissable pour une nation du même camp")
+
+
+func _test_blockade_caravan(escorted: bool) -> void:
+	var world := World.new(START)
+	var worlds := {"1": world}
+	var atlas := Territory.map_state(world)
+	_prepare_army(world, 3000)
+	world.resources["ecus"] = 100_000.0
+	world.lots["porte"] = "marche"
+	world.lot_levels["porte"] = 2
+	var enemy := "-3:0"
+	WarMap.perform(atlas, worlds, "1", ["declarer", enemy])
+	Actions.advance(world, START + 12 * HOUR)
+	var opened := Commerce.perform(atlas, worlds, "1", ["ouvrir", "2:-2", {"garde": 2000} if escorted else {}])
+	_expect(opened["ok"], "Une route vers une cité tierce peut partir")
+	if not opened["ok"]:
+		return
+	var route: Dictionary = Commerce.ensure(atlas)["routes"][opened["route_id"]]
+	var cell: String = route["path"][1]
+	var crossing := world.now + Commerce.entry_seconds(atlas, "1", cell)
+	atlas["bot_tiles"][cell] = enemy
+	var post := WarMap.Blockades.add(atlas, cell, {"owner": enemy, "units": {"garde": 10},
+		"home_city": enemy}, "post", world.now - 3 * HOUR)
+	post["enabled"] = true
+	post["paid"] = true
+	post["upkeep_at"] = world.now + 24 * HOUR
+	Actions.advance(world, crossing)
+	if escorted:
+		_expect(post.has("fight"), "Une escorte engage la garnison automatiquement")
+		Actions.advance(world, world.now + 12 * HOUR)
+		_expect(not atlas.get("blockades", {}).has(cell) and int(route["trips"]) > 0,
+			"Une escorte victorieuse ouvre le passage et le voyage rapporte ses écus")
+	else:
+		_expect(int(route["trips"]) == 0 and route.get("gain", -1) == 0,
+			"La caravane sans escorte fait demi-tour à la frontière de la case")
+		var before := int(route["trip_due_at"])
+		Actions.advance(world, before)
+		_expect(cell not in route["path"] or route["status"] == "halted",
+			"Le voyage suivant contourne le poste ou attend la réouverture d’un chemin")
+
+
 func _test_war_cuts_trade() -> void:
 	var world := World.new(START)
 	var atlas := Territory.map_state(world)

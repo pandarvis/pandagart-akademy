@@ -16,6 +16,7 @@ const RELEASES := {
 			"La guerre se déclare depuis la fiche d’une cité : l’autre est prévenue et les attaques commencent 12 h plus tard.",
 			"Déclarez la guerre à une cité déjà en guerre pour rejoindre le camp d’en face. En guerre, le commerce avec l’ennemi s’arrête.",
 			"Proposez la paix depuis la même fiche : si l’ennemi accepte, vous quittez la guerre. Une capitale prise fait payer un tribut de cinq jours.",
+			"En guerre, construisez un poste de blocus sur vos terres ou déployez vos troupes sur une case neutre. Les armées ennemies doivent se battre et les caravanes sans escorte font demi-tour.",
 		],
 	},
 	"0.10.0": {
