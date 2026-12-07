@@ -19,19 +19,32 @@ func _initialize() -> void:
 	var opening := World.new(START)
 	_expect(opening.population == 4_000 and opening.housing_capacity() == 10_000,
 		"La fondation compte 4 000 habitants et 10 000 logements")
-	_expect(opening.resources["vivres"] == 24_000.0 and opening.food_balance_per_hour() == -4_000.0,
-		"La fondation dispose de 24 000 repas et en consomme un par habitant et par heure")
+	_check_capital_fields(opening)
 	_check_growth()
 	_check_hunger()
 	_check_workers()
 	_check_offline()
 	_check_fractional_food()
 	_check_legacy_save()
+	_check_capital_fields_reload()
 	_check_population_migration()
 	_check_demo_city()
 	if failures == 0:
 		print("OK — population, vivres, main-d’œuvre et progression hors ligne")
 	quit(failures)
+
+
+func _check_capital_fields(opening: World) -> void:
+	_expect(opening.worker_assignments().is_empty() and opening.production_rates()["vivres"] == 4_000.0
+		and opening.food_balance_per_hour() == 0.0, "Les champs nourrissent exactement la population de départ sans postes")
+	opening.advance_to(START + 24 * HOUR)
+	_expect(opening.resources["vivres"] == 24_000.0 and opening.population == 4_000,
+		"Une journée sans chantier laisse la population et les réserves de départ stables")
+	opening.population += 1_000
+	_expect(opening.food_balance_per_hour() == -1_000.0, "Les nouveaux habitants exigent une autre source de repas")
+	opening.population = 4_000
+	opening.strategy_data["units"] = {"garde": 50}
+	_expect(opening.food_balance_per_hour() == -100.0, "Les soldats exigent une autre source de repas")
 
 
 func _check_growth() -> void:
@@ -59,14 +72,16 @@ func _check_hunger() -> void:
 	var city = CityFixture.established(START)
 	var initial: int = city.population
 	_expect(city.release_workers("serre", city.worker_slots("serre")), "La serre peut être entièrement libérée")
-	_expect(city.production_rates()["vivres"] == 0.0 and city.food_balance_per_hour() == -float(initial), "Les habitants consomment des vivres même en l’absence de production")
+	city.resources["vivres"] = 16_000.0
+	_expect(city.production_rates()["vivres"] == 4_000.0 and city.food_balance_per_hour() == 4_000.0 - initial,
+		"Les champs seuls ne suffisent plus après la croissance de la capitale")
 	_expect(is_equal_approx(city.food_reserve_hours(), 2.0), "L’autonomie indique le temps avant l’épuisement du stock")
 	city.advance_to(START + 8 * HOUR - 1)
 	_expect(city.population == initial and city.resources["vivres"] == 0.0, "Une pénurie de moins de six heures ne fait partir personne")
 	city.advance_to(START + 8 * HOUR)
 	_expect(city.population == initial - 1_000, "Six heures de pénurie déclenchent un premier départ")
 	city.advance_to(START + 7 * 24 * HOUR)
-	_expect(city.population == 2_000 and city.free_workers() == 0, "Les départs respectent le minimum et libèrent les postes excédentaires")
+	_expect(city.population == 4_000 and city.free_workers() == 0, "Les départs cessent lorsque les champs suffisent à la population")
 
 	var recovery = CityFixture.established(START)
 	recovery.resources["vivres"] = 0.0
@@ -123,7 +138,7 @@ func _check_fractional_food() -> void:
 	_expect(city.restore(saved), "I05 · la cité possède le bonus de vivres des greniers")
 	var initial: float = city.resources["vivres"]
 	var advertised := city.food_balance_per_hour()
-	_expect(is_equal_approx(advertised, 19_080.0 - city.population), "I05 · le rendement affiché contient la fraction")
+	_expect(is_equal_approx(advertised, 23_080.0 - city.population), "I05 · le bonus de la serre ne multiplie pas les 4 000 repas des champs")
 	city.advance_to(START + HOUR)
 	_expect(is_equal_approx(city.resources["vivres"] - initial, advertised),
 		"I05 · le stock gagne le rendement décimal annoncé")
@@ -183,6 +198,18 @@ func _check_legacy_save() -> void:
 	_expect(is_equal_approx(rates["bois"], 78.0 * pow(3.0, 0.9)) and is_equal_approx(rates["herbes"], 58.0 + 32.0 * pow(2.0, 0.9)), "Les producteurs historiques restent pleinement occupés, parcelles comprises")
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(folder)
+
+
+func _check_capital_fields_reload() -> void:
+	var saved := World.new(START).snapshot()
+	saved["resources"]["vivres"] = 315.5
+	var loaded := World.new(START + HOUR)
+	_expect(loaded.restore(JSON.parse_string(JSON.stringify(saved))), "Une sauvegarde sans état des champs se charge")
+	_expect(loaded.now == START and loaded.resources["vivres"] == 315.5
+		and loaded.lots == saved["lots"], "Le chargement garde le stock et les parcelles")
+	loaded.advance_to(START + HOUR)
+	_expect(loaded.resources["vivres"] == 315.5 and loaded.food_balance_per_hour() == 0.0,
+		"Les champs prennent effet au premier calcul après chargement, sans crédit ponctuel")
 
 
 func _check_demo_city() -> void:

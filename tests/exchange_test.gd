@@ -189,7 +189,7 @@ func _check_bourg_overflow() -> void:
 	await _refresh(second)
 	await _refresh(first)
 	_expect(second.territory_map["cities"]["2:1"]["food"] == 180_000.0
-		and is_equal_approx(first.snapshot["resources"]["vivres"], before - 1_000.0 + 6_000.0 * 95.0 / 3600.0),
+		and is_equal_approx(first.snapshot["resources"]["vivres"], before - 1_000.0 + 10_000.0 * 95.0 / 3600.0),
 		"I03 · le grenier allié est plafonné dès l’arrivée et le surplus revient à l’expéditeur")
 	for client in [first, second]:
 		_expect(client.snapshot["chronicle"].any(func(event: Dictionary) -> bool:

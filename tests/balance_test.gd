@@ -342,7 +342,7 @@ func _check_convalescence() -> void:
 	saved.resources["vivres"] = 0.0
 	saved.advance_to(city.now + HOUR)
 	_expect(saved.population == city.population - 2, "Un logement sans vivres reste vacant")
-	saved.resources["vivres"] = saved.population + 1.5
+	saved.resources["vivres"] = saved.population - World.CAPITAL_FIELDS_FOOD_PER_HOUR + 1.5
 	saved.advance_to(city.now + 2 * HOUR - 1)
 	_expect(saved.population == city.population - 2, "Les blessés attendent l’échéance horaire")
 	saved.advance_to(city.now + 2 * HOUR)

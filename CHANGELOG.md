@@ -2,6 +2,7 @@
 
 ## Prochaine version
 
+- Les champs autour de votre capitale nourrissent vos premiers habitants.
 - Dès l’Académie II, menez deux chantiers à la fois. Les niveaux IV et V prennent plus de temps et le tutoriel avance plus vite, même en vallée (protocole 20).
 
 - **Serveur Mac.** L’installateur importe les ressources Godot avant de redémarrer la vallée et signale les erreurs du dernier démarrage avant de la déclarer prête.

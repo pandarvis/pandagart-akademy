@@ -29,6 +29,7 @@ var failures := 0
 func _initialize() -> void:
 	_check_factions()
 	_check_specialty_and_market()
+	_check_capital_fields()
 	_check_market_deposit_control()
 	_check_expansion()
 	_check_essence_rivalry("8:-8")
@@ -54,6 +55,24 @@ func _initialize() -> void:
 	if failures == 0:
 		print("OK — factions, spécialités, expansion, griefs, marchés, menace, influence, rythme, commerce et raids des cités bots")
 	quit(failures)
+
+
+func _check_capital_fields() -> void:
+	var atlas := Territory.new_map(START)
+	# Une cité forestière dont les cases voisines sont déjà occupées n’a pas accès aux vivres des gisements.
+	var capital := "-9:4"
+	atlas["kingdoms"] = {capital: {"id": "aube", "name": "Clairval", "specialty": "bois",
+		"production": {"bois": 72.0}, "balance": {"vivres": -24_000.0}}}
+	for offset: Vector2i in Map.NEIGHBORS:
+		atlas["tiles"][Map.key(Map.coordinates(capital) + offset)] = _plot()
+	Bots.ensure(atlas)
+	var bot: Dictionary = atlas["kingdoms"][capital]
+	_expect(bot["production"].get("vivres", 0.0) == 4_000.0
+		and Bots.market_balance(atlas, "aube", capital)["vivres"] == -20_000.0,
+		"La capitale du bot reçoit 4 000 repas par heure même avec une ancienne économie enregistrée")
+	var restored := bot.duplicate(true)
+	Bots.ensure(atlas)
+	_expect(bot == restored, "Relire l’économie du bot n’ajoute pas une deuxième fois les champs")
 
 
 func _check_garrison_payroll() -> void:

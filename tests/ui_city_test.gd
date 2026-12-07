@@ -873,7 +873,7 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 		"La cité regagne la hauteur de l’ancienne carte de conseil en portrait 390 × 844")
 	_expect(game.shell._counter_values["population"].text in ["15 000 / 16 000", "15k/16k"], "Le compteur affiche le rapport population/logement")
 	_expect(game.shell._counter_values["vivres"].text in ["18 k", "18k", "18 000"] and game.shell._stock_alerts["vivres"].visible
-		and _find_label(game.shell._resource_bar, "−6 000/h") == null,
+		and _find_label(game.shell._resource_bar, "−2 000/h") == null,
 		"Le bandeau affiche la réserve avec une alerte en cas de déficit")
 	await _capture(screenshot_dir, "mobile-cite-penurie")
 	game.shell._counter_buttons["population"].pressed.emit()
@@ -881,11 +881,12 @@ func _verify_next_step_and_reserves(folder: String, screenshot_dir: String) -> v
 	_press(game, "Fermer")
 	_press(game, "Repas")
 	var detail: Control = game.shell._reserve_panel
-	var balance := _find_label(detail, "−6 000/h")
+	var balance := _find_label(detail, "−2 000/h")
 	_expect(balance != null and balance.get_theme_color("font_color") == Ui.ALERT,
 		"Le solde négatif des réserves est en couleur d’alerte")
-	_expect(_find_label(detail, "18 000 / 750 k") != null and _find_label(detail, "Vide dans 3 h") != null
+	_expect(_find_label(detail, "18 000 / 750 k") != null and _find_label(detail, "Vide dans 9 h") != null
 		and _find_label(detail, "Base · +9 000/h") != null
+		and _find_label(detail, "Champs de la capitale : +4 000/h") != null
 		and _find_label(detail, "Consommation · −15 k/h") != null,
 		"La fiche détaille la production, la consommation et l’autonomie réelle")
 	await _capture(screenshot_dir, "mobile-reserves-vivres")
@@ -3106,6 +3107,10 @@ func _verify_countryside(save_folder: String) -> void:
 	await process_frame
 	game.tutorial.skip()
 	var stage = game.city.stage
+	var fields := stage.find_child("ChampsCapitale", true, false) as Node3D
+	var furrows := fields.get_node_or_null("Sillons") as MeshInstance3D if fields != null else null
+	_expect(furrows != null and furrows.mesh != null, "Les sillons de la capitale sont visibles dès le hameau")
+	var opening_fields: Mesh = furrows.mesh if furrows != null else null
 	var veils: Array = stage.get_children().filter(func(node: Node) -> bool:
 		return node is CanvasItem and (node as CanvasItem).material != null)
 	_expect(stage.find_child("Voile", false, false) == null and veils.is_empty()
@@ -3194,6 +3199,8 @@ func _verify_countryside(save_folder: String) -> void:
 		stage.settle_camera()
 		_expect(stage.is_plan_view() and _countryside_matches(stage, level),
 			"Sans brouillard · niveau %d : la vue Plan montre la ville sur sa campagne" % level)
+	_expect(furrows != null and furrows.is_visible_in_tree() and furrows.mesh != opening_fields,
+		"En vue Plan, les champs de la cité restent visibles au-delà de la nouvelle enceinte")
 	game.free()
 	root.size = previous_size
 	root.content_scale_size = previous_canvas

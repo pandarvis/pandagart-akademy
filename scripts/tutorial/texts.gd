@@ -40,7 +40,7 @@ const RESOURCE_TIPS := {
 	"cristaux": ["Cristaux", "Les cristaux servent notamment à agrandir l’Académie. L’Atelier d’alchimie en produit."],
 	"pierre": ["Pierre", "La carrière et les gisements de la carte fournissent la pierre de vos chantiers."],
 	"ecus": ["Écus", "Les marchés et les routes commerciales rapportent les écus de la cité."],
-	"vivres": ["Vivres", "Les habitants et les soldats mangent chaque heure. Les cultures remplissent les réserves de repas."],
+	"vivres": ["Champs de la capitale", "Les champs nourrissent vos premiers habitants. Pour grandir, construisez jardins et serres."],
 	"fer": ["Fer", "Faites travailler des habitants sur un gisement de fer rattaché à votre cité."],
 	"essences": ["Essences", "Les gisements de la carte fournissent des essences rares pour les recherches et la forge."],
 	"population": ["Population", "Ce nombre compte les habitants de la cité. « 1,2 k » veut dire 1 200."],
@@ -54,7 +54,7 @@ const GUIDED_STEPS := {
 	"camp_close": BUILDING_TIPS["futaie"],
 	"wait_camp": ["Travaux en cours", "La cité termine son chantier. Le Camp de bûcherons vient ensuite."],
 	"wait_serre": ["Le camp est en chantier", "La Serre lunaire vient ensuite. Le bois commence à rentrer dès la livraison du camp."],
-	"serre": ["Serre lunaire", "Pour nourrir la cité et faire pousser des herbes, ouvrez la parcelle de la Serre lunaire."],
+	"serre": ["Serre lunaire", "Pour nourrir les nouveaux habitants et faire pousser des herbes, ouvrez la parcelle de la Serre lunaire."],
 	"build_serre": ["Construire la serre", "Lancez le chantier de la Serre lunaire. Elle produit des repas et des herbes."],
 	"serre_close": BUILDING_TIPS["serre"],
 	"jardin": ["Jardin des simples", "Touchez la parcelle du Clos des Lanternes pour découvrir le jardin."],
@@ -96,7 +96,7 @@ const WAIT_WORK := "À la futaie, touchez − pour retirer des travailleurs, pui
 const SEE_FREE_PLOT := "Voir la parcelle libre"
 const SEE_WORK := "Voir le chantier"
 const CHOOSE_BUILDING := "Choisissez un bâtiment pour cette parcelle."
-const BUILD_GREENHOUSE_HINT := "Construisez la Serre lunaire pour produire des repas."
+const BUILD_GREENHOUSE_HINT := "Construisez la Serre lunaire pour produire les repas qui feront grandir la cité."
 const BUILD_GROVE_HINT := "Construisez la Futaie pour y ouvrir des postes."
 const WAIT_WORK_AT := "%s en chantier · %s"
 const ASSIGN_POST_HINT := "Affectez des travailleurs à ce bâtiment dans Population."
@@ -152,7 +152,7 @@ const OPENING_V1_STEPS := [
 const PAGES := {
 	"city": ["La cité", "Touchez une parcelle pour construire ou un bâtiment pour l’améliorer. Chaque nouveau niveau de l’Académie révèle d’autres terrains. Pincez pour voir toute la cité ; un double toucher sur un endroit vide vous ramène à l’Académie. Le mode photo s’ouvre depuis ⚙, section Affichage."],
 	"population": ["Population et logement", "Les blessés de retour entrent en capitale ou au bourg selon les places libres. Les autres attendent en convalescence. Chaque heure, la ville en accueille selon ses places et ses vivres. Elle dépense 1 repas par blessé admis de cette façon.\n\nChaque habitant consomme %s repas par heure. Chaque habitant qui travaille à la serre en produit %s par heure. Touchez + ou − pour ajouter ou retirer jusqu’à 500 travailleurs à la fois."],
-	"resource": ["Les réserves", "Le compteur montre ce que vous avez en réserve. Le chiffre par heure indique ce que vos bâtiments et vos terrains produisent. Touchez un compteur pour en savoir plus."],
+	"resource": ["Les réserves", "Le compteur montre votre stock et son solde par heure. Les champs de la capitale nourrissent vos premiers habitants. Touchez un compteur pour voir ce qui alimente ou dépense la réserve."],
 	"map": ["L’atlas", "Les couleurs délimitent les territoires. Pincez pour changer d’échelle ou utilisez le bouton de vue. En vue régionale, les armées en marche et les caravanes apparaissent d’elles-mêmes ; en vue locale, les gisements aussi. « Ma capitale » vous ramène chez vous. Touchez une case pour l’inspecter, ou le tracé d’une route commerciale pour ouvrir sa fiche."],
 	"tile": ["Une case de la vallée", "Rattacher ajoute cette case aux terres de votre ville. Une ville rattache un terrain à la fois. Un fortin protège son terrain et les cases voisines de la même ville."],
 	"deposit": ["Les gisements", "Un gisement est ce qu’un terrain peut fournir, comme du bois ou de la pierre. Touchez + après avoir rattaché le terrain. Une essence est un matériau magique rare utilisé en recherche et à la forge."],

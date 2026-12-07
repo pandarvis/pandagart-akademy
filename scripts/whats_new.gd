@@ -6,6 +6,7 @@ const RELEASES := {
 	# Prochaine version : notes ajoutées ticket après ticket, à compléter au moment de la publier.
 	"0.11.0": {
 		"notes": [
+			"Les champs autour de votre capitale nourrissent vos premiers habitants.",
 			"Dès l’Académie II, menez deux chantiers à la fois. Les niveaux IV et V prennent plus de temps et le tutoriel avance plus vite, même en vallée.",
 			"Vos soldats touchent une solde. Sur la carte, dépensez des écus pour garder une case instable ou accélérer un rattachement.",
 			"Le nouvel onglet Diplomatie rassemble vos relations, les guerres et leurs camps, les tributs et les blocus.",
