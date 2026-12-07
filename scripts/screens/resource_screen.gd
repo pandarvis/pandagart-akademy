@@ -63,6 +63,7 @@ func build_detail(panel: Container, id: String, close: Callable) -> Callable:
 	line.add_child(title)
 	context.tutorial.add_context_help(line, "resource")
 	var dismiss := Ui.button("✕")
+	dismiss.name = "FermerReserve"
 	dismiss.custom_minimum_size = Vector2.ONE * context.shell._points(44)
 	dismiss.accessibility_name = "Fermer le détail de la réserve"
 	dismiss.pressed.connect(close)

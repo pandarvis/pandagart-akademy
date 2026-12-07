@@ -110,7 +110,8 @@ func _pillagers() -> void:
 	context.shell.options.add_child(Fiche.words(
 		"Ils ne détruisent rien, mais la case ne peut pas rejoindre vos terres tant qu’ils y campent.",
 		"caption", Fiche.SECONDARY))
-	action_button(context.shell.options, "Chasser les pillards", context.expedition.visit_pillagers, true, true)
+	var challenge := action_button(context.shell.options, "Chasser les pillards", context.expedition.visit_pillagers, true, true)
+	challenge.name = "ChasserPillards"
 
 
 ## Case tenue au-delà de la capacité d'influence : habitants manquants et délai avant la perte.

@@ -292,9 +292,11 @@ func _show_battle_report(parent: Container, site: String, battle: Dictionary, ar
 		parent.add_child(Fiche.words(TutorialText.RETRY_LANTERNS))
 		footer_action(TutorialText.TRAIN_GUARDS, _train_guards.bind(archived), check)
 		var back := action_button(parent, "Revenir aux expéditions", finish, false, true)
+		back.name = "RetourCombat"
 		back.disabled = not check.call().is_empty()
 	else:
-		footer_action("Revenir aux expéditions", finish, check)
+		var back := footer_action("Revenir aux expéditions", finish, check)
+		back.name = "RetourCombat"
 	if not check.call().is_empty():
 		context.campaigns.add_order_blocker(parent, check.call())
 

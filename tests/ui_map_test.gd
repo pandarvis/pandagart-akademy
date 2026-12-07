@@ -941,6 +941,7 @@ func _verify_map(screenshot_dir: String) -> void:
 	var game = Game.instantiate()
 	game.save_folder = _test_folder
 	root.add_child(game)
+	game.tutorial.skip()
 	await process_frame
 	_press(game, "Territoires")
 	var castle_ground: Vector2 = game.map.atlas.screen_for_cell("0:0")
