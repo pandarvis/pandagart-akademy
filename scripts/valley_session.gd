@@ -30,7 +30,8 @@ const PORT := 24422
 ## 12 : habitants, postes et vivres comptés en personnes et en repas.
 ## 13 : troupes comptées en soldats, recrutement par lots et démobilisation (armées de masse).
 ## 14 : garnison des cités du jeu gardée dans la carte, selon la courbe par rang (« garrison »).
-const PROTOCOL := 14
+## 15 : état de guerre entre nations (camps, préavis de 12 h, paix séparée, tribut ; carte « diplomacy »).
+const PROTOCOL := 15
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
@@ -140,6 +141,7 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 	now = _start_host_clock(now)
 	Map.use_map(territory_map)
 	Bots.ensure(territory_map)
+	WarMap.migrate(territory_map)
 	if territory_map.has("wars"):
 		territory_map["war_effects"] = WarMap.production_effects(territory_map)
 	for seat in [1, 2]:

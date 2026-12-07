@@ -7,6 +7,11 @@ const ArmyStats = preload("res://scripts/army_stats.gd")
 
 const ZONE_AFTER_SECONDS := 24 * 3600
 const ZONE_PRODUCTION_MULTIPLIER := 0.75
+## Rythme normal des batailles de la carte (guerre, 2026-12-07) : un tour dure
+## Battle.turn_seconds_for(soldats engagés). Une bataille s’arrête après BATTLE_LIMIT_TURNS tours et la
+## guerre de zone commence après ZONE_AFTER_TURNS tours. Il n’y a plus de « rythme de siège » à part.
+const BATTLE_LIMIT_TURNS := 36
+const ZONE_AFTER_TURNS := 12
 # Ajoutés au bonus territorial du moteur et aux fortifications de la garnison.
 const FORTIFICATION_DEFENSE := {"fortin": 4.0, "guet": 2.0}
 
@@ -88,11 +93,9 @@ static func _begin(origin: String, destination: String, armies: Array, tiles: Di
 		state.erase("march")
 		state["marches"] = supplied
 		state["defer_arrival"] = true
-		state["battle_limit_ms"] = options["battle_limit_ms"]
-		state["battle_time_factor"] = options["battle_time_factor"]
+		state["battle_limit_ms"] = int(options.get("battle_limit_ms", BATTLE_LIMIT_TURNS * Battle.BASE_TURN_MS))
 		state["siege_elapsed_ms"] = 0
-		if options.get("size_rhythm", false):
-			state["size_rhythm"] = true
+		state["size_rhythm"] = true
 	if _outbound(state).all(func(trip: Dictionary) -> bool: return trip["status"] == "arrived"):
 		_reach_target(state)
 	return state
@@ -180,8 +183,8 @@ static func attacked_tiles(state: Dictionary) -> Array:
 	return [state["target"]] if state.get("status") == "besieging" else []
 
 
-## Strictement après 24 h de bataille active (12 tours pour une campagne au rythme
-## selon la taille des armées), malus de production chez le
+## Strictement après ZONE_AFTER_TURNS tours de bataille active (24 h pour une bataille sans
+## rythme propre), malus de production chez le
 ## même propriétaire. La case assiégée elle-même figure dans attacked_tiles.
 static func zone_penalty(state: Dictionary) -> Dictionary:
 	if state.get("status") != "besieging" or _siege_elapsed(state) <= _zone_after_ms(state):
@@ -189,17 +192,19 @@ static func zone_penalty(state: Dictionary) -> Dictionary:
 	return {"tiles": state["zone_tiles"].duplicate(), "production_multiplier": ZONE_PRODUCTION_MULTIPLIER}
 
 
-## Le défenseur ou ses alliés déploient des unités depuis une case accessible.
+## Le défenseur ou ses alliés (side « defender »), ou un allié de camp de
+## l’assaillant (side « attacker »), déploient des unités depuis une case accessible.
 ## Les frais ou retraits de troupes sont gérés par l’appelant. Le trajet est
 ## figé à l’envoi et évite les cases ennemies. Les renforts préventifs attendent
 ## l’assaut sur place. En cours de siège, les frappes de la même milliseconde
 ## précèdent les arrivées.
 static func send_reinforcement(state: Dictionary, origin: String, army: Dictionary, tiles: Dictionary,
-		trip := {}) -> bool:
+		trip := {}, side := "defender") -> bool:
 	var status: String = state.get("status", "")
-	if status not in ["marching", "besieging"] or state["defender"].is_empty():
+	if status not in ["marching", "besieging"] or state["defender"].is_empty() or side not in Battle.ROLES:
 		return false
-	var force: Dictionary = state["battle"]["forces"]["defender"] if status == "besieging" else state["defender"]
+	var force: Dictionary = state["battle"]["forces"][side] if status == "besieging" \
+		else (state["defender"] if side == "defender" else state["contingents"][0])
 	var friendly: Array = force.get("allies", []) + [force["owner"]]
 	var owner: String = army.get("owner", "")
 	if owner not in friendly or not _has_combatants(army.get("units", {}), force.get("context", {})):
@@ -214,7 +219,7 @@ static func send_reinforcement(state: Dictionary, origin: String, army: Dictiona
 		if path.is_empty():
 			return false
 		order = March.begin(path, army, cost, _clock_ms(state))
-	state["reinforcements"].append({"status": "marching", "march": order})
+	state["reinforcements"].append({"status": "marching", "march": order, "side": side})
 	if status == "besieging":
 		_enroll_arrivals(state)
 	return true
@@ -296,17 +301,40 @@ static func _arrive(state: Dictionary) -> void:
 		_finish_battle(state)
 
 
-## Les campagnes lancées par un joueur suivent le rythme selon la taille des
-## armées. Le plafond et la guerre de zone gardent leur nombre de tours de
-## référence : 36 et 12 tours au rythme de siège historique (×24).
+## Toutes les campagnes de la carte (joueurs et cités du jeu) suivent le rythme selon la taille des
+## armées : le plafond et la guerre de zone comptent BATTLE_LIMIT_TURNS et ZONE_AFTER_TURNS tours.
 static func _pace_by_size(state: Dictionary, battle: Dictionary) -> void:
 	Battle.pace_by_size(battle)
-	var reference := Battle.BASE_TURN_MS * int(state.get("battle_time_factor", 1))
 	var pace := Battle.turn_ms(battle)
-	@warning_ignore("integer_division")
-	state["battle_limit_ms"] = maxi(1, int(state["battle_limit_ms"]) / reference * pace)
-	@warning_ignore("integer_division")
-	state["zone_after_ms"] = ZONE_AFTER_SECONDS * March.MS_PER_SECOND / reference * pace
+	state["battle_limit_ms"] = BATTLE_LIMIT_TURNS * pace
+	state["zone_after_ms"] = ZONE_AFTER_TURNS * pace
+
+
+## Migration (guerre, 2026-12-07) : une campagne enregistrée au « rythme de siège » (×24, jusqu’à 72 h)
+## passe au rythme normal. En marche, la bataille prendra le rythme selon la taille à l’arrivée. En plein
+## siège, la bataille garde ses frappes, ses pertes et son temps moteur ; seul son tour raccourcit (même
+## formule qu’une nouvelle bataille), le temps de siège écoulé est converti au nouveau rythme et les
+## échéances (plafond, guerre de zone) sont recalculées. Aucune troupe n’est perdue. Renvoie true si la
+## campagne a été convertie.
+static func convert_legacy_rhythm(state: Dictionary) -> bool:
+	var factor := int(state.get("battle_time_factor", 1))
+	if not state.has("marches") or (state.get("size_rhythm", false) and factor <= 1):
+		return false
+	state.erase("battle_time_factor")
+	state["size_rhythm"] = true
+	var battle: Dictionary = state.get("battle", {})
+	if state.get("status") != "besieging" or battle.is_empty() or battle.has("turn_ms"):
+		return true
+	var report := Battle.report(battle)
+	var combatants := 0
+	for role in Battle.ROLES:
+		combatants += int(report["forces"][role]["survivors"])
+	var pace := Battle.turn_seconds_for(combatants) * 1000
+	battle["turn_ms"] = pace
+	state["siege_elapsed_ms"] = Battle.real_ms_of(battle, int(battle["elapsed_ms"]))
+	state["battle_limit_ms"] = maxi(BATTLE_LIMIT_TURNS * pace, int(state["siege_elapsed_ms"]) + pace)
+	state["zone_after_ms"] = ZONE_AFTER_TURNS * pace
+	return true
 
 
 static func _zone_after_ms(state: Dictionary) -> int:
@@ -355,11 +383,9 @@ static func _elapse_battle(state: Dictionary, battle: Dictionary, step: int) -> 
 		if battle["status"] != "finished":
 			return step
 		return clampi(Battle.real_ms_of(battle, int(battle["elapsed_ms"])) - before, 0, step)
-	var factor := int(state.get("battle_time_factor", 1))
-	@warning_ignore("integer_division")
-	var simulated_step := (before + step) / factor - int(battle["elapsed_ms"])
-	Battle.advance(battle, float(simulated_step) / March.MS_PER_SECOND)
-	return int(battle["elapsed_ms"]) * factor - before if battle["status"] == "finished" else step
+	# Bataille sans rythme propre (tests du moteur de siège) : un tour de référence par tour.
+	Battle.advance(battle, float(before + step - int(battle["elapsed_ms"])) / March.MS_PER_SECOND)
+	return int(battle["elapsed_ms"]) - before if battle["status"] == "finished" else step
 
 
 static func _advance_battle(state: Dictionary, limit: int) -> int:
@@ -391,7 +417,7 @@ static func _enroll_arrivals(state: Dictionary) -> bool:
 		var order: Dictionary = reinforcement["march"]
 		if reinforcement["status"] == "marching" and order["status"] == "arrived":
 			var army: Dictionary = order["army"]
-			var joined := Battle.reinforce(state["battle"], "defender", army["owner"], army["units"])
+			var joined := Battle.reinforce(state["battle"], reinforcement.get("side", "defender"), army["owner"], army["units"])
 			reinforcement["status"] = "joined" if joined else "rejected"
 			enrolled = enrolled or joined
 	return enrolled

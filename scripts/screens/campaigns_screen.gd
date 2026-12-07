@@ -5,6 +5,7 @@ const Map = preload("res://scripts/territory_map.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
 const ArmyUnits = preload("res://scripts/army_units.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 const AbsenceReport = preload("res://scripts/absence_report.gd")
 const WAR_PHASES := {"invited": "Invitation en attente", "marching": "En marche",
 	"waiting": "Attend l’autre armée", "arrived": "Arrivée", "besieging": "Siège en cours",
@@ -124,7 +125,8 @@ func finish_order(result: Dictionary) -> bool:
 	order_pending = false
 	context._order_failed = not result.get("ok", false)
 	context._feedback = result.get("message", "Cet ordre n’est plus disponible.")
-	if not context._order_failed and is_viewing():
+	# Les ordres diplomatiques (déclarer, paix) laissent la fiche ouverte : ils n’ouvrent aucune campagne.
+	if not context._order_failed and is_viewing() and not str(result.get("war_id", "")).is_empty():
 		_enter_campaigns(result["war_id"])
 		return true
 	return false
@@ -238,9 +240,135 @@ func add_war_actions(parent: Container, tile: String) -> void:
 		var label := "Voir le siège" if war["status"] == "besieging" else "Suivre la campagne"
 		action_button(parent, label, _open_campaigns.bind(id), false, true)
 		add_siege_actions(parent, id, war)
-	if not active and not atlas["tiles"].has(tile) and (tile in Map.RAID_SITES
-			or atlas["kingdoms"].has(tile) or atlas.get("bot_tiles", {}).has(tile)):
+	if active:
+		return
+	var seat: String = context.territory_seat()
+	var owner := Diplomacy.owner_of(atlas, tile)
+	if tile in Map.RAID_SITES and owner.is_empty():
 		action_button(parent, "Envoyer une armée", _compose_war.bind("envoyer", tile), false, true)
+	elif Diplomacy.is_nation(atlas, owner) and owner != seat:
+		# Guerre (diplomacy.gd) : on n’attaque une nation qu’en guerre effective, préavis de 12 h écoulé.
+		var refusal := WarMap.attack_blocker(atlas, seat, owner, _war_now())
+		if refusal.is_empty():
+			action_button(parent, "Envoyer une armée", _compose_war.bind("envoyer", tile), false, true)
+		elif Diplomacy.capital_of(atlas, owner) != tile:
+			parent.add_child(Fiche.words(refusal, "caption", Fiche.SECONDARY))
+
+
+## Diplomatie minimale (guerre, 2026-12-07) sur une fiche existante : celle d’une cité du jeu ou de la
+## capitale de l’autre siège (relation, préavis, déclaration, paix séparée, tribut), ou celle de sa propre
+## capitale (ses guerres et ses tributs). Pas de panneau en plus : l’onglet Diplomatie viendra ensuite.
+func add_diplomacy(parent: Container, nation: String) -> void:
+	var atlas: Dictionary = context.territory_map()
+	var seat: String = context.territory_seat()
+	if not Diplomacy.is_nation(atlas, nation):
+		return
+	var now := _war_now()
+	parent.add_child(Fiche.rule())
+	if nation == seat:
+		_own_diplomacy(parent, atlas, seat, now)
+		return
+	var view := Diplomacy.summary(atlas, seat, nation, now)
+	var name := Diplomacy.name_of(atlas, nation)
+	var status := "En paix"
+	var tint := Fiche.GREEN
+	if view["relation"] == Diplomacy.ENEMY:
+		status = "En guerre"
+		tint = Fiche.RED
+	elif view["declared"]:
+		status = "Guerre déclarée"
+		tint = Fiche.RED
+	elif view["relation"] == Diplomacy.FRIEND:
+		status = "Dans votre camp"
+	parent.add_child(Fiche.fact("Diplomatie", status, tint))
+	if view["declared"]:
+		var countdown := war_pair(parent, "Attaques possibles dans", "")
+		var due := int(view["effective_at"])
+		context.live_updates.append(func() -> void: countdown.text = Format.duration(maxi(0, due - _war_now())))
+	var camp: Array = view["camp"].filter(func(other: String) -> bool: return other != seat)
+	if not camp.is_empty() and view["relation"] != Diplomacy.FRIEND:
+		parent.add_child(Fiche.words("Son camp : " + _nation_names(atlas, camp), "caption", Fiche.SECONDARY))
+	_add_tributes(parent, atlas, nation)
+	var blocker := order_blocker()
+	var buttons: Array[Button] = []
+	if not view["offer_from"].is_empty():
+		parent.add_child(Fiche.words("%s vous propose la paix : en acceptant, vous la laissez quitter la guerre." % name,
+			"caption", Fiche.GREEN))
+		buttons.append(action_button(parent, "Accepter la paix", context.submit_order.bind(["guerre", "accepter", nation]), false, true))
+		buttons.append(action_button(parent, "Refuser", context.submit_order.bind(["guerre", "refuser", nation]), false, true))
+	elif not view["war"].is_empty():
+		if not view["offer_to"].is_empty():
+			parent.add_child(Fiche.words("Votre proposition de paix attend la réponse de %s." % name, "caption", Fiche.SECONDARY))
+		else:
+			buttons.append(action_button(parent, "Proposer la paix", context.submit_order.bind(["guerre", "paix", nation]), false, true))
+			parent.add_child(Fiche.words("Si %s accepte, vous quittez la guerre. Les autres nations de votre camp continuent." % name,
+				"caption", Fiche.SECONDARY))
+	elif view["relation"] != Diplomacy.FRIEND:
+		var reason := Diplomacy.declare_blocker(atlas, seat, nation)
+		var declare := action_button(parent, "Déclarer la guerre", _confirm_declaration.bind(nation), false, true)
+		buttons.append(declare)
+		if not reason.is_empty():
+			declare.disabled = true
+			declare.accessibility_description = reason
+			parent.add_child(Fiche.words(reason, "caption", Fiche.SECONDARY))
+	if not blocker.is_empty() and not buttons.is_empty():
+		for button: Button in buttons:
+			button.disabled = true
+			button.accessibility_description = blocker
+		add_order_blocker(parent, blocker)
+
+
+func _own_diplomacy(parent: Container, atlas: Dictionary, seat: String, now: int) -> void:
+	var rows := Diplomacy.wars_of(atlas, seat)
+	if rows.is_empty() and Diplomacy.tributes_of(atlas, seat).is_empty():
+		parent.add_child(Fiche.fact("Diplomatie", "En paix", Fiche.GREEN))
+		return
+	for row: Dictionary in rows:
+		var war: Dictionary = row["war"]
+		var foes := Diplomacy.side_of(war, Diplomacy.other_side(row["side"]))
+		var effective := foes.any(func(foe: String) -> bool: return Diplomacy.at_war(atlas, seat, foe, now))
+		parent.add_child(Fiche.fact("En guerre contre" if effective else "Guerre déclarée à", _nation_names(atlas, foes), Fiche.RED))
+		var allies: Array = Diplomacy.side_of(war, row["side"]).filter(func(other: String) -> bool: return other != seat)
+		if not allies.is_empty():
+			parent.add_child(Fiche.words("Votre camp : " + _nation_names(atlas, allies), "caption", Fiche.SECONDARY))
+	_add_tributes(parent, atlas, seat)
+
+
+## Tributs d’une capitulation (diplomacy.gd) : montant restant et jours restants, sur la fiche de la nation.
+func _add_tributes(parent: Container, atlas: Dictionary, nation: String) -> void:
+	for tribute: Dictionary in Diplomacy.tributes_of(atlas, nation):
+		var days := int(tribute["left"])
+		var rest := "%d écus restants · %d jour%s" % [int(tribute["remaining"]), days, "s" if days > 1 else ""]
+		if tribute["payer"] == nation:
+			parent.add_child(Fiche.fact("Tribut versé à " + _nation_names(atlas, tribute["receivers"]), rest, Fiche.RED))
+		else:
+			parent.add_child(Fiche.fact("Tribut reçu de " + Diplomacy.name_of(atlas, tribute["payer"]), rest, Fiche.GREEN))
+
+
+func _nation_names(atlas: Dictionary, nations: Array) -> String:
+	return ", ".join(nations.map(func(nation: String) -> String: return Diplomacy.name_of(atlas, nation)))
+
+
+func _confirm_declaration(nation: String) -> void:
+	var atlas: Dictionary = context.territory_map()
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Déclarer la guerre"
+	var text := "%s sera prévenue tout de suite. Vos armées pourront l’attaquer dans 12 h. Vos routes commerciales avec elle seront suspendues pendant la guerre." % Diplomacy.name_of(atlas, nation)
+	if not Diplomacy.wars_of(atlas, nation).is_empty():
+		text += " Elle est déjà en guerre : vous rejoignez le camp opposé au sien."
+	dialog.dialog_text = text
+	dialog.ok_button_text = "Déclarer"
+	dialog.cancel_button_text = "Revenir"
+	dialog.theme = context.theme
+	Ui.seal(dialog.get_ok_button(), "action")
+	dialog.get_cancel_button().custom_minimum_size.y = 49
+	dialog.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	context.add_child(dialog)
+	dialog.confirmed.connect(func() -> void:
+		context.submit_order(["guerre", "declarer", nation])
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(335, 175))
 
 
 func show_army_composition() -> void:
@@ -399,7 +527,8 @@ func _estimate_march(target: String, action: String, war: Dictionary) -> int:
 	var seat: String = context.territory_seat()
 	var tiles := WarMap._battlefield(atlas, target)
 	var capital: String = atlas["seats"][seat]["capital"]
-	var order := WarMap._reinforcement_trip(atlas, tiles, target, war.get("defender", ""), capital, {"owner": seat}, 0) \
+	var defender: String = war.get("defender", "") if _reinforce_side(war) == "defender" else ""
+	var order := WarMap._reinforcement_trip(atlas, tiles, target, defender, capital, {"owner": seat}, 0) \
 		if action == "renfort" else WarMap._trip(tiles, atlas, capital, target, {"owner": seat}, 0)
 	var fastest := -1 if order.is_empty() else WarMap._arrival(order)
 	if action == "rejoindre" and fastest >= 0:
@@ -523,9 +652,7 @@ func show_status(parent: Container, war: Dictionary) -> void:
 func _campaign_deadline(war: Dictionary) -> int:
 	match war["status"]:
 		"invited": return int(war.get("expires_at", 0))
-		"besieging":
-			var start := int(war.get("battle", {}).get("started_at", 0))
-			return start + WarMap.SIEGE_LIMIT_SECONDS if start > 0 else 0
+		"besieging": return int(war.get("limit_at", 0))
 		"finished": return int(war.get("finished_at", 0))
 		"marching", "arrived": return _last_arrival(war.get("marches", []))
 		"retreating": return _last_arrival(war.get("returns", []))
@@ -606,8 +733,14 @@ func incoming_raid_at(war: Dictionary) -> int:
 
 
 func _can_reinforce(war: Dictionary) -> bool:
-	return WarMap.can_reinforce(context.territory_map()["seats"], context.territory_seat(),
-		war.get("defender", ""), war.get("status", ""))
+	return not _reinforce_side(war).is_empty()
+
+
+## Camp que ce siège peut renforcer (diplomacy.gd : le défenseur et son camp, ou le camp de l’assaillant).
+func _reinforce_side(war: Dictionary) -> String:
+	var contingents: Array = war.get("marches", []).map(func(trip: Dictionary) -> String: return trip.get("seat", ""))
+	return WarMap.can_reinforce(context.territory_map(), context.territory_seat(), war.get("lead", ""),
+		war.get("defender", ""), war.get("status", ""), _war_now(), contingents)
 
 
 func _can_evacuate(war: Dictionary) -> bool:
@@ -636,7 +769,8 @@ func add_siege_actions(parent: Container, id: String, war: Dictionary, in_footer
 		if reserve == 0:
 			add_empty_reserve(parent)
 		else:
-			parent.add_child(Fiche.words("%s en réserve. Les renforts rejoignent la défense à leur arrivée." % reserve, "caption", Fiche.SECONDARY))
+			var joins := "l’attaque" if _reinforce_side(war) == "attacker" else "la défense"
+			parent.add_child(Fiche.words("%s en réserve. Les renforts rejoignent %s à leur arrivée." % [reserve, joins], "caption", Fiche.SECONDARY))
 	if _can_evacuate(war):
 		parent.add_child(Fiche.words(EVACUATION_WARNING, "caption", Fiche.RED))
 		if in_footer and not context.shell.footer.visible:
