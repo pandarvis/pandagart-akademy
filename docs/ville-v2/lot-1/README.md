@@ -1,9 +1,11 @@
 # Ville v2 · Lot 1 — Tracé des rues et parcelles
 
-Captures 430 × 932 produites par `tests/ui_city_test.gd` (`_verify_city_levels`), Godot 4.7.1, `--audio-driver Dummy` :
+Captures 430 × 932 produites par `tests/ui_city_test.gd` (`_verify_city_levels`) avec Godot 4.7.1 et le pilote audio Dummy.
+
+Commande avec le Godot 4.7.2 standard du poste de vérification.
 
 ```powershell
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 --script res://tests/ui_city_test.gd -- <dossier>
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --audio-driver Dummy --path . --resolution 430x932 --script res://tests/ui_city_test.gd -- res://build/captures
 ```
 
 | Capture | À comparer avec |

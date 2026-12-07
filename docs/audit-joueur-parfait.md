@@ -134,17 +134,18 @@ La borne est exprimée en temps de jeu. Pour une garantie en jours civils, une f
 
 ## Reproduire
 
-Lancer les commandes à la racine du dépôt. Le simulateur imprime les niveaux, les réserves, les flux et les heures exactes de début et de fin des chantiers en JSON. `tools/economy_audit.gd` rejoue les parcours à quatre et six visites. Sur ce poste, l’exécutable console Godot 4.7.2 se trouve dans `%TEMP%\Pandagart-Godot`. [Simulateur joueur parfait](../tools/perfect_player_audit.gd)
+Lancer les commandes à la racine du dépôt avec Godot 4.7.2 standard (build officiel `4.7.2.stable.official.ed1daf0bf`). Le simulateur imprime les niveaux, les réserves, les flux et les heures exactes de début et de fin des chantiers en JSON. `tools/economy_audit.gd` rejoue les parcours à quatre et six visites. [Simulateur joueur parfait](../tools/perfect_player_audit.gd)
 
-```text
-godot --headless --path . --import
-godot --headless --path . --script res://tools/perfect_player_audit.gd -- --bound
-godot --headless --path . --script res://tools/perfect_player_audit.gd -- --probes
-godot --headless --path . --script res://tools/perfect_player_audit.gd -- combat-sans-carte --policy=librairie
-godot --headless --path . --script res://tools/perfect_player_audit.gd -- duo-combat-sans-carte --policy=ouverture
-godot --headless --path . --script res://tools/perfect_player_audit.gd -- marche-combat-sans-carte --policy=librairie
-godot --headless --path . --script res://tools/perfect_player_audit.gd -- combine-combat-sans-carte --policy=ouverture
-godot --headless --path . --script res://tests/balance_test.gd
+```powershell
+$godot = 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe'
+& $godot --headless --audio-driver Dummy --path . --import
+& $godot --headless --audio-driver Dummy --path . --script res://tools/perfect_player_audit.gd -- --bound
+& $godot --headless --audio-driver Dummy --path . --script res://tools/perfect_player_audit.gd -- --probes
+& $godot --headless --audio-driver Dummy --path . --script res://tools/perfect_player_audit.gd -- combat-sans-carte --policy=librairie
+& $godot --headless --audio-driver Dummy --path . --script res://tools/perfect_player_audit.gd -- duo-combat-sans-carte --policy=ouverture
+& $godot --headless --audio-driver Dummy --path . --script res://tools/perfect_player_audit.gd -- marche-combat-sans-carte --policy=librairie
+& $godot --headless --audio-driver Dummy --path . --script res://tools/perfect_player_audit.gd -- combine-combat-sans-carte --policy=ouverture
+& $godot --headless --audio-driver Dummy --path . --script res://tests/balance_test.gd
 ```
 
 Le 2026-12-06, les scénarios `arbitrage*` et les sondes `market` et `volume` ont été retirés avec l’ancien Marché. Les scénarios `marche*` et `combine*` ouvrent désormais la route commerciale la plus rentable dès qu’un marché a une place libre. Les gains arrivent avec l’horloge de la carte. Leurs mesures ne sont donc plus comparables à celles des tableaux ci-dessus, qui datent des comptoirs.

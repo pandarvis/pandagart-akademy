@@ -14,8 +14,10 @@ Idée de Kévin : « L’Académie entraîne aussi l’évolution globale de la 
 
 Captures 430 × 932 produites par `tests/city_ages_capture.gd`, Godot 4.7.1 (rendu Compatibility), `--audio-driver Dummy` :
 
+Commande avec le Godot 4.7.2 standard du poste de vérification.
+
 ```powershell
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_ages_capture.gd -- docs/ville-v2/ages
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_ages_capture.gd -- docs/ville-v2/ages
 ```
 
 | Capture | Ce qu’on y voit |

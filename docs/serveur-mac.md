@@ -2,7 +2,7 @@
 
 ## 1. Installer le serveur
 
-1. Sur le Mac mini, ouvre la session qui hébergera la vallée. Installe l’application **Godot 4 standard** dans **Applications**.
+1. Sur le Mac mini, ouvre la session qui hébergera la vallée. Installe **Godot 4.7.2 standard** (build officiel `4.7.2.stable.official.ed1daf0bf`) dans **Applications**. Mayhem vérifie le projet avec ce même build sur Windows.
 2. Place le projet dans un dossier que tu peux garder au même endroit, par exemple `~/Jeux/Pandagart`. Ouvre `project.godot` dans Godot et attends la fin de l’import des ressources. Ferme l’ancien serveur manuel s’il tourne encore dans un Terminal.
 3. Depuis le dossier qui contient `project.godot`, lance cette commande dans Terminal, avec ton compte habituel et sans `sudo`.
 

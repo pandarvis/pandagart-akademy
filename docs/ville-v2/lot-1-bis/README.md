@@ -5,8 +5,10 @@ Le bourg des Lanternes est maintenant un bourg ancien qui a poussé avec le temp
 
 Captures 430 × 932 produites par `tests/city_organic_capture.gd`, Godot 4.7.1 (rendu Compatibility), `--audio-driver Dummy` :
 
+Commande avec le Godot 4.7.2 standard du poste de vérification.
+
 ```powershell
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_organic_capture.gd -- docs/ville-v2/lot-1-bis
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_organic_capture.gd -- docs/ville-v2/lot-1-bis
 ```
 
 | Capture | Ce qu’on y voit | À comparer avec |

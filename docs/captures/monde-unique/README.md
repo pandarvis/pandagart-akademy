@@ -14,7 +14,7 @@ Captures du ticket « Un seul monde » : plus de mode solo ni « à deux », cha
 Pour les refaire (fenêtre, pas en headless) :
 
 ```bash
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 \
+"C:/Users/gilge/AppData/Local/Temp/Pandagart-Godot/Godot_v4.7.2-stable_win64_console.exe" --audio-driver Dummy --path . --resolution 430x932 \
   --script res://tests/monde_unique_capture.gd -- docs/captures/monde-unique
 ```
 

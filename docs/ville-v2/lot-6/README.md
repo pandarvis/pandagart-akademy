@@ -147,11 +147,11 @@ Relevés complets : `avant/banc-pc.txt` et `apres/banc-pc.txt` (et leurs `.json`
 
 ## Lancer le banc
 
-**Sur PC** (fenêtré pour les appels de rendu réels et le temps GPU ; toujours `--audio-driver Dummy`) :
+Sur le PC de vérification, lance le banc avec Godot 4.7.2 standard. Le mode fenêtré mesure les appels de rendu et le temps GPU.
 
 ```powershell
-Godot_v4.7.1-stable_mono_win64_console.exe --path . --audio-driver Dummy --script res://tools/city_bench.gd -- --plafond=632
-Godot_v4.7.1-stable_mono_win64_console.exe --headless --path . --audio-driver Dummy --script res://tools/city_bench.gd -- --plafond=763
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --path . --audio-driver Dummy --script res://tools/city_bench.gd -- --plafond=632
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --headless --path . --audio-driver Dummy --script res://tools/city_bench.gd -- --plafond=763
 ```
 
 Options : `--captures=<dossier>` (une capture par scénario, plus le plan au plus loin du pincement),
@@ -179,10 +179,10 @@ s’affiche dans la console et s’écrit dans `%APPDATA%\Godot\app_userdata\Pan
 | `captures/ombres-bord-ecran.png` | Bords d’écran : les ombres des pièces hors cadre côté soleil entrent bien à l’écran |
 | `captures/mouvement-reduit-livraison.png` | « Réduire les animations » : le bâtiment livré aux Tours, rue au repos |
 
-Les captures de la recette se refont avec :
+Pour refaire les captures de la recette avec Godot 4.7.2 standard, lance la commande suivante.
 
 ```powershell
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_lot6_capture.gd -- docs/ville-v2/lot-6/captures
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_lot6_capture.gd -- docs/ville-v2/lot-6/captures
 ```
 
 ## Limites et suite

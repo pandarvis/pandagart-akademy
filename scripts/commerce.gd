@@ -208,7 +208,10 @@ static func capacity(atlas: Dictionary, owner: String, world = null) -> int:
 
 
 static func routes_of(atlas: Dictionary, owner: String) -> Array:
-	var routes: Dictionary = ensure(atlas)["routes"]
+	return _routes_of(ensure(atlas)["routes"], owner)
+
+
+static func _routes_of(routes: Dictionary, owner: String) -> Array:
 	var ids: Array = routes.keys().filter(func(id: String) -> bool: return routes[id]["owner"] == owner)
 	ids.sort_custom(func(a: String, b: String) -> bool: return int(a) < int(b))
 	return ids
@@ -687,7 +690,7 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 	if route.is_empty() or route["owner"] != seat:
 		return _failure("Cette route ne relève pas de votre cité.")
 	if action == "fermer":
-		_close(atlas, worlds, args[1], int(world.now), {}, "")
+		_close(atlas, worlds, state["routes"], args[1], int(world.now), {}, "")
 		return {"ok": true, "message": "Route fermée. L’escorte rentre à la capitale."}
 	var parsed := _escort_request(args[2])
 	if parsed.has("message"):
@@ -773,8 +776,8 @@ static func _start_trip(atlas: Dictionary, route: Dictionary, at: int) -> bool:
 	return true
 
 
-static func _close(atlas: Dictionary, worlds: Dictionary, id: String, at: int, events: Dictionary, reason: String) -> void:
-	var routes: Dictionary = ensure(atlas)["routes"]
+static func _close(atlas: Dictionary, worlds: Dictionary, routes: Dictionary, id: String, at: int,
+		events: Dictionary, reason: String) -> void:
 	var route: Dictionary = routes.get(id, {})
 	if route.is_empty():
 		return
@@ -817,18 +820,22 @@ static func advance(atlas: Dictionary, worlds: Dictionary, at: int, events: Dict
 	var state := ensure(atlas)
 	_sync_capitals(atlas, worlds)
 	var routes: Dictionary = state["routes"]
+	if routes.is_empty():
+		return
 	# Marché disparu, capitale perdue ou marchés rétrogradés : les routes concernées ferment aussitôt,
 	# les plus récentes d’abord quand il y en a trop.
 	var all := markets(atlas)
 	var newest_first: Array = routes.keys()
 	newest_first.sort_custom(func(a: String, b: String) -> bool: return int(a) > int(b))
+	# Les routes sont déjà validées. Réutiliser cet état pendant les fermetures et les voyages.
 	for id: String in newest_first:
-		var owner: String = routes[id]["owner"]
+		var route: Dictionary = routes[id]
+		var owner: String = route["owner"]
 		if atlas.get("seats", {}).has(owner) and not worlds.has(owner):
 			continue
-		var reason := _closing_reason(atlas, id, all, routes_of(atlas, owner))
+		var reason := _closing_reason(atlas, route, all, _routes_of(routes, owner).find(id))
 		if not reason.is_empty():
-			_close(atlas, worlds, id, at, events, reason)
+			_close(atlas, worlds, routes, id, at, events, reason)
 	while true:
 		var due := -1
 		for route: Dictionary in routes.values():
@@ -841,14 +848,15 @@ static func advance(atlas: Dictionary, worlds: Dictionary, at: int, events: Dict
 		ids.sort_custom(func(a: String, b: String) -> bool: return int(a) < int(b))
 		for id: String in ids:
 			if routes.has(id):
-				_settle(atlas, worlds, id, due, events)
+				_settle(atlas, worlds, state, id, due, events)
 
 
-static func _settle(atlas: Dictionary, worlds: Dictionary, id: String, at: int, events: Dictionary) -> void:
-	var route: Dictionary = ensure(atlas)["routes"][id]
+static func _settle(atlas: Dictionary, worlds: Dictionary, state: Dictionary, id: String, at: int,
+		events: Dictionary) -> void:
+	var route: Dictionary = state["routes"][id]
 	var owner: String = route["owner"]
 	if route["status"] == "running":
-		_finish_trip(atlas, worlds, id, route, at, events)
+		_finish_trip(atlas, worlds, state["treasuries"], id, route, at, events)
 		if route["status"] == "halted":
 			return
 	if _start_trip(atlas, route, at):
@@ -861,9 +869,8 @@ static func _settle(atlas: Dictionary, worlds: Dictionary, id: String, at: int, 
 
 
 ## Raison de fermer une route maintenant, vide si elle continue. all : markets(atlas) déjà calculé ;
-## held : routes du propriétaire, des plus anciennes aux plus récentes.
-static func _closing_reason(atlas: Dictionary, id: String, all: Dictionary, held: Array) -> String:
-	var route: Dictionary = ensure(atlas)["routes"][id]
+## position : rang de la route parmi celles du propriétaire, de la plus ancienne à la plus récente.
+static func _closing_reason(atlas: Dictionary, route: Dictionary, all: Dictionary, position: int) -> String:
 	var owner: String = route["owner"]
 	if origin_of(atlas, owner).is_empty():
 		return "La capitale ne commerce plus."
@@ -875,7 +882,7 @@ static func _closing_reason(atlas: Dictionary, id: String, all: Dictionary, held
 		for market: Dictionary in all.values():
 			if market["owner"] == owner:
 				limit += int(market["level"])
-	if held.find(id) >= limit:
+	if position >= limit:
 		return "Vos marchés ne tiennent plus autant de routes."
 	return ""
 
@@ -885,13 +892,14 @@ static func roll_for(id: String, at: int) -> float:
 	return float(posmod(("commerce/%s/%s" % [id, at]).hash(), 100_000)) / 100_000.0
 
 
-static func _finish_trip(atlas: Dictionary, worlds: Dictionary, id: String, route: Dictionary, at: int, events: Dictionary) -> void:
+static func _finish_trip(atlas: Dictionary, worlds: Dictionary, treasuries: Dictionary, id: String,
+		route: Dictionary, at: int, events: Dictionary) -> void:
 	var owner: String = route["owner"]
 	var gain := int(route["gain"])
 	var world = worlds.get(owner)
-	var name := _market_name(atlas, route["market"])
 	var result := _outcome(atlas, id, route, at, world)
 	if result["attacked"]:
+		var name := _market_name(atlas, route["market"])
 		var fight: Dictionary = result["fight"]
 		var enemy_name: String = _civ_name(atlas, result["attacker"]) if result["by_war"] else "Des pillards"
 		_note_escort(worlds, route, fight)
@@ -928,7 +936,6 @@ static func _finish_trip(atlas: Dictionary, worlds: Dictionary, id: String, rout
 		HeroEvents.note_caravan(world, at)
 	else:
 		route["earned"] = int(route["earned"]) + gain
-		var treasuries: Dictionary = ensure(atlas)["treasuries"]
 		treasuries[owner] = int(treasuries.get(owner, 0)) + gain
 
 
