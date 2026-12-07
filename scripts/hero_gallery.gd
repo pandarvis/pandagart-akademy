@@ -14,6 +14,8 @@ const TouchScroll = preload("res://scripts/touch_scroll.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
+## L’apport se mesure sur des compagnies d’un combattant et s’affiche en soldats (P2).
+const ArmyUnits = preload("res://scripts/army_units.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const StoryQuests = preload("res://scripts/story_quests.gd")
 const STAT_ICONS := {"attack": preload("res://assets/interface/stat-attaque.svg"),
@@ -630,13 +632,13 @@ func _worth(content: VBoxContainer, id: String) -> void:
 	for unit: String in troops:
 		var beaten := worth(id, unit, WORTH_TROOP, level)
 		var line := Fiche.words("%d %s menés par %s battent jusqu’à %d %s, soit %s %% d’effectifs." % [
-			WORTH_TROOP, _plural(unit), first_name, beaten, _plural(unit),
+			WORTH_TROOP * ArmyUnits.COMPANY, _plural(unit), first_name, beaten * ArmyUnits.COMPANY, _plural(unit),
 			_signed(worth_percent(beaten))], "caption", Fiche.GREEN)
 		line.name = "Apport_" + unit
 		block.add_child(line)
 		if not progress.is_empty() and level < Progress.MAX_LEVEL:
 			var next := worth(id, unit, WORTH_TROOP, level + 1)
-			var ahead := Fiche.words("Au niveau %d : jusqu’à %d %s (%s %%)." % [level + 1, next, _plural(unit),
+			var ahead := Fiche.words("Au niveau %d : jusqu’à %d %s (%s %%)." % [level + 1, next * ArmyUnits.COMPANY, _plural(unit),
 				_signed(worth_percent(next))], "caption", Fiche.SECONDARY)
 			ahead.name = "ApportSuivant_" + unit
 			block.add_child(ahead)

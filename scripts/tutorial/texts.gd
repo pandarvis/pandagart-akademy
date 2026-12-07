@@ -75,7 +75,7 @@ const OPENING_V1_STEPS := [
 	["claim", "Voir la frontière", "Touchez Rattacher à %s pour ajouter cette case à vos terres."],
 	["deposit", "Voir le gisement", "Touchez + pour affecter des travailleurs à la récolte de ce terrain."],
 	["research", "Voir les recherches", "Lancez l’étude Sylviculture des futaies."],
-	["recruit", "Voir les unités", "Recrutez un premier garde."],
+	["recruit", "Voir les unités", "Recrutez vos premiers gardes."],
 	["battle", "Aller aux Lanternes", "Engagez le combat avec Maëlys et vos %s gardes."],
 	LEGACY_STEPS[7],
 ]

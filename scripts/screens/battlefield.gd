@@ -5,6 +5,7 @@ extends Control
 const Catalog = preload("res://scripts/army_catalog.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const Ui = preload("res://scripts/ui.gd")
+const Format = preload("res://scripts/ui_format.gd")
 const ROLES := ["attacker", "defender"]
 const CANVAS := Vector2(360, 152)
 const FIGURES := 6
@@ -135,7 +136,7 @@ func present(battle: Dictionary) -> void:
 			if _headline.is_empty():
 				_headline = "Frappe alliée" if title_event["role"] == "attacker" else "Frappe adverse"
 			if int(title_event["losses"]) > 0:
-				_headline += " · %d hors de combat" % int(title_event["losses"])
+				_headline += " · %s hors de combat" % Format.troops(int(title_event["losses"]))
 			for side: int in _events:
 				var hero: String = state["forces"][ROLES[side]]["context"].get("hero", "")
 				var effect: Dictionary = Catalog.HEROES.get(hero, {}).get("active", {}).get("effect", {})
@@ -275,9 +276,9 @@ func _draw() -> void:
 
 
 func _strength(side: int) -> String:
-	var caption := "%d debout" % _counts[side]
+	var caption := "%s debout" % Format.troops(_counts[side])
 	if _missing[side] > 0:
-		caption += " · %d perte%s" % [_missing[side], "s" if _missing[side] > 1 else ""]
+		caption += " · %s perte%s" % [Format.troops(_missing[side]), "s" if _missing[side] > 1 else ""]
 	return caption
 
 
@@ -321,7 +322,7 @@ func _draw_exchange(side: int, event: Dictionary) -> void:
 			draw_line(target + ray * 3, target + ray * (4 + 19 * impact), Color(tint, impact), 2.5, true)
 		var losses := int(event["losses"])
 		if losses > 0:
-			var mark := "−%d" % losses
+			var mark := "−%s" % Format.troops(losses)
 			var label_width := Ui.SANS.get_string_size(mark, HORIZONTAL_ALIGNMENT_CENTER, -1, 21).x + 12
 			var position := target + Vector2(13 * direction - label_width / 2, -22 - 7 * impact)
 			draw_rect(Rect2(position - Vector2(0, 20), Vector2(label_width, 26)), Color("#26343bef"))

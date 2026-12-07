@@ -38,11 +38,14 @@ func _verify_unit_selection(folder: String) -> void:
 	if scout != null:
 		scout.pressed.emit()
 		_expect(_find_label(game.shell.options, "Éclaireur") != null
-			and _find_button(game.shell.footer, "Recruter un garde") == null,
+			and _find_button(game.shell.footer, "Recruter 50 gardes") == null,
 			"Le pied suit la troupe sélectionnée")
-		_press(game.shell.footer, "Recruter un éclaireur")
-		_expect(Strategy.unit_status(game.world, "eclaireur")["training"]
-			and _find_label(game.shell.footer, "Recrutement en cours") != null,
+		# Armées de masse (P2) : le plus petit lot (50) est choisi par défaut ; 50 habitants s’engagent.
+		var people: int = game.world.population
+		_expect(_find_label(game.shell.options, "Il restera") != null, "La fiche indique combien d’habitants restent")
+		_press(game.shell.footer, "Recruter 50 éclaireurs")
+		_expect(Strategy.unit_status(game.world, "eclaireur")["training"] and game.world.population == people - 50
+			and _find_label(game.shell.footer, "Recrutement de 50 éclaireurs") != null,
 			"La formation remplace l’ordre par sa progression")
 		var guard := game.find_child("Troupe_garde", true, false) as Button
 		_expect(guard != null, "Le garde reste sélectionnable pendant un recrutement")
@@ -50,7 +53,7 @@ func _verify_unit_selection(folder: String) -> void:
 			guard.pressed.emit()
 			_press(game, "Fermer")
 			_press(game, "Suivre")
-			_expect(game.units.selected == "eclaireur" and _find_label(game.shell.footer, "Recrutement en cours") != null,
+			_expect(game.units.selected == "eclaireur" and _find_label(game.shell.footer, "Recrutement de 50 éclaireurs") != null,
 				"Suivre ouvre la progression de la bonne troupe")
 	game.free()
 
@@ -70,8 +73,8 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	# Sauvegarde d’avant les formations en heures : la formation en cours garde son échéance de 30 s.
 	var job: Dictionary = city.strategy_data["training"].back()
 	job["due_at"] = int(job["started_at"]) + 30
-	city.strategy_data["units"]["eclaireur"] = 4
-	city.strategy_data["units"]["garde"] = 2
+	city.strategy_data["units"]["eclaireur"] = 40
+	city.strategy_data["units"]["garde"] = 20
 	city.lots["porte"] = "marche"
 	city.lot_levels["porte"] = 1
 	var route := Actions.perform(city, "commerce", ["ouvrir", "2:-2"])
@@ -130,7 +133,7 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 		reserve.pressed.emit()
 		reserve.pressed.emit()
 	var engage := _find_button(game, "Engager le combat")
-	_expect(engage != null and engage.get_meta("guide_order")[2] == {"eclaireur": 4},
+	_expect(engage != null and engage.get_meta("guide_order")[2] == {"eclaireur": 40},
 		"L’ordre affiché omet les gardes laissés en réserve et les unités absentes")
 	_press(game, "Engager le combat")
 	var battle := Strategy.battle(game.world)
@@ -154,14 +157,14 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 		"Un pouvoir déjà chargé indique quand il se déclenche")
 	var initial_attack := initiative.value if initiative != null else -1.0
 	var initial_defense := defense.value if defense != null else -1.0
-	# Petite troupe : un tour dure quelques secondes. Une seconde précède la première frappe.
+	# Petite troupe : un tour dure quelques secondes (9 s pour 60 soldats). Une seconde précède la première frappe.
 	Actions.advance(game.world, battle_start + 1)
 	game.shell.refresh_live()
 	_expect(initiative != null and initiative.value > initial_attack and defense != null and defense.value > initial_defense,
 		"Les jauges des deux camps avancent avant la première frappe")
 	await process_frame
 	await process_frame
-	Actions.advance(game.world, battle_start + 4)
+	Actions.advance(game.world, battle_start + 6)
 	game.shell.refresh_live()
 	await process_frame
 	await process_frame
@@ -173,7 +176,7 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 		"La prochaine frappe reflète la valeur réelle du moteur")
 	_expect(_find_label(game, "se déclenche à la prochaine frappe") == null,
 		"L’indication disparaît après le déclenchement du pouvoir")
-	var reinforcements := _find_button(game.shell.footer, "Envoyer des renforts · 2 en réserve")
+	var reinforcements := _find_button(game.shell.footer, "Envoyer des renforts · 20 en réserve")
 	_expect(reinforcements != null and game.shell.footer.get_global_rect().encloses(reinforcements.get_global_rect())
 		and not game.shell.scroll.get_global_rect().intersects(reinforcements.get_global_rect()),
 		"Le journal qui s’allonge laisse les renforts visibles dans le pied fixe")
@@ -208,8 +211,8 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	game.offset_bottom = 0
 	game._resize()
 	await _capture(screenshot_dir, "mobile-combat")
-	_press(game, "Envoyer des renforts · 2 en réserve")
-	_press(game, "Envoyer 2")
+	_press(game, "Envoyer des renforts · 20 en réserve")
+	_press(game, "Envoyer 20")
 	_expect(Strategy.army(game.world)["garde"] == 0, "Les gardes sont envoyés depuis l’écran de bataille")
 	var no_reserve := _find_button(game, "Envoyer des renforts")
 	_expect(no_reserve != null and no_reserve.disabled and _find_label(game, "Aucune troupe en réserve") != null
@@ -232,9 +235,10 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	game.render(true)
 	var report: Dictionary = resumed.get("report", {})
 	_expect(report.get("winner") == "attacker", "La troupe remporte la bataille en temps réel")
-	_expect(report.get("forces", {}).get("attacker", {}).get("wounded") == 1, "Un éclaireur blessé revient de l’expédition")
+	var wounded := int(report.get("forces", {}).get("attacker", {}).get("wounded", 0))
+	_expect(wounded > 1, "Des éclaireurs blessés reviennent de l’expédition")
 	_expect(_find_label(game, "Vainqueur : votre armée") != null
-		and _find_label(game, "Le blessé a rejoint la population.") != null,
+		and _find_label(game, "%s blessés ont rejoint la population." % wounded) != null,
 		"Le bilan nomme le vainqueur et explique le retour du blessé")
 	_expect(_find_label(game, "Butin livré · 7 cristaux · 24 herbes") != null
 		or _find_label(game, "Butin livré · 24 herbes · 7 cristaux") != null, "Le bilan indique le butin livré")
@@ -256,7 +260,7 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 	game.save_folder = folder
 	root.add_child(game)
 	game.set_process(false)
-	game.world.strategy_data["units"]["garde"] = 20
+	game.world.strategy_data["units"]["garde"] = 200
 	_press(game, "Territoires")
 	game.map.select_cell("2:0")
 	var send := _find_button(game, "Envoyer une armée")
@@ -284,8 +288,9 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 			_press(guards, "+")
 			_press(guards, "+")
 			_press(game, "Envoyer")
-			_expect(Strategy.army(game.world)["garde"] == 18 and Strategy.hero_in_war(game.world, "runes"),
-				"L’envoi solo réserve exactement les deux gardes choisis et le héros")
+			# Armées de masse (P2) : pour 200 gardes, chaque + ajoute 50 soldats.
+			_expect(Strategy.army(game.world)["garde"] == 100 and Strategy.hero_in_war(game.world, "runes"),
+				"L’envoi solo réserve exactement les cent gardes choisis et le héros")
 			_expect(_find_label(game, "En marche") != null and _find_label(game, "Arrivée prévue") != null,
 				"La campagne ouverte affiche sa phase et son arrivée")
 			var countdown := _find_label(game, "Arrive dans")
@@ -368,7 +373,7 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 			if submit != null:
 				submit.pressed.emit()
 				submit.pressed.emit()
-			_expect(valley.orders == [["guerre", ["envoyer", "-3:1", {"garde": 1}]]],
+			_expect(valley.orders == [["guerre", ["envoyer", "-3:1", {"garde": 10}]]],
 				"L’envoi en vallée transmet une fois la cible et les unités sélectionnées")
 			valley._deliver(snapshot, neighbor, atlas, report, {"ok": false, "message": "Trajet refusé par la vallée."})
 			await process_frame
@@ -405,7 +410,7 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 			_expect(submit != null and not submit.disabled, "L’invitée peut engager un contingent")
 			if submit != null and not submit.disabled:
 				submit.pressed.emit()
-				_expect(valley.orders.back() == ["guerre", ["rejoindre", "invite", {"garde": 1}]],
+				_expect(valley.orders.back() == ["guerre", ["rejoindre", "invite", {"garde": 10}]],
 					"Rejoindre envoie le contingent à la bonne invitation")
 				valley._deliver(snapshot, neighbor, atlas, report, {"ok": false, "message": "Invitation expirée."})
 	var source := {"initial": {"garde": 6}, "reinforcements": {}, "survivors": {"garde": 5},
@@ -465,7 +470,7 @@ func _verify_campaigns(folder: String, screenshot_dir: String) -> void:
 		if guards != null:
 			_press(guards, "+")
 			_press(game, "Envoyer des renforts")
-			_expect(valley.orders.back() == ["guerre", ["renfort", "alliee", {"garde": 1}]],
+			_expect(valley.orders.back() == ["guerre", ["renfort", "alliee", {"garde": 10}]],
 				"Les renforts rejoignent le siège allié sans engager le héros")
 	game.free()
 	root.content_scale_size = canvas

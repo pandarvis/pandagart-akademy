@@ -94,18 +94,18 @@ func _load_advanced_game() -> World:
 				atlas["tiles"][id] = {"city": towns[-1], "building": building,
 					"level": 1 if not building.is_empty() else 0}
 	Strategy.ensure(seed)
-	seed.strategy_data["units"]["garde"] = 32
+	seed.strategy_data["units"]["garde"] = 320
 	seed.strategy_data["heroes"]["runes"] = true
 	seed.strategy_data["heroes"]["flamme"] = true
 	Strategy.select_hero(seed, "runes")
-	var siege := WarMap.perform(atlas, {"1": seed}, "1", ["envoyer", "2:0", {"garde": 12}])
+	var siege := WarMap.perform(atlas, {"1": seed}, "1", ["envoyer", "2:0", {"garde": 120}])
 	if not siege["ok"]:
 		push_error("Échec du départ vers le siège : %s" % [siege])
 		return null
 	var saved_at: int = siege["arrival_at"]
 	Actions.advance(seed, saved_at)
 	Strategy.select_hero(seed, "flamme")
-	var march := WarMap.perform(atlas, {"1": seed}, "1", ["envoyer", "-3:1", {"garde": 12}])
+	var march := WarMap.perform(atlas, {"1": seed}, "1", ["envoyer", "-3:1", {"garde": 120}])
 	var folder := "res://.godot/perf-probe-%s" % Time.get_ticks_usec()
 	if not march["ok"] or not Store.new(folder).save(seed, saved_at):
 		push_error("Échec de préparation de la sauvegarde du profil : %s" % [march])

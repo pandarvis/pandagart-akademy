@@ -312,15 +312,15 @@ func _bandits_and_escort() -> void:
 	_expect(float(danger["bandits"]) > 0.1 and float(danger["war"]) == 0.0, "Pillards · une longue route hors de ses terres est guettée")
 	var lost := _play_trips(city, id, 16)
 	_expect(lost > 0, "Pillards · au moins une caravane prise sur seize voyages exposés")
-	# Escorte : trente gardes immobilisés sur la route.
-	city.strategy_data["units"]["garde"] = 40
-	var refused := Actions.perform(city, "commerce", ["escorte", id, {"garde": 60}])
-	_expect(not refused["ok"] and city.strategy_data["units"]["garde"] == 40, "Escorte · impossible d’affecter des soldats absents")
-	_expect(Actions.perform(city, "commerce", ["escorte", id, {"garde": 30}])["ok"]
-		and city.strategy_data["units"]["garde"] == 10 and route["escort"] == {"garde": 30},
-		"Escorte · trente gardes quittent la réserve pour la route")
-	_expect(Strategy.war_troops(city, {"garde": 20}).is_empty() and Strategy.garrison(city).get("garde", 0) == 10
-		and Commerce.escorts(atlas, "1") == {"garde": 30}, "Escorte · les soldats escortés sont indisponibles pour les autres combats")
+	# Escorte : trois cents gardes immobilisés sur la route (P2 : soldats).
+	city.strategy_data["units"]["garde"] = 400
+	var refused := Actions.perform(city, "commerce", ["escorte", id, {"garde": 600}])
+	_expect(not refused["ok"] and city.strategy_data["units"]["garde"] == 400, "Escorte · impossible d’affecter des soldats absents")
+	_expect(Actions.perform(city, "commerce", ["escorte", id, {"garde": 300}])["ok"]
+		and city.strategy_data["units"]["garde"] == 100 and route["escort"] == {"garde": 300},
+		"Escorte · trois cents gardes quittent la réserve pour la route")
+	_expect(Strategy.war_troops(city, {"garde": 200}).is_empty() and Strategy.garrison(city).get("garde", 0) == 100
+		and Commerce.escorts(atlas, "1") == {"garde": 300}, "Escorte · les soldats escortés sont indisponibles pour les autres combats")
 	var defended := 0
 	for index in 24:
 		route = atlas[Commerce.KEY]["routes"][id]
@@ -336,12 +336,12 @@ func _bandits_and_escort() -> void:
 			var after := Commerce.ledger(city)
 			_expect(after["defended"] == before["defended"] + 1 and after["intercepted"] == before["intercepted"]
 				and city.resources["ecus"] > coins and route["status"] == "running"
-				and int(route["escort"].get("garde", 0)) <= 30, "Escorte · les gardes repoussent les pillards et l’or arrive")
+				and int(route["escort"].get("garde", 0)) <= 300, "Escorte · les gardes repoussent les pillards et l’or arrive")
 		if defended >= 2:
 			break
 	_expect(defended > 0, "Escorte · l’escorte a combattu au moins une fois")
 	var kept: int = route["escort"].get("garde", 0)
-	_expect(Actions.perform(city, "commerce", ["fermer", id])["ok"] and city.strategy_data["units"]["garde"] == 10 + kept,
+	_expect(Actions.perform(city, "commerce", ["fermer", id])["ok"] and city.strategy_data["units"]["garde"] == 100 + kept,
 		"Escorte · à la fermeture de la route, les survivants rentrent à la capitale")
 
 

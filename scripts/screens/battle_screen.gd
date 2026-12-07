@@ -161,7 +161,7 @@ func unit_list(units: Dictionary, separator := " · ") -> String:
 	for id in Catalog.UNITS:
 		if units.has(id):
 			var unit: Dictionary = Strategy.UNITS.get(id, Catalog.UNITS[id])
-			entries.append("%s × %s" % [int(units[id]), unit["name"]])
+			entries.append("%s × %s" % [Format.troops(int(units[id])), unit["name"]])
 	return separator.join(entries)
 
 
@@ -176,7 +176,7 @@ func _battle_log(battle: Dictionary, site: String) -> String:
 		var actions := PackedStringArray()
 		if event["struck"]:
 			var losses := int(event["losses"])
-			actions.append("frappe" if losses == 0 else "frappe · %s hors de combat" % losses)
+			actions.append("frappe" if losses == 0 else "frappe · %s hors de combat" % Format.troops(losses))
 		if event["activated"]:
 			var hero: String = battle["state"]["forces"][event["role"]]["context"]["hero"]
 			actions.append(Catalog.HEROES[hero]["active"]["name"])
@@ -194,7 +194,7 @@ func _show_reinforcements(parent: Container) -> void:
 		return "Aucune troupe en réserve" if reason.is_empty() and reserve == 0 else reason
 	var caption := "Envoyer des renforts"
 	if reserve > 0:
-		caption += " · %s en réserve" % reserve
+		caption += " · %s en réserve" % Format.troops(reserve)
 	if not _reinforcements_open or not blocker.call().is_empty():
 		footer_action(caption, _toggle_reinforcements, blocker)
 		var reason: String = context.campaigns.order_blocker()
@@ -206,7 +206,7 @@ func _show_reinforcements(parent: Container) -> void:
 			parent.add_child(Fiche.words("Les troupes choisies rejoignent immédiatement votre armée.",
 				"caption", Fiche.SECONDARY))
 		return
-	action_button(parent, "Masquer les renforts · %s en réserve" % reserve, _toggle_reinforcements, false, true)
+	action_button(parent, "Masquer les renforts · %s en réserve" % Format.troops(reserve), _toggle_reinforcements, false, true)
 	if int(stock.get(_selected_reinforcement, 0)) <= 0:
 		for id: String in Strategy.UNITS:
 			if int(stock[id]) > 0:
@@ -215,12 +215,12 @@ func _show_reinforcements(parent: Container) -> void:
 	for id: String in Strategy.UNITS:
 		var count := mini(int(stock[id]), ArmyStats.MAX_UNIT_COUNT)
 		if count > 0:
-			parent.add_child(Fiche.selection("%s · %s" % [Strategy.UNITS[id]["name"], count],
+			parent.add_child(Fiche.selection("%s · %s" % [Strategy.UNITS[id]["name"], Format.troops(count)],
 				"Renfort_" + id, id == _selected_reinforcement, _select_reinforcement.bind(id)))
 	var id := _selected_reinforcement
 	var count := mini(int(stock[id]), ArmyStats.MAX_UNIT_COUNT)
-	var send := footer_action("Envoyer %s" % count, _send_reinforcements.bind(id, count), blocker)
-	send.accessibility_name = "Envoyer %s en renfort · %s" % [count, Strategy.UNITS[id]["name"]]
+	var send := footer_action("Envoyer %s" % Format.troops(count), _send_reinforcements.bind(id, count), blocker)
+	send.accessibility_name = "Envoyer %s en renfort · %s" % [Format.grouped(count), Strategy.UNITS[id]["name"]]
 
 
 func _select_reinforcement(id: String) -> void:
@@ -310,20 +310,20 @@ func _show_wounded_return(summary: Container, parent: Container, player: Diction
 			var source: Dictionary = player["sources"][player["owner"]]
 			var name := "Le garde blessé" if wounded == 1 and source["wounded"].has("garde") else "Le blessé"
 			var message := name + " a rejoint la population." if admitted == 1 \
-				else "%s blessés ont rejoint la population." % admitted
+				else "%s blessés ont rejoint la population." % Format.troops(admitted)
 			summary.add_child(Fiche.words(message))
 		if waiting > 0:
 			var message := "1 blessé en convalescence. Il rejoindra la population quand une place et des vivres seront disponibles." \
-				if waiting == 1 else "%s blessés en convalescence. Ils rejoindront la population quand des places et des vivres seront disponibles." % waiting
+				if waiting == 1 else "%s blessés en convalescence. Ils rejoindront la population quand des places et des vivres seront disponibles." % Format.troops(waiting)
 			summary.add_child(Fiche.words(message))
 	else:
-		var message := "1 blessé de votre armée est rentré." if wounded == 1 else "%s blessés de votre armée sont rentrés." % wounded
+		var message := "1 blessé de votre armée est rentré." if wounded == 1 else "%s blessés de votre armée sont rentrés." % Format.troops(wounded)
 		summary.add_child(Fiche.words(message))
 	action_button(parent, "Voir Population", context._select_resource.bind("population"), false, true)
 
 
 func _count_with_label(count: int, singular: String, plural: String) -> String:
-	return "%s %s" % [count, plural if count > 1 else singular]
+	return "%s %s" % [Format.troops(count), plural if count > 1 else singular]
 
 
 func _train_guards(archived: bool) -> void:
@@ -340,7 +340,7 @@ func _leave_last_result() -> void:
 
 
 func _add_loss_total(parent: Container, camp: String, force: Dictionary) -> void:
-	parent.add_child(Fiche.words("%s · %s morts · %s blessés" % [camp, force["dead"], force["wounded"]]))
+	parent.add_child(Fiche.words("%s · %s morts · %s blessés" % [camp, Format.troops(int(force["dead"])), Format.troops(int(force["wounded"]))]))
 
 
 func add_casualties(parent: Container, camp: String, force: Dictionary) -> void:
@@ -366,7 +366,7 @@ func _casualty_row(parent: Container, unit: String, values: Array, tint: Color) 
 	name_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_cell)
 	for value in values:
-		var cell := Fiche.words(str(value), "caption", tint)
+		var cell := Fiche.words(Format.troops(value) if value is int else str(value), "caption", tint)
 		cell.custom_minimum_size.x = 64
 		cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(cell)
@@ -406,7 +406,7 @@ func show_siege(id: String, war: Dictionary) -> void:
 			_add_combat_gauges(content, role, camp, Catalog.HEROES.get(leader, {}), tint, _solo_siege_force.bind(id, role))
 		var remaining := int(force.get("survivors", 0))
 		var engaged := int(force.get("initial", 0)) + int(force.get("reinforcements", 0))
-		content.add_child(Fiche.words("%s combattants debout" % remaining, "caption"))
+		content.add_child(Fiche.words("%s combattants debout" % Format.troops(remaining), "caption"))
 		var gauge := Ui.battle_gauge("Combattants debout · " + camp, tint)
 		Fiche.style_progress(gauge, tint)
 		gauge.value = 100.0 * float(remaining) / maxi(1, engaged)

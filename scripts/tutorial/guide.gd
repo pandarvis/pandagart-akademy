@@ -404,7 +404,7 @@ func _action_button() -> Button:
 			"battle":
 				if action == "Voir Maëlys" and order in [["train_hero", Route.HERO], ["select_hero", Route.HERO]]:
 					return button
-				if action == "Voir les unités" and order == ["train_unit", Route.GUARD]:
+				if action == "Voir les unités" and order.slice(0, 2) == ["train_unit", Route.GUARD]:
 					return button
 				if action != "Aller aux Lanternes":
 					continue

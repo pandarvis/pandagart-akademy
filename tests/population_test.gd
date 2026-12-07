@@ -220,14 +220,15 @@ func _check_population_migration() -> void:
 		and city.resources["vivres"] == 27_125.0 and city.resources["bois"] == legacy["resources"]["bois"],
 		"La reprise multiplie seulement les habitants, les postes et les repas")
 	_expect(city.snapshot()["population_progress"] == 3_900
-		and city.strategy_data.get("units", {}).get("garde") == 5, "Le temps de croissance acquis et les soldats sont conservés")
+		and city.strategy_data.get("units", {}).get("garde") == 50,
+		"Le temps de croissance acquis est conservé ; les 5 gardes deviennent 50 soldats (armées de masse, P2)")
 	city.advance_to(START + 99)
 	_expect(city.population == 4_000, "Le palier de croissance attend sa dernière seconde après migration")
 	city.advance_to(START + 100)
-	_expect(city.population == 5_000 and store.save(city), "La reprise atteint le palier à l’échéance et enregistre la v2")
+	_expect(city.population == 5_000 and store.save(city), "La reprise atteint le palier à l’échéance et enregistre la version courante")
 	var reopened: World = Store.new(folder).load_world(START + 100)
 	_expect(reopened.population == city.population and reopened.resources == city.resources,
-		"La v2 ne convertit pas une deuxième fois les effectifs et les stocks")
+		"La version courante ne convertit pas une deuxième fois les effectifs et les stocks")
 	for slot in ["a.json", "b.json"]:
 		DirAccess.remove_absolute(folder.path_join(slot))
 	DirAccess.remove_absolute(folder)

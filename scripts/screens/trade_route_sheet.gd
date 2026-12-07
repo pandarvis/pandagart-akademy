@@ -330,25 +330,28 @@ func _add_escort(parent: VBoxContainer, assigned: Dictionary) -> void:
 		var line := Ui.row(6)
 		line.name = "Escorte_" + unit
 		parent.add_child(line)
-		var label := Fiche.words("%s · %d disponible%s" % [Strategy.UNITS[unit]["name"], available, "s" if available > 1 else ""])
+		var label := Fiche.words("%s · %s disponible%s" % [Strategy.UNITS[unit]["name"], Format.troops(available), "s" if available > 1 else ""])
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		line.add_child(label)
-		var less := Fiche.icon_button("−", "Un %s de moins" % String(Strategy.UNITS[unit]["name"]).to_lower())
+		# Armées de masse (P2) : un pas adapté à la réserve (army_units.gd).
+		var step := Strategy.ArmyUnits.picker_step(available)
+		var soldier := String(Strategy.UNITS[unit]["name"]).to_lower()
+		var less := Fiche.icon_button("−", "%s de moins" % Format.soldiers(step, soldier))
 		less.name = "Moins_" + unit
 		less.disabled = wanted <= 0
-		less.pressed.connect(_step.bind(unit, -1, available))
+		less.pressed.connect(_step.bind(unit, -step, available))
 		line.add_child(less)
-		var count := Fiche.words(str(wanted), "number")
+		var count := Fiche.words(Format.troops(wanted), "number")
 		count.name = "Effectif"
 		count.custom_minimum_size.x = 26
 		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		line.add_child(count)
-		var more := Fiche.icon_button("+", "Un %s de plus" % String(Strategy.UNITS[unit]["name"]).to_lower())
+		var more := Fiche.icon_button("+", "%s de plus" % Format.soldiers(step, soldier))
 		more.name = "Plus_" + unit
 		more.disabled = wanted >= available
-		more.pressed.connect(_step.bind(unit, 1, available))
+		more.pressed.connect(_step.bind(unit, step, available))
 		line.add_child(more)
 	var note := Fiche.words("", "caption", Fiche.SECONDARY)
 	note.name = "RappelEscorte"
@@ -357,7 +360,7 @@ func _add_escort(parent: VBoxContainer, assigned: Dictionary) -> void:
 	else:
 		var soldiers := Commerce.escort_size(escort)
 		note.text = "Immobilisés tant qu’ils escortent : ni expédition, ni campagne, ni renfort." if soldiers == 0 else \
-			"%d soldat%s immobilisé%s tant qu’%s escorte%s cette route : ni expédition, ni campagne, ni renfort." % [soldiers,
+			"%s soldat%s immobilisé%s tant qu’%s escorte%s cette route : ni expédition, ni campagne, ni renfort." % [Format.troops(soldiers),
 				"s" if soldiers > 1 else "", "s" if soldiers > 1 else "", "ils" if soldiers > 1 else "il", "nt" if soldiers > 1 else ""]
 	parent.add_child(note)
 

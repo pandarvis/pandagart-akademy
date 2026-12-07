@@ -29,7 +29,8 @@ const WEAPON_PLAN := {FIRST_WEAPON: "arcaniste", "arc_de_brume": "eclaireur", "e
 # Le dernier artefact disponible de cette liste est celui que porte Flamme.
 const ARTIFACT_PLAN := [FIRST_ARTIFACT, "montre_des_passes", "vitrail_des_serments",
 	"cuirasse_des_trois_veines", "etendard_des_compagnies"]
-const SCOUTS := 6
+## Six anciennes unités d’éclaireurs, soit soixante soldats (armées de masse, P2).
+const SCOUTS := 6 * Strategy.ArmyUnits.COMPANY
 const TERRAIN_PROJECTS := {"vivres": "ferme", "pierre": "carriere", "bois": "scierie"}
 
 static var _deposits := {}
@@ -522,7 +523,7 @@ static func _expedition(city: World, reserve: Dictionary) -> void:
 		var unit: Dictionary = Strategy.UNITS["eclaireur"]["cost"]
 		var count := mini(SCOUTS - scouts, int(Strategy.unit_status(city, "eclaireur")["max_train"]))
 		for id: String in unit:
-			count = mini(count, floori((float(city.resources[id]) - reserve.get(id, 0)) / unit[id]))
+			count = mini(count, floori((float(city.resources[id]) - reserve.get(id, 0)) * Strategy.ArmyUnits.COST_LOT / unit[id]))
 		if count > 0:
 			Strategy.train_units(city, "eclaireur", count)
 		return

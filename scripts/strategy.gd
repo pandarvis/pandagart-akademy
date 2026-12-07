@@ -3,6 +3,7 @@ extends RefCounted
 const Battle = preload("res://scripts/battle_engine.gd")
 const ArmyLoadout = preload("res://scripts/army_loadout.gd")
 const ArmyStats = preload("res://scripts/army_stats.gd")
+const ArmyUnits = preload("res://scripts/army_units.gd")
 const Catalog = preload("res://scripts/army_catalog.gd")
 const RelicCatalog = preload("res://scripts/relic_catalog.gd")
 const Format = preload("res://scripts/ui_format.gd")
@@ -24,18 +25,19 @@ const STUDY_KEY := "hero_study"
 ## rythme selon la taille des armées change sa durée réelle, jamais son issue.
 const BATTLE_LIMIT_SECONDS := 6 * 3600
 const BATTLE_LIMIT_TURNS := 72
-const GUIDED_GUARD_COUNT := 3
+const GUIDED_GUARD_COUNT := 3 * ArmyUnits.COMPANY
 const INVALID_ARMY := "Choisissez des unités disponibles et indiquez un nombre entier positif pour chacune."
+## Adversaires fixes, en soldats : les anciens effectifs × ArmyUnits.COMPANY (même rapport de force).
 const ENCOUNTERS := {
-	"foret": {"enemy": "Esprits des Lanternes", "terrain": "foret", "units": {"cerf_lanterne": 2}},
+	"foret": {"enemy": "Esprits des Lanternes", "terrain": "foret", "units": {"cerf_lanterne": 2 * ArmyUnits.COMPANY}},
 	"tour": {"enemy": "Garnison du Voile", "terrain": "colline",
 		"description": "La garnison tient les hauteurs et garde l’accès au dépôt de cristaux.",
-		"hero": "bastien", "units": {"fusilier": 4, "artilleur": 2}},
-	# Premières minutes : battue par Maëlys et ses cinq gardes en une minute environ,
-	# trop forte pour cinq gardes sans héros. Le terrain est celui de la case menacée.
+		"hero": "bastien", "units": {"fusilier": 4 * ArmyUnits.COMPANY, "artilleur": 2 * ArmyUnits.COMPANY}},
+	# Premières minutes : battue par Maëlys et ses cinquante gardes en une minute environ,
+	# trop forte pour cinquante gardes sans héros. Le terrain est celui de la case menacée.
 	"pillards": {"enemy": "Bande de pillards", "terrain": "plaine",
 		"description": "Une petite bande rôde à la lisière de vos terres. Elle ne détruit rien, mais la case reste menacée tant qu’elle y campe.",
-		"units": {"fusilier": 4, "tirailleur": 1}},
+		"units": {"fusilier": 4 * ArmyUnits.COMPANY, "tirailleur": 1 * ArmyUnits.COMPANY}},
 }
 const PILLAGERS := "pillards"
 ## Clé de strategy_data tenue par first_steps.gd (cadeau de Maëlys et pillards).
@@ -83,22 +85,25 @@ const HEROES := {
 		"description": Catalog.HEROES["bastien"]["active"]["description"], "join": JOIN_EVENT},
 }
 
+## Troupes recrutables. Armées de masse (P2) : « seconds » et « cost » valent pour ArmyUnits.COST_LOT
+## (100) soldats, soit dix anciennes unités au prix et à la durée d’avant (garde : 16 s et 8 bois,
+## 4 herbes l’unité). Chaque soldat recruté est un habitant de la capitale qui s’engage.
 const UNITS := {
 	"garde": {"name": "Garde", "role": "Défense", "description": "Protège la première ligne avec son bouclier d’ardoise.",
-		"level": 1, "seconds": 16, "cost": Catalog.GUARD_TRAINING_COST},
+		"level": 1, "seconds": 160, "cost": Catalog.GUARD_TRAINING_COST},
 	"arcaniste": {"name": "Arcaniste", "role": "Soutien magique", "description": "Frappe avec un prisme dont la magie s’amplifie en forêt.",
-		"level": 2, "seconds": 24, "cost": {"herbes": 5, "cristaux": 2}},
+		"level": 2, "seconds": 240, "cost": {"herbes": 50, "cristaux": 20}},
 	"eclaireur": {"name": "Éclaireur", "role": "Mobilité", "description": "Prend l’initiative et tire rapidement à l’arc court.",
-		"level": 1, "seconds": 13, "cost": {"bois": 5, "herbes": 3}},
+		"level": 1, "seconds": 130, "cost": {"bois": 50, "herbes": 30}},
 	"veille_vitrail": {"name": Catalog.UNITS["veille_vitrail"]["name"], "role": "Élite · Cercle de l’Aube",
 		"description": Catalog.UNITS["veille_vitrail"]["description"],
-		"level": 5, "seconds": 180, "cost": {"cristaux": 40, "ambre_de_lisiere": 8}},
+		"level": 5, "seconds": 1800, "cost": {"cristaux": 400, "ambre_de_lisiere": 80}},
 	"portier_du_four": {"name": Catalog.UNITS["portier_du_four"]["name"], "role": "Élite · Pacte des Cendres",
 		"description": Catalog.UNITS["portier_du_four"]["description"],
-		"level": 5, "seconds": 180, "cost": {"cristaux": 40, "givre_de_scories": 8}},
+		"level": 5, "seconds": 1800, "cost": {"cristaux": 400, "givre_de_scories": 80}},
 	"guide_du_relais": {"name": Catalog.UNITS["guide_du_relais"]["name"], "role": "Élite · Royaumes humains",
 		"description": Catalog.UNITS["guide_du_relais"]["description"],
-		"level": 5, "seconds": 180, "cost": {"cristaux": 40, "foudre_de_veine": 8}},
+		"level": 5, "seconds": 1800, "cost": {"cristaux": 400, "foudre_de_veine": 80}},
 }
 
 ## Ancien marché (achat et vente aux comptoirs des cités bots), retiré le 2026-12-06 au profit des routes
@@ -248,7 +253,7 @@ static func start_battle(world, site: String, requested: Dictionary) -> Dictiona
 	if site == PILLAGERS:
 		terrain = Map.terrain(Map.coordinates(pillagers(world)["tile"]))
 	var state := Battle.begin({"units": troops, "context": context},
-		{"units": encounter["units"], "context": {"hero": encounter.get("hero", "")}}, terrain, world.now)
+		{"units": encounter["units"], "context": {"hero": encounter.get("hero", "")}}, terrain, world.now, ArmyUnits.COMPANY)
 	Battle.pace_by_size(state)
 	if not world.spend(world.expedition_cost(site)):
 		return _failure("Ressources insuffisantes.")
@@ -353,7 +358,8 @@ static func settle_battle(world, level_events: Array = []) -> Dictionary:
 	encounter["report"] = report
 	encounter["finished_at"] = world.now
 	encounter.erase("reward_reserved")
-	var detail := "%s survivants · %s blessés rentrés · %s morts" % [player["survivors"], player["wounded"], player["dead"]]
+	var detail := "%s survivants · %s blessés rentrés · %s morts" % [Format.troops(player["survivors"]),
+		Format.troops(player["wounded"]), Format.troops(player["dead"])]
 	if site == PILLAGERS and report["winner"] == "attacker":
 		detail += " · La case est libre : vous pouvez la rattacher."
 	# L’XP gagnée reste hors du détail, que le bilan d’absence relit (pertes) : le résultat du combat
@@ -532,7 +538,7 @@ static func _migrate_combat(world) -> void:
 		return
 	var troops: Variant = legacy.get("army", {})
 	# L’ancien état contenait une copie de la réserve, sans en retirer d’unités.
-	var state := Battle.begin({"units": troops if troops is Dictionary else {}}, {}, "", world.now)
+	var state := Battle.begin({"units": troops if troops is Dictionary else {}}, {}, "", world.now, ArmyUnits.COMPANY)
 	state["status"] = "finished"
 	state["winner"] = ""
 	var status: String = legacy.get("status", "") if legacy.get("status") is String else ""
@@ -596,8 +602,13 @@ static func joins_by_quest(id: String) -> bool:
 	return HEROES.get(id, {}).get("join", "") == JOIN_QUEST
 
 
+## Fiche de recrutement d’une troupe. Armées de masse (P2) : on forme par lots (lots, du plus petit au
+## plus grand selon l’Académie) ; seconds est la durée pour ArmyUnits.COST_LOT soldats. max_train est le
+## plus grand effectif formable d’un coup : plus grand lot ouvert, habitants qui peuvent s’engager
+## (recruits : la population au-delà de World.MIN_POPULATION) et ressources.
 static func unit_status(world, id: String) -> Dictionary:
-	var status := {"count": 0, "training": false, "quantity": 0, "due_at": 0, "can_train": false, "max_train": 0, "message": "Troupe inconnue."}
+	var status := {"count": 0, "training": false, "quantity": 0, "due_at": 0, "can_train": false, "max_train": 0,
+		"lots": [], "recruits": 0, "message": "Troupe inconnue."}
 	if not UNITS.has(id):
 		return status
 	var spec: Dictionary = UNITS[id]
@@ -607,16 +618,46 @@ static func unit_status(world, id: String) -> Dictionary:
 	status["due_at"] = int(job["due_at"]) if status["training"] else 0
 	status["quantity"] = int(job["quantity"]) if status["training"] else 0
 	status["seconds"] = _faster(int(spec["seconds"]), world.building_level("caserne"), 0.12)
+	status["lots"] = ArmyUnits.lots(world.building_level("academie"))
+	status["recruits"] = recruitable(world)
 	status["message"] = _training_requirement(world, "unit", spec, job)
 	if status["message"].is_empty():
-		var limit := 2 + 2 * clampi(world.building_level("academie"), 1, 24)
+		var limit := mini(ArmyUnits.largest_lot(world.building_level("academie")), int(status["recruits"]))
+		if limit == 0:
+			status["message"] = "Il ne reste aucun habitant à engager."
+			return status
 		for resource in spec["cost"]:
-			limit = _affordable_quantity(world, resource, int(spec["cost"][resource]), limit)
+			limit = ArmyUnits.affordable(float(world.available_stock(resource)), float(spec["cost"][resource]), limit)
 		status["max_train"] = limit
 		status["can_train"] = limit > 0
 		if limit == 0:
 			status["message"] = "Ressources insuffisantes."
 	return status
+
+
+## Habitants qui peuvent s’engager : la capitale garde World.MIN_POPULATION habitants.
+static func recruitable(world) -> int:
+	return maxi(0, int(world.population) - int(world.MIN_POPULATION))
+
+
+## Prix d’un recrutement de « quantity » soldats.
+static func unit_price(id: String, quantity: int) -> Dictionary:
+	return ArmyUnits.price(UNITS[id]["cost"], quantity) if UNITS.has(id) else {}
+
+
+## Durée d’un recrutement de « quantity » soldats, caserne comprise.
+static func unit_seconds(world, id: String, quantity: int) -> int:
+	if not UNITS.has(id):
+		return 0
+	var per_lot := _faster(int(UNITS[id]["seconds"]), world.building_level("caserne"), 0.12)
+	return maxi(1, ceili(float(per_lot) * quantity / ArmyUnits.COST_LOT))
+
+
+## Ce que devient la population si « quantity » habitants s’engagent : {left (habitants restants),
+## emptied (postes de travail qui se vident faute d’habitants sans poste)}.
+static func enlistment(world, quantity: int) -> Dictionary:
+	var left := int(world.population) - maxi(quantity, 0)
+	return {"left": left, "emptied": maxi(0, quantity - maxi(int(world.free_workers()), 0))}
 
 
 static func train_hero(world, id: String) -> Dictionary:
@@ -644,22 +685,39 @@ static func select_hero(world, id: String) -> Dictionary:
 	return {"ok": true, "message": "%s dirige votre troupe." % HEROES[id]["name"]}
 
 
+## Lance le recrutement de « quantity » soldats : autant d’habitants quittent aussitôt la population pour la
+## caserne (les postes qu’ils tenaient se vident) et le prix du lot est payé.
 static func train_units(world, id: String, quantity: int = 1) -> Dictionary:
 	var status := unit_status(world, id)
 	if not status["can_train"]:
 		return _failure(status["message"])
 	if quantity < 1 or quantity > int(status["max_train"]):
-		return _failure("Vous pouvez former de 1 à %s unités." % status["max_train"])
+		return _failure("Vous pouvez former de 1 à %s soldats." % Format.troops(int(status["max_train"])))
 	var spec: Dictionary = UNITS[id]
-	var price := {}
-	for resource in spec["cost"]:
-		price[resource] = int(spec["cost"][resource]) * quantity
-	if not world.spend(price):
+	if not world.spend(unit_price(id, quantity)):
 		return _failure("Ressources insuffisantes.")
-	var duration := int(status["seconds"]) * quantity
-	var due_at: int = world.now + duration
+	world.enlist(quantity)
+	var due_at: int = world.now + unit_seconds(world, id, quantity)
 	world.strategy_data["training"].append({"kind": "unit", "id": id, "quantity": quantity, "started_at": world.now, "due_at": due_at})
-	return {"ok": true, "message": "Formation lancée pour %s × %s." % [quantity, spec["name"]], "due_at": due_at}
+	return {"ok": true, "message": "%s habitants s’engagent : formation de %s lancée." % [Format.troops(quantity),
+		Format.soldiers(quantity, String(spec["name"]).to_lower())], "due_at": due_at}
+
+
+## Rend « quantity » soldats de la réserve à la vie civile : ils redeviennent habitants dans la limite des
+## logements libres, les autres quittent la cité. Les coûts de formation ne sont pas remboursés.
+static func demobilize(world, id: String, quantity: int) -> Dictionary:
+	if not UNITS.has(id):
+		return _failure("Troupe inconnue.")
+	var stock := int(world.strategy_data["units"][id])
+	if quantity < 1 or quantity > stock:
+		return _failure("La réserve compte %s." % Format.soldiers(stock, String(UNITS[id]["name"]).to_lower()))
+	world.strategy_data["units"][id] = stock - quantity
+	var housed: int = world.welcome_veterans(quantity)
+	var detail := "%s redeviennent habitants." % Format.troops(housed) if housed > 0 else "Aucun logement libre."
+	if housed < quantity:
+		detail += " %s partent faute de logement." % Format.troops(quantity - housed)
+	world.record("population", "Retour à la vie civile", detail)
+	return {"ok": true, "message": detail, "housed": housed, "left": quantity - housed}
 
 
 static func advance(world, _since: int) -> Array:
@@ -688,7 +746,7 @@ static func advance(world, _since: int) -> Array:
 			"unit":
 				var id: String = job["id"]
 				data["units"][id] = int(data["units"][id]) + quantity
-				events.append(world.record("académie", "Une troupe rejoint l’armée", "%s × %s disponibles pour les expéditions." % [quantity, UNITS[id]["name"]], due_at))
+				events.append(world.record("académie", "Une troupe rejoint l’armée", "%s disponibles pour les expéditions." % Format.soldiers(quantity, String(UNITS[id]["name"]).to_lower()), due_at))
 	events.append_array(_accrue_study(world))
 	return events
 
@@ -957,4 +1015,4 @@ static func _valid_training(job: Variant) -> bool:
 		return false
 	var quantity := int(job["quantity"])
 	return (job.get("kind") == "hero" and HEROES.has(job.get("id")) and quantity == 1) or (
-		job.get("kind") == "unit" and UNITS.has(job.get("id")) and quantity >= 1 and quantity <= 50)
+		job.get("kind") == "unit" and UNITS.has(job.get("id")) and quantity >= 1 and quantity <= ArmyUnits.TRAINING_LOTS.back())

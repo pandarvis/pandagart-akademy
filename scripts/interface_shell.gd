@@ -1542,6 +1542,10 @@ func _sync_counters(passive: bool) -> void:
 				shown = "%s/%s" % [context.resource.compact_amount(game_world.population).replace(" ", ""),
 					context.resource.compact_amount(game_world.housing_capacity()).replace(" ", "")]
 			exact = Format.population(game_world.population, game_world.housing_capacity())
+		elif id == "troupes":
+			# Armées de masse (P2) : « 1,2 k » dans la case, le nombre exact pour la lecture d’écran.
+			shown = Format.troops(int(amount))
+			exact = Format.grouped(int(amount))
 		elif not summary.has(id):
 			falling = context.resource.net[id] < 0.0
 			_stock_alerts[id].visible = falling

@@ -531,7 +531,7 @@ static func food(world: World, city_id: String, data := {}) -> Dictionary:
 		data = state(world)
 	if city_id == data["capital"]:
 		var made: float = world.production_rates()["vivres"] + yield_rates(world, data)["vivres"]
-		var used := world.population * World.FOOD_PER_RESIDENT
+		var used := world.food_consumption_per_hour()
 		return {"made": made, "used": used, "balance": made - used, "housing": world.housing_capacity()}
 	return _economy(world, data).get(city_id, {})
 
@@ -1037,6 +1037,9 @@ static func advance_city(world: World, atlas: Dictionary, seat: String, timestam
 	Bots.ensure(atlas)
 	Influence.adopt(atlas["seats"][seat], timestamp)
 	prepare_deposit_workers(world, atlas, seat)
+	# Armées de masse (P2) : la capitale nourrit aussi ses soldats en campagne et ses escortes.
+	world.strategy_data[World.SOLDIERS_AWAY_KEY] = WarMap.soldiers_of(atlas, seat) \
+		+ Commerce.escort_size(Commerce.escorts(atlas, seat))
 	return world.advance_to(timestamp, func(produce_to: Callable) -> void:
 		_advance_on_map(world, atlas, seat, timestamp, events, produce_to))
 

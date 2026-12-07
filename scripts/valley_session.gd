@@ -22,16 +22,20 @@ const AppVersion = preload("res://scripts/app_version.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Commerce = preload("res://scripts/commerce.gd")
 const PopulationMigration = preload("res://scripts/population_migration.gd")
+const ArmyMigration = preload("res://scripts/army_migration.gd")
 const PopulationUnits = preload("res://scripts/population_units.gd")
 const PORT := 24422
 ## 10 : la vallée v3 (géographie inconnue des versions précédentes).
 ## 11 : routes commerciales permanentes (retrait du marché d’achat et de vente).
 ## 12 : habitants, postes et vivres comptés en personnes et en repas.
-const PROTOCOL := 12
+## 13 : troupes comptées en soldats, recrutement par lots et démobilisation (armées de masse).
+const PROTOCOL := 13
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
-const SAVE_VERSION := 6
+const SAVE_VERSION := 7
+## Dernière version de sauvegarde où les habitants n’étaient pas encore comptés en personnes.
+const POPULATION_SAVE_VERSION := 6
 const CONNECTION_FILE := "connexion-vallee.cfg"
 const OFFLINE_ORDER := "Vallée hors ligne, nouvel essai en cours."
 const INVALID_SEAT := "Le serveur refuse ce siège. Relancez le déploiement sur le Mac mini pour relier cet iPhone à sa cité."
@@ -232,11 +236,14 @@ func _restore_save(data: Variant, folder: String, now: int) -> bool:
 	if not World.valid_number(saved_version) or floorf(saved_version) != saved_version:
 		return false
 	var version := int(saved_version)
-	if version not in [1, 2, 3, 4, 5, SAVE_VERSION]:
+	if version not in [1, 2, 3, 4, 5, POPULATION_SAVE_VERSION, SAVE_VERSION]:
 		return false
 	if version < SAVE_VERSION:
 		data = data.duplicate(true)
+	if version < POPULATION_SAVE_VERSION:
 		PopulationMigration.atlas(data.get("map"))
+	if version < SAVE_VERSION:
+		ArmyMigration.atlas(data.get("map"))
 	if not Territory.valid_map(data.get("map"), ["1", "2"]):
 		return false
 	for seat in [1, 2]:
@@ -244,8 +251,10 @@ func _restore_save(data: Variant, folder: String, now: int) -> bool:
 		var world := World.new(now)
 		if not saved is Dictionary:
 			return false
-		if version < SAVE_VERSION:
+		if version < POPULATION_SAVE_VERSION:
 			PopulationMigration.world(saved)
+		if version < SAVE_VERSION:
+			ArmyMigration.world(saved)
 		if not world.restore(saved):
 			return false
 		_worlds[seat] = world
@@ -260,7 +269,7 @@ func _restore_save(data: Variant, folder: String, now: int) -> bool:
 		if not exchange is Dictionary:
 			return false
 		var requests: Variant = data.get("requests") if version >= 5 else exchange.get("requests")
-		if version < SAVE_VERSION:
+		if version < POPULATION_SAVE_VERSION:
 			PopulationMigration.exchange(exchange.get("caravans"), requests)
 		return _load_requests(requests) and _load_caravans(exchange.get("caravans"))
 	if version == 2:

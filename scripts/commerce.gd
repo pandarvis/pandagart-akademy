@@ -34,6 +34,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
+const ArmyUnits = preload("res://scripts/army_units.gd")
 
 const KEY := "commerce"
 ## Bilan commercial d’une cité, dans world.strategy_data : voyages, écus, interceptions.
@@ -81,7 +82,7 @@ const WAR_TILE_CHANCE := 0.3
 const WAR_MAX := 0.95
 const ARMY_REACH := 1
 ## Escorte d’une cité bot au rang 2 ; Bots.escort la proportionne au rang, remise à niveau chaque jour.
-const BOT_ESCORT := {"garde": 4}
+const BOT_ESCORT := {"garde": 4 * ArmyUnits.COMPANY}
 ## Durée moteur maximale d’un combat d’escorte (72 tours de référence) : au-delà, les assaillants renoncent.
 const ESCORT_BATTLE_SECONDS := 72 * 300
 const ESCORT_OWNER := "escorte"
@@ -485,14 +486,14 @@ static func risk(atlas: Dictionary, owner: String, path: Array, at: int) -> Dict
 		"exposure": exposure, "war_cells": war_cells, "hostile": hostile.keys()}
 
 
-## Bande de pillards qui guette une route selon son exposition.
+## Bande de pillards qui guette une route selon son exposition, en soldats (P2 : × ArmyUnits.COMPANY).
 static func bandit_force(exposure: float) -> Dictionary:
-	return {"fusilier": 2 + mini(floori(exposure / 10.0), 10), "tirailleur": 1 + mini(floori(exposure / 20.0), 5)}
+	return ArmyUnits.scaled({"fusilier": 2 + mini(floori(exposure / 10.0), 10), "tirailleur": 1 + mini(floori(exposure / 20.0), 5)})
 
 
-## Patrouille d’une civilisation en guerre, selon le nombre de cases où elle peut frapper.
+## Patrouille d’une civilisation en guerre, selon le nombre de cases où elle peut frapper (en soldats).
 static func interceptor_force(cells: int) -> Dictionary:
-	return {"garde": 4 + 2 * mini(cells, 10), "fusilier": 2 + mini(cells, 10)}
+	return ArmyUnits.scaled({"garde": 4 + 2 * mini(cells, 10), "fusilier": 2 + mini(cells, 10)})
 
 
 ## Estimation d’une route de `owner` vers `market` : chemin, durée, gain, gain par heure, cases
@@ -707,7 +708,7 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 	if wanted.is_empty():
 		return {"ok": true, "message": "L’escorte rentre à la capitale."}
 	var soldiers := _count(wanted)
-	return {"ok": true, "message": ("%d soldats escortent désormais cette route." % soldiers) if soldiers > 1 else "1 soldat escorte désormais cette route."}
+	return {"ok": true, "message": ("%s soldats escortent désormais cette route." % Format.troops(soldiers)) if soldiers > 1 else "1 soldat escorte désormais cette route."}
 
 
 ## Escorte demandée {unité: effectif} : {"units": effectifs positifs} ou un échec.
@@ -984,7 +985,7 @@ static func _defend(route: Dictionary, world, raiders: Dictionary, terrain: Stri
 		return {"saved": false, "survivors": {}, "wounded": 0, "dead": 0, "fought": false}
 	var context := Strategy.combat_context(world, "") if world != null else {}
 	var state := Battle.begin({"units": raiders, "owner": RAIDER_OWNER},
-		{"units": escort, "owner": ESCORT_OWNER, "context": context}, terrain, 0)
+		{"units": escort, "owner": ESCORT_OWNER, "context": context}, terrain, 0, ArmyUnits.COMPANY)
 	Battle.advance(state, ESCORT_BATTLE_SECONDS)
 	var report := Battle.report(state)
 	var source: Dictionary = report["forces"]["defender"]["sources"].get(ESCORT_OWNER, {})
@@ -1015,8 +1016,8 @@ static func _note_escort(worlds: Dictionary, route: Dictionary, fight: Dictionar
 static func _losses_text(fight: Dictionary) -> String:
 	if not fight.get("fought", false):
 		return ""
-	return " · escorte : %d mort%s, %d blessé%s" % [fight["dead"], "s" if int(fight["dead"]) > 1 else "",
-		fight["wounded"], "s" if int(fight["wounded"]) > 1 else ""]
+	return " · escorte : %s mort%s, %s blessé%s" % [Format.troops(int(fight["dead"])), "s" if int(fight["dead"]) > 1 else "",
+		Format.troops(int(fight["wounded"])), "s" if int(fight["wounded"]) > 1 else ""]
 
 
 # --- Cités bots ----------------------------------------------------------------------------------------

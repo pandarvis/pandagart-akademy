@@ -38,11 +38,12 @@ const PASSIVE_GROWTH := 1.7
 const FAVORED_GROWTH := 0.45
 const ACTIVE_GROWTH := 0.2
 
-## Expérience d’une bataille contre REFERENCE_ENEMIES combattants : la victoire rapporte le plus,
+## Expérience d’une bataille contre REFERENCE_ENEMIES soldats : la victoire rapporte le plus,
 ## l’issue indécise un peu moins, la défaite un peu. La taille de l’adversaire multiplie ce socle
 ## (racine carrée de l’effectif rapporté à la référence, bornée).
 const BATTLE_XP := {"victory": 24, "draw": 12, "defeat": 8}
-const REFERENCE_ENEMIES := 6
+## Armées de masse (P2) : six anciennes unités, soit 60 soldats ; l’XP reste calibrée sur 20 niveaux.
+const REFERENCE_ENEMIES := 60
 const MIN_SIZE_FACTOR := 0.5
 const MAX_SIZE_FACTOR := 5.0
 

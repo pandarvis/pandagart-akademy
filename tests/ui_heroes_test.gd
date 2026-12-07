@@ -375,8 +375,8 @@ func _verify_hero_gallery(folder: String, screenshot_dir: String) -> void:
 			for caption in ["Allégeance · héroïque · mage", "« %s »" % orren["chara_design"]["quote"], "Rempart runique", "Ligne gravée",
 				"Recharge complète · 4 tours", "Équipement", "Aucun artefact compatible dans la réserve.",
 				"Brille avec : " + Gallery.favored_summary("runes"),
-				"20 gardes menés par Orren battent jusqu’à %d gardes, soit +%d %% d’effectifs." % [
-					Gallery.worth("runes", "garde"), roundi(5.0 * (Gallery.worth("runes", "garde") - 20))]]:
+				"200 gardes menés par Orren battent jusqu’à %d gardes, soit +%d %% d’effectifs." % [
+					10 * Gallery.worth("runes", "garde"), roundi(5.0 * (Gallery.worth("runes", "garde") - 20))]]:
 				_expect(_find_label(gallery, caption) != null, "La fiche présente « %s »" % caption)
 			_expect(_find_label_containing(gallery, "Bouclier 6 → 7,5 (+1,5)") != null,
 				"L’armée type montre le bouclier gravé des gardes (+25 %)")
@@ -731,8 +731,8 @@ func _verify_hero_levels(folder: String, screenshot_dir: String) -> void:
 			"Niveaux · la fiche donne le niveau, le rang, l’XP restante et le renfort des effets")
 		var now_worth := Gallery.worth("flamme", "garde", Gallery.WORTH_TROOP, 7)
 		var next_worth := Gallery.worth("flamme", "garde", Gallery.WORTH_TROOP, 8)
-		_expect(_find_label_containing(gallery, "battent jusqu’à %d gardes" % now_worth) != null
-			and _find_label_containing(gallery, "Au niveau 8 : jusqu’à %d gardes" % next_worth) != null,
+		_expect(_find_label_containing(gallery, "battent jusqu’à %d gardes" % (10 * now_worth)) != null
+			and _find_label_containing(gallery, "Au niveau 8 : jusqu’à %d gardes" % (10 * next_worth)) != null,
 			"Niveaux · la fiche chiffre l’apport actuel et celui du prochain niveau")
 		var active := _find_label_containing(gallery, "de l’attaque de la troupe en plus") as Label
 		_expect(active != null and active.text.contains("%d" % roundi(Progress.scaled_effect(
@@ -745,7 +745,8 @@ func _verify_hero_levels(folder: String, screenshot_dir: String) -> void:
 	await _capture(screenshot_dir, "2-fiche-xp")
 
 	# Passage de niveau après une bataille : petit bandeau, sans scène.
-	Strategy.award_battle_xp(game.world, "flamme", "victory", 24,
+	# Armées de masse (P2) : 240 soldats adverses, comme 24 combattants avant.
+	Strategy.award_battle_xp(game.world, "flamme", "victory", 240,
 		game.world.now)
 	_expect(Strategy.hero_level(game.world, "flamme") == 8, "Niveaux · la bataille fait passer Maëlys au niveau 8")
 	game.render(true)

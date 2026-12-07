@@ -8,6 +8,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
+const ArmyUnits = preload("res://scripts/army_units.gd")
 const START := 1_800_000_000
 const SIX_HOURS := 6 * 3600
 
@@ -35,7 +36,8 @@ func _city(army: Dictionary) -> World:
 	Territory.prepare(city, START)
 	city.strategy_data["heroes"]["flamme"] = true
 	Strategy.select_hero(city, "flamme")
-	city.strategy_data["units"].merge(army, true)
+	# Armées de masse (P2) : les effectifs de ces scénarios sont des compagnies de dix soldats.
+	city.strategy_data["units"].merge(ArmyUnits.scaled(army), true)
 	return city
 
 
@@ -46,9 +48,9 @@ func _battle(city: World) -> Dictionary:
 func _check_expedition() -> void:
 	var city := _city({"eclaireur": 6})
 	var herbs: float = city.resources["herbes"]
-	_expect(not Actions.perform(city, "start_battle", ["foret", {"eclaireur": 7}])["ok"],
+	_expect(not Actions.perform(city, "start_battle", ["foret", {"eclaireur": 61}])["ok"],
 		"Un effectif indisponible est refusé")
-	_expect(city.resources["herbes"] == herbs and Strategy.army(city)["eclaireur"] == 6,
+	_expect(city.resources["herbes"] == herbs and Strategy.army(city)["eclaireur"] == 60,
 		"Un départ refusé conserve les unités et les ressources")
 	_expect(Actions.perform(city, "start_battle", ["foret"])["ok"], "Une expédition engage l’armée aux Lanternes")
 	_expect(city.resources["herbes"] == herbs - 8 and Strategy.army(city)["eclaireur"] == 0,
@@ -63,7 +65,7 @@ func _check_expedition() -> void:
 	_expect(not Actions.perform(city, "end_battle", [])["ok"], "Une bataille active ne peut pas être effacée")
 	Actions.advance(city, START + 3)
 	_expect(battle["state"]["status"] == "active" and battle["state"]["elapsed_ms"] == Battle.engine_ms_at(battle["state"], 3000)
-		and Battle.turn_ms(battle["state"]) == Battle.turn_seconds_for(8) * 1000
+		and Battle.turn_ms(battle["state"]) == Battle.turn_seconds_for(80) * 1000
 		and battle["state"]["forces"]["attacker"]["initiative"] > 0, "Les jauges progressent avec l’horloge")
 	Actions.advance(city, START + SIX_HOURS)
 	_expect(battle.get("report", {}).get("winner") == "attacker" and not battle["log"].is_empty(),
@@ -78,7 +80,7 @@ func _check_invalid_army_rows() -> void:
 		var order := Actions.perform(city, "start_battle", ["foret", {"garde": 1, "eclaireur": count}])
 		_expect(not order["ok"] and not str(order.get("message", "")).is_empty(),
 			"Une ligne d’effectif invalide bloque la bataille et explique le refus · %s" % count)
-		_expect(_battle(city).is_empty() and city.resources["herbes"] == herbs and Strategy.army(city)["garde"] == 1,
+		_expect(_battle(city).is_empty() and city.resources["herbes"] == herbs and Strategy.army(city)["garde"] == 10,
 			"Une ligne d’effectif invalide ne réserve ni unités ni provisions")
 
 
@@ -143,16 +145,16 @@ func _check_casualties() -> void:
 
 func _check_reinforcements() -> void:
 	var city := _city({"eclaireur": 6, "garde": 2})
-	_expect(Actions.perform(city, "start_battle", ["foret", {"eclaireur": 6}])["ok"],
+	_expect(Actions.perform(city, "start_battle", ["foret", {"eclaireur": 60}])["ok"],
 		"Une partie de l’armée peut rester en réserve")
 	# Petite troupe : un tour dure une dizaine de secondes, la bataille est encore en cours.
 	Actions.advance(city, START + 3)
-	_expect(not Actions.perform(city, "battle_reinforce", ["garde", 3])["ok"], "Des renforts indisponibles sont refusés")
-	_expect(Actions.perform(city, "battle_reinforce", ["garde", 2])["ok"] and Strategy.army(city)["garde"] == 0,
+	_expect(not Actions.perform(city, "battle_reinforce", ["garde", 21])["ok"], "Des renforts indisponibles sont refusés")
+	_expect(Actions.perform(city, "battle_reinforce", ["garde", 20])["ok"] and Strategy.army(city)["garde"] == 0,
 		"Les renforts quittent la réserve pendant la bataille")
 	Actions.advance(city, START + SIX_HOURS)
-	_expect(_battle(city).get("report", {}).get("forces", {}).get("attacker", {}).get("reinforcements") == 2,
-		"Le bilan comptabilise les deux gardes envoyés en renfort")
+	_expect(_battle(city).get("report", {}).get("forces", {}).get("attacker", {}).get("reinforcements") == 20,
+		"Le bilan comptabilise les vingt gardes envoyés en renfort")
 
 
 func _check_technology() -> void:
@@ -188,7 +190,7 @@ func _check_old_save() -> void:
 	var battle := _battle(restored)
 	_expect(battle.get("report", {}).get("winner", "absent") == "" and battle.get("reward", {}).is_empty()
 		and not restored.strategy_data.has("combat"), "Le combat ancien est clos avec un bilan neutre sans butin")
-	_expect(Strategy.army(restored)["garde"] == 2, "Les unités de l’ancien combat restent disponibles sans duplication")
+	_expect(Strategy.army(restored)["garde"] == 20, "Les unités de l’ancien combat restent disponibles sans duplication")
 	snapshot["strategy"].erase("combat")
 	snapshot["strategy"]["battle"] = {"site": "foret"}
 	_expect(restored.restore(snapshot), "Une sauvegarde peut contenir un état de bataille incomplet")

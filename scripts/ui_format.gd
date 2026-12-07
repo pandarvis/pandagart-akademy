@@ -134,6 +134,25 @@ static func grouped(value: int) -> String:
 	return ("−" if value < 0 else "") + digits + result
 
 
+## Effectif d’une armée, compact dès mille soldats (P2) : « 850 », « 1,2 k », « 34 k », « 1,2 M ».
+static func troops(count: int) -> String:
+	if absi(count) >= 999_950:
+		return _compact(count / 1_000_000.0, "M")
+	if absi(count) >= 1_000:
+		return _compact(count / 1_000.0, "k")
+	return str(count)
+
+
+## « 1 garde », « 850 gardes », « 1,2 k gardes » ; name est le nom d’un soldat au singulier.
+static func soldiers(count: int, name := "soldat") -> String:
+	if absi(count) <= 1:
+		return "%d %s" % [count, name]
+	var words := name.split(" ")
+	if not words[0].ends_with("s") and not words[0].ends_with("x"):
+		words[0] += "s"
+	return "%s %s" % [troops(count), " ".join(words)]
+
+
 static func people_pair(used: int, capacity: int) -> String:
 	return "%s / %s" % [grouped(used), grouped(capacity)]
 
