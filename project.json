@@ -21,85 +21,85 @@
   "aidlcMode": null,
   "epics": [
     {
-      "id": "92d6ca39-d047-4840-ad9b-0d09c2f333f7",
+      "id": "15ec8ea2-312a-4af1-a000-21dd4c6449bf",
       "title": "1 · Une seule carte du monde",
       "description": "Les deux cités vivent sur la même grande carte hexagonale (territory_map.gd, 5 419 cases), hébergée par le serveur du Mac mini. L'ancienne carte « vallée » (frontier.gd, world_atlas.gd : régions, 22 sites) disparaît ; ses cités bots passent sur la grande carte. Le solo tourne sur le même moteur. Acceptation : deux clients voient la cité, les cases et les bourgs de l'autre sur la même carte ; un redémarrage du serveur conserve tout ; une ancienne sauvegarde solo reste jouable.",
       "status": "done"
     },
     {
-      "id": "f3ab1457-3212-4b47-9896-375d30614b9d",
+      "id": "d56c0ef2-5511-4089-baa6-ee1ca6353b3d",
       "title": "2 · Jouer sur vos deux iPhones",
       "description": "Export iOS, installation sur les deux iPhones, connexion au serveur du Mac mini sur le Wi-Fi de la maison (accès réseau local), zones sûres, reprise après mise en arrière-plan, coupure réseau ou redémarrage du Mac. Acceptation : deux chantiers lancés depuis deux iPhones se retrouvent après fermeture des apps et redémarrage du Mac.",
       "status": "in_progress"
     },
     {
-      "id": "715f3dce-bd51-4d41-9628-431d363ef72c",
+      "id": "08c2455a-14d9-499b-944f-aa108e238aed",
       "title": "3 · Population et main-d'œuvre",
       "description": "La population de la cité grandit avec les vivres. Chaque homme a un seul poste : un bâtiment en ville ou un gisement sur la carte. Le joueur répartit sa main-d'œuvre. Une pénurie prolongée fait partir des habitants. Acceptation : déplacer des hommes d'un bâtiment vers un gisement change les deux productions ; le solde de vivres et la durée des réserves sont visibles.",
       "status": "done"
     },
     {
-      "id": "2aed47a4-8c42-494a-a45f-98ffc0b4df87",
+      "id": "4150d9af-676a-4c08-a65e-427095cadad4",
       "title": "4 · Influence et gisements",
       "description": "Inspiration Civilization : l'influence de la cité gagne des cases voisines ; une case contrôlée donne accès à son gisement (bois, pierre, vivres, herbes, cristaux, fer) qui produit en continu selon le nombre d'hommes envoyés. Les ressources rares (essences) sont placées sur la carte et seront l'enjeu des guerres. Acceptation : un gisement sans hommes ne produit rien ; la production hors ligne est rattrapée.",
       "status": "done"
     },
     {
-      "id": "185cedd6-c2cf-476b-a453-5c172227ff33",
+      "id": "175c07ce-302e-48b0-bc39-5ffdaa033e3b",
       "title": "5 · Bourgs",
       "description": "Fonder un bourg sur une case, le renommer. Un bourg est une cité simplifiée sans vue 3D : sa fiche donne un rapport de la zone (gisements, habitants, vivres, menaces) et des conseils pour bien exploiter son territoire. Il étend l'influence plus loin et a sa propre population.",
       "status": "done"
     },
     {
-      "id": "45c0c026-3dd2-4286-af39-e83c1eff257a",
+      "id": "70458f97-d668-4198-ad1d-9afefa01286a",
       "title": "6 · Ensemble : échanges et entraide",
       "description": "Les deux joueurs s'envoient des caravanes de ressources et peuvent ravitailler la cité ou un bourg de l'autre. Le serveur réserve les ressources à l'engagement et crédite chaque livraison une seule fois, même après une reconnexion ou une requête répétée.",
       "status": "done"
     },
     {
-      "id": "f6f4fc83-2a58-4cf3-bf60-571828510c0d",
+      "id": "dd4738cd-3143-4e33-ba7c-79e44eb46d55",
       "title": "7 · Héros, unités et stats",
       "description": "Unités des trois factions avec attaque, défense (réduite par un moral bas), bouclier (protection fixe, jamais touchée par le moral), vie (= moral : basse, elle réduit attaque et défense en %), initiative et efficacité. Héros avec une capacité active (sa propre jauge) et des passives appliquées à chaque résolution. Bonus de terrain (sorciers et créatures magiques sur certaines zones), technologies, artefacts et armes. Chara design des héros très poussé, à soigner tout particulièrement.",
       "status": "done"
     },
     {
-      "id": "ef34efbe-e63a-451e-9ebe-231b589228f8",
+      "id": "f81bd419-660f-476e-a0d9-3c4f7cf99fe9",
       "title": "8 · Le moteur de bataille",
       "description": "Temps réel au tour par tour : chaque armée a une jauge d'initiative qui se remplit (héros, terrain, bâtiments de défense) ; pleine, l'armée frappe (attaque − bouclier − défense). Tours de plusieurs minutes. Hors de combat = dégâts ÷ PV d'une unité ; part de morts = base (30 % pour l'agresseur, 15 % pour le défenseur) + efficacité de l'attaquant ± bonus (infirmerie, héros) ; le reste sont des blessés soignés à l'infirmerie qui retournent à la population. Les joueurs, et l'allié en renfort, réalimentent leur armée pendant la bataille. Le territoire attaqué ne produit plus. Le défenseur a toujours des bonus de territoire. Au-delà de 24 h, guerre de zone : malus sur les territoires voisins. Remplace le combat actuel (combat.gd).",
       "status": "done"
     },
     {
-      "id": "84afac16-db48-4c8e-96a6-2e39996149fe",
+      "id": "a763bb31-55a3-4306-8f0f-036ef3f880be",
       "title": "9 · Guerres sur la carte",
       "description": "Les armées avancent case par case pendant des heures ou des jours ; les défenses d'un territoire les ralentissent fortement. L'attaqué peut appeler l'autre joueur en renfort, déployer ses troupes et évacuer les villageois (bâtiments perdus, habitants sauvés). Expéditions communes des deux joueurs contre des repaires ou des bots.",
       "status": "done"
     },
     {
-      "id": "b0fdbeca-0f1d-4276-9a6a-e5a5ad63bf33",
+      "id": "72605dd8-44d1-49dd-bd80-2cd3d62896e9",
       "title": "10 · Factions et bots",
       "description": "Trois factions : Cercle de l'Aube (sorciers du bien), Pacte des Cendres (sorciers du mal), humains des années 1800-1900. Cités bots de ces factions, plutôt pacifistes : elles se spécialisent, s'étendent, commercent selon leurs surplus et leurs manques, et se disputent les ressources rares. Une économie forte doit suffire à contrer une faction agressive.",
       "status": "done"
     },
     {
-      "id": "8e0b1909-8426-49a1-b7a8-e7c179767310",
+      "id": "310b9b73-658c-4308-85e4-700721a7330d",
       "title": "11 · Technologies et artefacts",
       "description": "Recherches qui donnent des bonus à l'économie et aux armées ; artefacts et armes tirés des ressources rares, qui modifient attaque, défense, bouclier et initiative.",
       "status": "done"
     },
     {
-      "id": "f962b627-81a7-4ed4-ae96-da0e658a1033",
+      "id": "c25b40c2-8c8e-4a6b-b2fd-2598dc4e9002",
       "title": "12 · Équilibrage sur la durée",
       "description": "Amener la capitale au maximum prend plus d'un mois de visites courtes, sans impasse, avec des dépenses intéressantes pour chaque ressource. Mesures avec tools/economy_audit.gd à 30, 60, 90 et 120 jours.",
       "status": "done"
     },
     {
-      "id": "b05d0353-221a-4216-ab88-1d6f477dd089",
+      "id": "6d86e060-7031-4d7e-9947-5e8a476ad294",
       "title": "13 · Peaufinage V1",
       "description": "Gros chantiers de finition avant l'essai sur iPhone (décidé par Kévin le 2026-12-01, tout chez Codex ; Astra pour l'esthétique et le créatif, Sol pour le reste) : 1) découper game.gd en écrans séparés (fait) ; 2) première partie guidée (accueil, tutoriel, aide contextuelle) ; 3) son et musique (ambiance école de sorcellerie, inspiration seulement) ; 4) contenu : 4 héros par ordre dont au moins un méchant et un humain, unités d'élite, artefacts signatures ; 5) direction artistique (blasons, devises, parchemins, sceaux) ; 6) robustesse sur iPhone (performance de la grande carte, batterie, mémoire, sauvegardes protégées). Le comportement et l'équilibrage ne doivent pas régresser.",
       "status": "in_progress"
     },
     {
-      "id": "e68969c4-7957-444e-a4ea-66f690b311c1",
+      "id": "a559c8fc-8479-4b2d-84df-b4ef08b9a391",
       "title": "14 · Test grandeur nature",
       "description": "Jouer le jeu complet avec des profils de testeurs (Codex) qui rendent des rapports sur l'équilibrage, les failles, les aides et les explications. Pour les tests, le temps du jeu et du serveur peut être accéléré ×1000 (réglage réservé aux tests). Profils : optimiseur qui veut finir le plus vite possible, chasseur de failles, nouveau joueur (aides et explications), couple coopératif en vallée, joueur guerrier, joueur au long cours. Objectif de Kévin : aucun joueur ne doit pouvoir finir le jeu rapidement (cible : même un joueur parfait connecté en permanence met au moins 30 jours à amener la capitale au maximum). Chaque rapport devient des tickets de correction.",
       "status": "in_progress"
