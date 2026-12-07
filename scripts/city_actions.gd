@@ -32,11 +32,14 @@ static func advance_map(worlds: Dictionary, timestamp: int, atlas: Dictionary,
 	var reports := {}
 	var before := {}
 	var events := {}
+	var defer_rivals := {}
 	for seat: String in worlds:
 		Strategy.ensure(worlds[seat])
 		before[seat] = worlds[seat].resources.duplicate()
 		reports[seat] = {"seconds": 0, "gains": {}, "finished": [], "rivals": []}
 		events[seat] = []
+		defer_rivals[seat] = worlds[seat]._defer_rivals
+		worlds[seat]._defer_rivals = true
 	var step_cities := func(at: int) -> void:
 		for seat: String in worlds:
 			var step := _advance_seat(worlds[seat], at, atlas, seat)
@@ -50,6 +53,9 @@ static func advance_map(worlds: Dictionary, timestamp: int, atlas: Dictionary,
 	Territory.run_map_clock(atlas, worlds, timestamp, events, step_cities, next_event, advance_deliveries)
 	for seat: String in worlds:
 		var report: Dictionary = reports[seat]
+		worlds[seat]._defer_rivals = defer_rivals[seat]
+		if report["seconds"] > 0:
+			worlds[seat].advance_rivals(report["rivals"])
 		report["finished"].append_array(events[seat])
 		report["finished"].sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["at"] < b["at"])
 		for resource in worlds[seat].resources:

@@ -14,6 +14,7 @@ const ArmyUnits = preload("res://scripts/army_units.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const Diplomacy = preload("res://scripts/diplomacy.gd")
 const Blockades = preload("res://scripts/blockades.gd")
+const Attrition = preload("res://scripts/army_attrition.gd")
 
 const INVITATION_SECONDS := 24 * 3600
 const HISTORY_LIMIT := 36
@@ -368,6 +369,186 @@ static func _evacuate(atlas: Dictionary, worlds: Dictionary, seat: String,
 	return _success(id, "Les habitants ont regagné leur cité.", {"evacuation": effect})
 
 
+static func attrition_armies(atlas: Dictionary, worlds := {}) -> Array:
+	var result := []
+	var wars: Dictionary = atlas.get("wars", {})
+	var ids := wars.keys()
+	ids.sort()
+	for id: String in ids:
+		var campaign: Dictionary = wars[id]
+		var state: Dictionary = campaign["state"]
+		var phase := _status(campaign)
+		var hold: Dictionary = campaign.get("interrupted", {})
+		var held := _interrupted_trip(state, hold) if not hold.get("fight", "").is_empty() else {}
+		if phase in ["marching", "arrived"]:
+			for index in state["marches"].size():
+				var trip: Dictionary = state["marches"][index]
+				var army: Dictionary = state["contingents"][index]
+				if not is_same(trip, held):
+					var entry := _attrition_entry(army, March.position(trip), "march/" + id + "/" + army["owner"])
+					entry["after_loss"] = _attrition_march.bind(atlas, worlds, id, campaign, trip, army)
+					result.append(entry)
+		if phase == "besieging":
+			_attrition_battle(atlas, worlds, id, campaign, result)
+		if phase in ["marching", "arrived", "besieging"]:
+			for order: Dictionary in state["reinforcements"]:
+				var trip: Dictionary = order["march"]
+				if order["status"] in ["marching", "blocked", "rejected"] and not is_same(trip, held):
+					var entry := _attrition_trip(trip, "reinforcement/" + id + "/" + trip["army"]["owner"])
+					entry["after_loss"] = _attrition_reinforcement.bind(worlds, id, order)
+					result.append(entry)
+		for trip: Dictionary in state.get("retreats", []):
+			if trip["status"] in ["marching", "waiting"] and not is_same(trip, held):
+				var entry := _attrition_trip(trip, "return/" + id + "/" + trip["army"]["owner"])
+				entry["after_loss"] = _attrition_return.bind(worlds, id, trip)
+				result.append(entry)
+	var cells := Blockades.rows(atlas).keys()
+	cells.sort()
+	for cell: String in cells:
+		var row: Dictionary = Blockades.rows(atlas)[cell]
+		if not row.has("stationing") and not row.has("fight"):
+			var entry := _attrition_entry(row["army"], cell, "blockade/" + cell)
+			entry["after_loss"] = _attrition_garrison.bind(worlds, row["army"])
+			result.append(entry)
+	return result
+
+
+static func _attrition_entry(army: Dictionary, cell: String, key: String) -> Dictionary:
+	return {"clock": army, "owner": army["owner"], "home": army["home_city"], "cell": cell,
+		"id": key, "units": army["units"], "wounded": army.get("wounded", {})}
+
+
+static func _attrition_trip(trip: Dictionary, key: String) -> Dictionary:
+	return _attrition_entry(trip["army"], March.position(trip), key)
+
+
+static func _attrition_battle(atlas: Dictionary, worlds: Dictionary, id: String, campaign: Dictionary, result: Array) -> void:
+	var state: Dictionary = campaign["state"]
+	var battle: Dictionary = state["battle"]
+	if battle.get("status") != "active":
+		return
+	var target: String = campaign["target"]
+	var origins: Dictionary = campaign.get("blockade_fight", {})
+	for role: String in Battle.ROLES:
+		var armies := {}
+		if role == "attacker":
+			for army: Dictionary in state["contingents"]:
+				armies[army["owner"]] = army
+		else:
+			var defender: Dictionary = state["defender"]
+			armies[campaign["enemy"]] = defender
+		for order: Dictionary in state["reinforcements"]:
+			if order["status"] == "joined" and order.get("side", "defender") == role:
+				var army: Dictionary = order["march"]["army"]
+				if not armies.has(army["owner"]):
+					armies[army["owner"]] = army
+		for owner: String in battle["forces"][role]["sources"]:
+			if not armies.has(owner):
+				continue
+			var army: Dictionary = armies[owner]
+			var clock := army
+			var deployed := army
+			var hero_war := id
+			if not origins.is_empty():
+				if role == "defender" and owner == campaign["enemy"]:
+					clock = Blockades.rows(atlas)[target]["army"]
+				elif role == "attacker" and owner == campaign["lead"]:
+					if origins.has("campaign"):
+						hero_war = origins["campaign"]
+						var parent: Dictionary = atlas["wars"][hero_war]
+						var hold: Dictionary = parent["interrupted"]
+						deployed = _interrupted_trip(parent["state"], hold)["army"]
+						clock = deployed
+						if hold["group"] == "marches":
+							clock = parent["state"]["contingents"][int(hold["index"])]
+					elif origins.has("route"):
+						clock = atlas["commerce"]["routes"][origins["route"]]
+			var source: Dictionary = battle["forces"][role]["sources"][owner]
+			var key := "battle/" + id + "/" + owner
+			if role == "defender" and owner == campaign["enemy"] and not origins.is_empty():
+				key = "blockade/" + target
+			elif role == "attacker" and owner == campaign["lead"] and origins.has("route"):
+				key = "escort/" + str(origins["route"])
+			result.append({"clock": clock, "owner": owner, "home": army.get("home_city", target),
+				"cell": target, "id": key, "war": id, "units": source["survivors"],
+				"wounded": source["wounded"], "battle": battle, "role": role,
+				"after_loss": _attrition_fighter.bind(worlds, hero_war, [army, clock, deployed],
+					source, battle["forces"][role], owner)})
+
+
+static func _attrition_march(at: int, atlas: Dictionary, worlds: Dictionary, id: String,
+		campaign: Dictionary, trip: Dictionary, army: Dictionary) -> void:
+	trip["army"]["units"] = army["units"].duplicate()
+	trip["army"]["wounded"] = army.get("wounded", {}).duplicate()
+	if not _attrition_empty(army):
+		return
+	_attrition_release(worlds, army, id)
+	var state: Dictionary = campaign["state"]
+	var index: int = state["marches"].find(trip)
+	var hold: Dictionary = campaign.get("interrupted", {})
+	if hold.get("group") == "marches" and int(hold["index"]) >= index:
+		if int(hold["index"]) == index:
+			campaign.erase("interrupted")
+		else:
+			hold["index"] = int(hold["index"]) - 1
+	state["marches"].remove_at(index)
+	state["contingents"].remove_at(index)
+	var reserved: Dictionary = campaign.get("reward_reservations", {})
+	var owner: String = army["owner"]
+	if reserved.get(owner, false) and worlds.has(owner):
+		worlds[owner].refund_expedition_reward()
+	reserved.erase(owner)
+	if state["marches"].is_empty():
+		Siege.recall(state, at * 1000)
+		campaign.erase("reward_reservations")
+		if campaign.get("stationing", false):
+			Blockades.rows(atlas).erase(campaign["target"])
+		if state["status"] == "finished":
+			campaign["finished_at"] = at
+	elif campaign["lead"] == army["owner"]:
+		campaign["lead"] = state["contingents"][0]["owner"]
+
+
+static func _attrition_reinforcement(_at: int, worlds: Dictionary, id: String, order: Dictionary) -> void:
+	var army: Dictionary = order["march"]["army"]
+	if _attrition_empty(army):
+		_attrition_release(worlds, army, id)
+		order["status"] = "recalled"
+
+
+static func _attrition_return(_at: int, worlds: Dictionary, id: String, trip: Dictionary) -> void:
+	if _attrition_empty(trip["army"]):
+		_attrition_release(worlds, trip["army"], id)
+		trip["status"] = "arrived"
+		trip["credited"] = true
+
+
+static func _attrition_garrison(_at: int, worlds: Dictionary, army: Dictionary) -> void:
+	if _attrition_empty(army):
+		_attrition_release(worlds, army, army.get("war_id", ""))
+
+
+static func _attrition_fighter(_at: int, worlds: Dictionary, id: String, armies: Array,
+		source: Dictionary, force: Dictionary, owner: String) -> void:
+	if ArmyUnits.count(source["survivors"]) + ArmyUnits.count(source["wounded"]) > 0:
+		return
+	for army: Dictionary in armies:
+		if army.has("hero"):
+			_attrition_release(worlds, army, army.get("war_id", id))
+	if force["owner"] == owner:
+		force["context"].erase("hero")
+
+
+static func _attrition_empty(army: Dictionary) -> bool:
+	return ArmyUnits.count(army["units"]) + ArmyUnits.count(army.get("wounded", {})) == 0
+
+
+static func _attrition_release(worlds: Dictionary, army: Dictionary, id: String) -> void:
+	if worlds.has(army["owner"]):
+		Strategy.release_war_hero(worlds[army["owner"]], army.get("hero", ""), id)
+	army.erase("hero")
+
+
 static func next_boundary(atlas: Dictionary, from: int, limit: int) -> int:
 	# Tributs et attaques des cités du jeu à la fin de leur préavis (diplomacy.gd).
 	var next := Blockades.next_boundary(atlas, from, Diplomacy.next_boundary(atlas, from, limit))
@@ -570,7 +751,7 @@ static func _open_siege(atlas: Dictionary, worlds: Dictionary, id: String, campa
 	var defender: String = campaign["enemy"]
 	if campaign.get("stationing", false) and Blockades.neutral(atlas, target):
 		var row: Dictionary = Blockades.rows(atlas)[target]
-		var army: Dictionary = state["marches"][0]["army"]
+		var army: Dictionary = state["contingents"][0]
 		if ArmyUnits.count(army["units"]) > 0:
 			row["army"] = army
 			row.erase("stationing")
@@ -921,7 +1102,8 @@ static func _resume_interception(atlas: Dictionary, campaign: Dictionary, source
 	army["wounded"] = wounds
 	campaign.erase("interrupted")
 	if hold["group"] == "marches":
-		state["contingents"][int(hold["index"])] = army.duplicate(true)
+		var previous: Dictionary = state["contingents"][int(hold["index"])]
+		state["contingents"][int(hold["index"])] = previous.merged(army, true)
 		if not won or ArmyUnits.count(units) == 0:
 			# Le règlement normal remboursera, le cas échéant, la sortie vers un repaire.
 			campaign["blockade_recall"] = true
@@ -1252,8 +1434,10 @@ static func _valid_campaign(state: Dictionary) -> bool:
 	if not state.get("target") is String or not Map.valid(state["target"]) \
 			or not _whole(state.get("started_at"), 1) or not _whole(state.get("elapsed_ms"), 0) \
 			or not _whole(state.get("battle_limit_ms"), 1) or not _whole(state.get("battle_time_factor", 1), 1) \
-			or not _whole(state.get("siege_elapsed_ms"), 0) or state["marches"].size() not in [1, 2] \
+			or not _whole(state.get("siege_elapsed_ms"), 0) or state["marches"].size() > 2 \
 			or state["marches"].size() != state["contingents"].size():
+		return false
+	if state["marches"].is_empty() and state.get("result", {}).get("outcome") != "recalled":
 		return false
 	for army in state["contingents"]:
 		if not _valid_army(army):

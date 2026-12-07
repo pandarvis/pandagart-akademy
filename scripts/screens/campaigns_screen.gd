@@ -20,6 +20,7 @@ const EVACUATION_WARNING := "Évacuer protège les habitants. Les bâtiments de 
 
 
 var wars: Dictionary = {}
+var _attrition: Array = []
 var opened := false
 var selected_campaign := ""
 var siege_battle_open := false
@@ -37,7 +38,16 @@ var _war_invitation_link: Button
 
 
 func sync_solo() -> bool:
-	return receive_wars(Territory.state(game_world)["wars"])
+	var changed := receive_wars(Territory.state(game_world)["wars"])
+	return sync_attrition() or changed
+
+
+func sync_attrition() -> bool:
+	var current := Territory.attrition_view(context.territory_map(), context.territory_seat(), game_world.now)
+	if _attrition == current:
+		return false
+	_attrition = current
+	return true
 
 
 func receive_wars(snapshot: Dictionary) -> bool:
@@ -291,6 +301,8 @@ func add_blockade_actions(parent: Container, cell: String) -> void:
 	parent.add_child(Fiche.words(title, "section"))
 	var nation := Diplomacy.name_of(atlas, army["owner"])
 	parent.add_child(Fiche.words("%s · %s soldats" % [nation, Format.troops(count)], "body"))
+	if friendly:
+		add_attrition(parent, "blockade/" + cell)
 	if post:
 		parent.add_child(Fiche.words("Entretien quotidien · %s écus" % Format.grouped(WarMap.Blockades.DAILY_ECUS), "caption"))
 		if at < int(row["built_at"]):
@@ -546,6 +558,9 @@ func _show_campaign(id: String, war: Dictionary) -> void:
 	context.shell.heading(war_place(target), "", "Siège" if war["status"] == "besieging" else "Campagne",
 		Ui.NAV_EMBLEMS["territoires"])
 	show_status(parent, war)
+	for status: Dictionary in Territory.attrition_view(context.territory_map(), context.territory_seat(), _war_now()):
+		if status["war"] == id and not status["id"].begins_with("blockade/") and not status["id"].begins_with("escort/"):
+			_add_attrition_line(parent, status)
 	parent.add_child(Fiche.words("%s attaque · %s défend" % [war_camp(war["lead"]), war_camp(war.get("defender", target))], "caption", Fiche.SECONDARY))
 	if can_join(war):
 		_add_invitation(parent, id, war, true)
@@ -583,6 +598,20 @@ func _show_campaign(id: String, war: Dictionary) -> void:
 		if not transfer.is_empty():
 			parent.add_child(Fiche.words("Case rattachée à %s" % war_place(transfer["to_city"]), "caption", Fiche.SECONDARY))
 	context.battle.show_siege_casualties(parent, war.get("battle", {}))
+
+
+func add_attrition(parent: Container, key: String) -> void:
+	for status: Dictionary in Territory.attrition_view(context.territory_map(), context.territory_seat(), _war_now()):
+		if status["id"] == key:
+			_add_attrition_line(parent, status)
+			return
+
+
+func _add_attrition_line(parent: Container, status: Dictionary) -> void:
+	var label := Fiche.words(WarMap.Attrition.text(status, _war_now()), "caption", Fiche.SECONDARY)
+	parent.add_child(label)
+	if not status["active"]:
+		context.live_updates.append(func() -> void: label.text = WarMap.Attrition.text(status, _war_now()))
 
 
 func show_status(parent: Container, war: Dictionary) -> void:

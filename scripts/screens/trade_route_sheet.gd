@@ -245,6 +245,7 @@ func _show_route() -> void:
 		line.name = "BilanRoute"
 		parent.add_child(line)
 	_add_escort(parent, route["escort"])
+	context.campaigns.add_attrition(parent, "escort/" + route_id)
 	if escort != route["escort"]:
 		var order := ["commerce", "escorte", route_id, escort.duplicate()]
 		var undo := Fiche.button("Annuler")

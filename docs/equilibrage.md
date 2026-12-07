@@ -599,3 +599,21 @@ Les accords sont tarifés en écus par `scripts/diplomacy.gd`.
 Une paix payée fait sortir le payeur seul. La cité du jeu refuse si elle prépare une attaque contre lui. Un renfort payé est une déclaration au camp adverse avec le préavis habituel de 12 h. La cité refuse si le payeur est son ennemi ou si la déclaration ne la ferait pas rejoindre son camp. Le serveur compare le montant convenu au prix du moment avant de toucher aux écus. Un don entre joueurs arrive immédiatement à la capitale, si l’entrepôt peut recevoir la somme entière. Les caravanes d’aide continuent à transporter les autres ressources.
 
 Au rang I, la paix à 500 écus représente la solde d’un jour de 5 000 soldats. Faire entrer une cité pacifique coûte 3 600 écus dès le rang I, près de deux jours de solde pour une armée de 20 000 soldats. Le trésor d’une cité du jeu reçoit les subsides comme les recettes du commerce.
+
+## Attrition des armées
+
+L’horloge de la carte applique la même règle en solo et en vallée, aux joueurs comme aux cités du jeu. Elle suit chaque armée sur sa case, en marche, en bataille, en garnison ou en escorte. Une case sous l’influence de sa nation ou d’une nation de son camp compte comme une terre amie. Dès qu’une armée y entre, elle retrouve ses 6 h de grâce.
+
+| Constante dans `scripts/army_attrition.gd` | Valeur |
+|---|---:|
+| `GRACE` | 6 h continues hors territoire ami |
+| `HOUR` | 3 600 s entre les prélèvements |
+| `FIRST_RING_RATE` | 0,30 % des soldats à 1 case |
+| `SECOND_RING_RATE` | 0,45 % à 2 cases |
+| `EXTRA_RING_RATE` | +0,35 point par case à partir de la troisième |
+| `MAX_RATE` | 3 % par heure |
+| `RATE_SCALE` | 10 000 dix-millièmes par soldat |
+
+La distance se compte en hexagones jusqu’à la case amie la plus proche. La première heure payante se termine après 7 h dehors. Les fractions de soldat s’ajoutent d’heure en heure jusqu’au départ d’un soldat entier. À effectif initial élevé, 48 h hors territoire ami coûtent environ 12 % à 1 case et 17 % à 2 cases. Après 72 h, ces chiffres passent à 18 % et 26 %. À 5 cases, le taux de 1,50 % par heure coûte environ 47 % en 48 h.
+
+Les soldats reprennent la vie civile dans leur cité d’origine, dans la limite des places disponibles. Partis de l’armée, ils cessent de toucher la solde et de prendre deux repas par heure. À zéro soldat, l’armée est dissoute et le héros rentre. Les anciennes sauvegardes commencent la grâce au premier chargement.

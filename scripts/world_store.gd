@@ -7,6 +7,7 @@ const TerritoryMigration = preload("res://scripts/territory_migration.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const TerritoryMap = preload("res://scripts/territory_map.gd")
 ## 2 : habitants en personnes (P1). 3 : troupes en soldats (P2, armées de masse).
 const SAVE_VERSION := 3
@@ -36,6 +37,10 @@ func load_world(timestamp: int, solo := true) -> RefCounted:
 	new_city = not checked.has("world") and not read_only
 	if checked.has("world"):
 		world = checked["world"]
+		var atlas: Variant = world.strategy_data.get(TerritoryMap.SOLO_KEY)
+		if atlas is Dictionary and atlas.has("seats") and not atlas.has(WarMap.Attrition.MIGRATION_KEY) \
+				and (not WarMap.attrition_armies(atlas).is_empty() or not Commerce.attrition_escorts(atlas, world.now).is_empty()):
+			WarMap.Attrition.migrate(atlas, world.now + offline_seconds(timestamp))
 	elif new_city and _solo:
 		# Seule une nouvelle partie solo reçoit la géographie courante ; une sauvegarde
 		# existante garde celle de sa carte, historique si elle n’en porte pas.

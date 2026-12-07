@@ -46,6 +46,7 @@ var _cities_by_row: Array = []
 var _cities_by_priority: Array = []
 var _routes: Array = []
 var _army_markers: Array[Dictionary] = []
+var _attrition_cells := {}
 var _sieges := {}
 var _caravan_destinations := {}
 var _caravans: Array = []
@@ -325,6 +326,15 @@ func sync_wars(wars: Dictionary) -> void:
 
 func army_markers() -> Array[Dictionary]:
 	return _army_markers.duplicate(true)
+
+func sync_attrition(statuses: Array) -> void:
+	var cells := {}
+	for status: Dictionary in statuses:
+		if status["active"]:
+			cells[status["cell"]] = true
+	if cells != _attrition_cells:
+		_attrition_cells = cells
+		_objects.queue_redraw()
 
 func sync_caravans(routes:Array) -> void:
 	if _caravans==routes: return
@@ -1098,6 +1108,7 @@ func _draw_secondary() -> void:
 	var art:=Art.new(_objects)
 	var unit:=1.0/_points()
 	_draw_blockades(unit)
+	var unmarked := _attrition_cells.duplicate()
 	for item:Dictionary in _secondary:
 		var tint:Color=SEAT_TINTS.get(str(item.extra.get("seat","1")),KINGDOM_TINT)
 		if item.kind=="army":
@@ -1153,6 +1164,16 @@ func _draw_secondary() -> void:
 			_objects.draw_circle(at,6.8*unit,Color("#f0dfc1"))
 			_objects.draw_string(Ui.SANS,at+Vector2(-7,3.8)*unit,str(item.members.size()),
 				HORIZONTAL_ALIGNMENT_CENTER,14*unit,maxi(8,roundi(9*unit)),INK)
+		if item.kind in ["army", "trade", "siege"] and unmarked.erase(item.id):
+			_draw_attrition_dot(point, unit)
+	for cell: String in unmarked:
+		var point := screen_for_cell(cell)
+		if Rect2(Vector2.ZERO, size).has_point(point):
+			_draw_attrition_dot(point, unit)
+
+
+func _draw_attrition_dot(point: Vector2, unit: float) -> void:
+	_objects.draw_circle(point + Vector2(7.0, -7.0) * unit, 2.5 * unit, Color("#df9b63"), true, -1.0, true)
 
 ## Repères de gisement dessinés en deux passes : la pastille (disque et liseré cuits une fois dans
 ## une texture partagée), puis les emblèmes déjà rangés par ressource. Une centaine de repères ne

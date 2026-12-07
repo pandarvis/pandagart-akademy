@@ -19,6 +19,7 @@ const RELEASES := {
 			"Déclarez la guerre à une cité déjà en guerre pour rejoindre le camp d’en face. En guerre, le commerce avec l’ennemi s’arrête.",
 			"Si l’ennemi accepte votre offre de paix, vous quittez la guerre. Une capitale prise fait payer un tribut de cinq jours.",
 			"En guerre, construisez un poste de blocus sur vos terres ou déployez vos troupes sur une case neutre. Les armées ennemies doivent se battre et les caravanes sans escorte font demi-tour.",
+			"Après 6 h hors des terres de votre camp, des soldats rentrent à la cité. Plus votre armée est loin, plus elle s’use vite. Sa fiche indique le délai et la carte signale l’usure.",
 		],
 	},
 	"0.10.0": {
