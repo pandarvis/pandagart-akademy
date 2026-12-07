@@ -2,6 +2,7 @@
 
 ## Prochaine version
 
+- **Serveur Mac.** L’installateur importe les ressources Godot avant de redémarrer la vallée et signale les erreurs du dernier démarrage avant de la déclarer prête.
 - **Les armées s’usent loin de chez elles.** Après 6 h hors des terres de leur camp, des soldats rentrent chaque heure à leur cité, plus nombreux quand l’armée est loin. Ils reprennent la vie civile s’il reste des logements. Les héros rentrent quand tous leurs soldats sont partis. La fiche de l’armée et la carte montrent l’usure, et l’iPhone avertit quand elle commence. Mettez à jour le Mac mini et les iPhone ensemble (protocole 19).
 - **Diplomatie.** Le nouvel onglet rassemble vos relations, les deux camps de chaque guerre, les tributs et les blocus. Touchez une nation pour déclarer la guerre, traiter la paix ou proposer un subside. Un don à l’autre joueur arrive aussitôt à sa capitale. Une cité du jeu peut accepter des écus pour faire la paix ou rejoindre votre camp après 12 h de préavis. Le prix s’affiche avant le paiement. Mettez à jour le Mac mini et les deux iPhone ensemble (protocole 18).
 

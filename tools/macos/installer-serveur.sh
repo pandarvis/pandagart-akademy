@@ -46,6 +46,10 @@ GODOT="$godot" PROJECT="$project_dir" LOG="$log_file" CITE_1="$code1" CITE_2="$c
     render_plist "$script_dir/$agent_label.plist" > "$staged_plist"
 plutil -lint "$staged_plist" >/dev/null 2>&1 || fail "Le fichier LaunchAgent généré est invalide."
 
+printf 'Import des ressources du projet dans Godot…\n'
+"$godot" --headless --path "$project_dir" --import ||
+    fail "Impossible d’importer les ressources du projet avec Godot."
+
 launchctl enable "$launch_service" || fail "Impossible d’activer le serveur de la vallée."
 unload_agent
 # Conserver le journal et ignorer les messages des démarrages précédents.
@@ -57,7 +61,16 @@ bootstrap_agent "$agent_plist" ||
 printf 'En attente du démarrage de la vallée…\n'
 timeout=60
 for ((elapsed = 0; elapsed <= timeout; elapsed++)); do
-    if tail -c "+$((log_size + 1))" "$log_file" | grep -F 'vallée prête' >/dev/null &&
+    startup_log=$(tail -c "+$((log_size + 1))" "$log_file" | awk '
+        /^Godot Engine v/ { started = 1; count = 0 }
+        started { lines[++count] = $0 }
+        END { for (i = 1; i <= count; i++) print lines[i] }
+    ')
+    if startup_errors=$(grep -E 'SCRIPT ERROR|ERROR: Failed (to load script|loading resource)' <<< "$startup_log"); then
+        printf 'Erreurs au démarrage du serveur de la vallée :\n%s\n' "$startup_errors" >&2
+        exit 1
+    fi
+    if grep -Fq 'vallée prête' <<< "$startup_log" &&
         server_pid >/dev/null; then
         printf 'Serveur de la vallée prêt.\n'
         show_address
