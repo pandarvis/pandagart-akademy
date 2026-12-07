@@ -11,9 +11,14 @@ const Relics = preload("res://scripts/relic_catalog.gd")
 const BONUSES = preload("res://scripts/screens/workshop_controls.gd").BONUSES
 const Format = preload("res://scripts/ui_format.gd")
 const Arrival = preload("res://scripts/screens/hero_arrival.gd")
+const Presentation = preload("res://scripts/screens/hero_presentation.gd")
+const FirstSteps = preload("res://scripts/first_steps.gd")
+const AbsenceTracker = preload("res://scripts/absence_tracker.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
 const Rewards = preload("res://scripts/reward_presentation.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
+const PRESENTATIONS_KEY := "hero_presentations"
+const VALLEY_PRESENTATIONS_KEY := "hero_presentations_valley"
 
 
 var _hero_gallery: HeroGallery
@@ -23,13 +28,14 @@ var _requested_hero := ""
 var _editing_artifact := false
 var _artifact_choice := ""
 ## Scène d’arrivée ouverte, s’il y en a une.
-var arrival: Arrival
+var arrival: CanvasLayer
 ## Héros déjà présents dans la partie observée : seuls les nouveaux venus ont leur scène d’arrivée.
 var _known_heroes := {}
 var _known_world := 0
+var _known_academy := 0
 ## Héros en formation lors de la dernière observation.
 var _training_heroes := {}
-var _arrivals: Array[String] = []
+var _presentations: Array[String] = []
 ## Héros verrouillés (niveau d’Académie insuffisant) lors de la dernière observation de la partie.
 var _locked_heroes := {}
 var _locked_world := 0
@@ -68,10 +74,9 @@ func watch_unlocks() -> Dictionary:
 	return states
 
 
-## Appelé après chaque rendu. La première observation d’une partie (chargement, reprise d’une
-## sauvegarde, passage en vallée) mémorise ses héros sans rien montrer : la scène ne joue qu’à la
-## fin d’une formation vue en cours pendant la session, une seule fois par héros.
-func watch_arrivals() -> void:
+## La première observation sert de point de départ, y compris pour les anciennes sauvegardes.
+## On présente ensuite les héros nouvellement accessibles et ceux qui rejoignent la troupe.
+func watch_arrivals(present := true) -> void:
 	watch_unlocks()
 	watch_progress()
 	var trained := {}
@@ -88,24 +93,68 @@ func watch_arrivals() -> void:
 			if job is Dictionary and job.get("kind") == "hero":
 				training[str(job.get("id", ""))] = true
 	var world_id := game_world.get_instance_id()
+	var academy := game_world.building_level("academie")
 	if world_id != _known_world:
 		_known_world = world_id
+		_known_academy = academy
 		_known_heroes = trained
 		_training_heroes = training
-		_arrivals.clear()
+		dismiss_presentations()
 		return
-	# Maëlys offerte au passage de l’Académie au niveau II et les héros d’un exploit (hero_events.gd)
-	# arrivent sans formation.
-	var gifted: Variant = data.get(Strategy.FIRST_STEPS_KEY, {})
-	var welcome: Array[String] = HeroEvents.welcomed(game_world)
-	if gifted is Dictionary and not str(gifted.get("welcome_hero", "")).is_empty():
-		welcome.append(str(gifted["welcome_hero"]))
-	for id: String in trained:
-		if not _known_heroes.has(id) and (_training_heroes.has(id) or id in welcome) and id not in _arrivals:
-			_arrivals.append(id)
+	var unlocked: Array[String] = []
+	var gift := FirstSteps.welcome_hero(game_world)
+	if not gift.is_empty() and trained.has(gift) and not _known_heroes.has(gift):
+		unlocked.append(gift)
+	# Niveau requis croissant, puis ordre du catalogue au sein d’un même palier.
+	for level in range(_known_academy + 1, academy + 1):
+		for id: String in Strategy.HEROES:
+			if Strategy.HEROES[id].get("level", 0) == level:
+				unlocked.append(id)
+	var welcomed := HeroEvents.welcomed(game_world)
+	for id: String in Strategy.HEROES:
+		if trained.has(id) and not _known_heroes.has(id) and (_training_heroes.has(id) or id in welcomed):
+			unlocked.append(id)
+	_known_academy = academy
 	_known_heroes = trained
 	_training_heroes = training
+	var fresh := _remember_presentations(unlocked)
+	if not fresh.is_empty() and present and not context._background:
+		if arrival is Presentation:
+			arrival.enqueue(fresh)
+		else:
+			_presentations.append_array(fresh)
 	_present_next_arrival()
+
+
+## En vallée, seul le carnet de cet appareil change. L’instantané du serveur reste intact.
+func _remember_presentations(unlocked: Array[String]) -> Array[String]:
+	var fresh: Array[String] = []
+	if unlocked.is_empty() or context.demo_city:
+		return fresh
+	var remote: bool = context._remote_play
+	var local: World = context.tutorial.local_world if remote else game_world
+	var notebooks: Dictionary = local.strategy_data.get(VALLEY_PRESENTATIONS_KEY, {})
+	var city_key := ""
+	var seen: Dictionary = local.strategy_data.get(PRESENTATIONS_KEY, {})
+	if remote:
+		var seat: String = context.territory_seat()
+		var capital: String = context.territory_map()["seats"][seat]["capital"]
+		city_key = "%s/%s/%s/%s" % [AbsenceTracker.valley_key(session._profile), seat, capital, game_world.founded_at]
+		seen = notebooks.get(city_key, {})
+	for id: String in unlocked:
+		if not seen.has(id):
+			seen[id] = true
+			fresh.append(id)
+	if fresh.is_empty():
+		return fresh
+	if remote:
+		notebooks[city_key] = seen
+		local.strategy_data[VALLEY_PRESENTATIONS_KEY] = notebooks
+		context._save_ok = context.store.save(local)
+	else:
+		local.strategy_data[PRESENTATIONS_KEY] = seen
+		context._save()
+	return fresh
 
 
 ## Passages de niveau observés pendant la session (bataille, campagne, défense ou étude) : un bandeau
@@ -184,19 +233,43 @@ func _gallery_ribbon_bounds(layer: Control) -> Rect2:
 
 func _present_next_arrival() -> void:
 	# Un récit de quête ouvert passe d’abord (Agathe engagée : la fin du récit, puis son arrivée).
-	if is_instance_valid(arrival) or context.quests.story_open():
+	if context._background or is_instance_valid(arrival) or context.quests.story_open():
 		return
-	if _arrivals.is_empty():
-		if _rank_ups.is_empty():
-			return
+	if not _presentations.is_empty():
+		var scene := Presentation.new(_presentations.duplicate(), context.coach.active())
+		_presentations.clear()
+		scene.closed.connect(_presentation_closed)
+		arrival = scene
+	elif not _rank_ups.is_empty():
 		var rank_up: Array = _rank_ups.pop_front()
-		arrival = Arrival.new(rank_up[0], rank_up[1])
+		var scene := Arrival.new(rank_up[0], rank_up[1])
+		scene.closed.connect(_arrival_closed)
+		arrival = scene
 	else:
-		arrival = Arrival.new(_arrivals.pop_front())
+		return
+	context.cancel_pointer_gestures()
 	Ui.Motion.reward_pulse()
 	arrival.fit_safe_area(context.safe_insets)
-	arrival.closed.connect(_arrival_closed)
 	context.add_child(arrival)
+
+
+func dismiss_presentations() -> void:
+	_presentations.clear()
+	if arrival is Presentation:
+		var scene := arrival as Presentation
+		arrival = null
+		scene.closed.disconnect(_presentation_closed)
+		scene.close()
+
+
+func _presentation_closed(open_gallery: bool) -> void:
+	arrival = null
+	if open_gallery:
+		_open_hero_gallery(false)
+	elif not context._background:
+		_present_next_arrival()
+		if not is_instance_valid(arrival):
+			context.quests.watch()
 
 
 func _arrival_closed(_id: String) -> void:

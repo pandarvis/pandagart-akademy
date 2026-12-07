@@ -2877,6 +2877,8 @@ func _verify_lot6_course(save_folder: String, reduced: bool, folder: String) -> 
 		var frames := 0
 		var worst := 0
 		game.render(true)
+		if is_instance_valid(game.heroes.arrival):
+			_press(game.heroes.arrival, "Passer")
 		var shifting: bool = stage.age_transition_active()
 		var started := Time.get_ticks_msec()
 		while (stage.age_transition_active() or stage.pending_builds() > 0) and Time.get_ticks_msec() - started < 15000:

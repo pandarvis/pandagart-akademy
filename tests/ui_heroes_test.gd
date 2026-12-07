@@ -24,13 +24,167 @@ const BOURG := "1:1"
 
 func _run() -> void:
 	var screenshot_dir := _screenshot_dir()
+	await _verify_hero_presentations(_test_folder.path_join("presentations"), screenshot_dir)
+	if "--presentations-only" in OS.get_cmdline_user_args():
+		_finish("présentations des héros", ["presentations", "autre-cite"])
+		return
+	await _verify_valley_presentations(_test_folder.path_join("presentations"))
 	await _verify_hero_gallery(_test_folder.path_join("heroes"), screenshot_dir)
 	await _verify_touch_scrolling(_test_folder.path_join("heroes-touch"), screenshot_dir)
 	await _verify_locked_heroes(_test_folder.path_join("heroes-locked"), screenshot_dir)
 	await _verify_hero_levels(_test_folder.path_join("heroes-levels"), screenshot_dir)
 	await _verify_event_heroes(_test_folder.path_join("heroes-events"), screenshot_dir)
 	await _verify_agathe_quest(_test_folder.path_join("heroes-quest"), screenshot_dir)
-	_finish("ui_heroes", ["heroes", "heroes-touch", "heroes-locked", "heroes-levels", "heroes-events", "heroes-quest"])
+	_finish("ui_heroes", ["presentations", "autre-cite", "heroes", "heroes-touch", "heroes-locked", "heroes-levels", "heroes-events", "heroes-quest"])
+
+
+func _verify_hero_presentations(folder: String, screenshots: String) -> void:
+	var previous_size := root.size
+	var previous_canvas := root.content_scale_size
+	root.size = Vector2i(400, 868)
+	root.content_scale_size = root.size
+	var city := CityFixture.established(int(Time.get_unix_time_from_system()))
+	for good: String in ["bois", "herbes", "pierre", "cristaux", "ecus"]:
+		city.resources[good] = 100_000.0
+	_expect(Store.new(folder).save(city), "Présentation · sauvegarde à l’Académie I")
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	await process_frame
+	game.simulated_safe_area = Rect2(Vector2(root.position) + Vector2(0, NOTCH),
+		Vector2(root.size.x, root.size.y - NOTCH - HOME_INDICATOR))
+	game._update_safe_area()
+	_expect(game.heroes.arrival == null, "Présentation · le chargement pose le point de départ")
+	_finish_academy_upgrade(game)
+	var scene = game.heroes.arrival
+	_expect(scene != null and scene.hero_id == "flamme" and Strategy.hero_status(game.world, "flamme")["trained"],
+		"Présentation · Maëlys offerte est en tête à l’Académie II")
+	var bubble := game.find_child("BulleDialogue", true, false) as Control
+	_expect(bubble != null, "Présentation · Maëlys prend la parole dans une bulle")
+	if scene != null and bubble != null:
+		await _settle()
+		var safe := Rect2(0, NOTCH, root.size.x, root.size.y - NOTCH - HOME_INDICATOR)
+		_expect(safe.encloses(bubble.get_global_rect()), "Présentation · la bulle respecte la zone sûre")
+		var skip := _find_button(scene, "Passer")
+		_expect(skip != null and skip.size.y * Ui.point_scale(skip) >= 44.0 and safe.encloses(skip.get_global_rect()),
+			"Présentation · Passer respecte la zone sûre et mesure au moins 44 points")
+		await _capture(screenshots, "1-maelys-academie-ii")
+		_touch_at(Vector2(200, 320))
+		_expect(game.heroes.arrival == scene and scene.hero_id == "vie", "Présentation · Liora suit Maëlys au toucher")
+		await _capture(screenshots, "2-liora-academie-ii")
+		_touch_at(Vector2(200, 320))
+		_expect(game.heroes.arrival == scene and scene.hero_id == "givre", "Présentation · Nérée suit Liora au toucher")
+		await _settle()
+		var gallery := _find_button(scene, "Voir les héros")
+		_expect(gallery != null and gallery.visible and safe.encloses(gallery.get_global_rect()),
+			"Présentation · Voir les héros tient dans la zone sûre du dernier écran")
+		if gallery != null:
+			_touch_button(gallery)
+		_expect(game.heroes.arrival == null and is_instance_valid(game.heroes._hero_gallery),
+			"Présentation · Voir les héros ouvre la galerie")
+	game.render(true)
+	_expect(game.heroes.arrival == null, "Présentation · un rendu ne rejoue pas le déblocage")
+	var training := Strategy.train_hero(game.world, "vie")
+	_expect(training.has("due_at"), "Présentation · Liora commence sa formation après son déblocage")
+	if training.has("due_at"):
+		game.render(true)
+		game._advance_world(int(training["due_at"]))
+		game.render(true)
+		_expect(Strategy.hero_status(game.world, "vie")["trained"] and game.heroes.arrival == null,
+			"Présentation · la fin de formation ne répète pas la présentation de Liora")
+
+	# La galerie reste ouverte en dessous pour examiner les déblocages sans lancer la quête d’Agathe.
+	game.world.levels["academie"] = 3
+	game.render(true)
+	if is_instance_valid(game.heroes.arrival):
+		game.heroes.arrival.close()
+	_finish_academy_upgrade(game)
+	scene = game.heroes.arrival
+	_expect(scene != null and scene.hero_id == "silve", "Présentation · Silve ouvre le groupe de l’Académie IV")
+	if scene != null:
+		await _settle()
+		var skip := _find_button(scene, "Passer")
+		if skip != null:
+			_touch_button(skip)
+	game.render(true)
+	_expect(game.heroes.arrival == null, "Présentation · Passer ferme le groupe entier")
+	var saved := Store.new(folder).load_world(game.world.now)
+	_expect(saved.strategy_data.get("hero_presentations", {}).has_all(["flamme", "vie", "givre", "silve", "aubin"]),
+		"Présentation · les héros présentés ou passés sont sauvés dans la cité")
+
+	HeroEvents.note_expedition_victory(game.world, "tour", game.world.now)
+	game._advance_world(game.world.now + 1)
+	game.render(true)
+	scene = game.heroes.arrival
+	_expect(scene != null and scene.hero_id == "bastien" and Strategy.hero_status(game.world, "bastien")["trained"],
+		"Présentation · un exploit confirmé présente Bastien")
+	if scene != null:
+		await _capture(screenshots, "3-bastien-exploit")
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_expect(game.heroes.arrival == null, "Présentation · la mise en arrière-plan ferme immédiatement la scène")
+	game.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	_expect(game.heroes.arrival == null, "Présentation · la scène ne revient pas au premier plan")
+	game.free()
+
+	game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	_expect(game.heroes.arrival == null, "Présentation · une cité rechargée ne rejoue aucune présentation")
+	game.free()
+	var other_folder := _test_folder.path_join("autre-cite")
+	_expect(Store.new(other_folder).save(city), "Présentation · deuxième cité à l’Académie I")
+	game = Game.instantiate()
+	game.save_folder = other_folder
+	root.add_child(game)
+	_finish_academy_upgrade(game)
+	_expect(game.heroes.arrival != null and game.heroes.arrival.hero_id == "flamme",
+		"Présentation · une autre cité peut encore accueillir Maëlys")
+	game.free()
+	root.content_scale_size = previous_canvas
+	root.size = previous_size
+
+
+func _finish_academy_upgrade(game: Control) -> void:
+	_expect(game.world.start_upgrade("academie", true), "Présentation · chantier de l’Académie lancé")
+	var job: Dictionary = game.world.construction_at("academie")
+	if not job.is_empty():
+		game._advance_world(int(job["end"]))
+	game.render(true)
+
+
+func _verify_valley_presentations(folder: String) -> void:
+	var game = Game.instantiate()
+	game.save_folder = folder
+	root.add_child(game)
+	game.set_process(false)
+	var client: Object = game._valley
+	client.state = "connecting"
+	client._profile = {"address": "vallee.local", "port": 18910, "seat": 1}
+	var own := CityFixture.established(game.world.now)
+	var atlas := Territory.new_map(own.now, true)
+	var report := {"finished": [], "rivals": []}
+	var neighbor := {"seat": 2, "level": 1}
+	client._deliver(own.snapshot(), neighbor, atlas, report, {})
+	neighbor["level"] = 2
+	client._deliver(own.snapshot(), neighbor, atlas, report, {})
+	_expect(game.heroes.arrival == null, "Présentation · la montée du voisin ne déclenche rien sur cet iPhone")
+	own.levels["academie"] = 2
+	client._deliver(own.snapshot(), neighbor, atlas, report, {})
+	_expect(game.heroes.arrival != null and game.heroes.arrival.hero_id == "vie",
+		"Présentation · l’instantané de la cité du joueur déclenche sa présentation")
+	if is_instance_valid(game.heroes.arrival):
+		_press(game.heroes.arrival, "Passer")
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	own.levels["academie"] = 3
+	game.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	client._deliver(own.snapshot(), neighbor, atlas, report, {})
+	_expect(game.heroes.arrival == null, "Présentation · le retour en vallée ne rejoue pas le déblocage survenu en arrière-plan")
+	var saved := Store.new(folder).load_world(game.world.now)
+	var cities: Dictionary = saved.strategy_data.get("hero_presentations_valley", {})
+	_expect(cities.size() == 1 and cities.values()[0].has_all(["vie", "givre", "ombre"]),
+		"Présentation · l’iPhone sauvegarde les héros passés et ceux débloqués en son absence")
+	game.free()
 
 
 ## Retour de Kévin : les héros ne sont pas tous accessibles dès le début. En début de partie (Académie I),
@@ -187,6 +341,8 @@ func _verify_locked_heroes(folder: String, screenshot_dir: String) -> void:
 		"Académie III · la transition se termine en couleurs, à sa taille")
 	_expect_colours(gallery, 3, "Académie III")
 	_expect_gallery_order(gallery, scroll.get_child(0))
+	if is_instance_valid(game.heroes.arrival):
+		_press(game.heroes.arrival, "Passer")
 	await _capture(screenshot_dir, "4-galerie-academie-3")
 
 	# Académie IV avec « Réduire les animations » : fondu seul, sans pulsation.
@@ -204,6 +360,8 @@ func _verify_locked_heroes(folder: String, screenshot_dir: String) -> void:
 	_expect(is_equal_approx(Gallery.Portraits.grey_of(silve_portrait), 0.0) and silve_portrait.scale == Vector2.ONE,
 		"Académie IV réduite · le fondu se termine en couleurs")
 	_expect_colours(gallery, 4, "Académie IV")
+	if is_instance_valid(game.heroes.arrival):
+		_press(game.heroes.arrival, "Passer")
 	game.render(true)
 	_expect(gallery.unlocked_now.is_empty(), "Académie IV · un nouvel affichage ne rejoue pas la transition")
 	Ui.Motion.set_reduce_motion_reader(Callable())
@@ -1096,6 +1254,8 @@ func _verify_agathe_quest(folder: String, screenshot_dir: String) -> void:
 	game.world.levels["academie"] = 3
 	game._advance_world(game.world.now + 1)
 	game.render(true)
+	if is_instance_valid(game.heroes.arrival):
+		_press(game.heroes.arrival, "Passer")
 	await _settle()
 	var story = game.quests.story
 	_expect(game.quests.story_open() and story.page.get("key") == "cachot/appel" and story.last_motion

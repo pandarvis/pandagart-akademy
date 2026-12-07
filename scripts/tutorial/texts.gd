@@ -67,7 +67,7 @@ const GUIDED_STEPS := {
 	"academy": ["Académie", "L’Académie ouvre de nouveaux quartiers et forme vos héros. Touchez son bâtiment."],
 	"build_academy": ["Académie II", "Maëlys et ses gardes rejoindront la cité à la fin du chantier. L’Académie II ouvre un deuxième chantier."],
 	"academy_close": BUILDING_TIPS["academie"],
-	"wait_pillagers": ["Maëlys et ses gardes", "Vous pouvez maintenant mener deux chantiers à la fois. Les pillards apparaîtront sur une case voisine."],
+	"wait_pillagers": ["À la lisière", "Les pillards vont apparaître sur une case voisine."],
 	"map": ["Territoires", "Ouvrez la carte pour voir les terres autour de votre capitale."],
 	"pillagers": ["La case voisine", "Touchez la case indiquée pour ouvrir sa fiche. C’est ici que vous voyez qui tient le terrain."],
 	"fight": ["Chasser les pillards", "Les pillards bloquent le rattachement de la case. Ouvrez la préparation du combat."],
