@@ -138,7 +138,7 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, run: Dic
 			var city: World = worlds[seat]
 			var notes: Dictionary = journal["cities"][seat]
 			var finished: Array = reports[seat if host == null else int(seat)]["finished"]
-			Report.events(notes, finished, START)
+			Report.events(notes, finished, START, city, atlas, seat)
 			var absent := _absent(journal, run, campaign, seat, city, atlas, target, finished)
 			Report.titles(notes, city, atlas, seat, seconds)
 			Report.check_limits(journal, city, seat, seconds, now)

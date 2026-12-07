@@ -25,15 +25,15 @@ const COUNTS := ["initial", "reinforcements", "survivors", "dead", "wounded"]
 # chaque tour en turn_ms millisecondes réelles. Les mêmes frappes se suivent dans
 # le même ordre : seul le rythme change, jamais le vainqueur ni les pertes.
 # Armées de masse (P2) : le tour dure 12 s × (soldats / 90)^0,75, entre 5 s et
-# 40 min. 90 soldats (50 contre 40) jouent un tour en 12 s, 2 000 en environ
-# 2 min, 20 000 en environ 11 min et 60 000 en environ 26 min : une escarmouche
+# 18 min 20 s. 90 soldats (50 contre 40) jouent un tour en 12 s, 2 000 en environ
+# 2 min et 20 000 en environ 11 min : une escarmouche
 # dure quelques minutes, une bataille de dizaines de milliers quelques heures,
 # jamais des jours. Sans turn_ms (anciennes sauvegardes), le tour garde sa durée
 # de référence.
 const RHYTHM_REFERENCE_COMBATANTS := 90
 const RHYTHM_REFERENCE_SECONDS := 12.0
 const MIN_TURN_SECONDS := 5
-const MAX_TURN_SECONDS := 2400
+const MAX_TURN_SECONDS := 1100
 # Compagnie : défense et bouclier s’opposent à chaque frappe une fois par
 # compagnie de soldats engagés (army_units.gd). Le jeu engage ses batailles avec
 # une compagnie de 10 soldats : 50 gardes contre 40 se battent exactement comme

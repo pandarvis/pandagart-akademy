@@ -4,6 +4,7 @@ const Clock = preload("res://scripts/game_clock.gd")
 const Robot = preload("res://tools/playtest/robot.gd")
 const Simulation = preload("res://tools/playtest/simulation.gd")
 const Report = preload("res://tools/playtest/report.gd")
+const Map = preload("res://scripts/territory_map.gd")
 const OUTPUT := "res://build/playtest"
 const RESULTS := "res://docs/playtest/resultats.md"
 
@@ -16,6 +17,8 @@ func _run() -> void:
 	var days := 60
 	var blocked_hours := 8.0
 	var profile := ""
+	var output := OUTPUT
+	var options := {}
 	var args := OS.get_cmdline_user_args()
 	for arg: String in args:
 		if arg.begins_with("--days="):
@@ -24,12 +27,17 @@ func _run() -> void:
 			blocked_hours = arg.trim_prefix("--blocked-hours=").to_float()
 		elif arg.begins_with("--profile="):
 			profile = arg.trim_prefix("--profile=")
+		elif arg.begins_with("--geography="):
+			options["geography"] = arg.trim_prefix("--geography=")
+		elif arg.begins_with("--output="):
+			output = OUTPUT.path_join(arg.trim_prefix("--output=").validate_filename())
 		elif not arg.begins_with("--time-scale="):
 			printerr("Option inconnue · ", arg)
 			quit(2)
 			return
 	if days < 1 or days > 365 or not is_finite(blocked_hours) or blocked_hours <= 0.0 \
-			or (not profile.is_empty() and not Robot.PROFILES.has(profile)):
+			or (not profile.is_empty() and not Robot.PROFILES.has(profile)) \
+			or (options.has("geography") and not Map.known(options["geography"])):
 		printerr("Indiquez 1–365 jours, un seuil positif et éventuellement un profil de ", Robot.PROFILES.keys())
 		quit(2)
 		return
@@ -38,7 +46,7 @@ func _run() -> void:
 	var clean := true
 	for id: String in Robot.PROFILES if profile.is_empty() else [profile]:
 		print("Playtest · ", Robot.PROFILES[id]["name"], " · J", days)
-		var journal := Simulation.simulate(id, days, factor, OUTPUT, blocked_hours)
+		var journal := Simulation.simulate(id, days, factor, output, blocked_hours, options)
 		if journal.is_empty():
 			printerr("Simulation ou écriture interrompue · ", id)
 			quit(1)
@@ -49,7 +57,8 @@ func _run() -> void:
 			var notes: Dictionary = journal["cities"][seat]
 			print("  Cité ", seat, " · ", Report.progression(notes), " · ", Report.blockages(notes))
 	if profile.is_empty():
-		var path := RESULTS if days == 60 and factor == 1000 and blocked_hours == 8.0 else OUTPUT.path_join("resultats.md")
+		var historical := days == 60 and factor == 1000 and blocked_hours == 8.0 and output == OUTPUT and options.is_empty()
+		var path := RESULTS if historical else output.path_join("resultats.md")
 		if not Report.write_results(path, journals):
 			quit(1)
 			return

@@ -298,7 +298,7 @@ func _expect(condition: bool, message: String) -> void:
 # Le rythme selon la taille ne change que la durée réelle d’un tour : mêmes frappes,
 # même vainqueur, mêmes pertes que l’ancien rythme de 300 s pour une même rencontre.
 # Armées de masse (P2) : effectifs en soldats, compagnie de 10 ; le tour dure
-# 12 s × (soldats / 90)^0,75, entre 5 s et 40 min.
+# 12 s × (soldats / 90)^0,75, avec un plafond pour les plus grandes armées.
 func _test_rhythm_by_size() -> void:
 	var encounters := [
 		[{"units": {"garde": 50}}, {"units": {"garde": 40}}, 1, 2],
@@ -332,8 +332,8 @@ func _test_rhythm_by_size() -> void:
 	_expect(battle.turn_seconds_for(90) == 12 and battle.turn_seconds_for(2_000) >= 100
 		and battle.turn_seconds_for(2_000) <= 150 and battle.turn_seconds_for(20_000) >= 600
 		and battle.turn_seconds_for(20_000) <= 750 and battle.turn_seconds_for(10) == battle.MIN_TURN_SECONDS
-		and battle.turn_seconds_for(100_000_000) == battle.MAX_TURN_SECONDS and battle.MAX_TURN_SECONDS == 2400,
-		"Le tour dure 12 s à 50 contre 40, deux minutes vers 1 000 contre 1 000, onze minutes vers 10 000 contre 10 000, 40 min au plus")
+		and battle.turn_seconds_for(100_000_000) == battle.MAX_TURN_SECONDS,
+		"Le tour dure 12 s à 50 contre 40, deux minutes vers 1 000 contre 1 000 et onze minutes vers 10 000 contre 10 000")
 	# Une bataille enregistrée avant le rythme selon la taille garde son tour de 300 s.
 	var legacy: Dictionary = battle.begin({"units": {"garde": 5}}, {"units": {"garde": 4}}, "", 1_800_000_000)
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(legacy))
@@ -395,6 +395,14 @@ func _test_mass_battles() -> void:
 	var hours: float = battle.real_seconds(army) / 3600.0
 	_expect(army["status"] == "finished" and hours >= 1.0 and hours <= 12.0,
 		"30 000 contre 30 000 : %.1f h de bataille, entre 1 h et 12 h" % hours)
+	# Deux capitales développées peuvent engager chacune 60 000 soldats.
+	var force := {"units": {"garde": 60_000}}
+	army = battle.begin(force, force, "plaine", 1_800_000_000, COMPANY)
+	battle.pace_by_size(army)
+	battle.advance(army, 30 * 86_400)
+	hours = battle.real_seconds(army) / 3600.0
+	_expect(army["status"] == "finished" and hours >= 1.0 and hours <= 8.0,
+		"60 000 contre 60 000 : %.1f h de bataille, entre 1 h et 8 h" % hours)
 
 
 func _times(units: Dictionary, factor: int) -> Dictionary:

@@ -6,6 +6,8 @@ const Strategy = preload("res://scripts/strategy.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const Bots = preload("res://scripts/bot_cities.gd")
+const Siege = preload("res://scripts/war_siege.gd")
 const DAY := 86_400
 const FIRST_PASS := "## Passage 1 — 35 jours"
 
@@ -14,7 +16,7 @@ static func new_city() -> Dictionary:
 	return {"visits": [], "actions": [], "milestones": {}, "samples": [], "shortages": [],
 		"refusals": {}, "combats": [], "blockages": [], "idle_since": -1, "idle_reasons": {},
 		"longest_idle_seconds": 0, "shortage_counts": {}, "successes": {}, "reward_ceiling": {},
-		"title_rank": -1, "preparations": 0}
+		"title_rank": -1, "preparations": 0, "famines": [], "lost_tiles": []}
 
 
 static func titles(notes: Dictionary, city: World, atlas: Dictionary, seat: String, seconds: int) -> void:
@@ -27,7 +29,7 @@ static func titles(notes: Dictionary, city: World, atlas: Dictionary, seat: Stri
 	notes["title_rank"] = maxi(notes["title_rank"], rank)
 
 
-static func events(notes: Dictionary, completed: Array, start: int) -> void:
+static func events(notes: Dictionary, completed: Array, start: int, city: World, atlas: Dictionary, seat: String) -> void:
 	for event: Dictionary in completed:
 		var title: String = event["title"]
 		var seconds: int = int(event["at"]) - start
@@ -46,18 +48,43 @@ static func events(notes: Dictionary, completed: Array, start: int) -> void:
 		if not key.is_empty():
 			notes["milestones"][key] = {"seconds": seconds, "day": float(seconds) / DAY, "title": title}
 		var outcome := ""
-		if event["category"] == "combat":
+		if event["category"] == "combat" and (title.begins_with("Victoire · ") or title.begins_with("Défaite · ")
+				or title.begins_with("Bataille indécise · ")):
 			outcome = "gagné" if title.begins_with("Victoire") else ("perdu" if title.begins_with("Défaite") else "nul")
 		elif event["category"] == "guerre":
 			match title:
-				"Victoire de l’assaillant": outcome = "gagné"
+				"Victoire de l’assaillant", "Victoire commune comptée pour vos deux Académies.": outcome = "gagné"
 				"Assaut repoussé": outcome = "perdu"
 				"Fin du siège · bataille indécise": outcome = "nul"
 		if not outcome.is_empty():
-			notes["combats"].append({"seconds": seconds, "outcome": outcome, "kind": event["category"],
-				"title": title, "detail": event["detail"]})
+			var fight := {"seconds": seconds, "outcome": outcome, "kind": event["category"],
+				"title": title, "detail": event["detail"]}
+			var report := {}
+			if event["category"] == "combat":
+				report = Strategy.battle(city).get("report", {})
+			else:
+				var campaign: Dictionary = atlas.get("wars", {}).get(event.get("war_id", ""), {})
+				if not campaign.is_empty():
+					var state: Dictionary = campaign["state"]
+					report = Siege.battle_report(state)
+					var transfer: Dictionary = state["result"].get("ownership_change", {})
+					if transfer.get("from_owner") == seat:
+						notes["lost_tiles"].append({"seconds": seconds, "title": event["detail"],
+							"tile": transfer["tile"], "cause": "combat"})
+			if not report.is_empty():
+				fight["duration_seconds"] = report["duration_seconds"]
+				var forces := {}
+				for role: String in report["forces"]:
+					var force: Dictionary = report["forces"][role]
+					forces[role] = {"initial": force["initial"], "reinforcements": force["reinforcements"],
+						"dead": force["dead"], "wounded": force["wounded"]}
+				fight["forces"] = forces
+			notes["combats"].append(fight)
 		if title.begins_with("Pénurie · "):
+			notes["famines"].append({"seconds": seconds, "title": title})
 			shortage(notes, seconds, "vivres", [title, event["detail"]])
+		if title.begins_with("Case perdue · "):
+			notes["lost_tiles"].append({"seconds": seconds, "title": title, "cause": "influence"})
 
 
 static func shortage(notes: Dictionary, seconds: int, good: String, context: Array) -> void:
@@ -140,8 +167,14 @@ static func sample(notes: Dictionary, city: World, atlas: Dictionary, seat: Stri
 	for site: String in World.BUILDINGS.keys() + World.LOTS.keys():
 		if city.building_level(site) == World.MAX_BUILDING_LEVEL:
 			maximum += 1
+	var bots := {}
+	for id: String in atlas["kingdoms"]:
+		var bot: Dictionary = atlas["kingdoms"][id]
+		bots[id] = {"rank": Bots.rank(bot), "population": bot["population"],
+			"lands": Bots.lands_of(atlas, id).size() - 1}
 	notes["samples"].append({"seconds": seconds, "day": float(seconds) / DAY,
 		"academie": city.building_level("academie"), "bourgs": bourgs, "population": city.population,
+		"soldiers": city.soldiers(), "bots": bots, "bot_target_rank": Bots.pace_rank(atlas),
 		"stocks": city.resources.duplicate(), "capacity": capacity, "reward_ceiling": notes["reward_ceiling"].duplicate(),
 		"production_per_hour": city.production_rates(true),
 		"food_balance_per_hour": city.food_balance_per_hour(), "research": city.acquired_technologies(),

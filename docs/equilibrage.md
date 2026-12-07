@@ -25,7 +25,7 @@ Le joueur ne commence pas au niveau II : il l’atteint en quatre à cinq minute
 
 ## Rythme des combats
 
-Un combat garde ses règles, son vainqueur et ses pertes ; seule la durée réelle d’un tour dépend de l’effectif total engagé des deux camps à l’ouverture. Le tour de référence du moteur dure 300 s. Armées de masse (P2) : le rythme selon la taille joue ce même tour en 12 s × (soldats / 90)^0,75, entre 5 s et 40 min (avant : 12 s × (effectif / 9)^1,5, jusqu’à 2 h, qui aurait fait durer des jours une bataille de dizaines de milliers). Le plafond d’un combat d’expédition reste 72 tours ; une campagne lancée par un joueur sur la carte garde 36 tours de plafond et la guerre de zone après 12 tours.
+Le tour de référence du moteur dure 300 s. Le rythme selon la taille joue ce tour en 12 s × (soldats / 90)^0,75, de 5 s à 18 min 20 s depuis le [test grandeur nature 3](playtest/tgn3.md). L’effectif total engagé à l’ouverture fixe la durée. Une expédition est plafonnée à 72 tours et une campagne de joueur à 36 tours, avec guerre de zone après 12 tours.
 
 | Rencontre | Tour | Durée du combat |
 |---|---:|---:|
@@ -34,7 +34,7 @@ Un combat garde ses règles, son vainqueur et ses pertes ; seule la durée réel
 | 200 gardes contre 200 | 37 s | 7 min 51 s |
 | 1 000 gardes contre 1 000 | 2 min 03 s | 26 min |
 | 10 000 gardes contre 10 000 | 11 min 31 s | 2 h 58 |
-| Maëlys et 30 000 gardes contre 30 000 fusiliers | 26 min 14 s | 2 h 33 |
+| Maëlys et 30 000 gardes contre 30 000 fusiliers | 18 min 20 s | 1 h 47 |
 
 Les batailles enregistrées avant ce rythme gardent leur tour de 300 s jusqu’à leur fin. Les sièges des terres d’un joueur par un royaume bot gardent leur rythme de siège en heures : renforts, évacuation et guerre de zone s’y jouent sur la durée.
 

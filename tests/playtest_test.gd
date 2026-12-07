@@ -9,6 +9,8 @@ const TerritoryMap = preload("res://scripts/territory_map.gd")
 const Simulation = preload("res://tools/playtest/simulation.gd")
 const Robot = preload("res://tools/playtest/robot.gd")
 const CampaignReport = preload("res://tools/playtest/campaign_report.gd")
+const Report = preload("res://tools/playtest/report.gd")
+const Actions = preload("res://scripts/city_actions.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 const START := 1_800_000_000
 
@@ -44,6 +46,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_check_mass_recruitment()
+	_check_tgn3_journal()
 	_check_clock()
 	_check_solo_restart()
 	_check_valley_restart()
@@ -190,6 +194,53 @@ func _remove_files(folder: String, files: Array) -> void:
 	for file: String in files:
 		DirAccess.remove_absolute(folder.path_join(file))
 	DirAccess.remove_absolute(folder)
+
+
+func _check_tgn3_journal() -> void:
+	var city := CityFixture.established(START)
+	var atlas := Territory.map_state(city)
+	var notes := Report.new_city()
+	var events := [
+		city.record("combat", "Des pillards rôdent · Le Vallon", ""),
+		city.record("territoire", "Case perdue · Le Vallon", ""),
+		city.record("territoire", "Pénurie · Bourg du Vallon", ""),
+	]
+	Report.events(notes, events, START, city, atlas, "1")
+	Report.sample(notes, city, atlas, "1", 0)
+	_expect(notes["combats"].is_empty(), "L’apparition des pillards ne compte pas comme un combat.")
+	_expect(notes["lost_tiles"].size() == 1 and notes["famines"].size() == 1,
+		"Une case perdue et une pénurie de bourg sont relevées à leur échéance.")
+	_expect(notes["samples"][0]["soldiers"] == city.soldiers()
+		and notes["samples"][0]["bots"].size() == atlas["kingdoms"].size(),
+		"Le relevé compte les soldats et suit les cités du jeu.")
+	var siege := city.record("guerre", "Victoire de l’assaillant", "Le Vallon")
+	siege["war_id"] = "raid"
+	atlas["wars"] = {"raid": {"state": {"result": {"ownership_change": {"from_owner": "1", "tile": "1:0"}}}}}
+	Report.events(notes, [siege], START, city, atlas, "1")
+	_expect(notes["lost_tiles"].size() == 2, "Un raid qui prend une case compte aussi comme une perte.")
+
+
+func _check_mass_recruitment() -> void:
+	var city := CityFixture.established(START)
+	Strategy.ensure(city)
+	city.levels["academie"] = 5
+	city.population = city.housing_capacity()
+	city.resources["bois"] = city.storage_capacity("bois")
+	city.resources["herbes"] = city.storage_capacity("herbes")
+	city.strategy_data["heroes"]["flamme"] = true
+	Strategy.select_hero(city, "flamme")
+	var atlas := Territory.map_state(city)
+	var robot := Robot.new("guerrier", "1")
+	var order := robot.candidate("army", city, atlas, {})
+	var args: Array = order.get("args", [])
+	_expect(order.get("command") == "train_unit" and args.size() == 2 and args[1] >= 1000,
+		"Le guerrier à l’Académie V exerce les recrutements de milliers de soldats.")
+	if args.size() != 2:
+		return
+	var residents := city.population
+	var result := Actions.perform(city, order["command"], args)
+	_expect(result["ok"] and city.population == residents - args[1] and city.soldiers() == args[1],
+		"Le lot du guerrier recrute de vrais habitants par l’ordre normal.")
 
 
 func _check_territory_preparation() -> void:
