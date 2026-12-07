@@ -232,28 +232,39 @@ func _add_valley() -> void:
 
 func _add_help() -> void:
 	var section := _section("Aide", "SectionAide")
-	var guiding: bool = game.tutorial.guiding()
-	section.add_child(Fiche.words("Le guide d’Iris vous accompagne." if guiding
-		else "Le guide d’Iris est terminé ou mis de côté.", "caption", Fiche.SECONDARY))
+	section.add_child(Fiche.words("Rendu du tutoriel", "action"))
+	var modes := OptionButton.new()
+	modes.name = "RenduTutoriel"
+	modes.accessibility_name = "Rendu du tutoriel"
+	modes.add_item("Surbrillance")
+	modes.add_item("Zoom")
+	modes.select(1 if Ui.Motion.preferences.tutorial_zoom else 0)
+	Fiche.style_picker(modes)
+	section.add_child(modes)
+	modes.item_selected.connect(func(index: int) -> void:
+		Ui.Motion.preferences.tutorial_zoom = index == 1
+		Ui.Motion.preferences.save())
+	section.add_child(Fiche.words("Après le tutoriel, maintenez le doigt sur une ressource ou un bâtiment pour en savoir plus.",
+		"caption", Fiche.SECONDARY))
 	var book := Fiche.link(OPEN_BOOK, func() -> void: game.tutorial.open_book(), true)
 	book.name = "OuvrirGrimoire"
 	section.add_child(book)
-	var restart := Fiche.link(Text.RESTART, _restart_guide, true)
+	var restart := Fiche.link(Text.GUIDED_RESTART, _restart_guide, true)
 	restart.name = "RelancerGuide"
 	section.add_child(restart)
-	if guiding:
-		var skip := Fiche.link(Text.SKIP, _skip_guide, true)
+	if game.coach.active():
+		var skip := Fiche.link(Text.GUIDED_SKIP, _skip_guide, true)
 		skip.name = "PasserGuide"
 		section.add_child(skip)
 
 
 func _restart_guide() -> void:
 	close()
-	game.tutorial.restart()
+	game.coach.restart()
 
 
 func _skip_guide() -> void:
-	game.tutorial.skip()
+	game.coach.skip()
 	rebuild()
 
 

@@ -224,14 +224,15 @@ func sync_inspection() -> void:
 		_closing = false
 		_shown_cell = selected_cell
 		var previous := atlas.camera_state()
-		atlas.focus_cell(selected_cell, Vector2(0.5, 0.42))
-		var goal := atlas.camera_state()
 		if _camera_flight != null:
 			_camera_flight.kill()
-		if Ui.Motion.has_movement() and not context.settlement.is_open():
-			atlas.restore_camera(previous)
-			_camera_flight = atlas.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-			_camera_flight.tween_method(atlas.restore_camera, previous, goal, 0.24)
+		if not context.coach.keeps_camera_still():
+			atlas.focus_cell(selected_cell, Vector2(0.5, 0.42))
+			var goal := atlas.camera_state()
+			if Ui.Motion.has_movement() and not context.settlement.is_open():
+				atlas.restore_camera(previous)
+				_camera_flight = atlas.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+				_camera_flight.tween_method(atlas.restore_camera, previous, goal, 0.24)
 	_inspection.show_cell(context, selected_cell)
 
 

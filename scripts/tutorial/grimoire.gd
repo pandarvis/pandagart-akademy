@@ -33,6 +33,7 @@ var title: Label
 var back: Button
 var close: Button
 var previous: Callable
+var guided_active: Callable
 
 
 func _ready() -> void:
@@ -132,8 +133,9 @@ func help(id: String, parent := Callable(), heading := "") -> void:
 
 func settings() -> void:
 	_page(Text.SETTINGS, index)
-	_button(body, Text.RESTART, func() -> void: restart_requested.emit())
-	_button(body, Text.SKIP, func() -> void: skip_requested.emit())
+	_button(body, Text.GUIDED_RESTART, func() -> void: restart_requested.emit())
+	if guided_active.is_valid() and guided_active.call():
+		_button(body, Text.GUIDED_SKIP, func() -> void: skip_requested.emit())
 
 
 func index() -> void:

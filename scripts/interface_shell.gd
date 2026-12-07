@@ -516,6 +516,8 @@ func _add_counter_caption(parent: Container, title: String) -> void:
 
 
 func _open_counter(id: String, counter: Button) -> void:
+	if context.coach.counter_held(id):
+		return
 	if id == "population" and context._resource_open != id:
 		remember_sheet_caller(counter)
 	context._select_resource(id)

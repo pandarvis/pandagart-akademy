@@ -415,6 +415,7 @@ func _action_button() -> Button:
 
 
 func skip() -> void:
+	game.coach.skip_from_old_carnet()
 	clear_pending()
 	close_book()
 	state = {"phase": "done", "skipped": true, "visits": state.get("visits", {})}
@@ -463,8 +464,9 @@ func _mount_book() -> void:
 		game.add_child(book)
 		fit_safe_area()
 		book.closed.connect(close_book)
-		book.restart_requested.connect(restart)
-		book.skip_requested.connect(skip)
+		book.guided_active = game.coach.active
+		book.restart_requested.connect(game.coach.restart)
+		book.skip_requested.connect(game.coach.skip)
 		book.feedback_requested.connect(func() -> void: game.feedback.present(_feedback_draft))
 
 

@@ -6,13 +6,81 @@ const Valley = preload("res://scripts/valley_session.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const Format = preload("res://scripts/ui_format.gd")
 
-const SKIP := "Jouer sans le guide"
 const HELP := "Aide"
 const BOOK := "Grimoire"
 const BACK := "Retour"
 const CLOSE := "Revenir au jeu"
 const SETTINGS := "Réglages du guide"
-const RESTART := "Relancer le tutoriel"
+const GUIDED_SKIP := "Passer le tutoriel"
+const GUIDED_RESTART := "Revoir le tutoriel"
+const GUIDED_NEXT := "Continuer"
+const GUIDED_OPEN_PLOT := "Ouvrir la parcelle"
+const GUIDED_OPEN_CELL := "Ouvrir la case"
+const BUILDING_TIPS := {
+	"academie": ["Académie", "Améliorez-la pour ouvrir de nouveaux quartiers. Vous y formez aussi vos héros et vos troupes."],
+	"futaie": ["Camp de bûcherons", "Les bûcherons rapportent du bois pour les chantiers. Un habitant prend le premier poste dès l’ouverture."],
+	"serre": ["Serre lunaire", "Les habitants y cultivent des herbes et préparent des repas pour la cité."],
+	"jardin": ["Jardin des simples", "Ce jardin produit des herbes et des repas quand des habitants y travaillent."],
+	"carriere": ["Carrière de pierre-lune", "Les tailleurs y récoltent la pierre pour vos chantiers."],
+	"caserne": ["Caserne", "Ses instructeurs accélèrent le recrutement des soldats et la formation des mages."],
+	"marche": ["Marché des Halles", "Les étals rapportent des écus. Chaque niveau du marché ouvre une route commerciale."],
+	"atelier": ["Atelier d’alchimie", "Les alchimistes y affinent les cristaux de magie brute."],
+	"scierie": ["Scierie du Val", "Les scieurs débitent du bois pour la cité."],
+	"observatoire": ["Étude des astres", "Les habitants y recueillent des cristaux."],
+	"mur": ["Mur d’enceinte", "Ses sentinelles rapportent des cristaux supplémentaires de vos expéditions."],
+	"grenier": ["Grenier enchanté", "Ses glyphes augmentent la production d’herbes de la cité."],
+	"bibliotheque": ["Bibliothèque des arcanes", "Ses archives accélèrent les travaux de l’Académie et le recrutement des héros."],
+	"infirmerie": ["Infirmerie", "Les soigneurs réduisent le coût en herbes de vos expéditions."],
+	"ecurie": ["Écurie", "Ses montures raccourcissent les voyages des caravanes et des mages."],
+}
+const RESOURCE_TIPS := {
+	"bois": ["Bois", "Les bûcherons remplissent le stock au fil du temps. Le nombre du haut indique la quantité en réserve."],
+	"herbes": ["Herbes", "La Serre lunaire et le Jardin des simples cultivent les herbes. Vous les utilisez pour les chantiers et les expéditions."],
+	"cristaux": ["Cristaux", "Les cristaux servent notamment à agrandir l’Académie. L’Atelier d’alchimie en produit."],
+	"pierre": ["Pierre", "La carrière et les gisements de la carte fournissent la pierre de vos chantiers."],
+	"ecus": ["Écus", "Les marchés et les routes commerciales rapportent les écus de la cité."],
+	"vivres": ["Vivres", "Les habitants et les soldats mangent chaque heure. Les cultures remplissent les réserves de repas."],
+	"fer": ["Fer", "Faites travailler des habitants sur un gisement de fer rattaché à votre cité."],
+	"essences": ["Essences", "Les gisements de la carte fournissent des essences rares pour les recherches et la forge."],
+	"population": ["Population", "Ce nombre compte les habitants de la cité. « 1,2 k » veut dire 1 200."],
+	"troupes": ["Troupes", "Ce nombre indique les soldats de votre cité. « 1,2 k » veut dire 1 200."],
+}
+const GUIDED_STEPS := {
+	"stock": ["Vos réserves", "Les chiffres du haut montrent vos stocks. Touchez le bois pour voir combien vous en avez et ce qui rentre chaque heure."],
+	"stock_close": ["Récolter les ressources", "Les habitants remplissent les réserves en travaillant. « 1,2 k » veut dire 1 200."],
+	"camp": ["Camp de bûcherons", "Le camp fournit le bois pour vos chantiers. Touchez sa parcelle."],
+	"build_camp": ["Construire le camp", "Lancez les travaux. Un habitant prend le premier poste dès l’ouverture."],
+	"camp_close": BUILDING_TIPS["futaie"],
+	"wait_camp": ["Travaux en cours", "La cité termine son chantier. Le Camp de bûcherons vient ensuite."],
+	"wait_serre": ["Le camp est en chantier", "La Serre lunaire vient ensuite. Le bois commence à rentrer dès la livraison du camp."],
+	"serre": ["Serre lunaire", "Pour nourrir la cité et faire pousser des herbes, ouvrez la parcelle de la Serre lunaire."],
+	"build_serre": ["Construire la serre", "Lancez le chantier de la Serre lunaire. Elle produit des repas et des herbes."],
+	"serre_close": BUILDING_TIPS["serre"],
+	"jardin": ["Jardin des simples", "Touchez la parcelle du Clos des Lanternes pour découvrir le jardin."],
+	"jardin_close": BUILDING_TIPS["jardin"],
+	"wait_camp_ii": ["Travaux en cours", "Vous pourrez agrandir le Camp de bûcherons dès la fin du chantier."],
+	"camp_ii": ["Plus de bois", "Retournez au Camp de bûcherons pour le passer au niveau II."],
+	"build_camp_ii": ["Agrandir le camp", "Le niveau II donne plus de place aux bûcherons. Touchez « Améliorer le Camp de bûcherons »."],
+	"camp_ii_close": BUILDING_TIPS["futaie"],
+	"wait_academy": ["Travaux en cours", "L’Académie II ouvre la suite du parcours. Le chantier avance au rythme de la cité."],
+	"academy": ["Académie", "L’Académie ouvre de nouveaux quartiers et forme vos héros. Touchez son bâtiment."],
+	"build_academy": ["Académie II", "Lancez l’amélioration. Quand l’Académie atteindra le niveau II, Maëlys rejoindra la cité avec ses gardes."],
+	"academy_close": BUILDING_TIPS["academie"],
+	"wait_pillagers": ["Maëlys et ses gardes", "Maëlys mène votre première troupe. Dans un instant, les pillards apparaîtront sur une case voisine."],
+	"map": ["Territoires", "Ouvrez la carte pour voir les terres autour de votre capitale."],
+	"pillagers": ["La case voisine", "Touchez la case indiquée pour ouvrir sa fiche. C’est ici que vous voyez qui tient le terrain."],
+	"fight": ["Chasser les pillards", "Les pillards bloquent le rattachement de la case. Ouvrez la préparation du combat."],
+	"send": ["Envoyer la troupe", "Maëlys et les gardes sont prêts. Touchez « Engager le combat » pour les envoyer."],
+	"return_battle": ["Reprendre l’expédition", "Ouvrez les Expéditions pour retrouver votre troupe et le résultat du combat quand il sera terminé."],
+	"wait_battle": ["Combat en cours", "Votre troupe est au combat. Le résultat apparaîtra à la fin de la bataille."],
+	"battle_close": ["Le bilan du combat", "Lisez le résultat, puis revenez aux expéditions pour reprendre la route."],
+	"claim_tile": ["Revenir sur la case", "Touchez la case indiquée pour voir comment l’ajouter aux terres de votre cité."],
+	"claim": ["Rattacher la case", "Touchez « Rattacher à %s » pour ajouter cette case à vos terres. Vous pourrez exploiter son gisement s’il y en a un."],
+	"read_fight": ["Chasser les pillards", "Sur la fiche d’une case occupée, « Chasser les pillards » ouvre la préparation du combat."],
+	"read_claim": ["Rattacher une case", "Une fois la case libre, « Rattacher » l’ajoute aux terres de votre cité. Vous pouvez ensuite y exploiter ses ressources."],
+	"close_sheet": ["Revenir au terrain", "Fermez la fiche pour retrouver la parcelle ou la case indiquée."],
+	"return_city": ["Revenir en cité", "Touchez l’onglet Cité pour retrouver vos bâtiments."],
+}
 const REVIEW := "Voir le bilan du combat"
 const SEE_RESULT := "Voir le résultat"
 const FORM_GUARDS := "Formez %s gardes. Vous pouvez préparer Maëlys pendant leur formation."

@@ -195,6 +195,9 @@ func refresh() -> void:
 	if level == 1 and _deliveries.has(id):
 		_shown_delivery = id
 		_show_delivery(body, id, spec)
+		if id == "futaie" and context.coach.expects_camp_upgrade():
+			_building_order(body, "Améliorer " + _building_name(building, spec), game_world.upgrade_cost(id),
+				game_world.upgrade_duration(id), ["upgrade", id], id)
 		return
 	if id == "academie":
 		academy_tabs()
@@ -604,6 +607,9 @@ func mount_stage(parent: Control) -> void:
 	stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stage.view_area_source = context.shell.stage_view_rect
 	stage.site_selected.connect(select_site)
+	stage.allow_site_hold = context.coach.allow_building_tip
+	stage.keep_camera_still = context.coach.keeps_camera_still
+	stage.site_held.connect(context.coach.building_tip)
 	stage.market_selected.connect(context.navigate.bind("marché"))
 	stage.ground_selected.connect(context.dismiss_details)
 	stage.home_requested.connect(_clear_for_camera)

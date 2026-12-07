@@ -540,10 +540,10 @@ func _verify_settings(game: Control, width: int) -> void:
 	_expect(screen.scroll is TouchScroll, "%d · les Réglages défilent d’un doigt (touch_scroll.gd)" % width)
 	_expect(screen.body.get_combined_minimum_size().x <= screen.scroll.size.x + 0.5,
 		"%d · les Réglages tiennent en largeur" % width)
-	for link: String in [GuideText.RESTART, "Ouvrir le Grimoire", "Envoyer un retour"]:
+	for link: String in [GuideText.GUIDED_RESTART, "Ouvrir le Grimoire", "Envoyer un retour"]:
 		var button := _find_button(screen, link)
 		_expect(button != null and button.get_global_rect().size.y * points >= 43.9, "%d · « %s » atteignable" % [width, link])
-	_expect(_find_button(screen, GuideText.SKIP) == null, "%d · guide déjà passé : pas de « %s »" % [width, GuideText.SKIP])
+	_expect(_find_button(screen, GuideText.GUIDED_SKIP) == null, "%d · guide déjà passé : pas de « %s »" % [width, GuideText.GUIDED_SKIP])
 	var range: float = screen.scroll.get_v_scroll_bar().max_value - screen.scroll.size.y
 	if range > 4.0:
 		var start: Vector2 = screen.scroll.get_global_rect().get_center()
@@ -575,12 +575,12 @@ func _verify_settings(game: Control, width: int) -> void:
 		and book.title.text == GuideText.BOOK, "%d · « Ouvrir le Grimoire » ouvre son sommaire au-dessus des Réglages" % width)
 	game.tutorial.close_book()
 	_expect(screen.visible, "%d · fermer le Grimoire ramène aux Réglages" % width)
-	_press(screen, GuideText.RESTART)
-	_expect(not screen.visible and game.tutorial.guiding(), "%d · « %s » ferme les Réglages et relance le guide" % [width, GuideText.RESTART])
+	_press(screen, GuideText.GUIDED_RESTART)
+	_expect(not screen.visible and game.coach.active(), "%d · « %s » ferme les Réglages et relance le guide" % [width, GuideText.GUIDED_RESTART])
 	gear.pressed.emit()
-	_press(screen, GuideText.SKIP)
-	_expect(screen.visible and not game.tutorial.guiding() and _find_button(screen, GuideText.SKIP) == null,
-		"%d · « %s » passe le guide et reste sur les Réglages" % [width, GuideText.SKIP])
+	_press(screen, GuideText.GUIDED_SKIP)
+	_expect(screen.visible and not game.coach.active() and _find_button(screen, GuideText.GUIDED_SKIP) == null,
+		"%d · « %s » passe le guide et reste sur les Réglages" % [width, GuideText.GUIDED_SKIP])
 
 	# Retour arrière : touche Échap, puis glisser depuis le bord gauche.
 	var escape := InputEventKey.new()

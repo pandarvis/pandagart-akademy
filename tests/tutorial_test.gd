@@ -31,10 +31,17 @@ const EXPECTED_RULES := {
 
 
 func _run() -> void:
-	root.content_scale_size = Vector2i(390, 844)
-	root.size = Vector2i(390, 844)
+	var guided_only := "--guide" in OS.get_cmdline_user_args()
+	var phone := Vector2i(400, 868) if guided_only else Vector2i(390, 844)
+	root.content_scale_size = phone
+	root.size = phone
 	await process_frame
 	var captures := _screenshot_dir()
+	await _verify_guided_opening(captures)
+	if guided_only:
+		await _finish("premières minutes guidées", [])
+		return
+	await _verify_guided_seats()
 	await _verify_iris_city(captures)
 	await _verify_no_floating_iris()
 	await _verify_title(captures)
@@ -169,6 +176,221 @@ func _run() -> void:
 	_finish("titre, accueil, actions, reprise, vallée, aides et Grimoire", ["titre", "fondation", "ancienne"])
 
 
+func _verify_guided_opening(captures: String) -> void:
+	var game := _load_city("tutoriel-guide", false)
+	var coach = game.get("coach")
+	_expect(coach != null, "La cité possède le tutoriel tactile des premières minutes")
+	if coach == null:
+		game.free()
+		return
+	await _settle_layout()
+	var start_zoom: float = game.city.stage.camera.size
+	var start_center: Vector3 = game.city.stage.camera_offset()
+	await _capture(captures, "guide-00-reserves")
+	await _guided_touch(game, "stock")
+	await _guided_touch(game, "stock_close")
+	_expect(is_equal_approx(game.city.stage.camera.size, start_zoom), "La surbrillance laisse la caméra en place")
+	await _capture(captures, "guide-01-parcelle")
+	await _guided_touch(game, "camp")
+	await _capture(captures, "guide-02-construire")
+	_expect(game.city.stage.camera_offset().is_equal_approx(start_center)
+		and is_equal_approx(game.city.stage.camera.size, start_zoom), "La fiche ne déplace pas la caméra en mode Surbrillance")
+	await _guided_touch(game, "build_camp")
+	game.free()
+	await process_frame
+	game = _load_city("tutoriel-guide", false)
+	coach = game.get("coach")
+	await _guided_touch(game, "wait_serre", false)
+	_finish_guided_work(game)
+	await _guided_touch(game, "serre")
+	await _guided_touch(game, "build_serre")
+	_finish_guided_work(game)
+	await _guided_touch(game, "jardin")
+	await _guided_touch(game, "jardin_close")
+	await _guided_touch(game, "camp_ii")
+	await _guided_touch(game, "build_camp_ii")
+	_finish_guided_work(game)
+	await _guided_touch(game, "academy")
+	await _guided_touch(game, "build_academy")
+	_finish_guided_work(game)
+	if is_instance_valid(game.heroes.arrival):
+		game.heroes.arrival.close()
+		await create_timer(0.3).timeout
+	await _guided_touch(game, "wait_pillagers", false)
+	game._advance_world(game.world.now + FirstSteps.PILLAGERS_DELAY)
+	game.render(true)
+	await _guided_touch(game, "map")
+	await _capture(captures, "guide-03-carte")
+	await _guided_touch(game, "pillagers")
+	await _guided_touch(game, "fight")
+	await _guided_touch(game, "send")
+	game.free()
+	await process_frame
+	game = _load_city("tutoriel-guide", false)
+	coach = game.get("coach")
+	await _guided_touch(game, "return_battle")
+	await _guided_touch(game, "wait_battle", false)
+	var camp := Strategy.pillagers(game.world)
+	game._advance_world(game.world.now + 180)
+	game.render(true)
+	await _guided_touch(game, "battle_close")
+	await _guided_touch(game, "map")
+	await _guided_touch(game, "claim_tile")
+	await _capture(captures, "guide-04-rattacher")
+	await _guided_touch(game, "claim")
+	_expect(not coach.active(), "Le rattachement rend la main au joueur")
+	_expect(camp.has("tile") and (game.territory_map()["seats"]["1"]["claims"].values().any(
+		func(work: Dictionary) -> bool: return work["tile"] == camp["tile"])
+		or game.territory_map()["tiles"].has(camp["tile"])), "Le toucher a lancé le vrai rattachement")
+	game.free()
+	await process_frame
+	game = _load_city("tutoriel-guide", false)
+	coach = game.get("coach")
+	_expect(not coach.active(), "Le tutoriel terminé reste fermé au retour")
+	game.settings.open()
+	var modes := game.settings.find_child("RenduTutoriel", true, false) as OptionButton
+	_expect(modes != null and modes.selected == 0, "Surbrillance est le rendu par défaut")
+	if modes != null:
+		modes.select(1)
+		modes.item_selected.emit(1)
+	_press(game.settings, "Revoir le tutoriel")
+	_expect(coach.active(), "Revoir le tutoriel le relance depuis la cité")
+	await _guided_touch(game, "stock")
+	await _guided_touch(game, "stock_close")
+	await create_timer(0.45).timeout
+	_expect(game.city.stage.camera.size < start_zoom, "Le mode Zoom rapproche doucement la caméra")
+	if not captures.is_empty():
+		_guided_climate(game.city.stage, 6, 12, "clair")
+	await _capture(captures, "guide-05-zoom")
+	if not captures.is_empty():
+		_guided_climate(game.city.stage, 1, 23, "neige")
+		await _capture(captures, "guide-06-neige-nuit")
+	for expected: String in ["camp", "camp_close", "serre", "serre_close", "jardin", "jardin_close",
+			"camp_ii", "camp_ii_close", "academy", "academy_close", "map"]:
+		await _guided_touch(game, expected)
+	await create_timer(0.45).timeout
+	_expect(game.map.atlas.cell_width_points() >= 60 and not game.world.jobs.has("construction"),
+		"Le Zoom rapproche aussi la carte et la relecture ne relance aucun chantier livré")
+	await _capture(captures, "guide-07-carte-zoom")
+	var skip: Button = coach.find_child("PasserTutoriel", true, false)
+	_touch_button(skip)
+	await _settle_layout()
+	_expect(not coach.active(), "Passer le tutoriel rend le jeu libre")
+	game.navigate("cité")
+	game.city.stage.focus_site("futaie")
+	await _settle_layout()
+	var wood: Button = game.shell._counter_buttons["bois"]
+	var point := wood.get_global_rect().get_center()
+	_send_window_touch(point, true)
+	await create_timer(0.65).timeout
+	_expect(coach.tip_visible() and game.shell._reserve_id.is_empty(), "Un appui long explique le bois sans ouvrir le stock")
+	_send_window_touch(point, false)
+	await process_frame
+	_expect(coach.tip_visible() and game.shell._reserve_id.is_empty(), "Le relâchement d’un appui long conserve l’infobulle sans ouvrir le stock")
+	await _capture(captures, "guide-08-appui-long-ressource")
+	var marker: Button = game.city.stage._markers["futaie"]
+	point = marker.get_global_rect().get_center()
+	_atlas_finger(0, true, point)
+	await create_timer(0.65).timeout
+	_expect(coach.tip_visible() and not game.city.inspecting
+		and _find_label(coach, "Camp de bûcherons") != null, "Un appui long explique le camp sans ouvrir sa fiche")
+	_atlas_finger(0, false, point)
+	await _capture(captures, "guide-09-appui-long-batiment")
+	game.free()
+	await process_frame
+	game = _load_city("tutoriel-guide", false)
+	_expect(not game.get("coach").active(), "Passer est mémorisé par cité")
+	game.settings.open()
+	modes = game.settings.find_child("RenduTutoriel", true, false) as OptionButton
+	_expect(modes != null and modes.selected == 1, "Le rendu Zoom est mémorisé")
+	game.free()
+	DirAccess.remove_absolute(_test_folder.path_join("tutoriel-guide/affichage.cfg"))
+	_remove_saves(_test_folder.path_join("tutoriel-guide"))
+
+
+func _guided_climate(stage: Control, month: int, hour: int, weather: String) -> void:
+	stage.climate.local_clock = func() -> Dictionary:
+		return {"year": 2026, "month": month, "day": 10, "hour": hour, "minute": 0}
+	stage.climate.weather_override = weather
+	stage.climate.next_read = 0
+	stage._sync_palette(true)
+
+
+func _verify_guided_seats() -> void:
+	var game := _load_city("tutoriel-sieges", false)
+	game._valley.free()
+	var valley := RecordingValley.new()
+	game.add_child(valley)
+	game._valley = valley
+	valley.updated.connect(game._receive_valley)
+	var world := World.new(game.world.now)
+	Strategy.ensure(world)
+	var atlas := Territory.new_map(world.now, true)
+	atlas["cities"][atlas["seats"]["1"]["capital"]]["name"] = "Eresh"
+	atlas["cities"][atlas["seats"]["2"]["capital"]]["name"] = "Guira"
+	var report := {"finished": [], "rivals": []}
+	var seats := [1, 2, 1]
+	for visit in seats.size():
+		var seat: int = seats[visit]
+		game._valley_seat = seat
+		valley.state = "connecting"
+		valley._deliver(world.snapshot(), {"seat": 3 - seat}, atlas.duplicate(true), report, {})
+		await _settle_layout()
+		if visit == 0:
+			_expect(game.coach.active(), "Eresh commence le tutoriel lors de la première visite")
+			game.coach.skip()
+		_expect(game.coach.active() == (seat == 2),
+			"Passer à Eresh a son propre état et laisse Guira commencer le tutoriel")
+		game._leave_valley()
+	game.free()
+	_remove_saves(_test_folder.path_join("tutoriel-sieges"))
+
+
+func _send_window_touch(point: Vector2, down: bool) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.position = root.get_final_transform() * point
+	touch.window_id = root.get_window_id()
+	touch.pressed = down
+	Input.parse_input_event(touch)
+	Input.flush_buffered_events()
+
+
+func _guided_touch(game: Control, expected: String, has_target := true) -> void:
+	await _settle_layout()
+	var coach = game.get("coach")
+	if DisplayServer.get_name() != "headless":
+		await create_timer(0.38).timeout
+	elif Ui.Motion.preferences.tutorial_zoom and expected in ["camp", "serre", "jardin", "camp_ii", "academy"]:
+		await create_timer(0.38).timeout
+	_expect(coach.step() == expected, "Étape tactile attendue · %s (actuelle : %s)" % [expected, coach.step()])
+	if coach.step() != expected:
+		return
+	var target: Rect2 = coach.target_rect
+	var card := coach.find_child("InfobulleTutoriel", true, false) as Control
+	var safe := Rect2(Vector2(0, game.safe_insets.y), root.get_visible_rect().size
+		- Vector2(0, game.safe_insets.y + game.safe_insets.w))
+	_expect(safe.encloses(card.get_global_rect()), "L’infobulle tient dans la zone sûre · " + expected)
+	_expect(target.has_area() == has_target, "Cible disponible au bon moment · " + expected)
+	var other := Vector2(8, 460)
+	_atlas_finger(0, true, other)
+	_atlas_finger(0, false, other)
+	_expect(coach.step() == expected, "Un toucher ailleurs n’avance pas · " + expected)
+	if target.has_area():
+		_expect(minf(target.size.x, target.size.y) * Ui.point_scale(game) >= 43.99,
+			"Cible d’au moins 44 points · " + expected)
+		var point: Vector2 = coach.get_global_transform_with_canvas() * target.get_center()
+		_atlas_finger(0, true, point)
+		_atlas_finger(0, false, point)
+
+
+func _finish_guided_work(game: Control) -> void:
+	var work: Dictionary = game.world.jobs.get("construction", {})
+	_expect(not work.is_empty(), "Le toucher a lancé un vrai chantier")
+	if not work.is_empty():
+		game._advance_world(int(work["end"]))
+		game.render(true)
+
+
 ## Le projet s’ouvre sur l’écran de chargement (chargement.tscn), qui passe la main à l’écran titre.
 func _launched_title() -> PackedScene:
 	var launch := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
@@ -295,13 +517,16 @@ func _test_link() -> Dictionary:
 	return {"address": "127.0.0.1", "port": 1, "seat": 2, "code": "ville-deux"}
 
 
-func _load_city(folder: String) -> Control:
+func _load_city(folder: String, legacy_offsets := true) -> Control:
 	var game = Game.instantiate()
 	game.save_folder = _test_folder.path_join(folder)
+	if not legacy_offsets:
+		game.simulated_safe_area = Rect2(Vector2(root.position) + Vector2(0, 47), Vector2(root.size) - Vector2(0, 81))
 	root.add_child(game)
 	game.set_process(false)
-	game.offset_top = 59 if root.content_scale_size.x == 430 else 47
-	game.offset_bottom = -34
+	if legacy_offsets:
+		game.offset_top = 59 if root.content_scale_size.x == 430 else 47
+		game.offset_bottom = -34
 	return game
 
 
@@ -600,18 +825,17 @@ func _verify_legacy(captures: String) -> void:
 		_press(book, Text.BACK)
 	_press(book, Text.SETTINGS)
 	await _check_book_footer(game, book)
-	_press(book, Text.RESTART)
-	_expect(game.tutorial.step_id() == "upgrade" and game.tutorial.book == null
-		and game.city.inspecting and game.city.selected_site == "futaie", "Le réglage relance la visite guidée sur la futaie")
+	_press(book, Text.GUIDED_RESTART)
+	_expect(game.coach.active() and game.coach.step() == "stock" and game.tutorial.book == null,
+		"Le Grimoire retrouve le tutoriel tactile sur la cité")
 	game.navigate("marché")
-	_expect(game.tutorial.resume_action_label() == "Améliorer la futaie", "La consigne reste accessible depuis la Chronique")
 	_expect_no_floating_iris(game, "marché après relance")
 	game.tutorial.help_button.pressed.emit()
 	_expect(game.tutorial.book.title.text == Text.PAGES["market"][0], "Le « ? » du marché ouvre sa page")
 	_press(game.tutorial.book, Text.CLOSE)
 	game.tutorial.help_button.pressed.emit()
 	_press(game.tutorial.book, Text.SETTINGS)
-	_press(game.tutorial.book, "Jouer sans le guide")
+	_press(game.tutorial.book, Text.GUIDED_SKIP)
 	game.free()
 	await process_frame
 	game = _load_city("ancienne")

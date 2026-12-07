@@ -115,6 +115,7 @@ var forge := preload("res://scripts/screens/forge_screen.gd").new()
 var armory := preload("res://scripts/screens/armory_screen.gd").new()
 var workshop_controls := preload("res://scripts/screens/workshop_controls.gd").new()
 var tutorial := preload("res://scripts/tutorial/guide.gd").new()
+var coach := preload("res://scripts/tutorial/opening.gd").new()
 var feedback: FeedbackSheet
 var notification_settings: Notifications.Settings
 ## Écran Réglages, ouvert par le bouton ⚙ du bandeau.
@@ -174,6 +175,8 @@ func _ready() -> void:
 	add_child(feedback)
 	settings = SettingsScreen.new(self)
 	add_child(settings)
+	add_child(coach)
+	coach.mount(self)
 	_built = true
 	get_viewport().size_changed.connect(_resize)
 	_resize()
@@ -311,6 +314,7 @@ func _notification(what: int) -> void:
 			OS.low_processor_usage_mode = true
 			_background = true
 			_paused_at_msec = _monotonic_msec()
+			coach.cancel_pointer()
 			shell.cancel_drawer_gesture()
 			if is_instance_valid(city.stage):
 				city.stage.cancel_gesture()
@@ -323,6 +327,7 @@ func _notification(what: int) -> void:
 			# Le plugin natif lit ce fichier juste après, à l’entrée en arrière-plan.
 			sync_notifications()
 		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			coach.cancel_pointer()
 			shell.cancel_drawer_gesture()
 			sync_notifications()
 		NOTIFICATION_APPLICATION_RESUMED:
@@ -551,6 +556,7 @@ func _leave_valley() -> void:
 		_save()
 		navigate("cité")
 		tutorial.refresh()
+		coach.sync_city()
 		map.camera_state = Vector3.ZERO
 		chronicle.present_pending_report()
 	elif cold:
@@ -693,6 +699,8 @@ func _receive_valley(response: Dictionary) -> void:
 		caravan.note_arrivals(previous_chronicle)
 		if target.population > population_before:
 			audio.play_effect("habitant")
+		if not caravan_result:
+			coach.accept_result(tutorial.pending, result)
 		tutorial.receive_reply(result, caravan_result)
 		_note_completion(response["report"])
 		var followed_caravan := caravan_result and caravan.finish_order(result)
@@ -915,6 +923,7 @@ func render(keep_scroll: bool) -> void:
 	_sync_audio(settlement_id)
 	shell.refresh_live()
 	tutorial.refresh()
+	coach.sync_city()
 	if had_sheet and not wanted:
 		shell.restore_sheet_caller()
 
@@ -1030,6 +1039,7 @@ func submit_order(order: Array, feedback := "") -> void:
 		followed_war = campaigns.finish_order(result)
 	_order_failed = not result.get("ok", false)
 	tutorial.accept_result(order, result)
+	coach.accept_result(order, result)
 	if rename:
 		if not _order_failed:
 			world.record("territoire", "Ville renommée", result["message"])

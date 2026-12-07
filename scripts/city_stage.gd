@@ -1,6 +1,7 @@
 extends Control
 
 signal site_selected(id: String)
+signal site_held(id: String)
 signal market_selected
 signal ground_selected
 ## Double toucher sur un endroit vide : la caméra rejoint le parvis de l’Académie (go_home) ; l’écran
@@ -180,6 +181,10 @@ var _time := 0.0
 var _gesture_start := Vector2.ZERO
 var _dragging := false
 var _pressed := false
+var _long_press_fired := false
+var _press_serial := 0
+var allow_site_hold: Callable
+var keep_camera_still: Callable
 var _double_tap := false
 var _finger := -1
 ## Doigts posés sur la cité : {index: dernière position (repère local)}.
@@ -999,9 +1004,10 @@ func _begin_age_shift(from: int, to: int) -> void:
 	# Lot 6 : pendant le passage d’âge, tout le décor reste complet et affiché (la caméra recule).
 	_visibility.suspend()
 	var moving := Ui.Motion.has_movement() and not Ui.Motion.power_saving()
+	var move_camera := moving and not _camera_held_by_guide()
 	_shift = {"from": Ages.age_of(from), "to": Ages.age_of(to), "time": 0.0, "cells": {}, "order": [],
 		"built": {}, "swapped": {}, "old_groups": old_groups, "reach": reach,
-		"next": next_district, "moving": moving, "camera": moving, "zoom": camera.size, "fading": false, "tweens": [],
+		"next": next_district, "moving": moving, "camera": move_camera, "zoom": camera.size, "fading": false, "tweens": [],
 		"level": to, "streets": open_streets.duplicate(), "prepared": false, "pending": {},
 		"frame": Engine.get_process_frames()}
 	if moving:
@@ -1425,6 +1431,12 @@ func focus_site(id: String) -> void:
 	_frame({"kind": "site", "site": id, "point": SITES[id]["position"], "zoom": zoom}, false)
 
 
+func guide_focus_site(id: String) -> void:
+	var point: Vector3 = SITES[id]["position"] + Vector3.UP * float(SITES[id]["size"]) * 0.48
+	var zoom := minf(camera.size, DEFAULT_ZOOM)
+	_frame({"kind": "site", "site": id, "point": point, "zoom": zoom}, Ui.Motion.has_movement(), 0.34)
+
+
 ## Cadrage voulu en cours (parvis, plan, quartier ; vide pour un cadrage manuel).
 func camera_intent() -> Dictionary:
 	return {} if _intent.get("kind", "") == "site" else _intent.duplicate()
@@ -1626,6 +1638,8 @@ func _apply_view_area(animate := true) -> void:
 	_area_pending = false
 	var city_moved := _city_changed
 	_city_changed = false
+	if _camera_held_by_guide():
+		return
 	var area := framing_area()
 	if SITES.has(selected):
 		if area.size.y < MIN_VIEW_HEIGHT:
@@ -1637,6 +1651,10 @@ func _apply_view_area(animate := true) -> void:
 		return
 	if _intent.has("point") and city_moved and city_area().size.y >= MIN_VIEW_HEIGHT:
 		_frame(_intent, animate, RECENTER)
+
+
+func _camera_held_by_guide() -> bool:
+	return keep_camera_still.is_valid() and keep_camera_still.call()
 
 
 ## Limites du territoire ouvert : îlots du rang, dessertes ponctuelles, lots accessibles et bornes du
@@ -2473,10 +2491,29 @@ func _start_pan(at: Vector2, double_tap := false) -> void:
 	_gesture_start = at
 	_dragging = false
 	_pressed = true
+	_press_serial += 1
+	_long_press_fired = false
 	_double_tap = double_tap
 	# Une caméra encore hors limites (retour en cours) repart de là sans saut.
 	_raw_offset = CityCamera.unrubber(_offset, _bounds())
 	_motion.begin(Time.get_ticks_usec())
+	if not double_tap and allow_site_hold.is_valid() and allow_site_hold.call():
+		_wait_site_hold(at, _press_serial)
+
+
+func _wait_site_hold(at: Vector2, serial: int) -> void:
+	await get_tree().create_timer(0.55).timeout
+	if serial != _press_serial or not _pressed or _dragging or not is_visible_in_tree() \
+			or not allow_site_hold.call() or not view_area().has_point(at):
+		return
+	var site := _landmark_at(at)
+	if site.is_empty():
+		var candidates := sites_near(at)
+		if not candidates.is_empty():
+			site = candidates[0]
+	if SITES.has(site):
+		_long_press_fired = true
+		site_held.emit(site)
 
 
 func _pan(at: Vector2, movement: Vector2) -> void:
@@ -2521,6 +2558,8 @@ func _end_pan(at: Vector2) -> void:
 	if not _pressed:
 		return
 	_pressed = false
+	if _long_press_fired and not _dragging:
+		return
 	if camera == null:
 		return
 	if _dragging:

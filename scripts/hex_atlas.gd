@@ -566,6 +566,11 @@ func focus_cell(id:String,placement:=Vector2(.5,.47)) -> void:
 	_was_placed=true
 	_refresh()
 
+func guide_camera(id: String) -> Vector3:
+	var zoom := maxf(_for_width(63.0), _zoom)
+	var center := _position(Map.coordinates(id)) + (_anchor() - size * Vector2(0.5, 0.44)) / zoom
+	return Vector3(center.x, center.y, zoom)
+
 func is_camera_offset() -> bool:
 	return _center.distance_squared_to(_home_center())>1 or absf(cell_width_points()-_region_width())>.05
 
