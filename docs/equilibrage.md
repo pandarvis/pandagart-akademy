@@ -563,3 +563,18 @@ Godot … --script res://tools/geography/valley_v3_bake.gd                      
 | Caravanes, rattachement | Aller 167 s, premier anneau à 40 (41 s) | Inchangés (mêmes sièges, même règle d’effort). |
 
 Aucun écart n’appelle de réglage immédiat. **Kévin tranche** s’il veut aussi égaliser la dernière heure de marche vers la foudre et le givre (étendre le miroir au-delà du troisième anneau) ou rapprocher la foudre de Lunargent de sa date v2.
+## Blocus
+
+| Constante dans `scripts/blockades.gd` | Valeur |
+|---|---:|
+| `POST_PRICE` | 300 bois, 200 pierre, 600 écus |
+| `POST_SECONDS` | 3 h de chantier |
+| `DAILY_ECUS` | 900 écus par poste et par jour, en plus de la solde |
+| `FORTIFICATION_DEFENSE` | +4 en défense pour la garnison du poste |
+| `BOT_BUILD_ECUS` | 1 100 écus pour le chantier d’une cité du jeu (matériaux compris) |
+| `BOT_HUMAN_CHANCE` / `BOT_OTHER_CHANCE` | 25 % / 1 % par conseil quotidien éligible |
+| `BOT_RETRY_DAYS` | 10 jours entre deux chantiers d’une même cité du jeu |
+
+Le poste est une installation militaire sur une case tenue. Il laisse la place à l’exploitation de la case. Le premier entretien est dû à la fin du chantier. À chaque échéance, si la caisse ne couvre pas le montant entier, le poste cesse de bloquer jusqu’à un versement ultérieur. Sans garnison, il ne bloque plus. Le détachement sur une case neutre reste à la solde de sa cité.
+
+Au rejeu de la solde, les Halles et les caravanes rapportent environ 3 000 à 3 600 écus par jour pour la plupart des profils, avant le plafond du coffre. Un seul poste absorbe donc environ un quart à un tiers de ces rentrées, plus la solde de ses soldats.

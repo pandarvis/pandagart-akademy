@@ -147,7 +147,7 @@ func options() -> Array:
 	var held := Commerce.routes_of(atlas, seat).map(func(id: String) -> String: return atlas[Commerce.KEY]["routes"][id]["market"])
 	var key := hash([seat, held, Commerce.capacity(atlas, seat, game_world), atlas.get("tiles", {}).size(),
 		atlas.get("kingdoms", {}).keys(), atlas.get("bot_tiles", {}).size(), atlas.get("wars", {}).keys(),
-		atlas.get("seats", {}).keys()])
+		atlas.get("seats", {}).keys(), Commerce.Blockades.blocked_cells(atlas, seat, now())])
 	if key != _options_key:
 		_options_key = key
 		_options = Commerce.route_options(atlas, seat, now(), game_world)

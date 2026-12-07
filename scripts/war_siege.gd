@@ -180,14 +180,14 @@ static func next_event_ms(state: Dictionary, limit: int) -> int:
 
 
 static func attacked_tiles(state: Dictionary) -> Array:
-	return [state["target"]] if state.get("status") == "besieging" else []
+	return [state["target"]] if state.get("status") == "besieging" and not state.get("blockade_fight", false) else []
 
 
 ## Strictement après ZONE_AFTER_TURNS tours de bataille active (24 h pour une bataille sans
 ## rythme propre), malus de production chez le
 ## même propriétaire. La case assiégée elle-même figure dans attacked_tiles.
 static func zone_penalty(state: Dictionary) -> Dictionary:
-	if state.get("status") != "besieging" or _siege_elapsed(state) <= _zone_after_ms(state):
+	if state.get("blockade_fight", false) or state.get("status") != "besieging" or _siege_elapsed(state) <= _zone_after_ms(state):
 		return {}
 	return {"tiles": state["zone_tiles"].duplicate(), "production_multiplier": ZONE_PRODUCTION_MULTIPLIER}
 
@@ -430,7 +430,7 @@ static func _finish_battle(state: Dictionary) -> void:
 	var ownership_change := {}
 	if winner == "attacker":
 		outcome = "victory"
-		if state["tile"].get("kind") != "lair":
+		if state["tile"].get("kind") != "lair" and not state.get("blockade_fight", false):
 			var lead: Dictionary = state["contingents"][0]
 			var owner: String = state["defender"]["owner"]
 			ownership_change = {
@@ -439,14 +439,17 @@ static func _finish_battle(state: Dictionary) -> void:
 			}
 	elif winner == "defender":
 		outcome = "rout"
-	if winner != "attacker" or state.get("defer_arrival", false):
+	if not state.get("blockade_fight", false) and (winner != "attacker" or state.get("defer_arrival", false)):
 		var sources: Dictionary = report["forces"]["attacker"]["sources"]
 		for i in state["contingents"].size():
 			var contingent: Dictionary = state["contingents"][i]
 			var source: Dictionary = sources.get(contingent["owner"], {})
 			var returning: Dictionary = contingent.duplicate(true)
 			returning["units"] = source.get("survivors", {})
-			returning["wounded"] = source.get("wounded", {})
+			var wounded: Dictionary = returning.get("wounded", {})
+			for unit in source.get("wounded", {}):
+				wounded[unit] = int(wounded.get(unit, 0)) + int(source["wounded"][unit])
+			returning["wounded"] = wounded
 			if state.get("defer_arrival", false) or not returning["units"].is_empty() or not returning["wounded"].is_empty():
 				var path: Dictionary = _outbound(state)[i] if state.has("marches") else state["march"]
 				state["retreats"].append(March.return_from(path, returning, _clock_ms(state)))

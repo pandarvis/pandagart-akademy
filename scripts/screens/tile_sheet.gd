@@ -34,12 +34,14 @@ func refresh(id: String) -> void:
 	var kingdom: Dictionary = data["kingdoms"].get(id, {})
 	if not kingdom.is_empty():
 		context.bot_city.refresh(id, kingdom, data)
+		context.campaigns.add_blockade_actions(context.shell.options, id)
 		return
 	var owned: Dictionary = data["tiles"].get(id, {})
 	var settlement: Dictionary = data["cities"].get(id, {})
 	var owner: Dictionary = data["cities"].get(owned.get("city", ""), {})
 	if not owner.is_empty() and owner["seat"] != data["seat"]:
 		_show_ally(id, desc, owned, owner, atlas["seats"][owner["seat"]]["capital"])
+		context.campaigns.add_blockade_actions(context.shell.options, id)
 		context.campaigns.add_war_actions(context.shell.options, id)
 		context.deposit.refresh(id, Territory.deposit(world, id, data), false, Map.deposit_slots(id, owned))
 		return
@@ -63,6 +65,7 @@ func refresh(id: String) -> void:
 		action_button(context.shell.options, "Voir la cité", context.map.select_cell.bind(data["bot_tiles"][id]), false, true)
 	if terrain == "eau":
 		return
+	context.campaigns.add_blockade_actions(context.shell.options, id)
 	context.campaigns.add_war_actions(context.shell.options, id)
 	context.deposit.refresh(id, Territory.deposit(world, id, data))
 	if id in Map.RAID_SITES:

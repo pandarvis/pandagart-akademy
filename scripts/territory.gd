@@ -1064,7 +1064,7 @@ static func advance_on_map(world: World, atlas: Dictionary, seat: String, timest
 
 ## Le serveur et le solo passent par les mêmes frontières de simulation.
 static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int, events: Dictionary,
-		advance_seats: Callable, next_city_event := Callable()) -> void:
+		advance_seats: Callable, next_city_event := Callable(), advance_deliveries := Callable()) -> void:
 	Bots.ensure(atlas)
 	var current := timestamp
 	for player: Dictionary in atlas["seats"].values():
@@ -1086,12 +1086,15 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 		if atlas.has("wars"):
 			atlas["war_effects"] = WarMap.production_effects(atlas)
 		# Les recettes et les changements d’escorte prennent effet à l’heure du voyage.
-		Commerce.advance(atlas, worlds, next, events)
+		Commerce.advance(atlas, worlds, next, events, current)
+		if advance_deliveries.is_valid():
+			advance_deliveries.call(current, next, events)
 		if next >= bot_tick:
 			# Les cités du jeu suivent le rythme des sièges : leur Académie est relevée avant chaque tour.
 			Bots.observe_players(atlas, worlds)
 			Bots.advance(atlas, bot_tick)
 			_pay_bot_armies(atlas)
+			WarMap.plan_bot_blockades(atlas, worlds, bot_tick, events)
 			Commerce.plan_bots(atlas, bot_tick)
 			WarMap.launch_bot_raids(atlas, worlds, next, events)
 		current = next
@@ -1161,6 +1164,9 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 		for queue in ["work", "supplies"]:
 			for job: Dictionary in data[queue].values():
 				next = mini(next, int(job["end"]))
+		var crossings := _supply_blockades(world, atlas, seat, current, next)
+		for cell: String in crossings:
+			next = mini(next, int(crossings[cell]["at"]))
 		for existing: Dictionary in data["tiles"].values():
 			var raid_at := int(existing.get("raid_at", 0))
 			if raid_at > 0 and _owns_city(data, existing["city"]):
@@ -1191,6 +1197,16 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 		# La production utilise l'état des cases avant les événements de cette échéance.
 		produce_to.call(next)
 		current = next
+		for id: String in crossings:
+			var gate: Dictionary = crossings[id]
+			if int(gate["at"]) == current:
+				if data["supplies"].has(id):
+					data["supplies"][id]["returning"] = true
+					data["supplies"][id]["end"] = gate["return_at"]
+				else:
+					HeroEvents.turn_back_remedy(world, int(gate["return_at"]))
+				WarMap.Blockades.notice(atlas, {seat: world}, gate["cell"], [seat],
+					"Caravane refoulée par un blocus", current, {seat: events})
 		_finish_orders(world, data, current, events)
 		_admit_bourg_convalescents(data, recovering, current, events)
 		world.sync_deposit_workers()
@@ -1234,6 +1250,30 @@ static func _activity(job: Dictionary, end: int, title: String) -> Dictionary:
 	return {"category": "territoires", "id": job["tile"], "title": title, "start": job["start"], "end": end}
 
 
+static func _supply_blockades(world: World, atlas: Dictionary, seat: String, from: int, limit: int) -> Dictionary:
+	var crossings := {}
+	if WarMap.Blockades.rows(atlas).is_empty():
+		return crossings
+	var player: Dictionary = atlas["seats"][seat]
+	var supplies: Dictionary = player["supplies"]
+	for id: String in supplies:
+		var job: Dictionary = supplies[id]
+		if not job.get("returning", false):
+			var gate := Commerce.delivery_blockade(atlas, seat, player["capital"], id,
+				int(job["start"]), int(job["end"]), from, limit)
+			if not gate.is_empty():
+				crossings[id] = gate
+	var fever := HeroEvents.fever_view(world)
+	var remedy: Dictionary = fever.get("remedy", {})
+	if fever.get("status") == "active" and not remedy.is_empty():
+		var city: String = fever["city"]
+		var gate := Commerce.delivery_blockade(atlas, seat, player["capital"], city,
+			int(remedy["sent_at"]), int(remedy["arrives_at"]), from, limit)
+		if not gate.is_empty():
+			crossings["remedy"] = gate
+	return crossings
+
+
 static func _finish_orders(world: World, data: Dictionary, current: int, events: Array[Dictionary]) -> void:
 	for city_id in data["claims"].keys():
 		var claim: Dictionary = data["claims"][city_id]
@@ -1249,9 +1289,14 @@ static func _finish_orders(world: World, data: Dictionary, current: int, events:
 			data["work"].erase(city_id)
 	for id in data["supplies"].keys():
 		if int(data["supplies"][id]["end"]) <= current:
-			var detail := deliver_bourg_food(world, data, data["capital"], id, SUPPLY_AMOUNT)
-			events.append(_event("Caravane arrivée · " + String(data["cities"][id]["name"]), detail, current))
-			HeroEvents.note_caravan(world, current)
+			if data["supplies"][id].get("returning", false):
+				world.resources["vivres"] += SUPPLY_AMOUNT
+				data["cities"][data["capital"]]["food"] = world.resources["vivres"]
+				events.append(_event("Caravane de vivres rentrée", "Le chargement est de retour à la capitale.", current))
+			else:
+				var detail := deliver_bourg_food(world, data, data["capital"], id, SUPPLY_AMOUNT)
+				events.append(_event("Caravane arrivée · " + String(data["cities"][id]["name"]), detail, current))
+				HeroEvents.note_caravan(world, current)
 			data["supplies"].erase(id)
 	for id in data["tiles"]:
 		var existing: Dictionary = data["tiles"][id]

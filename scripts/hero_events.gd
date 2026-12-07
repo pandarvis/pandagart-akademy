@@ -184,6 +184,11 @@ static func grant(world, hero: String, at: int, source: String, title := "", det
 ## désignent la carte et le siège de la cité (le solo a le siège « 1 »). Renvoie les entrées de Chronique.
 static func advance(world, atlas: Dictionary, seat: String) -> Array:
 	var events: Array = _advance_fever(world, atlas, seat)
+	var returns: Array = _state(world).get("remedy_returns", [])
+	for index in range(returns.size() - 1, -1, -1):
+		if int(returns[index]) <= int(world.now):
+			world.resources["herbes"] += FEVER_HERBS
+			returns.remove_at(index)
 	var earned: Variant = _state(world).get("earned")
 	if earned is Dictionary and not earned.is_empty():
 		var order: Array = earned.keys()
@@ -344,6 +349,14 @@ static func send_remedy(world, city: String, arrives_at: int) -> bool:
 	world.resources["herbes"] = float(world.resources["herbes"]) - FEVER_HERBS
 	_writable(world)["fever"]["remedy"] = {"sent_at": int(world.now), "arrives_at": arrives_at}
 	return true
+
+
+static func turn_back_remedy(world, return_at: int) -> void:
+	var saved := _writable(world)
+	saved["fever"].erase("remedy")
+	if not saved.has("remedy_returns"):
+		saved["remedy_returns"] = []
+	saved["remedy_returns"].append(return_at)
 
 
 ## « le Bourg du Gué » ou « Val d’Argent » : nom d’un bourg dans une phrase (comme les caravanes).
