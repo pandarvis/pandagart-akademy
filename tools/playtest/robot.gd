@@ -38,7 +38,8 @@ const ESCORT_RISK := 0.15
 ## Armées de masse (P2) : effectifs en soldats, anciennes unités × Strategy.ArmyUnits.COMPANY.
 const ESCORT_GUARDS := 4 * Strategy.ArmyUnits.COMPANY
 const SCOUT_PARTY := 6 * Strategy.ArmyUnits.COMPANY
-const WARRIOR_SCOUTS := 10 * Strategy.ArmyUnits.COMPANY
+## Objectifs du profil de test pour exercer les lots jusqu’aux armées de fin de jeu.
+const WARRIOR_ARMY_BY_ACADEMY := [200, 500, 3000, 10_000, 20_000]
 const ROUTE_SEARCH := 6 * HOUR
 
 var profile: String
@@ -413,6 +414,12 @@ func _army(city: World, atlas: Dictionary) -> Dictionary:
 		return _order("train_hero", ["flamme"], Strategy.hero_status(city, "flamme")["message"])
 	var troops := Strategy.garrison(city)
 	var scouts := int(troops.get("eclaireur", 0))
+	if profile == "guerrier" and not Strategy.battle_active(city):
+		var target: int = WARRIOR_ARMY_BY_ACADEMY[city.building_level("academie") - 1]
+		var status := Strategy.unit_status(city, "eclaireur")
+		var quantity := mini(target - city.soldiers(), int(status["max_train"]))
+		if quantity > 0:
+			return _order("train_unit", ["eclaireur", quantity])
 	if scouts >= SCOUT_PARTY and Strategy.battle_blocker(city, "foret").is_empty():
 		if profile == "guerrier" and not needs_victory and city.now - _last_campaign >= DAY and city.building_level("academie") >= 2:
 			var target := _campaign_target(atlas)
@@ -420,8 +427,9 @@ func _army(city: World, atlas: Dictionary) -> Dictionary:
 				return _order("guerre", ["envoyer", target, troops])
 		var enough_room := city.expedition_reward_wait() > 0 or _room_for_loot(city, "foret")
 		if enough_room and (needs_victory or city.now - _last_expedition >= 3 * HOUR):
-			return _priced(city, "start_battle", ["foret", troops], city.expedition_cost("foret"))
-	if scouts < (WARRIOR_SCOUTS if profile == "guerrier" else SCOUT_PARTY) and Strategy.army(city).get("eclaireur", 0) < WARRIOR_SCOUTS:
+			var party := {"eclaireur": SCOUT_PARTY} if profile == "guerrier" else troops
+			return _priced(city, "start_battle", ["foret", party], city.expedition_cost("foret"))
+	if profile != "guerrier" and scouts < SCOUT_PARTY:
 		return _order("train_unit", ["eclaireur"], Strategy.unit_status(city, "eclaireur")["message"])
 	return {}
 

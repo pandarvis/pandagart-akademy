@@ -1,0 +1,96 @@
+# Test grandeur nature 3 — vraies personnes et armées de masse
+
+Sept profils, huit cités, 60 jours de jeu à ×1000 à partir de `main` (`9c2be46`), sur la [géographie v3](geographie-v3.md) avec Godot 4.7.2. Les cinq profils à horaires fixes en solo ont 3 à 7 visites par jour, le Couple en a 4 par siège et le 24 h/24 tente un ordre toutes les 5 min. La sonde estime les périodes sans action utile à 15 min près. Les journaux détaillés sont générés sous `build/playtest`.
+
+```powershell
+& 'C:/Users/gilge/AppData/Local/Temp/Pandagart-Godot/Godot_v4.7.2-stable_win64_console.exe' --headless --audio-driver Dummy --path . --script res://tools/playtest/run_all.gd -- --days=60 --time-scale=1000 --geography=vallee-3 --output=tgn3
+```
+
+## Progression
+
+| Profil | Acad. II | Acad. III | Acad. V | Capitale complète | Études à J60 |
+|---|---:|---:|---:|---:|---:|
+| 24 h/24 | J0,64 | J1,51 | J7,2 | J43 | 17/20 |
+| Régulier · Prudent | J1 | J3,1 | J12,64 | J52 | 16/20 |
+| Bâtisseur pressé | J0,67 | J1,68 | J5,93 | J47 | 17/20 |
+| Occasionnel | J1,21 | J3,64 | J15,18 | J55 | 16/20 |
+| Guerrier | J1,13 | J2,23 | J6,76 | J49 | 16/20 |
+| Commerçant | J0,58 | J1,68 | J6,05 | J48 | 17/20 |
+| Couple · siège 1 | J0,58 | J2,68 | J12,64 | J52 | 16/20 |
+| Couple · siège 2 | J1,25 | J3,35 | J12,68 | J52 | 16/20 |
+
+Le parcours guidé donne l’Académie II à **3 min 35 s**, puis **1 min 11 s** de combat contre les pillards. Le robot 24 h/24 a acheté un jardin, une carrière et des travaux de territoire avant le niveau II. Ses ressources de départ ont financé ces choix et son Académie II est arrivée à J0,64. Le plancher de construction du joueur parfait, chantiers financés d’avance, est de **35,84 jours**. Le titre de Grand Maître exige aussi les 20 recherches, dont les huit études longues cumulent 93 jours sur la file unique. Aucun robot n’est Grand Maître à J60. La capitale est dite complète au premier relevé quotidien où ses 15 bâtiments sont au niveau V.
+
+## Population et armée
+
+Habitants civils de la capitale / soldats nourris par la capitale, y compris les recrues, escortes et troupes en campagne. Le Guerrier exerce désormais les lots P2 par les ordres du jeu. Avant cette adaptation du profil, il totalisait 2 421 soldats à J60.
+
+| Profil | J1 | J7 | J14 | J21 | J28 | J35 | J42 | J49 | J56 | J60 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 24 h/24 | 28 000 / 50 | 46 000 / 135 | 90 000 / 112 | 95 007 / 59 | 106 000 / 69 | 106 000 / 99 | 106 000 / 79 | 106 000 / 79 | 106 000 / 61 | 106 000 / 61 |
+| Régulier · Prudent | 22 000 / 0 | 68 000 / 135 | 89 000 / 118 | 100 000 / 79 | 106 000 / 69 | 106 000 / 89 | 106 000 / 69 | 106 000 / 109 | 106 000 / 109 | 106 000 / 109 |
+| Bâtisseur pressé | 28 000 / 50 | 52 000 / 118 | 86 000 / 99 | 90 000 / 89 | 102 000 / 99 | 106 000 / 109 | 106 000 / 99 | 106 000 / 90 | 106 000 / 90 | 106 000 / 72 |
+| Occasionnel | 20 000 / 0 | 60 000 / 140 | 84 000 / 118 | 96 000 / 69 | 106 000 / 99 | 106 000 / 89 | 106 000 / 109 | 106 000 / 99 | 106 000 / 79 | 106 000 / 79 |
+| Guerrier | 20 000 / 200 | 56 000 / 10 000 | 84 000 / 20 000 | 90 000 / 20 000 | 98 000 / 20 000 | 106 000 / 20 000 | 106 000 / 20 000 | 106 000 / 20 000 | 106 000 / 20 000 | 106 000 / 20 000 |
+| Commerçant | 26 000 / 50 | 58 000 / 60 | 86 000 / 70 | 90 000 / 50 | 100 000 / 70 | 106 000 / 90 | 106 000 / 70 | 106 000 / 61 | 106 000 / 61 | 106 000 / 52 |
+| Couple · siège 1 | 24 000 / 50 | 68 000 / 130 | 89 000 / 118 | 100 000 / 99 | 106 000 / 89 | 106 000 / 79 | 106 000 / 79 | 106 000 / 69 | 106 000 / 109 | 106 000 / 109 |
+| Couple · siège 2 | 18 000 / 0 | 68 000 / 124 | 88 000 / 118 | 100 000 / 79 | 106 000 / 109 | 106 000 / 79 | 106 000 / 109 | 106 000 / 99 | 106 000 / 89 | 106 000 / 89 |
+
+## Ressources, disettes et territoire
+
+| Profil | Manques les plus signalés | Attentes > 8 h | Disettes capitale / bourgs | Cases perdues |
+|---|---|---:|---:|---:|
+| 24 h/24 | ambre 9 354, givre 1 110, pierre 1 035 | 0 | 0 / 0 | 0 |
+| Régulier · Prudent | ambre 149, givre 51, foudre 8 | 0 | 0 / 8 | 0 |
+| Bâtisseur pressé | ambre 260, givre 89, cristaux 12 | 0 | 0 / 0 | 0 |
+| Occasionnel | ambre 118, givre 52, foudre 8 | 0 | 0 / 1 | 0 |
+| Guerrier | ambre 253, givre 38, écus 7 | 0 | 0 / 6 | 1 |
+| Commerçant | ambre 191, givre 66, foudre 9 | 0 | 0 / 0 | 0 |
+| Couple · siège 1 | ambre 151, givre 56, foudre 9 | 0 | 0 / 0 | 0 |
+| Couple · siège 2 | ambre 152, givre 51, foudre 11 | 0 | 0 / 2 | 0 |
+
+Aucun robot bloqué plus de 8 h. La plus longue attente relevée est de 7 h 55 pour le 24 h/24. Les disettes sont les relevés quotidiens à zéro vivres en capitale et les pénuries signalées dans les bourgs. Les manques comptent les coûts identifiés aux visites.
+
+Au plafond sur tous les relevés de J49 à J60 pour chaque cité : herbes, fer, vivres. Le fer est le surplus le plus net. Quelques études en dépensent 100 à 150 unités, et les stocks reviennent au plafond entre les relevés. Les vivres demeurent consommés par la population et les troupes. Les essences restent les principaux coûts manquants.
+
+Les cités du jeu démarrent au rang II. Elles ont tenu au plus **10 cases hors capitale**. Du premier au dernier relevé quotidien, leur rang n’a jamais dépassé le niveau cible calculé à partir des Académies des joueurs.
+
+## Batailles et commerce
+
+| Profil | Routes à J60 | Voyages réussis / pris | Écus crédités | Combats | Durée min.–max. | Morts / blessés |
+|---|---:|---:|---:|---:|---|---:|
+| 24 h/24 | 4 | 65 / 60 | 25 312 | 23 | 5 s à 10 s | 148 / 501 |
+| Régulier · Prudent | 4 | 73 / 57 | 27 237 | 18 | 5 s à 10 s | 113 / 388 |
+| Bâtisseur pressé | 4 | 70 / 54 | 22 903 | 27 | 5 s à 10 s | 176 / 592 |
+| Occasionnel | 4 | 69 / 58 | 21 229 | 21 | 5 s à 10 s | 134 / 457 |
+| Guerrier | 4 | 59 / 64 | 19 120 | 22 | 5 s à 5 min 18 s | 709 / 2 711 |
+| Commerçant | 4 | 70 / 62 | 23 540 | 26 | 5 s à 11 s | 180 / 593 |
+| Couple · siège 1 | 5 | 136 / 60 | 28 014 | 13 | 5 s à 11 s | 78 / 273 |
+| Couple · siège 2 | 5 | 117 / 64 | 25 033 | 20 | 5 s à 10 s | 127 / 434 |
+
+Les pertes cumulent les deux camps. Les durées couvrent les combats d’expédition et de campagne, hors trajets. Les expéditions des robots affrontent surtout les 20 cerfs du Bois des Lanternes, souvent éliminés en 5 à 11 s. À J18,08 un raid a pris la Veine d’Azur au Guerrier alors que la case était sans garnison. Les autres cités n’ont perdu aucune case. Aucune case n’a été perdue faute d’influence. Les écus sont ceux effectivement crédités par les routes permanentes. Chaque siège du Couple a aussi envoyé deux caravanes d’aide.
+
+## Combats de taille comparable
+
+Sondes déterministes sur des gardes en plaine. Les pertes cumulent les deux camps. Le raccourcissement du tour conserve le vainqueur et les pertes dans ces sondes.
+
+| Effectif par camp | Durée avant | Durée après | Morts / blessés |
+|---:|---:|---:|---:|
+| 50 | 3 min 09 s | 3 min 09 s | 20 / 49 |
+| 1 000 | 26 min 05 s | 26 min 05 s | 518 / 1 419 |
+| 10 000 | 2 h 58 | 2 h 58 | 5 275 / 14 595 |
+| 30 000 | 7 h 33 | 5 h 17 | 15 862 / 43 941 |
+| 60 000 | 12 h 07 | 5 h 33 | 31 750 / 87 987 |
+
+## Recalage
+
+- Plafond du tour selon l’effectif, `BattleEngine.MAX_TURN_SECONDS` — **2 400 → 1 100 s**. Deux armées de 60 000 gardes dépassaient 12 h. Le plafond donne au plus 11 h aux campagnes de joueurs et 22 h aux expéditions, selon leurs limites existantes de 36 et 72 tours. Les anciens rythmes enregistrés restent lisibles.
+
+## Décisions pour Kévin
+
+- **Garnisons en fin de jeu.** Le Guerrier a engagé jusqu’à 20 000 soldats contre 330 défenseurs. Les garnisons des cités du jeu croissent actuellement à raison d’un effectif fixe par rang. Leur faire suivre l’échelle des armées des joueurs tout en gardant les petites garnisons de départ demande une courbe distincte par rang.
+- **Temps de réaction aux raids.** Les raids des cités du jeu suivent un rythme de siège dédié qui ménage le temps des renforts et de l’évacuation. Leur plafond historique est de 72 h. Le passage de référence a mesuré 1 h 46 de combat pour 400 assaillants contre 100 défenseurs. Appliquer le rythme des escarmouches à ces raids demande de redéfinir cette fenêtre de réaction.
+
+Aucun stock négatif ni autre dépassement relevé par les contrôles du rejeu. Les suites de reconnexion, d’échange et du Conseil contrôlent les crédits uniques après rejeu ou rechargement.
+
+Vérification Mayhem avec Godot 4.7.2 — import et 42 suites réussis.
