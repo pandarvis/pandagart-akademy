@@ -3,7 +3,12 @@ extends "res://scripts/screens/screen.gd"
 const StrategyBackdrop = preload("res://scripts/strategy_backdrop.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const TechCatalog = preload("res://scripts/tech_catalog.gd")
-const TABS := {"cité": "Cité", "territoires": "Territoires", "marché": "Marché", "expéditions": "Expéditions", "chronique": "Chronique"}
+const TABS := {
+	"cité": "Cité",
+	"territoires": "Territoires",
+	"expéditions": "Expéditions",
+	"chronique": "Chronique",
+}
 const Format = preload("res://scripts/ui_format.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const UNIT_COUNTERS := {"population": "Habitants", "troupes": "Troupes", "héros": "Héros", "ecus": "Écus"}
@@ -662,7 +667,6 @@ func detail_key() -> String:
 			if context.trade.opened:
 				return "route/%s/%s" % [context.trade.route_id, context.trade.destination]
 			return "caravane" if context.caravan.opened else ("vallée" if context.valley_screen.opened else context.map.selected_cell)
-		"marché": return context.view + "/" + context.market.focus_market
 		"expéditions": return context.view + "/" + context.expedition.selected_expedition
 	return context.view
 
@@ -981,7 +985,7 @@ func update_stage() -> void:
 		return
 
 	var map := StrategyBackdrop.new()
-	map.section = context.view if StrategyBackdrop.VIEWS.has(context.view) else "marché"
+	map.section = context.view
 	map.expeditions = context.view == "expéditions"
 	map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1113,7 +1117,7 @@ func help_host() -> Container:
 func heading(title: String, text: String, note := "", picture: Texture2D = null) -> void:
 	sheet_title.text = title
 	if on_paper:
-		var tint: Color = {"marché": Color("#754936"), "expéditions": Color("#324851"),
+		var tint: Color = {"expéditions": Color("#324851"),
 			"chronique": Color("#57414b"), "territoires": Color("#435447")}.get(context.view, Fiche.GREEN)
 		Fiche.bind_header(_paper_header, tint)
 		_paper_note.text = note
@@ -1423,9 +1427,6 @@ func _open_next_activity() -> void:
 		"unit":
 			context.units.selected = job["id"]
 			context.city.visit_site("academie", "unités")
-		"caravane":
-			context.market.focus_market = job["id"]
-			context.navigate("marché")
 		"expédition", "battle":
 			context.expedition.selected_expedition = job["id"]
 			context.navigate("expéditions")
@@ -1462,9 +1463,9 @@ func _update_activity() -> void:
 		_activity_open.text = "Bilan" if settled else "Suivre"
 		return
 	var titles := {"formation": "Formation d’un mage", "expédition": "Expédition des mages",
-		"caravane": "Caravane", "hero": "Formation du héros", "unit": "Recrutement"}
+		"hero": "Formation du héros", "unit": "Recrutement"}
 	var symbols := {"construction": "hammer", "formation": "academie", "expédition": "expéditions",
-		"caravane": "marché", "hero": "academie", "unit": "cité", "territoires": "territoires"}
+		"hero": "academie", "unit": "cité", "territoires": "territoires"}
 	_activity_title.text = game_world.construction_name(job["id"]) if category == "construction" else job.get("title", titles.get(category, ""))
 	if int(job["count"]) > 1:
 		_activity_title.text += " · +%s" % (int(job["count"]) - 1)

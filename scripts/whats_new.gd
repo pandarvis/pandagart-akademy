@@ -6,6 +6,7 @@ const RELEASES := {
 	# Prochaine version : notes ajoutées ticket après ticket, à compléter au moment de la publier.
 	"0.11.0": {
 		"notes": [
+			"L’onglet Marché disparaît. Gérez vos routes commerciales depuis le Marché des Halles ou en touchant une route sur la carte.",
 			"Suivez le tutoriel de la cité jusqu’à votre première case rattachée. Dans Réglages → Aide, choisissez Surbrillance ou Zoom, ou revoyez le tutoriel.",
 			"Après le tutoriel, maintenez le doigt sur un bâtiment ou un compteur de ressources pour en savoir plus.",
 			"Vos soldats sont des habitants qui s’engagent : recrutez-les par centaines, puis par milliers, et rendez-les à la vie civile quand vous voulez.",

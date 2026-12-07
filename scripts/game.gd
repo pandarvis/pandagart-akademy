@@ -107,7 +107,7 @@ var research := preload("res://scripts/screens/research_screen.gd").new()
 var heroes := preload("res://scripts/screens/heroes_screen.gd").new()
 var quests := preload("res://scripts/screens/quests_screen.gd").new()
 var units := preload("res://scripts/screens/units_screen.gd").new()
-var market := preload("res://scripts/screens/market_screen.gd").new()
+var market := preload("res://scripts/screens/market_routes.gd").new()
 ## Tracé et fiche d’une route commerciale, sur la carte des Territoires (trade_route_sheet.gd).
 var trade := preload("res://scripts/screens/trade_route_sheet.gd").new()
 var battle := preload("res://scripts/screens/battle_screen.gd").new()
@@ -618,8 +618,9 @@ func _receive_valley(response: Dictionary) -> void:
 		_valley_seat = _valley.requested_seat()
 	var routes: Array = data.get("caravans", [])
 	var wars: Dictionary = data.get("wars", {})
-	var viewing_territory := view in ["territoires", "marché", "chronique"] or (view == "cité" and city.inspecting
-		and city.selected_site == "academie" and city.academy_mode == "recherche")
+	var viewing_territory: bool = view in ["territoires", "chronique"] or (view == "cité" and city.inspecting
+		and (world.lots.get(city.selected_site) == Commerce.MARKET_BUILDING
+			or (city.selected_site == "academie" and city.academy_mode == "recherche")))
 	var redraw := first or _valley_reconnecting or not result.is_empty() or (valley_screen.opened and _ally_summary != _valley.neighbor)
 	redraw = redraw or (valley_screen.opened and caravan.routes != routes)
 	redraw = redraw or (viewing_territory and map.territory_changed(_valley.territory_map))
@@ -758,6 +759,8 @@ func _update_safe_area() -> void:
 
 
 func navigate(next: String) -> void:
+	if not shell.TABS.has(next):
+		return
 	if is_instance_valid(city.photo):
 		city.photo.close()
 	if next == view:
@@ -860,7 +863,7 @@ func render(keep_scroll: bool) -> void:
 	var wanted := (not _resource_open.is_empty() or (view == "cité" and city.inspecting)
 		or (view == "territoires" and settlement_id.is_empty() and (composing or composing_war or valley_screen.opened
 			or trade.opened or not map.selected_cell.is_empty()))
-		or view in ["marché", "expéditions", "chronique"])
+		or view in ["expéditions", "chronique"])
 	var destination := shell.detail_key() if wanted else ""
 	var changed_destination := destination != shell.sheet_context
 	if wanted:
@@ -885,7 +888,6 @@ func render(keep_scroll: bool) -> void:
 			match view:
 				"cité": city.refresh()
 				"territoires": map.refresh()
-				"marché": market.refresh()
 				"expéditions": expedition.refresh()
 				"chronique": chronicle.refresh()
 		if _feedback.begins_with(INTERRUPTED_ORDER_PREFIX):
@@ -897,7 +899,7 @@ func render(keep_scroll: bool) -> void:
 		if battle_sheet or composing_war or campaigns.opened or workshop:
 			room = 520.0
 		if paper:
-			room = 640.0 if battle_sheet or view == "marché" else 590.0
+			room = 640.0 if battle_sheet else 590.0
 			if view == "cité" and not composing_war and _resource_open.is_empty():
 				room = city.sheet_height()
 		shell.sheet_ceiling = room

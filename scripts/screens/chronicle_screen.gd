@@ -293,7 +293,7 @@ func _follow_report_action(action: Dictionary) -> void:
 				context.dismiss_details()
 			context.shell.select_reserve(target, false)
 		"market":
-			context.navigate("marché")
+			context.market.open_routes()
 		"objective":
 			context.goals.open_daily(target, action.get("earned_id", ""))
 		"cité":

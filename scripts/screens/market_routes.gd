@@ -1,18 +1,37 @@
 extends "res://scripts/screens/screen.gd"
-## Fiche du marché (routes commerciales, commerce.gd ; interface du 2026-12-06).
-##
-## Le même bloc « Routes » se lit là où il sert : dans l’onglet Marché, sur la fiche du Marché des
-## Halles (cité) et sur celle d’un marché bâti sur une case (territoires). Il donne les routes tenues
-## sur les routes possibles (« 1 / 2 » : la somme des niveaux des marchés), chaque route avec son gain
-## par heure et l’état de sa caravane, puis « Nouvelle route », qui se trace sur la carte
-## (trade_route_sheet.gd). Toucher une route ouvre sa fiche : escorte, suppression.
+## Bloc des routes commerciales, partagé par le Marché des Halles et les marchés de case.
 
 const Commerce = preload("res://scripts/commerce.gd")
 const Format = preload("res://scripts/ui_format.gd")
-const ROMAN := ["", "I", "II", "III", "IV", "V"]
 
-## Marché mis en avant : gardé pour la clé de la fiche (interface_shell.gd, detail_key).
-var focus_market := ""
+
+## Le comptoir des caravanes ramène au bâtiment, à son chantier ou à la parcelle prévue.
+func open_capital() -> void:
+	var built: Variant = game_world.lots.find_key(Commerce.MARKET_BUILDING)
+	var site: String = built if built != null else ""
+	if site.is_empty():
+		var pending: String = game_world.jobs.get("construction", {}).get("id", "")
+		if pending.get_slice("/", 1) == Commerce.MARKET_BUILDING:
+			site = game_world.construction_site(pending)
+	if site.is_empty():
+		var planned: Variant = game_world.lot_plan().find_key(Commerce.MARKET_BUILDING)
+		site = planned if planned != null else ""
+	if not site.is_empty():
+		context.city.visit_site(site)
+	else:
+		context.navigate("territoires")
+
+
+## Depuis un bilan, un marché de case donne accès aux routes même sans Marché des Halles.
+func open_routes() -> void:
+	if game_world.building_level(Commerce.MARKET_BUILDING) == 0:
+		var seat: String = context.territory_seat()
+		var markets := Commerce.markets(context.territory_map(), game_world, seat)
+		for id: String in markets:
+			if markets[id]["owner"] == seat and markets[id]["kind"] == "case":
+				context.map.focus_cell_details(id)
+				return
+	open_capital()
 
 
 ## Lien d’une fiche (cité du jeu, autre cité) vers le tracé d’une route jusqu’à ce marché.
@@ -24,51 +43,8 @@ func add_market_link(parent: Container, market: String, caption := "Tracer une r
 	return link
 
 
-## Onglet Marché : les marchés de la cité et leurs routes.
-func refresh() -> void:
-	var atlas: Dictionary = context.territory_map()
-	var seat: String = context.territory_seat()
-	var own := owned_markets(atlas, seat)
-	var note := "Aucun marché"
-	if own.size() == 1:
-		note = "%s · niveau %s" % [String(own[0]["name"]).get_slice(" · ", 0), ROMAN[clampi(int(own[0]["level"]), 0, 5)]]
-	elif own.size() > 1:
-		note = "%d marchés · niveaux %s" % [own.size(), ", ".join(own.map(func(market: Dictionary) -> String:
-			return ROMAN[clampi(int(market["level"]), 0, 5)]))]
-	context.shell.heading("Marché", "", note, Ui.NAV_EMBLEMS["marché"])
-	var parent: VBoxContainer = context.shell.options
-	if own.is_empty():
-		parent.add_child(Fiche.words("Bâtissez le Marché des Halles dans la cité ou un marché sur une case de vos terres : chaque niveau ouvre une route.",
-			"body", Fiche.SECONDARY))
-	add_routes(parent, true)
-	var book := Commerce.ledger(game_world)
-	if int(book["trips"]) + int(book["intercepted"]) > 0:
-		var tally := "%d voyage%s · %s écus" % [book["trips"], "s" if int(book["trips"]) > 1 else "", Format.number(int(book["earned"]))]
-		if int(book["intercepted"]) > 0:
-			tally += " · %d interceptée%s" % [book["intercepted"], "s" if int(book["intercepted"]) > 1 else ""]
-		var line := Fiche.words(tally, "caption", Fiche.SECONDARY)
-		line.name = "BilanCommerce"
-		parent.add_child(line)
-
-
-## Marchés tenus par le siège, de la capitale aux cases : [{market, name, level, kind}].
-static func owned_markets(atlas: Dictionary, seat: String, world = null) -> Array:
-	var all := Commerce.markets(atlas, world, seat)
-	var rows := []
-	for id: String in all:
-		if all[id]["owner"] == seat:
-			var row: Dictionary = all[id].duplicate()
-			row["market"] = id
-			rows.append(row)
-	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return [a["kind"] != "capitale", a["market"]] < [b["kind"] != "capitale", b["market"]])
-	return rows
-
-
-## Bloc « Routes » : compteur, routes tenues (gain par heure, caravane), « Nouvelle route ».
-## primary : « Nouvelle route » devient l’action principale du pied de fiche (onglet Marché) ; sinon,
-## un bouton du corps (fiche d’un marché, dont le pied porte déjà « Améliorer »).
-func add_routes(parent: VBoxContainer, primary := false) -> void:
+## Routes tenues et capacité commune : chaque niveau d’un marché ouvre une route.
+func add_routes(parent: VBoxContainer) -> void:
 	var world: World = game_world
 	var atlas: Dictionary = context.territory_map()
 	var seat: String = context.territory_seat()
@@ -83,11 +59,6 @@ func add_routes(parent: VBoxContainer, primary := false) -> void:
 	for route: Dictionary in held:
 		_add_route(block, route)
 	var reason := new_route_blocker(held.size(), limit)
-	if primary:
-		var command := footer_action("Nouvelle route", context.trade.start.bind(""), func() -> String:
-			return reason)
-		command.name = "NouvelleRoute"
-		return
 	var button := action_button(block, "Nouvelle route", context.trade.start.bind(""), false, true)
 	button.name = "NouvelleRoute"
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -95,6 +66,14 @@ func add_routes(parent: VBoxContainer, primary := false) -> void:
 	button.accessibility_description = reason
 	if not reason.is_empty():
 		block.add_child(Fiche.words(reason, "caption", Fiche.SECONDARY))
+	var book := Commerce.ledger(world)
+	if int(book["trips"]) + int(book["intercepted"]) > 0:
+		var tally := "%d voyage%s · %s écus" % [book["trips"], "s" if int(book["trips"]) > 1 else "", Format.number(int(book["earned"]))]
+		if int(book["intercepted"]) > 0:
+			tally += " · %d interceptée%s" % [book["intercepted"], "s" if int(book["intercepted"]) > 1 else ""]
+		var line := Fiche.words(tally, "caption", Fiche.SECONDARY)
+		line.name = "BilanCommerce"
+		block.add_child(line)
 
 
 static func new_route_blocker(held: int, limit: int) -> String:

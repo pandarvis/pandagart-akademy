@@ -160,6 +160,8 @@ func refresh() -> void:
 		var planned := game_world.planned_building(id)
 		if not planned.is_empty():
 			context.shell.options.add_child(Fiche.fact("Bâtiment prévu", World.LOT_BUILDINGS[planned]["name"]))
+			if planned == "marche":
+				context.shell.options.add_child(Fiche.words(World.LOT_BUILDINGS[planned]["description"]))
 		context.shell.entry("Académie niveau %s" % World.LOT_REQUIREMENTS[id],
 			"La ville s’étendra jusqu’ici quand l’académie atteindra ce niveau.", "lock")
 		action_button(context.shell.options, "Voir l’académie", visit_site.bind("academie"), false, true)
@@ -195,6 +197,8 @@ func refresh() -> void:
 	if level == 1 and _deliveries.has(id):
 		_shown_delivery = id
 		_show_delivery(body, id, spec)
+		if building == "marche":
+			context.market.add_routes(body)
 		if id == "futaie" and context.coach.expects_camp_upgrade():
 			_building_order(body, "Améliorer " + _building_name(building, spec), game_world.upgrade_cost(id),
 				game_world.upgrade_duration(id), ["upgrade", id], id)
@@ -205,14 +209,13 @@ func refresh() -> void:
 		# Quête scénarisée en cours : récit, consigne et action de l’étape (quests_screen.gd).
 		context.quests.academy_card(body)
 	elif spec.has("resource"):
+		if building == "marche":
+			context.market.add_routes(body)
+			body.add_child(Fiche.rule())
 		_show_yield(body, id, spec, level)
 		_show_staffing(body, id)
 	else:
 		body.add_child(Fiche.words(spec["description"]))
-	if building == "marche":
-		# Fiche du marché : ses routes commerciales, avant le coût de l’amélioration (market_screen.gd).
-		body.add_child(Fiche.rule())
-		context.market.add_routes(body)
 	if level >= World.MAX_BUILDING_LEVEL:
 		body.add_child(Fiche.words("Niveau maximum", "body", Fiche.GREEN))
 	else:
@@ -238,6 +241,8 @@ func _show_plot(site: String, location: String) -> void:
 		body.add_child(Fiche.fact("À effectif complet", "%s %s/h" % [Format.rate(rate),
 			game_world.resource_name(spec["resource"]).to_lower()], Fiche.GREEN))
 	else:
+		body.add_child(Fiche.words(spec["description"]))
+	if building == "marche":
 		body.add_child(Fiche.words(spec["description"]))
 	var food := int(spec.get("food_per_worker", 0))
 	if food > 0:
@@ -381,6 +386,8 @@ func _show_construction(site: String, building: String, location: String, job: D
 		body.add_child(Fiche.words("Les postes ouvriront à la fin du chantier."))
 	if site == "academie":
 		_destination(body, "Formation et ateliers", open_academy_detail.bind(WORKSHOPS))
+	if building == "marche" and not foundation:
+		context.market.add_routes(body)
 	var footer: VBoxContainer = context.shell.footer
 	footer.show()
 	footer.add_child(Fiche.rule())
@@ -610,7 +617,7 @@ func mount_stage(parent: Control) -> void:
 	stage.allow_site_hold = context.coach.allow_building_tip
 	stage.keep_camera_still = context.coach.keeps_camera_still
 	stage.site_held.connect(context.coach.building_tip)
-	stage.market_selected.connect(context.navigate.bind("marché"))
+	stage.market_selected.connect(context.market.open_capital)
 	stage.ground_selected.connect(context.dismiss_details)
 	stage.home_requested.connect(_clear_for_camera)
 	sync_stage()
