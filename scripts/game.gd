@@ -81,6 +81,7 @@ var _order_failed := false
 var _ally_summary: Dictionary = {}
 var _remote_territory: Dictionary = {}
 var _remote_snapshot_tick := 0
+var _skip_away_presentations := false
 @onready var audio: Audio = get_node("/root/AudioDirector")
 var _audio_detail := ""
 var _remote_audio_order: Array = []
@@ -241,7 +242,7 @@ func _input(event: InputEvent) -> void:
 	if _built and not _background and (event is InputEventScreenTouch or event is InputEventScreenDrag
 			or event is InputEventMouse or event.is_pressed()):
 		_wake_rendering()
-		if is_instance_valid(city.photo):
+		if is_instance_valid(city.photo) or is_instance_valid(heroes.arrival):
 			return
 		shell.handle_drawer_gesture(event)
 		shell.dismiss_reserve_outside(event)
@@ -316,13 +317,10 @@ func _notification(what: int) -> void:
 			RenderingServer.render_loop_enabled = false
 			OS.low_processor_usage_mode = true
 			_background = true
+			_skip_away_presentations = _remote_play
+			heroes.dismiss_presentations()
 			_paused_at_msec = _monotonic_msec()
-			coach.cancel_pointer()
-			shell.cancel_drawer_gesture()
-			if is_instance_valid(city.stage):
-				city.stage.cancel_gesture()
-			if is_instance_valid(map.atlas):
-				map.atlas.cancel_gesture()
+			cancel_pointer_gestures()
 			# The next visit's recap starts at the last simulation tick the player saw.
 			_save()
 			if _remote_play:
@@ -346,6 +344,7 @@ func _notification(what: int) -> void:
 			var elapsed := floori((_monotonic_msec() - _paused_at_msec) / 1000.0) if _paused_at_msec >= 0 else 0
 			_resume_clock()
 			_catch_up(elapsed)
+			heroes.watch_arrivals(false)
 			campaigns.sync_solo()
 			_save()
 			render(true)
@@ -354,6 +353,15 @@ func _notification(what: int) -> void:
 			_save()
 			if _remote_play:
 				resume_report.flush_valley(save_folder)
+
+
+func cancel_pointer_gestures() -> void:
+	coach.cancel_pointer()
+	shell.cancel_drawer_gesture()
+	if is_instance_valid(city.stage):
+		city.stage.cancel_gesture()
+	if is_instance_valid(map.atlas):
+		map.atlas.cancel_gesture()
 
 
 func _catch_up(elapsed := 0) -> void:
@@ -549,6 +557,8 @@ func _start_valley_server() -> void:
 ## propose au joueur (un seul monde).
 func _leave_valley() -> void:
 	var cold := valley_screen.waiting_visible()
+	_skip_away_presentations = false
+	heroes.dismiss_presentations()
 	tutorial.leave_valley()
 	_valley.leave()
 	_remote_audio_order.clear()
@@ -714,6 +724,10 @@ func _receive_valley(response: Dictionary) -> void:
 		map.camera_state = Vector3.ZERO
 	else:
 		_update_valley_absence(routes, wars, response["report"])
+		if _skip_away_presentations:
+			# Le premier instantané du retour peut inclure des déblocages survenus pendant l’absence.
+			_skip_away_presentations = false
+			heroes.watch_arrivals(false)
 		if not reconnecting:
 			_show_completed_gains(previous_earned, previous_battle.has("report"))
 			_show_order_gain(_remote_audio_order, result)
