@@ -111,10 +111,20 @@ Résultat du Guerrier :
 
 Les cibles restent tenues : aucun robot n’est Grand Maître à J60 (la cible demande au moins 30 jours). Les titres de Maître n’ont pas changé : ils arrivent entre J2,87 et J15,88. Les contrôles du rejeu ne relèvent aucune ressource négative ni aucun autre dépassement.
 
+## Guerre
+
+Rejeu après l’état de guerre entre nations ([README](../../README.md#guerre-entre-nations), [équilibrage](../equilibrage.md#guerre-entre-nations)) : même protocole (60 jours, ×1000, vallée v3), journaux sous `build/playtest/guerre`. Le Guerrier déclare d’abord la guerre à la cité qu’il vise, attend le préavis de 12 h, puis attaque ; tous les robots acceptent la paix qu’on leur propose, sauf le Guerrier envers la cité qu’il vise.
+
+- **Six profils sans guerre** (Prudent, Bâtisseur pressé, Commerçant, Couple, Occasionnel, 24 h/24) : résultats identiques à ceux d’avant (progression, titres, routes, combats). Aucune cité du jeu ne leur a déclaré la guerre.
+- **Guerrier** : 5 déclarations (Brumelac deux fois, Silexbourg, Cendrecime deux fois), 9 armées envoyées, toutes après le préavis, aucun ordre refusé. 7 victoires et 1 assaut repoussé (J3,27 : 500 soldats contre 1 000). Batailles de 4 min 30 à 16 min 32. 6 paix acceptées : l’Aube et les Cendres (Brumelac, Cendrecime) proposent la paix à leur conseil quotidien suivant la déclaration, Silexbourg après quatre jours sans bataille, puis après la défaite de son raid. Aucune capitale attaquée, donc aucune capitulation ni tribut dans ce rejeu (règles couvertes par `war_map_test`).
+- **Cités du jeu** : Silexbourg déclare la guerre au Guerrier à J18,00 et son armée part à J18,50, exactement à la fin du préavis. Au rythme normal, son raid (400 soldats) est repoussé en 5 min 19 par 20 000 défenseurs ; avant, il durait 1 h 47 au rythme de siège et prenait la Veine d’Azur, défendue par 82 soldats. Le Guerrier ne perd aucune case. Silexbourg, battue, propose la paix à J19,00.
+- **Commerce** : les routes du Guerrier vers les marchés de ses ennemis sont suspendues pendant ses guerres, puis reprennent : 54 voyages et 15 613 écus à J60, contre 59 voyages et 19 120 écus avant.
+- **Cibles** : aucun robot n’est Grand Maître à J60 (la cible demande au moins 30 jours) ; titres de Maître inchangés, de J2,87 à J15,88. Aucune ressource négative ni autre écart de règles relevé.
+
 ## Décisions pour Kévin
 
 - **Garnisons en fin de jeu.** Le Guerrier a engagé jusqu’à 20 000 soldats contre 330 défenseurs. Les garnisons des cités du jeu croissaient à raison d’un effectif fixe par rang. Leur faire suivre l’échelle des armées des joueurs tout en gardant les petites garnisons de départ demande une courbe distincte par rang. **Appliqué** : voir [Garnisons](#garnisons).
-- **Temps de réaction aux raids.** Les raids des cités du jeu suivent un rythme de siège dédié qui ménage le temps des renforts et de l’évacuation. Leur plafond historique est de 72 h. Le passage de référence a mesuré 1 h 46 de combat pour 400 assaillants contre 100 défenseurs. Appliquer le rythme des escarmouches à ces raids demande de redéfinir cette fenêtre de réaction.
+- **Temps de réaction aux raids.** Les raids des cités du jeu suivaient un rythme de siège dédié qui ménageait le temps des renforts et de l’évacuation (plafond de 72 h). **Tranché (2026-12-07)** : ce rythme est retiré ; la fenêtre de réaction est désormais le préavis de 12 h de la déclaration de guerre. Voir [Guerre](#guerre).
 
 Aucun stock négatif ni autre dépassement relevé par les contrôles du rejeu. Les suites de reconnexion, d’échange et du Conseil contrôlent les crédits uniques après rejeu ou rechargement.
 
