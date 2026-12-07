@@ -13,6 +13,8 @@ const Map = preload("res://scripts/territory_map.gd")
 const Commerce = preload("res://scripts/commerce.gd")
 const WarMap = preload("res://scripts/war_map.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
+const Battle = preload("res://scripts/battle_engine.gd")
 const START := 1_800_000_000
 const DAY := 86_400
 ## Cités de la carte historique : Clairval (Aube), Cendrecime (Cendres), Haut-Regain et Silexbourg (humains).
@@ -533,16 +535,31 @@ func _check_human_threshold() -> void:
 	for world: World in worlds.values():
 		world.levels["academie"] = Bots.HUMAN_THREAT_ACADEMY
 	var raided_at := 0
+	var declared_first := true
+	var waited := true
 	for day in range(61, 121):
-		WarMap.launch_bot_raids(atlas, worlds, START + day * DAY, {"1": [], "2": []})
-		if raided_at == 0 and not atlas.get("wars", {}).is_empty():
-			raided_at = START + day * DAY
+		var at := START + day * DAY
+		WarMap.launch_bot_raids(atlas, worlds, at, {"1": [], "2": []})
+		if raided_at == 0 and Diplomacy.opposed(atlas, HAUT_REGAIN, "1"):
+			raided_at = at
+			# Guerre (2026-12-07) : la cité déclare la guerre, attend le préavis de 12 h, puis attaque.
+			declared_first = atlas.get("wars", {}).is_empty() and Diplomacy.declared(atlas, HAUT_REGAIN, "1", at) 				and Diplomacy.plan_of(atlas, HAUT_REGAIN).get("at") == at + Diplomacy.NOTICE_SECONDS
+			WarMap.launch_bot_attacks(atlas, worlds, at + Diplomacy.NOTICE_SECONDS - 1, {"1": [], "2": []})
+			waited = atlas.get("wars", {}).is_empty() and not Diplomacy.at_war(atlas, HAUT_REGAIN, "1", at + Diplomacy.NOTICE_SECONDS - 1)
+		WarMap.launch_bot_attacks(atlas, worlds, at + Diplomacy.NOTICE_SECONDS, {"1": [], "2": []})
+	_expect(raided_at > 0 and declared_first, "Académies III : Haut-Regain déclare d’abord la guerre à Pandagart (préavis de 12 h)")
+	_expect(waited, "Aucune armée ne part pendant le préavis")
 	var wars: Array = atlas.get("wars", {}).values()
 	_expect(wars.size() >= 1 and wars.all(func(war: Dictionary) -> bool: return war["lead"] == HAUT_REGAIN),
 		"Académies III : Haut-Regain lance un raid sur la case de sa frontière")
 	if not wars.is_empty():
-		var units: Dictionary = wars[0]["state"]["marches"][0]["army"]["units"]
+		var state: Dictionary = wars[0]["state"]
+		var units: Dictionary = state["marches"][0]["army"]["units"]
 		_expect(units == Bots.raid_force(atlas["kingdoms"][HAUT_REGAIN]), "Le raid part avec l’armée de son rang")
+		_expect(int(state["started_at"]) == raided_at + Diplomacy.NOTICE_SECONDS, "L’armée part à la fin du préavis")
+		_expect(state.get("size_rhythm", false) and not state.has("battle_time_factor")
+			and int(state["battle_limit_ms"]) == WarMap.Siege.BATTLE_LIMIT_TURNS * Battle.BASE_TURN_MS,
+			"La cité attaque au rythme normal des batailles (plus de rythme de siège à part)")
 		_expect(int(atlas[Bots.PACE_KEY]["raided"].get("1", 0)) == raided_at, "Le raid est noté pour le répit du siège")
 
 
@@ -574,6 +591,7 @@ func _check_human_restraint() -> void:
 	for day in range(1, 91):
 		var before: int = atlas.get("wars", {}).size()
 		WarMap.launch_bot_raids(atlas, worlds, START + day * DAY, {"1": [], "2": []})
+		WarMap.launch_bot_attacks(atlas, worlds, START + day * DAY + Diplomacy.NOTICE_SECONDS, {"1": [], "2": []})
 		if atlas.get("wars", {}).size() > before:
 			days.append(day)
 	var spaced := true

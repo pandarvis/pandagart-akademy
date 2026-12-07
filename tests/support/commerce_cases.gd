@@ -12,6 +12,7 @@ const Actions = preload("res://scripts/city_actions.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Report = preload("res://scripts/absence_report.gd")
@@ -223,22 +224,25 @@ func _war() -> void:
 	var id := _route(city, CENDRECIME)
 	var route: Dictionary = atlas[Commerce.KEY]["routes"][id]
 	_expect(float(Commerce.risk(atlas, "1", route["path"], city.now)["war"]) == 0.0, "Guerre · en paix, aucune interception ennemie")
-	# Une campagne terminée depuis moins d’un jour laisse les deux camps hostiles.
-	atlas["wars"] = {"1": {"target": CENDRECIME, "enemy": CENDRECIME, "lead": "1", "invited": "",
-		"state": {"status": "finished", "marches": [], "result": {}}, "finished_at": city.now}}
-	atlas["next_war_id"] = 2
-	var danger := Commerce.risk(atlas, "1", route["path"], city.now)
-	_expect(Commerce.hostile_civs(atlas, "1", city.now).has(CENDRECIME) and float(danger["war"]) > 0.0
+	# État de guerre (diplomacy.gd) : Cendrecime, en guerre effective, guette la caravane sur ses terres.
+	var at_war := atlas.duplicate(true)
+	Diplomacy.declare(at_war, "1", CENDRECIME, city.now - Diplomacy.NOTICE_SECONDS)
+	var danger := Commerce.risk(at_war, "1", route["path"], city.now)
+	_expect(Commerce.hostile_civs(at_war, "1", city.now).has(CENDRECIME) and float(danger["war"]) > 0.0
 		and CENDRECIME in danger["war_cells"], "Guerre · Cendrecime en guerre guette la caravane sur ses terres")
-	_expect(Commerce.hostile_civs(atlas, "1", city.now + Commerce.HOSTILITY_SECONDS + 1).is_empty(),
-		"Guerre · l’hostilité retombe un jour après la fin de la campagne")
-	# Près d’une armée ennemie en marche : la case voisine du chemin devient dangereuse.
-	var marching := atlas.duplicate(true)
-	marching["wars"] = {"1": {"target": "0:-1", "enemy": "1", "lead": CLAIRVAL, "invited": "",
+	_expect(Commerce.hostile_civs(at_war, "1", city.now - 1).is_empty(),
+		"Guerre · pendant le préavis de 12 h, aucune interception de guerre")
+	_expect(Commerce.war_cut(at_war, "1", CENDRECIME, city.now), "Guerre · la route vers une nation ennemie est coupée")
+	# Près d’une armée ennemie en marche (Clairval en guerre contre Pandagart) : la case voisine du chemin
+	# devient dangereuse ; la route vers Cendrecime, neutre, continue.
+	atlas["wars"] = {"1": {"target": "0:-1", "enemy": "1", "lead": CLAIRVAL, "invited": "",
 		"state": {"status": "marching", "marches": [{"army": {"owner": CLAIRVAL}, "path": ["0:-1"], "index": 0}]},
 		"finished_at": 0}}
-	var near_army := Commerce.risk(marching, "1", route["path"], city.now)
-	_expect(Commerce.hostile_civs(marching, "1", city.now).has(CLAIRVAL) and not near_army["war_cells"].is_empty(),
+	atlas["next_war_id"] = 2
+	Diplomacy.declare(atlas, CLAIRVAL, "1", city.now - Diplomacy.NOTICE_SECONDS)
+	var near_army := Commerce.risk(atlas, "1", route["path"], city.now)
+	_expect(Commerce.hostile_civs(atlas, "1", city.now).has(CLAIRVAL) and not near_army["war_cells"].is_empty()
+		and not Commerce.war_cut(atlas, "1", CENDRECIME, city.now),
 		"Guerre · une armée ennemie voisine du chemin peut intercepter la caravane")
 	# Voyages successifs : chaque issue suit le tirage, la caravane perdue n’apporte rien, la route reprend.
 	var intercepted := _play_trips(city, id, 12, true)
@@ -270,8 +274,7 @@ func _play_trips(city: World, id: String, count: int, keep_war := false) -> int:
 				"Commerce · la route reprend après le délai d’interruption")
 			continue
 		var due := int(route["trip_due_at"])
-		if keep_war and atlas.has("wars"):
-			atlas["wars"]["1"]["finished_at"] = due
+		# keep_war : la guerre (diplomacy.gd) dure tant qu’aucune paix n’est signée.
 		var danger := Commerce.risk(atlas, "1", route["path"], due)
 		var expected := Commerce.roll_for(id, due) < float(danger["total"])
 		var before := Commerce.ledger(city)

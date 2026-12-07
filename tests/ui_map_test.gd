@@ -11,6 +11,7 @@ const HexAtlas = preload("res://scripts/hex_atlas.gd")
 const HexMap = preload("res://scripts/territory_map.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 const CityFixture = preload("res://tests/support/city_fixture.gd")
 
 class BotValleyHost extends GameValley:
@@ -824,6 +825,24 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 			"La cité affiche son blason et sa devise · " + id)
 	await _expect_war_layout(game, "La fiche de Cendrecime")
 	await _capture(screenshot_dir, "mobile-cites-bots-cendrecime")
+	# Guerre (diplomacy.gd) : la fiche porte l’état diplomatique, la déclaration, la paix et le tribut.
+	_expect(_find_label(game.shell.options, "En paix") != null and _find_button(game.shell.options, "Déclarer la guerre") != null,
+		"La fiche de Cendrecime propose de lui déclarer la guerre (en paix par défaut)")
+	var seat: String = game.territory_seat()
+	Diplomacy.declare(atlas, seat, capital, game.world.now)
+	atlas[Diplomacy.KEY]["tributes"].append({"payer": capital, "receivers": [seat], "war": "1", "total": 500,
+		"paid": 120, "left": 3, "started_at": game.world.now, "next_at": game.world.now + Bots.DAY})
+	game.map.select_cell("-3:0")
+	game.map.select_cell(capital)
+	_expect(_find_label(game.shell.options, "Guerre déclarée") != null and _find_button(game.shell.options, "Proposer la paix") != null
+		and _find_button(game.shell.options, "Déclarer la guerre") == null and _find_button(game.shell.options, "Envoyer une armée") == null,
+		"Guerre déclarée : la fiche montre le préavis et propose la paix, sans attaque avant 12 h")
+	_expect(_find_label(game.shell.options, "380 écus restants · 3 jours") != null,
+		"Le tribut est visible sur la fiche de la nation : montant restant et jours restants")
+	await _capture(screenshot_dir, "mobile-cites-bots-guerre")
+	atlas.erase(Diplomacy.KEY)
+	game.map.select_cell("-3:0")
+	game.map.select_cell(capital)
 	_press(game, "Tracer une route")
 	var markets: Dictionary = game.map.atlas.trade_plan().get("markets", {})
 	_expect(game.view == "territoires" and game.trade.opened and markets.has(capital),

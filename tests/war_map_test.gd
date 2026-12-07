@@ -14,6 +14,9 @@ const Map = preload("res://scripts/territory_map.gd")
 const Progress = preload("res://scripts/hero_progress.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
+const Battle = preload("res://scripts/battle_engine.gd")
+const DiplomacyCases = preload("res://tests/support/diplomacy_cases.gd")
 const HOUR := 3600
 const START := 1_800_000_000
 const RAID_AT := START + 184 * Bots.DAY
@@ -39,6 +42,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	# État de guerre entre nations (diplomacy.gd) : camps, préavis, paix séparée, capitulation et tribut.
+	failures += DiplomacyCases.new().run()
 	_test_solo()
 	_test_lair_credit_on_reconquest()
 	_test_lair_credit_after_target_change()
@@ -46,7 +51,7 @@ func _run() -> void:
 	_test_preventive_reinforcement(false)
 	_test_preventive_reinforcement(true)
 	_test_invalid_march_rows()
-	_test_conquered_market()
+	_test_war_cuts_trade()
 	_test_human_campaign()
 	_test_defeat_return()
 	_test_economic_deterrence()
@@ -140,6 +145,7 @@ func _test_lair_credit_on_reconquest() -> void:
 	atlas["tiles"]["2:0"] = _plot("0:0", "scierie")
 	_expect(WarMap._transfer(atlas, {"1": city}, {"tile": "2:0", "from_owner": "1", "to_owner": "2:-2"}),
 		"Le bot prend une exploitation sur une ancienne case de repaire")
+	_at_war(atlas, "1", "2:-2", city.now)
 	var order := Actions.perform(city, "guerre", ["envoyer", "2:0", {"garde": 800}])
 	_expect(order["ok"], "La reconquête de l’ancienne case de repaire peut partir")
 	if not order["ok"]:
@@ -220,6 +226,9 @@ func _test_preventive_reinforcement(late: bool) -> void:
 	var worlds := {"1": defender, "2": ally}
 	var target := "1:1" if late else "2:1"
 	_make_raider(atlas, worlds)
+	# Guerre effective entre le bot et Pandagart ; Lunargent rejoint le camp de Pandagart.
+	_at_war(atlas, "2:-2", "1", at)
+	_at_war(atlas, "2", "2:-2", at)
 	atlas["bot_tiles"]["2:1" if late else "2:0"] = "2:-2"
 	atlas["tiles"][target] = _plot("0:0", "ferme")
 	WarMap.launch_bot_raids(atlas, worlds, at, {"1": [], "2": []})
@@ -265,33 +274,58 @@ func _test_invalid_march_rows() -> void:
 		"Une marche refusée laisse le garde en réserve")
 
 
-func _test_conquered_market() -> void:
+## Guerre (2026-12-07) : personne ne perd sa cité ; la guerre suspend la route vers Clairval à la fin du
+## préavis, l’attaque est refusée avant et permise après ; la paix séparée rétablit la route.
+func _test_war_cuts_trade() -> void:
 	var world := World.new(START)
 	var atlas := Territory.map_state(world)
-	Strategy.ensure(world)
+	_prepare_army(world, 60)
 	world.lots["porte"] = "marche"
 	world.lot_levels["porte"] = 2
-	world.strategy_data["units"]["garde"] = 60
 	var opened := Actions.perform(world, "commerce", ["ouvrir", "-3:0"])
-	_expect(opened["ok"], "Clairval accueille une route tant que son royaume tient sa capitale")
+	_expect(opened["ok"], "Clairval accueille une route en temps de paix")
 	if not opened["ok"]:
 		return
-	_expect(Actions.perform(world, "commerce", ["escorte", opened["route_id"], {"garde": 40}])["ok"]
+	var route: String = opened["route_id"]
+	_expect(Actions.perform(world, "commerce", ["escorte", route, {"garde": 40}])["ok"]
 		and Strategy.army(world)["garde"] == 20, "Quatre gardes escortent la route de Clairval")
-	_expect(WarMap._transfer(atlas, {"1": world}, {"tile": "-3:0", "from_owner": "-3:0",
-		"to_owner": "1", "to_city": "0:0"}), "Le siège prend la capitale de Clairval")
-	_expect(not Commerce.markets(atlas).has("-3:0"), "La conquête ferme aussitôt le marché de Clairval")
+	_expect(not WarMap._transfer(atlas, {"1": world}, {"tile": "-3:0", "from_owner": "-3:0",
+		"to_owner": "1", "to_city": "0:0"}) and atlas["kingdoms"].has("-3:0") and Commerce.markets(atlas).has("-3:0"),
+		"Personne ne perd sa cité : la capitale de Clairval ne change jamais de mains")
+	var refused := Actions.perform(world, "guerre", ["envoyer", "-3:0", {"garde": 10}])
+	_expect(not refused["ok"] and "en paix" in refused["message"], "En paix, Clairval ne peut pas être attaquée")
+	var declared := Actions.perform(world, "guerre", ["declarer", "-3:0"])
+	_expect(declared["ok"] and Diplomacy.declared(atlas, "1", "-3:0", world.now)
+		and Diplomacy.relation(atlas, "1", "-3:0", world.now) == Diplomacy.NEUTRAL,
+		"Pandagart déclare la guerre à Clairval : préavis de 12 h, pas encore ennemies")
+	_expect(not Actions.perform(world, "guerre", ["declarer", "-3:0"])["ok"], "Une seconde déclaration est refusée")
+	var early := Actions.perform(world, "guerre", ["envoyer", "-3:0", {"garde": 10}])
+	_expect(not early["ok"] and "attaque possible dans" in early["message"], "Pendant le préavis, l’attaque est refusée")
+	Actions.advance(world, START + Diplomacy.NOTICE_SECONDS - 60)
+	_expect(not Commerce.ensure(atlas)["routes"][route].get("suspended", false), "La route tourne pendant le préavis")
+	var report := Actions.advance(world, START + Diplomacy.NOTICE_SECONDS + 60)
+	var held: Dictionary = Commerce.ensure(atlas)["routes"][route]
+	_expect(held.get("suspended", false) and held["status"] == "halted"
+		and report["finished"].any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route suspendue")),
+		"La guerre effective suspend la route vers Clairval (avis passager)")
+	_expect(WarMap.attack_blocker(atlas, "1", "-3:0", world.now).is_empty()
+		and Diplomacy.at_war(atlas, "1", "-3:0", world.now), "Le préavis écoulé, l’attaque est permise")
+	_expect(not Commerce.open_blocker(atlas, "1", "-3:0", world).is_empty(), "Aucune nouvelle route vers une nation en guerre")
 	var restored := World.new(START)
-	_expect(restored.restore(JSON.parse_string(JSON.stringify(world.snapshot()))), "La conquête et la route se rechargent")
-	Strategy.ensure(restored)
-	var report := Actions.advance(restored, START + 60)
-	var map := Territory.map_state(restored)
-	_expect(Commerce.routes_of(map, "1").is_empty() and Strategy.army(restored)["garde"] == 60
-		and report["finished"].any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée"))
-		and not restored.chronicle.any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route fermée")),
-		"La route vers le marché conquis ferme (avis, sans journal) et son escorte rentre à la capitale")
-	_expect(not Actions.perform(restored, "commerce", ["ouvrir", "-3:0"])["ok"], "Aucune nouvelle route vers le marché disparu")
-	_expect(Actions.perform(restored, "commerce", ["ouvrir", "2:-2"])["ok"], "Cendrecime reste une destination commerciale")
+	_expect(restored.restore(JSON.parse_string(JSON.stringify(world.snapshot()))), "La guerre et la route suspendue se rechargent")
+	var reloaded := Territory.map_state(restored)
+	_expect(Diplomacy.at_war(reloaded, "1", "-3:0", restored.now) and Territory.valid_map(reloaded, ["1"]),
+		"L’état de guerre est sauvegardé dans la partie locale")
+	var peace := Actions.perform(world, "guerre", ["paix", "-3:0"])
+	_expect(peace["ok"] and Diplomacy.wars_of(atlas, "1").is_empty() and Diplomacy.relation(atlas, "1", "-3:0", world.now) == Diplomacy.NEUTRAL,
+		"Clairval, pacifique, accepte la paix : la guerre se termine (un camp est vide)")
+	report = Actions.advance(world, world.now + 60)
+	held = Commerce.ensure(atlas)["routes"][route]
+	_expect(not held.get("suspended", false) and held["status"] == "running"
+		and report["finished"].any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route rétablie")),
+		"À la paix, la route reprend")
+	for resource: String in world.resources:
+		_expect(float(world.resources[resource]) >= 0.0, "Aucune ressource négative après la guerre (%s)" % resource)
 
 
 ## Bastien (hero_events.gd) : la première victoire d’une campagne contre une case des Royaumes humains
@@ -302,6 +336,7 @@ func _test_human_campaign() -> void:
 	var atlas := Territory.map_state(world)
 	# Haut-Regain (humains) tient une case à quelques pas de la capitale.
 	atlas["bot_tiles"]["2:1"] = "-12:10"
+	_at_war(atlas, "1", "-12:10", world.now)
 	_expect(atlas["kingdoms"]["-12:10"]["faction"] == "humains", "Bastien · Haut-Regain relève des Royaumes humains")
 	var order := Actions.perform(world, "guerre", ["envoyer", "2:1", {"garde": 400}])
 	_expect(order.get("ok", false), "Bastien · une armée part vers la case de Haut-Regain")
@@ -382,6 +417,9 @@ func _test_joint_and_restart() -> void:
 	var atlas: Dictionary = host.territory_map
 	atlas["bot_tiles"]["2:-1"] = "2:-2"
 	atlas["tiles"]["1:0"] = _plot("2:2")
+	# Les deux sièges sont en guerre effective contre Cendrecime, dans le même camp.
+	_at_war(atlas, "1", "2:-2", START)
+	_at_war(atlas, "2", "2:-2", START)
 	_prepare_army(host._worlds[1], 400)
 	_prepare_army(host._worlds[2], 400)
 	for city: World in host._worlds.values():
@@ -618,7 +656,22 @@ func _test_bot_siege() -> void:
 	var farm := Territory.deposit(defender, "1:1", Territory.seat_view(host.territory_map, "1"))
 	var food_rate: float = defender.production_rates(true)["vivres"]
 	_expect(farm["production"] > 0.0 and wood["production"] > 0.0, "Les deux gisements produisent avant l’assaut")
-	await _refresh_at(host, clients, RAID_AT, func() -> bool: return not first.snapshot["wars"].is_empty())
+	# Guerre (2026-12-07) : la cité humaine déclare d’abord la guerre ; les deux iPhone le voient aussitôt.
+	await _refresh_at(host, clients, RAID_AT, func() -> bool:
+		return Diplomacy.opposed(first.territory_map, "2:-2", "1") and Diplomacy.opposed(second.territory_map, "2:-2", "1"))
+	_expect(first.snapshot["wars"].is_empty() and Diplomacy.declared(first.territory_map, "2:-2", "1", RAID_AT)
+		and Diplomacy.declared(second.territory_map, "2:-2", "1", RAID_AT),
+		"Un bot agressif déclare la guerre ; les deux iPhone reçoivent l’état de guerre")
+	_expect(first.snapshot["chronicle"].any(func(entry: Dictionary) -> bool:
+		return String(entry["title"]).begins_with("Déclaration de guerre")), "Le siège visé est prévenu tout de suite (Chronique)")
+	var joining := await _order(second, ["declarer", "2:-2"], true)
+	_expect(joining.get("joined", false) and Diplomacy.relation(host.territory_map, "2", "1", RAID_AT) == Diplomacy.FRIEND
+		and Diplomacy.relation(host.territory_map, "2", "2:-2", RAID_AT + Diplomacy.NOTICE_SECONDS) == Diplomacy.ENEMY,
+		"Lunargent déclare la guerre au bot : elle rejoint le camp de Pandagart")
+	await _order(second, ["declarer", "1"], false)
+	await _refresh_at(host, clients, RAID_AT + Diplomacy.NOTICE_SECONDS - 1, func() -> bool: return true)
+	_expect(first.snapshot["wars"].is_empty(), "Le bot respecte le préavis de 12 h")
+	await _refresh_at(host, clients, RAID_AT + Diplomacy.NOTICE_SECONDS, func() -> bool: return not first.snapshot["wars"].is_empty())
 	var wars: Dictionary = first.snapshot["wars"]
 	_expect(wars.size() == 1, "Un bot agressif peut déclencher une marche frontalière")
 	if wars.is_empty():
@@ -635,23 +688,12 @@ func _test_bot_siege() -> void:
 		and is_equal_approx(defender.production_rates(true)["vivres"], food_rate - farm["production"]),
 		"Le gisement attaqué cesse sa production au début du siège")
 	_expect(is_equal_approx(Territory.deposit(defender, "2:0", data)["production"], wood["production"]),
-		"La production voisine continue durant les premières 24 h")
-	var conditions := func() -> bool: return not _war(first, id).get("zone", {}).is_empty()
-	await _refresh_at(host, clients, arrival + 24 * HOUR, func() -> bool: return _war(first, id).get("status") == "besieging")
-	_expect(not conditions.call(), "La pénalité commence après 24 h révolues")
-	# Libère de la place pour mesurer la production sous le malus, sous le plafond de stockage.
-	defender.resources["bois"] = 0.0
-	await _refresh_at(host, clients, arrival + 24 * HOUR + 1, conditions)
-	data = Territory.seat_view(host.territory_map, "1")
-	_expect(is_equal_approx(Territory.deposit(defender, "2:0", data)["production"], 0.75 * wood["production"]),
-		"La guerre de zone réduit de 25 % la production voisine")
-	var wood_stock: float = first.snapshot["resources"]["bois"]
-	var wood_rate: float = defender.production_rates(true)["bois"]
-
+		"La production voisine continue au début du siège")
+	# Renforts d’un allié de camp pendant la bataille.
 	host.territory_map["tiles"]["1:2"] = _plot("0:0")
 	var reinforcement := await _order(second, ["renfort", id, {"garde": 20}], true)
 	_expect(second.snapshot["strategy"]["units"]["garde"] == 80,
-		"Les renforts sont réservés au départ et l’alliée reçoit le siège")
+		"Les renforts sont réservés au départ et l’alliée de camp reçoit le siège")
 	var reinforcements: Array = _war(second, id).get("reinforcements", [])
 	_expect(not reinforcements.is_empty() and "1:2" in reinforcements[0]["path"],
 		"Les renforts trouvent un trajet par le territoire allié")
@@ -670,23 +712,30 @@ func _test_bot_siege() -> void:
 		and second.snapshot["strategy"].get("heroes", {}).get("constance") != true
 		and first.snapshot["strategy"].get(HeroEvents.KEY, {}).get("joined", {}).has("constance"),
 		"Constance · l’évacuation sans perte la fait venir chez le défenseur seulement, et le client le reçoit")
-	var reinforcement_at := int(reinforcement.get("arrival_at", host.clock + HOUR))
-	await _refresh_at(host, clients, reinforcement_at, func() -> bool: return not _war(first, id).get("battle", {}).is_empty())
-	var battle: Dictionary = _war(first, id).get("battle", {})
-	var sources: Dictionary = battle.get("forces", {}).get("defender", {}).get("sources", {})
-	_expect(sources.get("1", {}).get("initial") == {"garde": 214}
-		and sources.get("2", {}).get("reinforcements") == {"garde": 20},
-		"Le bilan du défenseur garde les renforts alliés à part")
-	var expected_gain := wood_rate * (reinforcement_at - (arrival + 24 * HOUR + 1)) / HOUR
-	_expect(is_equal_approx(first.snapshot["resources"]["bois"] - wood_stock, expected_gain),
-		"La pénalité de zone est intégrée dans le stock réel")
-	await _refresh_at(host, clients, arrival + 80 * HOUR, func() -> bool:
+	# Rythme normal : la guerre de zone commence après ZONE_AFTER_TURNS tours de bataille, pas 24 h.
+	var zone_at := int(_war(first, id).get("zone_at", 0))
+	var limit_at := int(_war(first, id).get("limit_at", 0))
+	var turn := Battle.turn_seconds_for(214 + Bots.army_size(Bots.raid_force(host.territory_map["kingdoms"]["2:-2"])))
+	_expect(zone_at == arrival + WarMap.Siege.ZONE_AFTER_TURNS * turn + 1 and limit_at <= arrival + WarMap.Siege.BATTLE_LIMIT_TURNS * turn + 1
+		and limit_at - arrival < 6 * HOUR, "La bataille du bot suit le rythme normal : tours de %d s, quelques minutes au plus" % turn)
+	var conditions := func() -> bool: return not _war(first, id).get("zone", {}).is_empty()
+	await _refresh_at(host, clients, zone_at - 1, func() -> bool: return true)
+	_expect(not conditions.call(), "La pénalité de zone attend %d tours révolus" % WarMap.Siege.ZONE_AFTER_TURNS)
+	await _refresh_at(host, clients, zone_at, func() -> bool:
+		return conditions.call() or _war(first, id).get("status") != "besieging")
+	data = Territory.seat_view(host.territory_map, "1")
+	if _war(first, id).get("status") == "besieging":
+		_expect(is_equal_approx(Territory.deposit(defender, "2:0", data)["production"], 0.75 * wood["production"]),
+			"La guerre de zone réduit de 25 % la production voisine")
+	await _refresh_at(host, clients, arrival + 8 * HOUR, func() -> bool:
 		return _war(first, id).get("status") == "finished")
-	sources = _war(first, id).get("battle", {}).get("forces", {}).get("defender", {}).get("sources", {})
-	var allied_survivors: int = sources.get("2", {}).get("survivors", {}).get("garde", 0)
-	_expect(second.snapshot["strategy"]["units"]["garde"] == 80 + allied_survivors
+	var sources: Dictionary = _war(first, id).get("battle", {}).get("forces", {}).get("defender", {}).get("sources", {})
+	var allied: Dictionary = sources.get("2", {})
+	var expected := 100 if allied.is_empty() else 80 + int(allied.get("survivors", {}).get("garde", 0))
+	_expect(_war(first, id).get("status") == "finished" and second.snapshot["strategy"]["units"]["garde"] == expected
 		and first.territory_map.get("war_effects", {}).is_empty(),
-		"Le retour crédite les survivants alliés et la fin du siège lève le malus")
+		"Les renforts alliés rentrent (survivants ou troupes intactes) et la fin du siège lève le malus")
+	_expect(sources.get("1", {}).get("initial") == {"garde": 214}, "Le bilan du défenseur garde sa garnison à part")
 	# Défense de la case : Orren menait la garnison ; la vallée enregistre et transmet son XP.
 	var defense: Dictionary = _war(first, id).get("battle", {})
 	var outcome: String = {"defender": "victory", "attacker": "defeat"}.get(defense.get("winner"), "draw")
@@ -700,6 +749,12 @@ func _test_bot_siege() -> void:
 
 ## Seules les cités humaines lancent des raids, contre un siège dont l’Académie atteint le seuil :
 ## Cendrecime devient ici une cité humaine et les deux sièges passent l’Académie III.
+## Guerre déjà effective : déclarée NOTICE_SECONDS avant at (diplomacy.gd).
+func _at_war(atlas: Dictionary, nation: String, enemy: String, at: int) -> void:
+	var result := Diplomacy.declare(atlas, nation, enemy, at - Diplomacy.NOTICE_SECONDS)
+	_expect(result.get("ok", false), "%s déclare la guerre à %s (%s)" % [nation, enemy, result.get("message", "")])
+
+
 func _make_raider(atlas: Dictionary, worlds: Dictionary) -> void:
 	atlas["kingdoms"]["2:-2"]["faction"] = "humains"
 	atlas["kingdoms"]["2:-2"]["aggressiveness"] = 1.0

@@ -13,6 +13,9 @@ const RELEASES := {
 			"Vos soldats sont des habitants qui s’engagent : recrutez-les par centaines, puis par milliers, et rendez-les à la vie civile quand vous voulez.",
 			"Un soldat mange deux repas par heure : gardez des vivres pour votre armée.",
 			"Les cités du jeu se défendent mieux en grandissant : des milliers de soldats en milieu de partie, des dizaines de milliers à la fin.",
+			"La guerre se déclare depuis la fiche d’une cité : l’autre est prévenue et les attaques commencent 12 h plus tard.",
+			"Déclarez la guerre à une cité déjà en guerre pour rejoindre le camp d’en face. En guerre, le commerce avec l’ennemi s’arrête.",
+			"Proposez la paix depuis la même fiche : si l’ennemi accepte, vous quittez la guerre. Une capitale prise fait payer un tribut de cinq jours.",
 		],
 	},
 	"0.10.0": {

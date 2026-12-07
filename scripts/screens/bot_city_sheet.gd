@@ -113,6 +113,8 @@ func refresh(capital: String, bot: Dictionary, data: Dictionary) -> void:
 		var holder := " · terres de %s" % rival["name"] if not rival.is_empty() else ""
 		parent.add_child(Fiche.words("Convoite « %s » à %s%s." % [essence, Map.title(site), holder], "caption", Fiche.SECONDARY))
 	context.campaigns.add_war_actions(parent, capital)
+	# Guerre (diplomacy.gd) : déclarer, proposer ou accepter la paix, tribut, sur cette même fiche.
+	context.campaigns.add_diplomacy(parent, capital)
 	context.deposit.refresh(capital, Territory.deposit(world, capital, data))
 	if World.FACTIONS.has(bot["id"]):
 		show_allegiance(bot["id"])

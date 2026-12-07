@@ -12,9 +12,12 @@ extends RefCounted
 ## - Routes tenues = somme des niveaux des marchés du propriétaire (1 au niveau I, +1 par niveau).
 ## - Une case d’une autre civilisation se traverse sans péage, deux fois moins vite sans contrat de
 ##   passage (passage_multiplier, point d’accroche des futurs accords).
-## - Interceptions : une civilisation en guerre contre le propriétaire prend ses caravanes sur ses terres
-##   ou près de ses armées ; des pillards guettent les cases exposées. Une caravane interceptée perd l’or
-##   de son voyage et la route reprend après HALT_SECONDS.
+## - Interceptions : une civilisation en guerre effective contre le propriétaire (diplomacy.gd) prend ses
+##   caravanes sur ses terres ou près de ses armées ; des pillards guettent les cases exposées. Une
+##   caravane interceptée perd l’or de son voyage et la route reprend après HALT_SECONDS.
+## - Guerre (2026-12-07) : une route entre deux nations de camps opposés est suspendue tant que la guerre
+##   est effective (status « halted », suspended), et reprend à la paix ; aucune route ne s’ouvre vers le
+##   marché d’une nation en guerre déclarée contre soi.
 ## - Escorte : des soldats affectés à une route la défendent (moteur de bataille) et restent immobilisés.
 ## - Les cités bots suivent les mêmes règles : un marché à leur cœur et des routes qu’elles tracent seules.
 ##
@@ -35,6 +38,7 @@ const HeroEvents = preload("res://scripts/hero_events.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const ArmyUnits = preload("res://scripts/army_units.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 
 const KEY := "commerce"
 ## Bilan commercial d’une cité, dans world.strategy_data : voyages, écus, interceptions.
@@ -65,8 +69,8 @@ const DETOUR := 8
 const HALT_SECONDS := 6 * 3600
 ## Le chemin d’une route est recalculé au plus une fois par jour (son coût, à chaque voyage).
 const PATH_REFRESH := 24 * 3600
-## Une campagne terminée laisse les deux camps hostiles pendant ce délai.
-const HOSTILITY_SECONDS := 24 * 3600
+## Échéance d’une route suspendue par la guerre : aucune (elle reprend au premier pas d’horloge de paix).
+const NEVER := 9_007_199_254_740_991
 ## Pillards : probabilité 1 − exp(−BANDIT_RATE × exposition), plafonnée à BANDIT_MAX. Chaque case
 ## traversée hors des terres du propriétaire expose la caravane, d’autant plus qu’elle est loin de ses
 ## terres (1 + distance / BANDIT_DISTANCE). Une terre étrangère est mieux tenue qu’une terre neutre ;
@@ -124,7 +128,7 @@ static func ensure(atlas: Dictionary) -> Dictionary:
 static func _valid_route(route: Variant) -> bool:
 	if not route is Dictionary or not route.get("owner") is String or not route.get("market") is String \
 			or not Map.valid(route["market"]) or not route.get("escort") is Dictionary \
-			or route.get("status") not in ["running", "halted"]:
+			or route.get("status") not in ["running", "halted"] or not route.get("suspended", false) is bool:
 		return false
 	for key in ["created_at", "trip_started_at", "trip_due_at", "resume_at", "gain", "trips", "earned", "intercepted"]:
 		if not _whole(route.get(key), 0):
@@ -404,28 +408,16 @@ static func foreign_cells(atlas: Dictionary, owner: String, path: Array) -> Arra
 		return not host.is_empty() and host != owner)
 
 
-## Civilisations en guerre contre `owner` à l’instant `at` : campagnes en cours entre les deux camps,
-## ou terminées depuis moins de HOSTILITY_SECONDS. Une invitation déclinée ne déclare aucune guerre.
+## Civilisations en guerre effective contre `owner` à l’instant `at` (diplomacy.gd) : les nations du
+## camp adverse, préavis écoulé. Une campagne contre un repaire ne déclare aucune guerre.
 static func hostile_civs(atlas: Dictionary, owner: String, at: int) -> Dictionary:
-	var hostile := {}
-	for campaign: Dictionary in atlas.get("wars", {}).values():
-		var state: Dictionary = campaign.get("state", {})
-		var status: String = state.get("status", "invited")
-		if status == "invited" or not state.has("marches"):
-			continue
-		if status == "finished" and at - int(campaign.get("finished_at", 0)) > HOSTILITY_SECONDS:
-			continue
-		var attackers := {String(campaign.get("lead", "")): true}
-		for trip: Dictionary in state.get("marches", []):
-			attackers[String(trip.get("army", {}).get("owner", ""))] = true
-		attackers.erase("")
-		var enemy: String = campaign.get("enemy", "")
-		if owner == enemy:
-			hostile.merge(attackers)
-		elif attackers.has(owner) and not enemy.is_empty():
-			hostile[enemy] = true
-	hostile.erase(owner)
-	return hostile
+	return Diplomacy.enemies(atlas, owner, at)
+
+
+## La guerre coupe-t-elle la route de owner vers market à l’instant at ? (camps opposés, guerre effective)
+static func war_cut(atlas: Dictionary, owner: String, market: String, at: int) -> bool:
+	var partner := holder(atlas, market)
+	return partner != owner and Diplomacy.is_nation(atlas, partner) and Diplomacy.at_war(atlas, owner, partner, at)
 
 
 ## Cases occupées par les armées des civilisations hostiles (marches, renforts, retours).
@@ -538,6 +530,9 @@ static func open_blocker(atlas: Dictionary, owner: String, market: String, world
 		return "Choisissez un autre marché que celui de votre capitale."
 	if Map.distance(Map.coordinates(origin), Map.coordinates(market)) > MAX_DISTANCE:
 		return "Ce marché est trop éloigné : %d cases au plus." % MAX_DISTANCE
+	var partner: String = all[market]["owner"]
+	if Diplomacy.opposed(atlas, owner, partner):
+		return "La guerre contre %s coupe le commerce." % Diplomacy.name_of(atlas, partner)
 	var routes: Dictionary = ensure(atlas)["routes"]
 	var held := routes_of(atlas, owner)
 	for id: String in held:
@@ -822,6 +817,8 @@ static func next_boundary(atlas: Dictionary, from: int, limit: int, owners := {}
 
 
 static func _due(route: Dictionary) -> int:
+	if route.get("suspended", false):
+		return NEVER
 	return int(route["trip_due_at"]) if route["status"] == "running" else int(route["resume_at"])
 
 
@@ -847,6 +844,7 @@ static func advance(atlas: Dictionary, worlds: Dictionary, at: int, events: Dict
 		var reason := _closing_reason(atlas, route, all, _routes_of(routes, owner).find(id))
 		if not reason.is_empty():
 			_close(atlas, worlds, routes, id, at, events, reason)
+	_apply_war(atlas, routes, at, events)
 	while true:
 		var due := -1
 		for route: Dictionary in routes.values():
@@ -860,6 +858,36 @@ static func advance(atlas: Dictionary, worlds: Dictionary, at: int, events: Dict
 		for id: String in ids:
 			if routes.has(id):
 				_settle(atlas, worlds, state, id, due, events)
+
+
+## Guerre : les routes entre camps opposés sont suspendues (la caravane en route rentre sans son gain),
+## puis reprennent à la paix, au premier pas d’horloge.
+static func _apply_war(atlas: Dictionary, routes: Dictionary, at: int, events: Dictionary) -> void:
+	# Sans état diplomatique, aucune guerre ni route suspendue : rien à faire à chaque pas d’horloge.
+	if not atlas.has(Diplomacy.KEY):
+		return
+	var ids: Array = routes.keys()
+	ids.sort_custom(func(a: String, b: String) -> bool: return int(a) < int(b))
+	for id: String in ids:
+		var route: Dictionary = routes[id]
+		var cut := war_cut(atlas, route["owner"], route["market"], at)
+		if cut == route.get("suspended", false):
+			continue
+		var partner := Diplomacy.name_of(atlas, holder(atlas, route["market"]))
+		if cut:
+			route["suspended"] = true
+			route["status"] = "halted"
+			route["gain"] = 0
+			route["resume_at"] = 0
+			route.erase("blocked")
+			route.erase("lost_cell")
+			_notify(events, route["owner"], "Route suspendue · " + _market_name(atlas, route["market"]),
+				"La guerre contre %s coupe le commerce. La route reprendra à la paix." % partner, at)
+		else:
+			route.erase("suspended")
+			_start_trip(atlas, route, at)
+			_notify(events, route["owner"], "Route rétablie · " + _market_name(atlas, route["market"]),
+				"La paix avec %s rouvre la route." % partner, at)
 
 
 static func _settle(atlas: Dictionary, worlds: Dictionary, state: Dictionary, id: String, at: int,

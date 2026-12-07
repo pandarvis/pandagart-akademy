@@ -4,7 +4,8 @@ extends RefCounted
 ## Le jeu calcule ici les échéances (chantiers et améliorations, formations de mages, de héros et de troupes,
 ## recherche, retour d’expédition, caravanes envoyées par le joueur, caravane d’une route commerciale qui sera
 ## interceptée (tirage déterministe, commerce.gd), entrepôt plein prévisible, passage de rang
-## d’un héros à l’étude, quête scénarisée qui commence ou dont une étape longue se termine) et les écrit
+## d’un héros à l’étude, quête scénarisée qui commence ou dont une étape longue se termine, fin du préavis
+## de 12 h d’une guerre déclarée, par le siège ou contre lui, diplomacy.gd) et les écrit
 ## dans user://notifications.json (= Documents/notifications.json sur iOS). Le plugin natif
 ## ios/plugins/pandagart_notifications lit ce fichier quand l’app passe en arrière-plan et programme les
 ## notifications sur l’appareil ; aucune notification n’est envoyée par un serveur (compte Apple gratuit).
@@ -21,6 +22,7 @@ const HeroEvents = preload("res://scripts/hero_events.gd")
 const StoryQuests = preload("res://scripts/story_quests.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 ## Carte de la partie solo dans world.strategy_data (territory.gd, KEY).
 const MAP_KEY := preload("res://scripts/territory_map.gd").SOLO_KEY
 ## Rappel d’une fièvre sans herbes envoyées, avant sa fin.
@@ -58,6 +60,7 @@ const GROUP_TITLES := {
 	"chantier": "%d chantiers sont terminés", "formation": "%d formations sont terminées",
 	"caravane": "%d caravanes sont arrivées", "entrepot": "%d entrepôts sont pleins",
 	"interception": "%d caravanes interceptées",
+	"guerre": "%d guerres commencent",
 }
 
 
@@ -104,6 +107,7 @@ static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, val
 	var atlas: Variant = valley.get("atlas") if not valley.is_empty() else world.strategy_data.get(MAP_KEY)
 	if atlas is Dictionary and atlas.get("seats") is Dictionary:
 		events.append_array(_interceptions(world, atlas, str(valley.get("seat", 1)), at))
+		events.append_array(_wars(atlas, str(valley.get("seat", 1)), at))
 	if not valley.is_empty():
 		events.append_array(_valley_caravans(valley, at))
 	var stock := _stock_full(world, at.call(world.now), scale)
@@ -309,6 +313,18 @@ static func _interceptions(world: World, atlas: Dictionary, seat: String, at: Ca
 		events.append(_event("interception", "commerce.%s.%d" % [id, int(next["at"])], at.call(int(next["at"])),
 			"Caravane interceptée", "%s ont pris la caravane de %s. La route reprend dans %s." % [next["enemy"],
 				next["market"], Format.duration(Commerce.HALT_SECONDS)]))
+	return events
+
+
+## Guerres du siège dont le préavis court encore (diplomacy.gd) : la fin du préavis, quand les attaques
+## deviennent possibles, de son côté comme de celui de l’ennemi.
+static func _wars(atlas: Dictionary, seat: String, at: Callable) -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	for row: Dictionary in Diplomacy.wars_of(atlas, seat):
+		for foe: String in Diplomacy.side_of(row["war"], Diplomacy.other_side(row["side"])):
+			var due := Diplomacy.effective_at(atlas, seat, foe)
+			events.append(_event("guerre", "guerre.%s.%s.%d" % [row["id"], foe, due], at.call(due),
+				"La guerre commence", "Le préavis contre %s est écoulé : les attaques sont possibles." % Diplomacy.name_of(atlas, foe)))
 	return events
 
 

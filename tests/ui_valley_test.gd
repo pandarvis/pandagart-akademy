@@ -16,6 +16,7 @@ const Store = preload("res://scripts/world_store.gd")
 const Link = preload("res://scripts/valley_link.gd")
 const ValleyScreen = preload("res://scripts/screens/valley_screen.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 
 
 func _run() -> void:
@@ -462,6 +463,9 @@ func _verify_valley_caravans(folder: String, screenshot_dir: String) -> void:
 	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
 	atlas["bourg_food"] = {"1:1": {"stock": 19_600.0, "balance": -6_533.3333, "at": city.now, "capacity": 180_000.0,
 		"housing": 24_000}}
+	# Guerre (diplomacy.gd) : Cendrecime attaque l’autre cité ; ce siège a rejoint son camp, il peut la renforcer.
+	Diplomacy.declare(atlas, "2:-2", "2", city.now - Diplomacy.NOTICE_SECONDS)
+	Diplomacy.declare(atlas, "1", "2:-2", city.now - Diplomacy.NOTICE_SECONDS)
 	var neighbor := {"seat": 2, "online": true, "level": 1}
 	neighbor["project"] = {"ends_at": city.now + 86400, "contributions": {
 		"2": {"at": city.now - 3600, "text": "Bourg du Gué ravitaillé."}}}

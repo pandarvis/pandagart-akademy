@@ -11,14 +11,15 @@ const Bots = preload("res://scripts/bot_cities.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const ArmyUnits = preload("res://scripts/army_units.gd")
+const Battle = preload("res://scripts/battle_engine.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 
 const INVITATION_SECONDS := 24 * 3600
-const SIEGE_LIMIT_SECONDS := 72 * 3600
-const SIEGE_TIME_FACTOR := 24
 const HISTORY_LIMIT := 36
 const RETURN_RETRY_SECONDS := 3600
+## Ordres de campagne, puis ordres diplomatiques (diplomacy.gd) : [action, nation].
 const ARITY := {"envoyer": 3, "inviter": 3, "rejoindre": 3, "renfort": 3, "evacuer": 2,
-	"retirer": 2, "decliner": 2}
+	"retirer": 2, "decliner": 2, "declarer": 2, "paix": 2, "accepter": 2, "refuser": 2}
 const INVITATION_ENDS := {"expired": "Invitation expirée", "withdrawn": "Invitation retirée",
 	"declined": "Invitation déclinée"}
 const JOINT_VICTORY := "Victoire commune comptée pour vos deux Académies."
@@ -31,6 +32,8 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 		return _failure("Ordre de guerre invalide.")
 	var world: World = worlds[seat]
 	var action: String = args[0]
+	if action in Diplomacy.ORDERS:
+		return Diplomacy.perform(atlas, worlds, seat, args)
 	var reference: String = args[1]
 	var wars: Dictionary = atlas.get("wars", {})
 	var campaign: Dictionary = wars.get(reference, {})
@@ -56,15 +59,17 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 	if hero.is_empty() or Strategy.hero_in_war(world, hero) or Strategy.battle_active(world):
 		return _failure("Choisissez un héros formé et disponible.")
 	var army := {"owner": seat, "home_city": capital, "units": units,
-		"hero": hero, "context": Strategy.combat_context(world, hero),
-		"allies": atlas["seats"].keys().filter(func(player: String) -> bool: return player != seat)}
+		"hero": hero, "context": Strategy.combat_context(world, hero), "allies": _march_allies(atlas, seat)}
 	if action == "rejoindre":
 		return _join(atlas, worlds, seat, reference, campaign, army)
 	if not Map.valid(reference) or _busy_target(atlas, reference):
 		return _failure("Cette case est inconnue ou fait déjà l’objet d’une campagne.")
 	var enemy := _owner(atlas, reference)
-	if enemy.is_empty() or atlas["seats"].has(enemy):
-		return _failure("Choisissez un repaire ou une case d’un royaume bot.")
+	if enemy.is_empty() or enemy == seat:
+		return _failure("Choisissez un repaire ou une case d’une autre nation.")
+	var refusal := attack_blocker(atlas, seat, enemy, world.now)
+	if not refusal.is_empty():
+		return _failure(refusal)
 	var tiles := _battlefield(atlas, reference)
 	var trip := _trip(tiles, atlas, capital, reference, army, world.now)
 	if trip.is_empty():
@@ -78,7 +83,7 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 	if action == "inviter":
 		campaign.merge({"army": army, "expires_at": world.now + INVITATION_SECONDS, "invited": ally}, true)
 	else:
-		campaign["state"] = _begin_campaign(tiles, [trip], world.now, true)
+		campaign["state"] = _begin_campaign(tiles, [trip], world.now)
 		if campaign["state"].is_empty():
 			return _failure("Impossible d’engager cette armée.")
 	atlas["wars"][id] = campaign
@@ -92,9 +97,34 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 	return _success(id, "Armée en marche." if notice.is_empty() else notice, {"arrival_at": _arrival(trip)})
 
 
+## Raison qui empêche seat d’attaquer une case de enemy à l’instant at, vide s’il le peut. Un repaire
+## s’attaque toujours ; une nation seulement en guerre effective (préavis de 12 h écoulé, diplomacy.gd).
+static func attack_blocker(atlas: Dictionary, seat: String, enemy: String, at: int) -> String:
+	if not Diplomacy.is_nation(atlas, enemy) or Diplomacy.at_war(atlas, seat, enemy, at):
+		return ""
+	var name := Diplomacy.name_of(atlas, enemy)
+	if Diplomacy.declared(atlas, seat, enemy, at):
+		return "Guerre déclarée à %s : attaque possible dans %s." % [name,
+			Format.duration(Diplomacy.effective_at(atlas, seat, enemy) - at)]
+	if Diplomacy.relation(atlas, seat, enemy, at) == Diplomacy.FRIEND:
+		return "%s combat dans votre camp." % name
+	return "Vous êtes en paix avec %s. Déclarez-lui la guerre depuis sa fiche (préavis de 12 h)." % name
+
+
+## Nations dont une armée de seat traverse les terres sans les attaquer : l’autre siège s’il n’est pas
+## en guerre contre lui, et les nations de son camp.
+static func _march_allies(atlas: Dictionary, seat: String) -> Array:
+	var allies := Diplomacy.camp_allies(atlas, seat)
+	for player: String in atlas["seats"]:
+		if player != seat and player not in allies and not Diplomacy.opposed(atlas, seat, player):
+			allies.append(player)
+	return allies
+
+
 static func conquest_recipient(atlas: Dictionary, target: String, lead: String) -> Dictionary:
 	var owner := _owner(atlas, target)
-	if atlas["kingdoms"].has(owner) and atlas["seats"].has(lead):
+	# Personne ne perd sa cité : une capitale prise fait capituler sa nation (diplomacy.gd).
+	if atlas["kingdoms"].has(owner) and not atlas["kingdoms"].has(target) and atlas["seats"].has(lead):
 		return {"seat": lead, "city": atlas["seats"][lead]["capital"]}
 	return {}
 
@@ -116,13 +146,16 @@ static func _join(atlas: Dictionary, worlds: Dictionary, seat: String, id: Strin
 	var target: String = campaign["target"]
 	if _owner(atlas, target) != campaign["enemy"]:
 		return _failure("La cible de l’expédition a changé de propriétaire.")
+	var refusal := attack_blocker(atlas, seat, campaign["enemy"], world.now)
+	if not refusal.is_empty():
+		return _failure(refusal)
 	var lead: Dictionary = campaign["army"]
 	var tiles := _battlefield(atlas, target)
 	var first := _trip(tiles, atlas, lead["home_city"], target, lead, world.now)
 	var second := _trip(tiles, atlas, army["home_city"], target, army, world.now)
 	if first.is_empty() or second.is_empty():
 		return _failure("Les deux armées doivent disposer d’un trajet terrestre autorisé.")
-	var state := _begin_campaign(tiles, [first, second], world.now, true)
+	var state := _begin_campaign(tiles, [first, second], world.now)
 	if state.is_empty():
 		return _failure("Impossible d’engager cette expédition.")
 	campaign["state"] = state
@@ -153,17 +186,23 @@ static func _reinforce(atlas: Dictionary, worlds: Dictionary, seat: String, capi
 		id: String, campaign: Dictionary, units: Dictionary) -> Dictionary:
 	var status := _status(campaign)
 	var defender: String = campaign.get("enemy", "")
-	if not can_reinforce(worlds, seat, defender, status):
-		return _failure("Ce siège ne peut pas recevoir vos renforts.")
-	var state: Dictionary = campaign["state"]
-	var target: String = campaign["target"]
 	var world: World = worlds[seat]
+	var state: Dictionary = campaign["state"]
+	var side := can_reinforce(atlas, seat, campaign["lead"], defender, status, world.now, _contingent_owners(state))
+	if side.is_empty():
+		return _failure("Ce siège ne peut pas recevoir vos renforts.")
+	var target: String = campaign["target"]
 	var army := {"owner": seat, "home_city": capital, "units": units}
 	var tiles := _battlefield(atlas, target)
-	var trip := _reinforcement_trip(atlas, tiles, target, defender, capital, army, world.now)
-	if status == "marching":
-		state["defender"]["allies"] = _allies(worlds, defender)
-	if trip.is_empty() or not Siege.send_reinforcement(state, capital, army, tiles, trip):
+	var trip := _reinforcement_trip(atlas, tiles, target, defender if side == "defender" else "", capital, army, world.now)
+	# Un allié de camp entré dans la guerre après le départ de l’armée est inscrit à son camp.
+	var force: Dictionary = state["battle"]["forces"][side] if status == "besieging" \
+		else (state["defender"] if side == "defender" else state["contingents"][0])
+	if status == "marching" and side == "defender":
+		force["allies"] = _defender_allies(atlas, defender)
+	if seat != force.get("owner", "") and seat not in force.get("allies", []):
+		force["allies"] = force.get("allies", []) + [seat]
+	if trip.is_empty() or not Siege.send_reinforcement(state, capital, army, tiles, trip, side):
 		return _failure("Aucun trajet de renfort autorisé.")
 	Strategy.reserve_for_war(world, units, "", id)
 	_record(worlds, id, campaign, "Renforts envoyés", world.now)
@@ -176,8 +215,25 @@ static func _reinforce(atlas: Dictionary, worlds: Dictionary, seat: String, capi
 	return _success(id, message, {"arrival_at": arrival})
 
 
-static func can_reinforce(seats: Dictionary, seat: String, defender: String, status: String) -> bool:
-	return status in ["marching", "besieging"] and seats.has(seat) and seats.has(defender)
+## Camp que seat peut renforcer dans une campagne (« defender » ou « attacker »), vide sinon. Les renforts
+## d’un siège : le défenseur lui-même et les nations de son camp (diplomacy.gd). Côté assaillant : une
+## nation du camp de l’assaillant, elle-même en guerre effective contre le défenseur.
+static func can_reinforce(atlas: Dictionary, seat: String, lead: String, defender: String, status: String,
+		at: int, contingents := []) -> String:
+	if status not in ["marching", "besieging"] or not atlas.get("seats", {}).has(seat) or defender.is_empty():
+		return ""
+	if seat == defender or (Diplomacy.is_nation(atlas, defender)
+			and Diplomacy.relation(atlas, seat, defender, at) == Diplomacy.FRIEND):
+		return "defender"
+	if seat != lead and seat not in contingents and Diplomacy.is_nation(atlas, defender) \
+			and Diplomacy.relation(atlas, seat, lead, at) == Diplomacy.FRIEND \
+			and Diplomacy.at_war(atlas, seat, defender, at):
+		return "attacker"
+	return ""
+
+
+static func _contingent_owners(state: Dictionary) -> Array:
+	return state.get("contingents", []).map(func(army: Dictionary) -> String: return army["owner"])
 
 
 static func _reinforcement_trip(atlas: Dictionary, tiles: Dictionary, target: String, defender: String,
@@ -192,8 +248,15 @@ static func _reinforcement_trip(atlas: Dictionary, tiles: Dictionary, target: St
 	return trip
 
 
-static func _allies(seats: Dictionary, seat: String) -> Array:
-	return seats.keys().filter(func(player: String) -> bool: return player != seat)
+## Alliés inscrits au camp du défenseur d’une case : les nations de son camp, et pour un siège l’autre
+## siège s’il n’est pas en guerre contre lui (il traverse ses terres ; renforcer exige d’être du camp).
+static func _defender_allies(atlas: Dictionary, defender: String) -> Array:
+	var allies := Diplomacy.camp_allies(atlas, defender)
+	if atlas["seats"].has(defender):
+		for player: String in atlas["seats"]:
+			if player != defender and player not in allies and not Diplomacy.opposed(atlas, defender, player):
+				allies.append(player)
+	return allies
 
 
 static func _evacuate(atlas: Dictionary, worlds: Dictionary, seat: String,
@@ -225,7 +288,8 @@ static func _evacuate(atlas: Dictionary, worlds: Dictionary, seat: String,
 
 
 static func next_boundary(atlas: Dictionary, from: int, limit: int) -> int:
-	var next := limit
+	# Tributs et attaques des cités du jeu à la fin de leur préavis (diplomacy.gd).
+	var next := Diplomacy.next_boundary(atlas, from, limit)
 	for campaign: Dictionary in atlas.get("wars", {}).values():
 		match _status(campaign):
 			"invited":
@@ -251,6 +315,8 @@ static func advance(atlas: Dictionary, worlds: Dictionary, from: int, at: int, e
 			"marching", "besieging", "retreating":
 				_advance_campaign(atlas, worlds, id, campaign, at, at - from, events)
 	_prune(wars)
+	Diplomacy.advance(atlas, worlds, at, events)
+	launch_bot_attacks(atlas, worlds, at, events)
 
 
 static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String, campaign: Dictionary,
@@ -295,7 +361,7 @@ static func _advance_campaign(atlas: Dictionary, worlds: Dictionary, id: String,
 	if not had_result and not state["result"].is_empty():
 		# Faction du royaume visé, lue avant une éventuelle prise de sa capitale.
 		var faction := _bot_faction(atlas, campaign)
-		_settle_battle(atlas, worlds, id, campaign, at)
+		_settle_battle(atlas, worlds, id, campaign, at, events)
 		var outcome: String = state["result"]["outcome"]
 		if outcome == "victory" and not faction.is_empty():
 			for army: Dictionary in state.get("contingents", []):
@@ -391,10 +457,14 @@ static func _open_siege(atlas: Dictionary, worlds: Dictionary, id: String, campa
 	var state: Dictionary = campaign["state"]
 	var target: String = campaign["target"]
 	var defender: String = campaign["enemy"]
-	if _owner(atlas, target) != defender:
+	# La case a changé de mains, ou la paix a été signée pendant la marche : l’armée rentre.
+	if _owner(atlas, target) != defender or (Diplomacy.is_nation(atlas, defender)
+			and not Diplomacy.at_war(atlas, campaign["lead"], defender, at)):
 		Siege.recall(state, at * 1000)
 		return
 	var tiles := _battlefield(atlas, target)
+	if tiles[target].has("defender"):
+		tiles[target]["defender"]["allies"] = _defender_allies(atlas, defender)
 	if worlds.has(defender):
 		var world: World = worlds[defender]
 		Strategy.ensure(world)
@@ -406,39 +476,55 @@ static func _open_siege(atlas: Dictionary, worlds: Dictionary, id: String, campa
 			hero = ""
 		tiles[target]["defender"] = {"units": units, "hero": hero, "home_city": tiles[target]["city"],
 			"context": Strategy.combat_context(world, hero),
-			"allies": _allies(worlds, defender)}
+			"allies": _defender_allies(atlas, defender)}
 		Strategy.reserve_for_war(world, units, hero, id)
 	_record(worlds, id, campaign, "Début du siège", at, events)
 	Siege.open_siege(state, tiles)
 
 
-static func _settle_battle(atlas: Dictionary, worlds: Dictionary, id: String, campaign: Dictionary, at: int) -> void:
+static func _settle_battle(atlas: Dictionary, worlds: Dictionary, id: String, campaign: Dictionary, at: int,
+		events := {}) -> void:
 	var state: Dictionary = campaign["state"]
 	var report := Siege.battle_report(state)
 	if report.is_empty():
 		return
 	var defender: String = campaign["enemy"]
+	var lead: String = campaign["lead"]
 	if worlds.has(defender):
 		var sources: Dictionary = report["forces"]["defender"]["sources"]
 		var world: World = worlds[defender]
 		var native: Dictionary = sources.get(defender, {})
 		_return_defenders(atlas, world, defender, state["defender"]["home_city"], native)
 		Strategy.release_war_hero(world, state["defender"].get("hero", ""), id)
-		var returned := {}
-		for reinforcement: Dictionary in state["reinforcements"]:
-			var trip: Dictionary = reinforcement["march"]
-			var seat: String = trip["army"]["owner"]
-			if seat == defender or returned.has(seat) or reinforcement["status"] != "joined":
-				continue
-			returned[seat] = true
-			var source: Dictionary = sources[seat]
-			var army: Dictionary = trip["army"].merged({"units": source["survivors"], "wounded": source["wounded"]}, true)
-			var returning := March.return_from(trip, army, at * 1000)
-			state["retreats"].append(returning)
-			if returning["status"] == "marching":
-				state["status"] = "retreating"
+	# Renforts arrivés au combat, des deux camps : leurs survivants et blessés rentrent.
+	var returned := {}
+	for reinforcement: Dictionary in state["reinforcements"]:
+		var side: String = reinforcement.get("side", "defender")
+		var trip: Dictionary = reinforcement["march"]
+		var seat: String = trip["army"]["owner"]
+		if (side == "defender" and seat == defender) or returned.has(side + seat) or reinforcement["status"] != "joined":
+			continue
+		returned[side + seat] = true
+		var source: Dictionary = report["forces"][side]["sources"].get(seat, {})
+		var army: Dictionary = trip["army"].merged({"units": source.get("survivors", {}), "wounded": source.get("wounded", {})}, true)
+		var returning := March.return_from(trip, army, at * 1000)
+		state["retreats"].append(returning)
+		if returning["status"] == "marching":
+			state["status"] = "retreating"
+	var outcome: String = state["result"]["outcome"]
+	if Diplomacy.is_nation(atlas, defender) and Diplomacy.is_nation(atlas, lead):
+		var winner := lead if outcome == "victory" else (defender if outcome == "rout" else "")
+		Diplomacy.note_battle(atlas, lead, defender, winner, at)
 	var transfer: Dictionary = state["result"]["ownership_change"]
-	if not transfer.is_empty() and not _transfer(atlas, worlds, transfer):
+	var fallen := Diplomacy.nation_of_capital(atlas, campaign["target"])
+	if outcome == "victory" and not fallen.is_empty() and fallen == defender and Diplomacy.opposed(atlas, lead, defender):
+		# Capitulation (diplomacy.gd) : personne ne perd sa cité, le camp vaincu verse un tribut.
+		state["result"]["ownership_change"] = {}
+		var payers := Diplomacy.capitulate(atlas, worlds, defender, lead, at)
+		state["result"]["capitulation"] = payers
+		var names := ", ".join(payers.map(func(nation: String) -> String: return Diplomacy.name_of(atlas, nation)))
+		_record(worlds, id, campaign, "Capitulation · " + names, at, events)
+	elif not transfer.is_empty() and not _transfer(atlas, worlds, transfer):
 		state["result"]["ownership_change"] = {}
 
 
@@ -447,16 +533,21 @@ static func _transfer(atlas: Dictionary, worlds: Dictionary, change: Dictionary)
 	var old_owner: String = change["from_owner"]
 	if _owner(atlas, target) != old_owner:
 		return false
+	# Personne ne perd sa cité : capitales et bourgs ne changent jamais de mains (la capitale d’une nation
+	# vaincue la fait capituler, _settle_battle).
+	if atlas["cities"].has(target) or atlas["kingdoms"].has(target):
+		return false
 	var owner: String = change["to_owner"]
 	if worlds.has(owner):
-		if atlas["kingdoms"].erase(target):
-			for id in atlas["bot_tiles"].keys():
-				if atlas["bot_tiles"][id] == target:
-					atlas["bot_tiles"].erase(id)
+		if atlas["tiles"].has(target):
+			# Case d’un autre siège : ses chantiers et ses ouvriers sur la case s’arrêtent.
+			_clear_work(atlas, old_owner, atlas["tiles"][target]["city"], target)
 		else:
 			atlas["bot_tiles"].erase(target)
 		atlas["tiles"][target] = {"city": change["to_city"], "building": "", "level": 0}
-	elif atlas["kingdoms"].has(owner) and not atlas["cities"].has(target):
+		if worlds.has(old_owner) and old_owner != owner:
+			worlds[old_owner].sync_deposit_workers()
+	elif atlas["kingdoms"].has(owner):
 		# Les raids bots prennent les exploitations frontalières. Les sièges de cité subsistent.
 		var world: World = worlds[old_owner]
 		_clear_work(atlas, old_owner, atlas["tiles"][target]["city"], target)
@@ -519,18 +610,26 @@ static func _outbound_blocked(atlas: Dictionary, campaign: Dictionary, milliseco
 	return false
 
 
+## Une armée traverse ses terres, les cases libres, les terres des nations de son camp et celles de
+## l’autre siège tant qu’ils ne sont pas en guerre (diplomacy.gd). Jamais les terres d’un ennemi.
 static func _allows_passage(atlas: Dictionary, seat: String, owner: String) -> bool:
-	return owner.is_empty() or owner == seat or (atlas["seats"].has(seat) and atlas["seats"].has(owner))
+	if owner.is_empty() or owner == seat:
+		return true
+	if not Diplomacy.is_nation(atlas, owner) or not Diplomacy.is_nation(atlas, seat) or Diplomacy.opposed(atlas, seat, owner):
+		return false
+	return (atlas["seats"].has(seat) and atlas["seats"].has(owner)) or owner in Diplomacy.camp_allies(atlas, seat)
 
 
-## Raids des cités du jeu, au tour quotidien. Seules les cités humaines en lancent (Bots.is_raider) :
-## contre la case de joueur la plus menacée à Bots.HUMAN_RAID_REACH pas de leurs terres, jamais contre
-## un siège épargné (Académie sous le seuil, retard, répit après un raid, famine, terres instables).
+## Attaques des cités du jeu, au tour quotidien : mêmes règles que les joueurs (guerre, 2026-12-07). Seules
+## les cités humaines attaquent (Bots.is_raider) : la case de joueur la plus menacée à Bots.HUMAN_RAID_REACH
+## pas de leurs terres, jamais celle d’un siège épargné (Académie sous le seuil, retard, répit après une
+## attaque, famine, terres instables). La décision d’attaquer devient une déclaration de guerre (préavis de
+## 12 h, diplomacy.gd) ; l’armée part à la fin du préavis (launch_bot_attacks). Une cité déjà en guerre
+## effective contre ce siège attaque tout de suite. La fréquence reste celle des raids d’avant
+## (Bots.can_raid, RAID_COOLDOWN). Puis le conseil de paix des cités (Diplomacy.bot_peace).
 static func launch_bot_raids(atlas: Dictionary, worlds: Dictionary, at: int, events: Dictionary) -> void:
 	var capitals: Array = atlas["kingdoms"].keys()
 	capitals.sort()
-	var plots: Array = atlas["tiles"].keys()
-	plots.sort()
 	var strength := {}
 	var spared := {}
 	for seat: String in worlds:
@@ -539,53 +638,111 @@ static func launch_bot_raids(atlas: Dictionary, worlds: Dictionary, at: int, eve
 	var map_tiles := _battlefield(atlas)
 	for capital: String in capitals:
 		var bot: Dictionary = atlas["kingdoms"][capital]
-		if not Bots.is_raider(bot) or at < int(bot.get("raid_again_at", 0)):
+		if not Bots.is_raider(bot) or at < int(bot.get("raid_again_at", 0)) or not Diplomacy.plan_of(atlas, capital).is_empty():
 			continue
-		var lands := Bots.lands_of(atlas, capital)
-		var danger := 0.0
-		var closest := Bots.HUMAN_RAID_REACH + 1
-		var origin := ""
-		var target := ""
-		# La case la plus menacée ; à menace égale, la plus proche des terres humaines.
-		for cell: String in plots:
-			if atlas["cities"].has(cell) or _busy_target(atlas, cell):
-				continue
-			var seat: String = map_tiles[cell]["owner"]
-			if spared.get(seat, true):
-				continue
-			var threat := Bots.threat(bot, strength[seat], March.defenses(map_tiles, cell).size())
-			if threat < danger:
-				continue
-			var nearest := ""
-			var reach := Bots.HUMAN_RAID_REACH + 1
-			for land: String in lands:
-				var steps := Map.distance(Map.coordinates(land), Map.coordinates(cell))
-				if steps < reach:
-					nearest = land
-					reach = steps
-			if not nearest.is_empty() and (threat > danger or reach < closest):
-				origin = nearest
-				target = cell
-				danger = threat
-				closest = reach
-		if target.is_empty() or not Bots.can_raid(bot, capital, at, danger):
+		var choice := _raid_target(atlas, capital, bot, map_tiles, strength,
+			func(seat: String) -> bool: return not spared.get(seat, true))
+		if choice.is_empty() or not Bots.can_raid(bot, capital, at, float(choice["danger"])):
 			continue
-		var army := {"owner": capital, "home_city": capital, "units": Bots.raid_force(bot)}
-		var trip := {}
-		if Map.distance(Map.coordinates(origin), Map.coordinates(target)) == 1:
-			var cost := func(cell: String) -> int: return March.tile_seconds(map_tiles, cell)
-			trip = March.begin([origin, target], army, cost, at * 1000)
-		else:
-			trip = _trip(map_tiles, atlas, origin, target, army, at)
-		if trip.is_empty():
+		var seat: String = map_tiles[choice["target"]]["owner"]
+		var war := Diplomacy.at_war(atlas, capital, seat, at)
+		if not war and not Diplomacy.opposed(atlas, capital, seat) \
+				and not Diplomacy.declare_blocker(atlas, capital, seat).is_empty():
 			continue
-		var id := _allocate_id(atlas)
-		var campaign := {"target": target, "enemy": map_tiles[target]["owner"], "lead": capital,
-			"invited": "", "state": _begin_campaign(map_tiles, [trip], at), "finished_at": 0}
-		atlas["wars"][id] = campaign
 		bot["raid_again_at"] = at + Bots.RAID_COOLDOWN
-		Bots.note_raid(atlas, campaign["enemy"], at)
-		_record(worlds, id, campaign, "Départ d’une armée bot", at, events)
+		Bots.note_raid(atlas, seat, at)
+		if war:
+			_launch_raid(atlas, worlds, capital, choice, map_tiles, at, events)
+		elif Diplomacy.opposed(atlas, capital, seat):
+			Diplomacy.set_plan(atlas, capital, seat, Diplomacy.effective_at(atlas, capital, seat))
+		else:
+			var declared := Diplomacy.declare(atlas, capital, seat, at)
+			Diplomacy.set_plan(atlas, capital, seat, int(declared["effective_at"]))
+			Diplomacy.record_bot_declaration(atlas, worlds, capital, seat, at, events)
+	Diplomacy.bot_peace(atlas, worlds, at, events)
+
+
+## Fin du préavis d’une cité du jeu : son armée part au rythme normal des batailles contre la case la
+## plus menacée du siège visé, si la guerre est toujours effective et le siège toujours attaquable (le
+## répit compté depuis la déclaration ne l’arrête pas).
+static func launch_bot_attacks(atlas: Dictionary, worlds: Dictionary, at: int, events: Dictionary) -> void:
+	var plans: Dictionary = atlas.get(Diplomacy.KEY, {}).get("plans", {})
+	var due: Array = plans.keys().filter(func(capital: String) -> bool: return int(plans[capital]["at"]) <= at)
+	if due.is_empty():
+		return
+	due.sort()
+	var map_tiles := _battlefield(atlas)
+	for capital: String in due:
+		var seat: String = plans[capital]["seat"]
+		Diplomacy.clear_plan(atlas, capital)
+		var bot: Dictionary = atlas["kingdoms"].get(capital, {})
+		if bot.is_empty() or not worlds.has(seat) or not Diplomacy.at_war(atlas, capital, seat, at) \
+				or Bots.spared_reason(atlas, worlds, seat, at) not in ["", "repit"]:
+			continue
+		var choice := _raid_target(atlas, capital, bot, map_tiles, {seat: worlds[seat].production_rates(true)},
+			func(player: String) -> bool: return player == seat)
+		if not choice.is_empty():
+			_launch_raid(atlas, worlds, capital, choice, map_tiles, at, events)
+
+
+## Case de joueur la plus menacée par une cité du jeu ; à menace égale, la plus proche de ses terres.
+## eligible : les sièges visables. Renvoie {origin, target, danger}, vide sans cible.
+static func _raid_target(atlas: Dictionary, capital: String, bot: Dictionary, map_tiles: Dictionary,
+		strength: Dictionary, eligible: Callable) -> Dictionary:
+	var plots: Array = atlas["tiles"].keys()
+	plots.sort()
+	var lands := Bots.lands_of(atlas, capital)
+	var danger := 0.0
+	var closest := Bots.HUMAN_RAID_REACH + 1
+	var origin := ""
+	var target := ""
+	for cell: String in plots:
+		if atlas["cities"].has(cell) or _busy_target(atlas, cell):
+			continue
+		var seat: String = map_tiles[cell]["owner"]
+		if not strength.has(seat) or not eligible.call(seat):
+			continue
+		var threat := Bots.threat(bot, strength[seat], March.defenses(map_tiles, cell).size())
+		if threat < danger:
+			continue
+		var nearest := ""
+		var reach := Bots.HUMAN_RAID_REACH + 1
+		for land: String in lands:
+			var steps := Map.distance(Map.coordinates(land), Map.coordinates(cell))
+			if steps < reach:
+				nearest = land
+				reach = steps
+		if not nearest.is_empty() and (threat > danger or reach < closest):
+			origin = nearest
+			target = cell
+			danger = threat
+			closest = reach
+	return {} if target.is_empty() else {"origin": origin, "target": target, "danger": danger}
+
+
+static func _launch_raid(atlas: Dictionary, worlds: Dictionary, capital: String, choice: Dictionary,
+		map_tiles: Dictionary, at: int, events: Dictionary) -> void:
+	var bot: Dictionary = atlas["kingdoms"][capital]
+	var origin: String = choice["origin"]
+	var target: String = choice["target"]
+	var army := {"owner": capital, "home_city": capital, "units": Bots.raid_force(bot),
+		"allies": Diplomacy.camp_allies(atlas, capital)}
+	var trip := {}
+	if Map.distance(Map.coordinates(origin), Map.coordinates(target)) == 1:
+		var cost := func(cell: String) -> int: return March.tile_seconds(map_tiles, cell)
+		trip = March.begin([origin, target], army, cost, at * 1000)
+	else:
+		trip = _trip(map_tiles, atlas, origin, target, army, at)
+	if trip.is_empty():
+		return
+	var state := _begin_campaign(map_tiles, [trip], at)
+	if state.is_empty():
+		return
+	var id := _allocate_id(atlas)
+	var campaign := {"target": target, "enemy": map_tiles[target]["owner"], "lead": capital,
+		"invited": "", "state": state, "finished_at": 0}
+	atlas["wars"][id] = campaign
+	_record(worlds, id, campaign, "Départ d’une armée bot", at, events)
 
 
 static func production_effects(atlas: Dictionary) -> Dictionary:
@@ -602,14 +759,32 @@ static func production_effects(atlas: Dictionary) -> Dictionary:
 
 
 static func has_activity(atlas: Dictionary) -> bool:
+	var diplomacy: Dictionary = atlas.get(Diplomacy.KEY, {})
+	if not diplomacy.get("plans", {}).is_empty() or not diplomacy.get("tributes", []).is_empty():
+		return true
 	return atlas.get("wars", {}).values().any(func(campaign: Dictionary) -> bool: return _status(campaign) != "finished")
+
+
+## Ouverture d’une carte (solo ou vallée) : les campagnes au « rythme de siège » d’avant la guerre
+## passent au rythme normal (Siege.convert_legacy_rhythm) et l’état diplomatique est préparé (les
+## campagnes en cours entre nations reçoivent une guerre déjà effective, diplomacy.gd).
+static func migrate(atlas: Dictionary) -> void:
+	for campaign: Variant in atlas.get("wars", {}).values():
+		if campaign is Dictionary and campaign.get("state") is Dictionary \
+				and campaign["state"].get("status") in ["marching", "arrived", "besieging"]:
+			Siege.convert_legacy_rhythm(campaign["state"])
+	# La carte ne reçoit son état diplomatique qu’à la première déclaration, ou tout de suite si une
+	# campagne entre nations est en cours (elle reçoit sa guerre, déjà effective).
+	if Diplomacy.needs_adoption(atlas):
+		Diplomacy.ensure(atlas)
+	Diplomacy.normalize(atlas)
 
 
 static func valid_save(atlas: Dictionary) -> bool:
 	var wars: Variant = atlas.get("wars", {})
 	var next: Variant = atlas.get("next_war_id", 1)
 	var effects: Variant = atlas.get("war_effects", {})
-	if not wars is Dictionary or not _whole(next, 1) or not effects is Dictionary:
+	if not wars is Dictionary or not _whole(next, 1) or not effects is Dictionary or not Diplomacy.valid_save(atlas):
 		return false
 	for tile in effects:
 		if not tile is String or not Map.valid(tile) or effects[tile] not in [0.0, Siege.ZONE_PRODUCTION_MULTIPLIER]:
@@ -659,7 +834,7 @@ static func _valid_campaign(state: Dictionary) -> bool:
 			return false
 	if not state.get("target") is String or not Map.valid(state["target"]) \
 			or not _whole(state.get("started_at"), 1) or not _whole(state.get("elapsed_ms"), 0) \
-			or not _whole(state.get("battle_limit_ms"), 1) or not _whole(state.get("battle_time_factor"), 1) \
+			or not _whole(state.get("battle_limit_ms"), 1) or not _whole(state.get("battle_time_factor", 1), 1) \
 			or not _whole(state.get("siege_elapsed_ms"), 0) or state["marches"].size() not in [1, 2] \
 			or state["marches"].size() != state["contingents"].size():
 		return false
@@ -671,7 +846,7 @@ static func _valid_campaign(state: Dictionary) -> bool:
 			return false
 	for reinforcement in state["reinforcements"]:
 		if not reinforcement is Dictionary or reinforcement.get("status") not in ["marching", "joined", "blocked", "recalled"] \
-				or not _valid_trip(reinforcement.get("march")):
+				or reinforcement.get("side", "defender") not in Battle.ROLES or not _valid_trip(reinforcement.get("march")):
 			return false
 	var battle: Dictionary = state["battle"]
 	if battle.is_empty():
@@ -734,6 +909,12 @@ static func seat_view(atlas: Dictionary, seat: String) -> Dictionary:
 			"attacked_tiles": Siege.attacked_tiles(state), "zone": Siege.zone_penalty(state),
 			"result": state.get("result", {}), "evacuation": state.get("evacuation", {}),
 			"finished_at": int(campaign["finished_at"])}
+		var battle: Dictionary = state.get("battle", {})
+		if row["status"] == "besieging" and not battle.is_empty() and state.has("battle_limit_ms"):
+			# Fin au plus tard de la bataille : BATTLE_LIMIT_TURNS tours à son rythme.
+			row["limit_at"] = int(battle["started_at"]) + ceili(int(state["battle_limit_ms"]) / 1000.0)
+			# Première seconde de la guerre de zone (ZONE_AFTER_TURNS tours révolus).
+			row["zone_at"] = int(battle["started_at"]) + floori(Siege._zone_after_ms(state) / 1000.0) + 1
 		if row["status"] == "invited":
 			row["expires_at"] = int(campaign["expires_at"])
 			row["conquest_recipient"] = conquest_recipient(atlas, campaign["target"], campaign["lead"])
@@ -851,15 +1032,15 @@ static func _trip(tiles: Dictionary, atlas: Dictionary, origin: String, target: 
 	return March.begin(March.find_path(origin, target, cost), army, cost, at * 1000)
 
 
-## Les campagnes des joueurs suivent le rythme selon la taille des armées. Les raids
-## bots contre leurs terres gardent le rythme de siège : renforts, évacuation et
-## guerre de zone se jouent en heures.
-static func _begin_campaign(tiles: Dictionary, trips: Array, at: int, size_rhythm := false) -> Dictionary:
+## Toutes les campagnes, des joueurs comme des cités du jeu, suivent le rythme normal des batailles :
+## la durée d’un tour dépend des soldats engagés (Battle.turn_seconds_for), BATTLE_LIMIT_TURNS tours au
+## plus (war_siege.gd). Le « rythme de siège » à part des raids (×24, jusqu’à 72 h) n’existe plus.
+static func _begin_campaign(tiles: Dictionary, trips: Array, at: int) -> Dictionary:
 	var first: Dictionary = trips[0]
 	var origin: String = first["path"][0]
 	var target: String = first["path"][-1]
-	var options := {"marches": trips, "battle_limit_ms": SIEGE_LIMIT_SECONDS * 1000, "battle_time_factor": SIEGE_TIME_FACTOR,
-		"size_rhythm": size_rhythm, "company": ArmyUnits.COMPANY}
+	var options := {"marches": trips, "battle_limit_ms": Siege.BATTLE_LIMIT_TURNS * Battle.BASE_TURN_MS,
+		"company": ArmyUnits.COMPANY}
 	if trips.size() == 2:
 		return Siege.begin_joint(origin, target, first["army"], trips[1]["army"], tiles, at, options)
 	return Siege.begin(origin, target, first["army"], tiles, at, options)
@@ -936,7 +1117,13 @@ static func _prune(wars: Dictionary) -> void:
 static func _observers(campaign: Dictionary, seats: Dictionary) -> Array:
 	if seats.has(campaign["enemy"]):
 		return seats.keys()
-	return [campaign["lead"], campaign["invited"]]
+	var observers := [campaign["lead"], campaign["invited"]]
+	# Un allié de camp qui renforce l’attaque suit la campagne.
+	for order: Variant in campaign.get("state", {}).get("reinforcements", []):
+		var owner: Variant = order.get("march", {}).get("army", {}).get("owner") if order is Dictionary else null
+		if owner is String and seats.has(owner) and owner not in observers:
+			observers.append(owner)
+	return observers
 
 
 static func _record(worlds: Dictionary, id: String, campaign: Dictionary, title: String, at: int,

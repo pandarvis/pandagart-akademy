@@ -280,6 +280,8 @@ static func map_state(world: World, at := -1, geography := Map.HISTORIC) -> Dict
 	var saved: Variant = world.strategy_data.get(KEY)
 	if saved is Dictionary and saved.has("seats"):
 		Bots.ensure(saved)
+		# Guerre (2026-12-07) : état diplomatique et rythme normal des anciennes campagnes.
+		WarMap.migrate(saved)
 		if saved.has("wars") and not saved.has("war_effects"):
 			saved["war_effects"] = WarMap.production_effects(saved)
 		prepare_deposit_workers(world, saved, "1")
