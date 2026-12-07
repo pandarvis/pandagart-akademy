@@ -46,6 +46,8 @@ func _initialize() -> void:
 	_check_human_threshold()
 	_check_human_restraint()
 	_check_armies()
+	_check_garrison_curve()
+	_check_garrison_migration()
 	if failures == 0:
 		print("OK — factions, spécialités, expansion, griefs, marchés, menace, influence, rythme, commerce et raids des cités bots")
 	quit(failures)
@@ -584,10 +586,93 @@ func _check_armies() -> void:
 	_expect(Bots.raid_force({"faction": "humains", "rank": 3}) == {"garde": 180, "fusilier": 60},
 		"Au rang III, un raid humain compte 180 gardes et 60 fusiliers (18 et 6 avant P2)")
 	var atlas := Territory.new_map(START)
-	atlas["kingdoms"][HAUT_REGAIN]["rank"] = 4
+	atlas[Bots.PACE_KEY] = {"academy": {"1": 3, "2": 3}, "raided": {}}
+	Bots.advance(atlas, Bots.next_tick(atlas))
+	var haut_regain: Dictionary = atlas["kingdoms"][HAUT_REGAIN]
 	var tiles := WarMap._battlefield(atlas, HAUT_REGAIN)
-	_expect(tiles[HAUT_REGAIN]["defender"]["units"] == Bots.garrison(atlas["kingdoms"][HAUT_REGAIN]),
-		"La capitale humaine se défend avec la garnison de son rang")
+	_expect(Bots.rank(haut_regain) == 3 and tiles[HAUT_REGAIN]["defender"]["units"] == Bots.garrison_for(haut_regain)
+		and Bots.garrison(haut_regain) == Bots.garrison_for(haut_regain),
+		"La capitale humaine se défend avec la garnison de son rang, prise au relevé quotidien")
+
+
+## Courbe des garnisons : petite aux rangs I–II, des milliers au rang IV, des dizaines de milliers au
+## rang V, jamais plus de GARRISON_POPULATION_SHARE de la population de la cité.
+func _check_garrison_curve() -> void:
+	var sizes := {}
+	for faction: String in ["aube", "cendres", "humains"]:
+		var previous := 0
+		for level in range(Bots.MIN_RANK, Bots.MAX_RANK + 1):
+			var size := Bots.army_size(Bots.garrison({"faction": faction, "rank": level, "population": Bots.MAX_POPULATION}))
+			sizes["%s/%d" % [faction, level]] = size
+			_expect(size > previous, "%s : la garnison grandit à chaque rang (rang %d : %d soldats)" % [faction, level, size])
+			previous = size
+	_expect(sizes["aube/1"] == 30 and sizes["humains/1"] == 70 and sizes["aube/2"] == 60 and sizes["humains/2"] == 130,
+		"Rangs I–II : petites garnisons inchangées (30 et 60 gardes ; humains 70 et 130 soldats)")
+	var middle := {"faction": "aube", "rank": 4, "population": 30_000}
+	var middle_human := {"faction": "humains", "rank": 4, "population": 30_000}
+	_expect(Bots.army_size(Bots.garrison(middle)) >= 1_000 and Bots.army_size(Bots.garrison(middle_human)) < 10_000
+		and Bots.army_size(Bots.garrison({"faction": "cendres", "rank": 3, "population": 20_000})) >= 1_000,
+		"Rangs III–IV : des milliers de soldats (rang IV : %d, humains %d)" % [Bots.army_size(Bots.garrison(middle)),
+			Bots.army_size(Bots.garrison(middle_human))])
+	var late := {"faction": "aube", "rank": 5, "population": 50_000}
+	var late_human := {"faction": "humains", "rank": 5, "population": 60_000}
+	_expect(Bots.army_size(Bots.garrison(late)) >= 10_000 and Bots.army_size(Bots.garrison(late_human)) >= 10_000
+		and Bots.army_size(Bots.garrison(late_human)) < 100_000,
+		"Rang V : des dizaines de milliers de soldats (%d, humains %d)" % [Bots.army_size(Bots.garrison(late)),
+			Bots.army_size(Bots.garrison(late_human))])
+	_expect(Bots.army_size(Bots.garrison(late_human)) > Bots.army_size(Bots.garrison(late)),
+		"Les cités de paix sont un peu moins défendues que les humains")
+	for faction: String in ["aube", "humains"]:
+		for people: int in [Bots.START_POPULATION, 25_000, 40_000, Bots.MAX_POPULATION]:
+			var units := Bots.garrison({"faction": faction, "rank": 5, "population": people})
+			var whole := units.values().all(func(count: int) -> bool: return count % Strategy.ArmyUnits.COMPANY == 0)
+			_expect(Bots.army_size(units) <= Bots.GARRISON_POPULATION_SHARE * people and whole,
+				"%s rang V, %d habitants : garnison de %d soldats, sous %d %% de la population, par compagnies" % [faction, people,
+					Bots.army_size(units), roundi(Bots.GARRISON_POPULATION_SHARE * 100)])
+	var small := Bots.garrison({"faction": "humains", "rank": 5, "population": Bots.START_POPULATION})
+	_expect(small.has("garde") and small.has("fusilier") and small["fusilier"] > 0,
+		"Une cité humaine peu peuplée garde des gardes et des fusiliers (%s)" % [small])
+
+
+## Migration : une cité du jeu enregistrée avant la courbe garde son ancienne garnison jusqu’au prochain
+## relevé quotidien, puis reprend celle de son rang, un rang par jour au plus.
+func _check_garrison_migration() -> void:
+	var atlas := Territory.new_map(START, true)
+	atlas[Bots.PACE_KEY] = {"academy": {"1": 5, "2": 5}, "raided": {}}
+	for capital: String in atlas["kingdoms"]:
+		var bot: Dictionary = atlas["kingdoms"][capital]
+		bot.erase(Bots.GARRISON_KEY)
+		bot["rank"] = 5 if capital != CENDRECIME else 2
+		bot["population"] = 45_000
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(atlas))
+	Bots.ensure(saved)
+	_expect(Territory.valid_map(saved, ["1", "2"]), "Une carte enregistrée avant la courbe reste valide")
+	_expect(Bots.garrison(saved["kingdoms"][CLAIRVAL]) == {"garde": 150}
+		and Bots.garrison(saved["kingdoms"][HAUT_REGAIN]) == {"garde": 230, "fusilier": 100},
+		"Au chargement, une ancienne cité de rang V garde sa garnison d’avant (150 gardes ; humains 230 et 100 fusiliers)")
+	Bots.advance(saved, Bots.next_tick(saved) - 1)
+	_expect(Bots.garrison(saved["kingdoms"][CLAIRVAL]) == {"garde": 150}, "Rien ne change avant le relevé quotidien")
+	Bots.advance(saved, Bots.next_tick(saved))
+	var clairval: Dictionary = saved["kingdoms"][CLAIRVAL]
+	var haut_regain: Dictionary = saved["kingdoms"][HAUT_REGAIN]
+	var cendrecime: Dictionary = saved["kingdoms"][CENDRECIME]
+	_expect(Bots.rank(clairval) == 5 and Bots.garrison(clairval) == Bots.garrison_for(clairval)
+		and Bots.army_size(Bots.garrison(clairval)) >= 10_000 and Bots.army_size(Bots.garrison(haut_regain)) >= 10_000,
+		"Au relevé quotidien, les cités de rang V reprennent la garnison de leur rang (%d, humains %d)" % [
+			Bots.army_size(Bots.garrison(clairval)), Bots.army_size(Bots.garrison(haut_regain))])
+	_expect(Bots.rank(cendrecime) == 3 and Bots.garrison(cendrecime) == Bots.garrison_for({"faction": "cendres", "rank": 3,
+		"population": cendrecime["population"]}),
+		"Une ancienne cité de rang II monte d’un seul rang et prend la garnison du rang III, pas celle du rang V")
+	var reloaded: Dictionary = JSON.parse_string(JSON.stringify(saved))
+	var kept := Bots.garrison(reloaded["kingdoms"][HAUT_REGAIN])
+	_expect(Territory.valid_map(reloaded, ["1", "2"]) and kept.values().all(func(count: Variant) -> bool: return count is int)
+		and kept == Bots.garrison(haut_regain), "La carte avec ses garnisons s’enregistre et se relit, en soldats entiers")
+	var broken: Dictionary = JSON.parse_string(JSON.stringify(saved))
+	broken["kingdoms"][CLAIRVAL][Bots.GARRISON_KEY] = {"garde": -10}
+	_expect(not Territory.valid_map(broken, ["1", "2"]), "Une garnison négative refuse la carte")
+	var fresh := Territory.new_map(START, true)
+	_expect(fresh["kingdoms"].values().all(func(bot: Dictionary) -> bool: return bot[Bots.GARRISON_KEY] == Bots.garrison_for(bot)),
+		"Une nouvelle partie part de la garnison de son rang")
 
 
 func _seats_at_academy(first: int, second: int) -> Dictionary:

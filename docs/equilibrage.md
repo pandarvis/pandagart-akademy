@@ -337,7 +337,8 @@ Consignes de Kévin (2026-12-06) : pas de bots hyper expansionnistes ; ils **év
 - **Influence.** Les bots calculent leur capacité avec ⌊habitants / 2 000⌋ + 2 × rang. Les terres en excès deviennent instables, produisent moitié moins, puis redeviennent neutres après 24 h.
 - **Expansion modérée.** Une case tous les 2 jours au plus ; 2 cases par rang, 10 au plus, jamais au-delà de la capacité. La cité avance d’abord vers l’essence libre la plus proche (8 pas au plus). Sinon, elle prend le meilleur gisement à 3 pas de sa capitale : sa spécialité, puis les biens qui lui manquent.
 - **Aube et Cendres (Clairval, Val-du-Cerf, Cendrecime, Brumelac).** Agressivité 0 : elles ne déclarent jamais de guerre. Marché de niveau II au départ ; chaque jour, leur trésor paie le niveau suivant (1 500, 4 000 puis 8 000 écus), jusqu’à rang + 1 (V au plus). Une route par niveau : une vers un marché de joueur quand il y en a un à portée (30 cases), les autres vers les marchés les plus rentables par heure (leurs voisines). Elles se défendent avec leur garnison.
-- **Humains (Haut-Regain, Silexbourg).** Agressivité 0,8 ; marché de niveau I (une route). Garnison et escortes × 1,5 (arrondi à la compagnie de 10), plus 20 fusiliers par rang. Un raid vise la case de joueur la plus menacée qui **touche** leurs terres. Il part de 60 gardes et 20 fusiliers par rang. Une case prise devient humaine (influence comprise).
+- **Garnisons.** Chaque case et la capitale d’une cité du jeu sont défendues par la garnison de son rang, qui suit l’échelle des armées des joueurs : 30, 60, 1 000, 4 000 puis 12 000 gardes du rang I au rang V. Elle ne dépasse jamais 40 % de la population de la cité, arrondie à la compagnie de 10. La garnison est recalculée à chaque relevé quotidien ; une carte enregistrée avant cette courbe garde l’ancienne garnison (30 gardes par rang) jusqu’à son prochain relevé.
+- **Humains (Haut-Regain, Silexbourg).** Agressivité 0,8 ; marché de niveau I (une route). Garnison et escortes × 1,5 (arrondi à la compagnie de 10) ; leur garnison compte en plus 20, 40, 300, 1 000 puis 3 000 fusiliers du rang I au rang V. Un raid vise la case de joueur la plus menacée qui **touche** leurs terres. Il part de 60 gardes et 20 fusiliers par rang. Une case prise devient humaine (influence comprise).
 - **Garde-fous des raids.** Un siège est épargné tant que son Académie est sous le niveau **III**. Il l’est aussi s’il a 2 niveaux d’Académie de retard sur l’autre siège, si sa capitale a faim, s’il a des terres instables, ou pendant **10 jours** après un raid, quelle que soit la cité. Une même cité humaine attend 12 jours entre deux raids. Chance quotidienne = 25 % × menace, à partir d’une menace de 0,30.
 - **Menace** (fiche de la cité et raids) = agressivité / (1 + production du siège / (200 × rang) + 0,5 × défenses). La production est la somme des productions par heure du siège. Chaque niveau de mur, de fortin ou de guet intact compte une défense. Repères avec un siège développé (1 500 à 2 000 /h au rang V) : menace 0,27 à 0,32 sans défense, 0,23 à 0,27 avec un fortin de niveau I.
 - **Interceptions.** Une cité en guerre contre un joueur (raid humain, ou cité attaquée qui se défend) intercepte ses caravanes sur ses terres et près de ses armées, comme toute civilisation ([Commerce](#commerce)). Hors guerre, rien.
@@ -382,11 +383,13 @@ Même protocole que [Vallée v3](playtest/geographie-v3.md) : 45 jours à ×1000
 | `LANDS_PER_RANK` · `MAX_LAND` | 2 · 10 | Terres hors capitale par rang ; plafond. |
 | `EXPANSION_DAYS` | 2 | Jours entre deux nouvelles cases. |
 | `HOME_RADIUS` · `ESSENCE_RADIUS` | 3 · 8 | Portée des cases ordinaires ; des essences convoitées. |
-| `GARRISON_PER_RANK` · `ESCORT_PER_RANK` | 30 · 20 gardes | Garnison d’une case, escorte d’une caravane, par rang (3 et 2 avant P2). |
+| `GARRISON_BY_RANK` | 30 · 60 · 1 000 · 4 000 · 12 000 gardes | Garnison d’une case du rang I au rang V (3 et 6 aux rangs I–II avant P2 ; 30 gardes par rang avant la courbe). |
+| `GARRISON_POPULATION_SHARE` | 0,4 | Part de la population de la cité que sa garnison ne dépasse jamais. |
+| `ESCORT_PER_RANK` | 20 gardes | Escorte d’une caravane, par rang (2 avant P2). |
 | `TRADER_MARKET_START` · `MARKET_OVER_RANK` · `MARKET_UPGRADE_COST` | II · +1 · 1 500 / 4 000 / 8 000 | Marché des cités marchandes. |
 | `FACTION_AGGRESSIVENESS` | Aube 0 · Cendres 0 · humains 0,8 | 0 : jamais de guerre offensive. |
 | `HUMAN_THREAT_ACADEMY` | III | Académie sous laquelle un siège n’est jamais visé. |
-| `HUMAN_ARMY_FACTOR` · `HUMAN_FUSILIERS_PER_RANK` | 1,5 · 20 | Garnison et escortes humaines. |
+| `HUMAN_ARMY_FACTOR` · `HUMAN_FUSILIERS_BY_RANK` | 1,5 · 20 / 40 / 300 / 1 000 / 3 000 | Garnison et escortes humaines ; fusiliers de la garnison du rang I au rang V. |
 | `HUMAN_RAID_PER_RANK` | 60 gardes · 20 fusiliers | Armée d’un raid (rang III : 180 gardes et 60 fusiliers). |
 | `HUMAN_RAID_REACH` | 1 | Pas entre les terres humaines et la case visée (1 : frontière commune). |
 | `HUMAN_RAID_DAILY_CHANCE` · `RAID_MIN_THREAT` | 0,25 · 0,30 | Chance quotidienne × menace ; seuil de la menace. |

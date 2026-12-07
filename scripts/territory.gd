@@ -165,6 +165,13 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 					or not grievance.get("against") is String or not Map.valid(grievance["against"]) \
 					or not World.valid_number(grievance.get("at")):
 				return false
+		var garrison: Variant = kingdom.get(Bots.GARRISON_KEY, {})
+		if not garrison is Dictionary:
+			return false
+		for unit in garrison:
+			var soldiers: Variant = garrison[unit]
+			if not unit is String or not World.valid_number(soldiers) or soldiers < 0 or floorf(soldiers) != soldiers:
+				return false
 		var residents: Variant = kingdom.get("population", 0)
 		var shaky: Variant = kingdom.get("unstable", {})
 		if not World.valid_number(residents) or residents < 0 or floorf(residents) != residents or not shaky is Dictionary:
