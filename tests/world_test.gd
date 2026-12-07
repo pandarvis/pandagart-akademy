@@ -18,6 +18,8 @@ func _initialize() -> void:
 		return
 
 	_check_founding()
+	_check_parallel_construction()
+	_check_guided_training()
 	var fresh := CityFixture.established(START)
 	var before: float = fresh.resources["bois"]
 	var cost: int = fresh.upgrade_cost("futaie")["bois"]
@@ -217,6 +219,50 @@ func _expect_recovery(folder: String, damaged: Dictionary, label: String) -> voi
 
 func _write_revision(folder: String, state: Dictionary) -> void:
 	_write(folder.path_join("b.json"), JSON.stringify({"version": Store.SAVE_VERSION, "revision": 2, "world": state}))
+
+
+func _check_parallel_construction() -> void:
+	var city := World.new(START)
+	for resource: String in city.resources:
+		city.resources[resource] = city.storage_capacity(resource)
+	_expect(city.start_upgrade("academie") and not city.start_upgrade("futaie"),
+		"L’Académie I ne permet qu’un chantier, amélioration de l’Académie comprise")
+	var saved := World.new(START)
+	var legacy: Dictionary = JSON.parse_string(JSON.stringify(city.snapshot()))
+	var restored_legacy := saved.restore(legacy)
+	var first := saved.construction_at("academie")
+	_expect(restored_legacy and saved.jobs.has("construction") and not saved.jobs.has("construction_2")
+		and first.get("id") == "academie" and int(first.get("start", 0)) == START
+		and int(first.get("end", 0)) == int(city.construction_at("academie")["end"]),
+		"Une sauvegarde à chantier unique conserve la première file")
+	saved.advance_to(int(saved.jobs["construction"]["end"]))
+	_expect(saved.start_upgrade("futaie") and not saved.start_upgrade("futaie")
+		and saved.build_on("clos", "jardin") and not saved.start_upgrade("serre"),
+		"L’Académie II permet deux chantiers, sur des parcelles distinctes")
+	var restored := World.new(START)
+	_expect(restored.restore(saved.snapshot()) and restored.jobs == saved.jobs,
+		"Les deux échéances survivent à la sauvegarde")
+	restored.levels["academie"] = 1
+	var completed := restored.advance_to(restored.now + 120)
+	_expect(restored.building_level("futaie") == 1 and restored.building_level("clos") == 1
+		and completed["finished"].size() == 2, "Les deux chantiers se terminent même si l’Académie redescend")
+
+
+func _check_guided_training() -> void:
+	var city := World.new(START)
+	for resource: String in city.resources:
+		city.resources[resource] = city.storage_capacity(resource)
+	Strategy.ensure(city)
+	var free := World.new(START)
+	_expect(free.restore(city.snapshot()), "La réserve d’essai se recharge")
+	var count := int(Strategy.ArmyUnits.TRAINING_LOTS[0])
+	var guided := Actions.perform(city, "train_unit", ["garde", count], true)
+	var normal := Actions.perform(free, "train_unit", ["garde", count])
+	_expect(guided.get("ok", false) and guided.get("due_at") == START + 5 and normal.get("ok", false)
+		and int(normal.get("due_at", 0)) > START + 5, "Seul le premier recrutement guidé dure cinq secondes")
+	_expect(Actions.perform(city, "build", ["clos", "jardin"], true)["ok"]
+		and int(city.construction_at("clos")["end"]) == START + 5 and World.build_duration("jardin") == 35,
+		"Le jardin conserve son délai normal en dehors de son étape")
 
 
 func _check_write_lock() -> void:

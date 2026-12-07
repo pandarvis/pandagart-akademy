@@ -19,8 +19,7 @@ var selected_site := "futaie"
 var academy_mode := "bâtiment"
 var inspecting := false
 var _academy_history: Array[Dictionary] = []
-var _construction_site := ""
-var _new_construction := false
+var _foundations := {}
 var _construction_world := 0
 var _deliveries := {}
 var _shown_delivery := ""
@@ -81,9 +80,9 @@ func sync_stage() -> void:
 	stage.workers = game_world.worker_assignments()
 	stage.producing = site_production(stage.workers)
 	# Le chantier n’existe qu’une fois l’ordre accepté par le modèle (en vallée : l’instantané du serveur).
-	stage.active_site = _construction_site
-	# Compte à rebours au-dessus de l’échafaudage (chantier ou amélioration), jusqu’à la livraison.
-	stage.active_due = int(game_world.jobs.get("construction", {}).get("end", 0)) if not _construction_site.is_empty() else 0
+	stage.construction_due.clear()
+	for site: String in game_world.construction_jobs():
+		stage.construction_due[site] = int(game_world.construction_at(site)["end"])
 	stage.countdown_clock = _game_now
 	if stage.is_node_ready():
 		stage.synchronize()
@@ -178,8 +177,8 @@ func refresh() -> void:
 		else:
 			context.units.refresh()
 		return
-	if _construction_site == id:
-		var job: Dictionary = game_world.jobs["construction"]
+	var job := game_world.construction_at(id)
+	if not job.is_empty():
 		if is_lot:
 			building = job["id"].get_slice("/", 1)
 		_show_construction(id, building, World.LOTS.get(id, ""), job, level == 0)
@@ -201,7 +200,7 @@ func refresh() -> void:
 			context.market.add_routes(body)
 		if id == "futaie" and context.coach.expects_camp_upgrade():
 			_building_order(body, "Améliorer " + _building_name(building, spec), game_world.upgrade_cost(id),
-				game_world.upgrade_duration(id), ["upgrade", id], id)
+				game_world.upgrade_duration(id, context.guided_order(["upgrade", id])), ["upgrade", id], id)
 		return
 	if id == "academie":
 		academy_tabs()
@@ -224,7 +223,7 @@ func refresh() -> void:
 		body.add_child(Fiche.words("Niveau maximum", "body", Fiche.GREEN))
 	else:
 		_building_order(body, "Améliorer " + _building_name(building, spec), game_world.upgrade_cost(id),
-			game_world.upgrade_duration(id), ["upgrade", id], id)
+			game_world.upgrade_duration(id, context.guided_order(["upgrade", id])), ["upgrade", id], id)
 
 
 ## Parcelle dédiée (2026-12-06) : un emplacement libre montre son seul bâtiment prévu, son rendement,
@@ -259,7 +258,7 @@ func _show_plot(site: String, location: String) -> void:
 		return
 	var order := ["build", site, building] if is_lot else ["upgrade", site]
 	_building_order(body, "Construire " + _building_name(building, spec), spec["cost"],
-		World.build_duration(building), order, site)
+		World.build_duration(building, context.guided_order(order)), order, site)
 
 
 func _show_staffing(body: VBoxContainer, site: String) -> void:
@@ -355,15 +354,18 @@ func _show_training() -> void:
 
 func _sync_construction() -> void:
 	var world_id := game_world.get_instance_id()
-	var previous := _construction_site if _construction_world == world_id else ""
 	if _construction_world != world_id:
 		_deliveries.clear()
+		_foundations.clear()
 		_construction_world = world_id
-	var pending: String = game_world.jobs.get("construction", {}).get("id", "")
-	_construction_site = game_world.construction_site(pending)
-	if previous != _construction_site and _new_construction and not previous.is_empty() and game_world.building_level(previous) == 1:
-		_deliveries[previous] = true
-	_new_construction = not _construction_site.is_empty() and game_world.building_level(_construction_site) == 0
+	var active := game_world.construction_jobs()
+	for site: String in _foundations:
+		if not active.has(site) and game_world.building_level(site) == 1:
+			_deliveries[site] = true
+	_foundations.clear()
+	for site: String in active:
+		if game_world.building_level(site) == 0:
+			_foundations[site] = true
 	if not _shown_delivery.is_empty() and (not inspecting or selected_site != _shown_delivery):
 		_deliveries.erase(_shown_delivery)
 		_shown_delivery = ""
@@ -437,8 +439,7 @@ func _show_delivery(body: VBoxContainer, site: String, spec: Dictionary) -> void
 
 func _building_order(body: VBoxContainer, title: String, price: Dictionary, duration: int, order: Array, site: String) -> void:
 	_timed_order(body, title, price, duration, order, _construction_blocker.bind(site, order), "")
-	var active := game_world.construction_site(game_world.jobs.get("construction", {}).get("id", ""))
-	if not active.is_empty() and active != site:
+	for active: String in game_world.construction_jobs():
 		var location: String = World.LOTS.get(active, World.BUILDINGS.get(active, {}).get("name", ""))
 		body.add_child(Fiche.words(location, "caption", Fiche.SECONDARY))
 		_destination(body, "Voir le chantier", visit_site.bind(active))
@@ -487,14 +488,10 @@ func _fit_timed_command(button: Button) -> void:
 
 
 func _construction_blocker(site: String, order: Array) -> String:
-	var active := game_world.construction_site(game_world.jobs.get("construction", {}).get("id", ""))
-	if active.is_empty():
-		if order[0] == "build" and order[2] not in game_world.available_buildings(site):
-			return "Ce bâtiment n’est plus disponible sur ce terrain."
-		return ""
-	if active == site:
-		return "Les travaux sont en cours ici."
-	return "Un chantier est déjà en cours."
+	var blocker := game_world.construction_blocker(site)
+	if blocker.is_empty() and order[0] == "build" and order[2] not in game_world.available_buildings(site):
+		return "Ce bâtiment n’est plus disponible sur ce terrain."
+	return blocker
 
 
 func _building_spec(building: String) -> Dictionary:

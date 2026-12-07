@@ -18,9 +18,9 @@ static func recommend(world: World, data: Dictionary, tutorial_active: bool, foo
 	if world.building_level("futaie") > 0 and world.building_level("atelier") == 0 \
 			and int(workers.get("futaie", 0)) == 0 and world.free_workers() > 0:
 		return _advice("population", "Ouvrir Population", "Affectez des travailleurs au camp de bûcherons pour produire du bois.")
-	if not world.jobs.has("construction"):
+	if world.has_construction_capacity():
 		for site: String in World.FIRST_BUILDINGS:
-			if world.building_level(site) == 0 and world.can_afford(world.upgrade_cost(site), site):
+			if world.building_level(site) == 0 and world.construction_at(site).is_empty() and world.can_afford(world.upgrade_cost(site), site):
 				return _advice("build", "Voir la parcelle", "Construisez · %s" % world.construction_name(site), site)
 	if food_balance < 0.0:
 		if world.building_level("serre") == 0:
@@ -47,12 +47,12 @@ static func recommend(world: World, data: Dictionary, tutorial_active: bool, foo
 						purpose, Format.cost(price), Format.duration(wait)]
 				return _advice("expedition", "Voir le repaire", text, site)
 
-	if not world.jobs.has("construction"):
+	if world.has_construction_capacity():
 		var site := _cheapest_upgrade(world)
 		if not site.is_empty():
 			var id := site if World.BUILDINGS.has(site) else site + "/" + String(world.lots[site])
 			return _advice("upgrade", "Voir le bâtiment",
-				"Aucun chantier en cours. Améliorez le bâtiment « %s »." % world.construction_name(id), site)
+				"Une file de chantier est libre. Améliorez le bâtiment « %s »." % world.construction_name(id), site)
 
 	if world.research_in_progress().is_empty() and data.get("research", {}).is_empty():
 		for id: String in Tech.TECHNOLOGIES:
@@ -84,7 +84,7 @@ static func _cheapest_upgrade(world: World) -> String:
 	var minimum := INF
 	for site: String in World.BUILDINGS.keys() + World.LOTS.keys():
 		var level := world.building_level(site)
-		if level <= 0 or level >= World.MAX_BUILDING_LEVEL:
+		if level <= 0 or level >= World.MAX_BUILDING_LEVEL or not world.construction_at(site).is_empty():
 			continue
 		var price := world.upgrade_cost(site)
 		if price.is_empty() or not world.can_afford(price, site):

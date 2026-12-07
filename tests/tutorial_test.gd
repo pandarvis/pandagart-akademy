@@ -43,6 +43,7 @@ func _run() -> void:
 		await _finish("premières minutes guidées", [])
 		return
 	await _verify_guided_seats()
+	await _verify_wait_exit()
 	await _verify_iris_city(captures)
 	await _verify_no_floating_iris()
 	await _verify_title(captures)
@@ -218,8 +219,15 @@ func _verify_guided_opening(captures: String) -> void:
 		game.heroes.arrival.close()
 		await create_timer(0.3).timeout
 	await _guided_touch(game, "wait_pillagers", false)
-	game._advance_world(game.world.now + FirstSteps.PILLAGERS_DELAY)
+	_touch_button(game.shell._tab_buttons["territoires"])
+	await _settle_layout()
+	_expect(game.view == "territoires" and coach.step() == "wait_pillagers",
+		"L’attente des pillards laisse changer d’onglet sans changer d’étape")
+	_touch_button(game.shell._tab_buttons["cité"])
+	await _settle_layout()
+	game._advance_world(game.world.now + FirstSteps.GUIDED_PILLAGERS_DELAY)
 	game.render(true)
+	_expect(FirstSteps.threatening(game.world), "Les pillards guidés apparaissent après deux secondes en solo")
 	await _guided_touch(game, "map")
 	await _capture(captures, "guide-03-carte")
 	await _guided_touch(game, "pillagers")
@@ -229,11 +237,11 @@ func _verify_guided_opening(captures: String) -> void:
 	await process_frame
 	game = _load_city("tutoriel-guide", false)
 	coach = game.get("coach")
-	await _guided_touch(game, "return_battle")
 	await _guided_touch(game, "wait_battle", false)
 	var camp := Strategy.pillagers(game.world)
-	game._advance_world(game.world.now + 180)
+	game._advance_world(game.world.now + 20)
 	game.render(true)
+	await _guided_touch(game, "return_battle")
 	await _guided_touch(game, "battle_close")
 	await _guided_touch(game, "map")
 	await _guided_touch(game, "claim_tile")
@@ -321,6 +329,36 @@ func _verify_guided_opening(captures: String) -> void:
 	_remove_saves(_test_folder.path_join("tutoriel-guide"))
 
 
+func _verify_wait_exit() -> void:
+	var game := _load_city("tutoriel-attente", false)
+	game.world.levels["academie"] = 2
+	game.world.strategy_data[FirstSteps.KEY] = {"academy_at": game.world.now, "gift_at": game.world.now, "guided": true}
+	game.coach._carnet["phase"] = "pillagers"
+	await _settle_layout()
+	_expect(game.coach.step() == "wait_pillagers" and not game.coach._veil_visible, "L’attente ne pose aucun voile")
+	var skip: Button = game.coach.find_child("PasserTutoriel", true, false)
+	_touch_button(skip)
+	await _settle_layout()
+	_expect(not game.coach.active(), "Passer le tutoriel fonctionne pendant l’attente")
+	game.coach.restart()
+	game.coach._carnet["phase"] = "pillagers"
+	await _settle_layout()
+	game.coach._wait_deadline = Time.get_ticks_msec()
+	await _settle_layout()
+	_expect(not game.coach.active() and not game.coach.find_child("InfobulleTutoriel", true, false).visible,
+		"Après vingt secondes sans événement, le tutoriel se ferme même si l’horloge du jeu est figée")
+	game.free()
+	_remove_saves(_test_folder.path_join("tutoriel-attente"))
+	game = _load_city("tutoriel-passe", false)
+	game.coach.skip()
+	game.submit_order(["upgrade", "futaie"])
+	var job: Dictionary = game.world.construction_at("futaie")
+	_expect(int(job.get("end", 0)) - int(job.get("start", 0)) == World.OPENING_DURATIONS["futaie"],
+		"Passer le tutoriel conserve la durée normale dès le premier chantier")
+	game.free()
+	_remove_saves(_test_folder.path_join("tutoriel-passe"))
+
+
 func _guided_climate(stage: Control, month: int, hour: int, weather: String) -> void:
 	stage.climate.local_clock = func() -> Dictionary:
 		return {"year": 2026, "month": month, "day": 10, "hour": hour, "minute": 0}
@@ -399,6 +437,7 @@ func _guided_touch(game: Control, expected: String, has_target := true) -> void:
 func _finish_guided_work(game: Control) -> void:
 	var work: Dictionary = game.world.jobs.get("construction", {})
 	_expect(not work.is_empty(), "Le toucher a lancé un vrai chantier")
+	_expect(int(work.get("end", 0)) - int(work.get("start", 0)) == 5, "Le chantier guidé dure cinq secondes")
 	if not work.is_empty():
 		game._advance_world(int(work["end"]))
 		game.render(true)

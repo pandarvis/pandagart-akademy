@@ -97,6 +97,12 @@ func _check_construction() -> void:
 	# Au-delà du rattrapage hors ligne solo (24 h), l’échéance ne serait pas tenue.
 	city.jobs["construction"]["end"] = city.now + 30 * 3600
 	_expect(Notifications.deadlines(city, city.now, NOON).is_empty(), "Une échéance au-delà de 24 h n’est pas annoncée en solo")
+	city.levels["academie"] = 2
+	city.levels["serre"] = 2
+	_expect(city.start_upgrade("serre"), "La serre utilise la deuxième file")
+	events = Notifications.deadlines(city, city.now, NOON, 1, {}, 2 * 86_400)
+	var ids := events.map(func(event: Dictionary) -> String: return event["id"])
+	_expect(ids.has("chantier.futaie.3") and ids.has("chantier.serre.3"), "Chaque chantier a sa notification de fin")
 
 
 func _check_training_research_expedition() -> void:

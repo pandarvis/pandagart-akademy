@@ -49,7 +49,7 @@ func open_last_report() -> void:
 
 
 func _available_report_upgrade(sections: Array) -> Dictionary:
-	if game_world.jobs.has("construction") or not context.shell.action_reason(["upgrade"]).is_empty():
+	if not game_world.has_construction_capacity() or not context.shell.action_reason(["upgrade"]).is_empty():
 		return {}
 	for section: Dictionary in sections:
 		if section["id"] != "chantiers":
@@ -57,7 +57,7 @@ func _available_report_upgrade(sections: Array) -> Dictionary:
 		for row: Dictionary in section["rows"]:
 			var action: Dictionary = row["action"]
 			var target: String = action["target"]
-			if action["route"] == "construction" and game_world.upgrade_duration(target) > 0 \
+			if action["route"] == "construction" and game_world.construction_at(target).is_empty() and game_world.upgrade_duration(target) > 0 \
 					and game_world.building_level(target) < World.MAX_BUILDING_LEVEL \
 					and game_world.can_afford(game_world.upgrade_cost(target)):
 				var label: String = action["label"]

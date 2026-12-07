@@ -23,6 +23,7 @@ const AppVersion = preload("res://scripts/app_version.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Commerce = preload("res://scripts/commerce.gd")
 const PopulationMigration = preload("res://scripts/population_migration.gd")
+const FirstSteps = preload("res://scripts/first_steps.gd")
 const ArmyMigration = preload("res://scripts/army_migration.gd")
 const PopulationUnits = preload("res://scripts/population_units.gd")
 const PORT := 24422
@@ -36,7 +37,8 @@ const PORT := 24422
 ## 17 : postes, troupes stationnées et batailles de blocus sur la carte commune.
 ## 18 : ordres de subside validés par la vallée et liens vers la diplomatie.
 ## 19 : attrition des armées et échéances affichées par les clients.
-const PROTOCOL := 19
+## 20 : deux chantiers par cité et ordres du tutoriel à durée courte.
+const PROTOCOL := 20
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
@@ -591,7 +593,7 @@ func refresh() -> void:
 	_pull_pending = true
 
 
-func send_order(command: String, parameters: Array, request_id := "") -> bool:
+func send_order(command: String, parameters: Array, request_id := "", guided := false) -> bool:
 	if state != "connected" or busy:
 		return false
 	if request_id.is_empty() and command == "caravane" and parameters.size() == 3 and _valid_request_id(parameters[2]):
@@ -600,7 +602,7 @@ func send_order(command: String, parameters: Array, request_id := "") -> bool:
 		request_id = Crypto.new().generate_random_bytes(16).hex_encode()
 	if not _valid_request_id(request_id):
 		return false
-	if rpc_id(1, "_order", command, parameters, request_id) != OK:
+	if rpc_id(1, "_order", command, parameters, request_id, guided) != OK:
 		_lost_connection()
 		return false
 	busy = true
@@ -620,6 +622,8 @@ func _process(_delta: float) -> void:
 			var timestamp := _timestamp()
 			if WarMap.has_activity(territory_map) and timestamp > _worlds[1].now \
 					or Bots.next_tick(territory_map) <= timestamp \
+					or FirstSteps.needs_advance(_worlds[1], territory_map, "1", timestamp) \
+					or FirstSteps.needs_advance(_worlds[2], territory_map, "2", timestamp) \
 					or _caravans.any(func(caravan: Dictionary) -> bool: return caravan["due_at"] <= timestamp):
 				_advance(0)
 	elif state == "retrying" and now >= _retry_at:
@@ -737,7 +741,7 @@ func _pull() -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _order(command: String, parameters: Array, id: String) -> void:
+func _order(command: String, parameters: Array, id: String, guided: bool) -> void:
 	var sender := _network.get_remote_sender_id()
 	if not _hosting or not _seats.has(sender):
 		return
@@ -752,11 +756,11 @@ func _order(command: String, parameters: Array, id: String) -> void:
 	elif report.is_empty():
 		result = {"ok": false, "request_id": id, "message": SAVE_ERROR}
 	else:
-		result = _commit_order(seat, command, parameters, id, requests)
+		result = _commit_order(seat, command, parameters, id, requests, guided)
 	_send_snapshot(sender, report, result)
 
 
-func _commit_order(seat: int, command: String, parameters: Array, id: String, requests: Dictionary) -> Dictionary:
+func _commit_order(seat: int, command: String, parameters: Array, id: String, requests: Dictionary, guided := false) -> Dictionary:
 	var world: World = _worlds[seat]
 	var previous := {seat: world.snapshot()}
 	if command in ["guerre", "commerce", "subside"]:
@@ -780,7 +784,7 @@ func _commit_order(seat: int, command: String, parameters: Array, id: String, re
 	elif command == "caravane":
 		result = _exchange_order(seat, parameters, id)
 	else:
-		result = Actions.perform(world, command, parameters)
+		result = Actions.perform(world, command, parameters, guided)
 	result["request_id"] = id
 	requests[id] = result
 	if has_returns and result["ok"]:

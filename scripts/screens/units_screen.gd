@@ -46,9 +46,10 @@ func refresh() -> void:
 		var remaining := Fiche.fact("Il restera", left, Fiche.RED if int(change["emptied"]) > 0 else Fiche.INK)
 		remaining.name = "HabitantsRestants"
 		detail.add_child(remaining)
+		var order := ["train_unit", selected, quantity]
 		context.shell.priced_action(detail, "Recruter " + Format.soldiers(quantity, soldier),
-			Strategy.unit_price(selected, quantity), Strategy.unit_seconds(game_world, selected, quantity),
-			["train_unit", selected, quantity], _unit_blocker.bind(selected, quantity), "Le recrutement a commencé.")
+			Strategy.unit_price(selected, quantity), Strategy.unit_seconds(game_world, selected, quantity, context.guided_order(order)),
+			order, _unit_blocker.bind(selected, quantity), "Le recrutement a commencé.")
 	var count := int(state["count"])
 	if count > 0:
 		# Démobilisation : les soldats redeviennent habitants (logements libres), sans remboursement.

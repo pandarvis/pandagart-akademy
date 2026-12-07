@@ -1031,6 +1031,14 @@ func capital_name() -> String:
 	return atlas["cities"][atlas["seats"][territory_seat()]["capital"]]["name"]
 
 
+func guided_order(order: Array) -> bool:
+	if world.building_level("academie") > 2:
+		return false
+	if coach.active():
+		return coach.shortens_order(order)
+	return order.slice(0, 2) == ["train_unit", "garde"] and tutorial.step_id() in ["recruit", "battle"]
+
+
 func submit_order(order: Array, feedback := "") -> void:
 	_order_failed = false
 	var territorial_order: bool = order[0] == "territoire"
@@ -1039,7 +1047,7 @@ func submit_order(order: Array, feedback := "") -> void:
 	if war_order and campaigns.order_pending:
 		return
 	if _remote_play or valley_only or valley_screen.waiting_visible() or _valley.state in ["connecting", "retrying", "paused"]:
-		if _valley.send_order(order[0], order.slice(1)):
+		if _valley.send_order(order[0], order.slice(1), "", guided_order(order)):
 			tutorial.pending = order.duplicate(true)
 			_remote_order_pending = true
 			_remote_audio_order = order.duplicate()
@@ -1061,7 +1069,7 @@ func submit_order(order: Array, feedback := "") -> void:
 		return
 	var report := _advance_world(_timestamp())
 	_note_completion(report)
-	var result := Territory.perform(world, order.slice(1)) if territorial_order else Actions.perform(world, order[0], order.slice(1))
+	var result := Territory.perform(world, order.slice(1)) if territorial_order else Actions.perform(world, order[0], order.slice(1), guided_order(order))
 	_show_order_gain(order, result)
 	audio.order_result(order, result)
 	var followed_war := false

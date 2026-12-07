@@ -59,11 +59,11 @@ func hide_spotlight() -> void:
 
 
 func present_tip(words: Array, anchor: Rect2, safe: Rect2, guide: bool, action: Callable,
-		fallback := "", avoid := Rect2()) -> void:
+		fallback := "", avoid := Rect2(), modal := true) -> void:
 	_title.text = words[0]
 	_body.text = words[1]
 	_card.show()
-	_veil_visible = guide
+	_veil_visible = guide and modal
 	_skip.visible = guide
 	_next.text = fallback
 	_next.accessibility_name = fallback

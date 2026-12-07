@@ -63,8 +63,12 @@ static func _past_victory(event: Dictionary) -> bool:
 
 static func _eligible(world: World, atlas: Dictionary, seconds_left: int) -> Array[String]:
 	var actions: Array[String] = []
-	var construction: Dictionary = world.jobs.get("construction", {})
-	var available_in := maxi(0, int(construction.get("end", world.now)) - world.now)
+	var available_in := 0
+	if not world.has_construction_capacity():
+		var ends := world.construction_jobs().values().map(func(job: Dictionary) -> int: return int(job["end"]))
+		# Si une cité a perdu un niveau, les deux travaux peuvent devoir se terminer.
+		var due := int(ends.max() if world.construction_capacity() == 1 else ends.min())
+		available_in = maxi(0, due - world.now)
 	if available_in < mini(43_200, seconds_left):
 		var sites := 0
 		var shortest := seconds_left

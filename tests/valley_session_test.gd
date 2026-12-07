@@ -41,6 +41,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	await _check_idle_pillagers()
 	await _check_save_generations()
 	await _check_invalid_bourgs()
 	await _check_completion_write_failure()
@@ -152,6 +153,63 @@ func _run() -> void:
 	if failures == 0:
 		print("OK — deux clients, deux cités, contrôle des accès et reprise côté serveur")
 	quit(failures)
+
+
+func _check_idle_pillagers() -> void:
+	var folder := "user://pillagers-test-%s" % Time.get_ticks_usec()
+	var port := 32000 + randi_range(0, 9000)
+	var host := TestHost.new()
+	root.add_child(host)
+	var previous_geography := Map.new_games
+	Map.new_games = Map.VALLEY_V3
+	var started := host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"])
+	Map.new_games = previous_geography
+	_expect(started == OK, "La vallée du tutoriel démarre sur la géographie de l’iPhone")
+	if started != OK:
+		host.free()
+		return
+	var client := Session.new()
+	root.add_child(client)
+	client.join("127.0.0.1", port, 1, "forme-une")
+	await _wait(func() -> bool: return client.state == "connected")
+	var city: World = host._worlds[1]
+	for resource: String in city.resources:
+		city.resources[resource] = city.storage_capacity(resource)
+	_expect(client.send_order("upgrade", ["academie"], "", true), "L’amélioration guidée est envoyée")
+	await _wait(func() -> bool: return not client.busy)
+	var academy_at := int(city.jobs.get("construction", {}).get("end", 0))
+	_expect(academy_at > host.clock and academy_at - host.clock <= 8, "La vallée raccourcit le chantier guidé")
+	client.set_process(false)
+	host.clock = academy_at
+	host._next_map_check = 0
+	await process_frame
+	await process_frame
+	_expect(city.building_level("academie") == 2 and city.strategy_data.get("first_steps", {}).has("gift_at"),
+		"Sans requête du client, le serveur livre l’Académie II et accueille Maëlys")
+	host.clock = academy_at + 4
+	host._next_map_check = 0
+	await process_frame
+	await process_frame
+	_expect(Strategy.pillagers(city).has("tile"),
+		"Sans requête du client, le serveur place les pillards")
+	client.set_process(true)
+	await _wait(func() -> bool: return client.snapshot.get("strategy", {}).get("first_steps", {}).has("pillagers"))
+	var camp: Dictionary = client.snapshot.get("strategy", {}).get("first_steps", {}).get("pillagers", {})
+	var received := World.new(academy_at)
+	_expect(Map.valid(camp.get("tile", "")) and received.restore(client.snapshot) and Strategy.pillagers(received) == camp
+		and int(client.snapshot.get("now", 0)) <= academy_at + 5
+		and host._worlds[2].building_level("academie") == 1,
+		"Le client du bon siège reçoit la case des pillards dans les cinq secondes simulées")
+	for order: Array in [["upgrade", ["futaie"]], ["build", ["clos", "jardin"]]]:
+		_expect(client.send_order(order[0], order[1]), "Un chantier est envoyé après l’Académie II")
+		await _wait(func() -> bool: return not client.busy)
+	_expect(client.snapshot.get("jobs", {}).has("construction") and client.snapshot.get("jobs", {}).has("construction_2"),
+		"Le serveur et son client enregistrent les deux files")
+	await _city_order(client, "upgrade", ["serre"], false, "Deux chantiers sont déjà en cours.")
+	await _city_order(client, "upgrade", ["futaie"], false, "Les travaux sont en cours ici.")
+	client.free()
+	host.free()
+	_remove_save(folder)
 
 
 func _check_weekly_project() -> void:

@@ -96,10 +96,10 @@ func _metric(metrics: HBoxContainer, caption: String, color: Color) -> Label:
 
 func _add_empty_workshops(body: VBoxContainer) -> void:
 	body.add_child(_words("Aucun poste de production ouvert", 15))
-	var construction: Dictionary = game_world.jobs.get("construction", {})
-	var site := game_world.construction_site(construction.get("id", ""))
-	if not site.is_empty():
-		_destination(body, "Voir le chantier", context.city.visit_site.bind(site))
+	var active := game_world.construction_jobs()
+	if not active.is_empty():
+		for site: String in active:
+			_destination(body, "Voir le chantier", context.city.visit_site.bind(site))
 		return
 	for building: String in World.FIRST_BUILDINGS:
 		if game_world.building_level(building) == 0 and game_world.can_afford(game_world.upgrade_cost(building), building):

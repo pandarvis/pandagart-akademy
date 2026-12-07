@@ -24,7 +24,7 @@ const PLAN := [
 
 ## Joue jusqu’au repère stop ou LIMIT. on_step(world, seconds) est appelé à chaque regard.
 ## Sans fight, le joueur ignore les pillards.
-static func play(world: World, stop := "claimed", on_step := Callable(), fight := true) -> Dictionary:
+static func play(world: World, stop := "claimed", on_step := Callable(), fight := true, guided := true) -> Dictionary:
 	var start := world.founded_at
 	var marks := {}
 	var plan := 0
@@ -34,7 +34,7 @@ static func play(world: World, stop := "claimed", on_step := Callable(), fight :
 		var seconds := world.now - start
 		if not world.jobs.has("construction") and plan < PLAN.size():
 			var order: Array = PLAN[plan][0]
-			if Actions.perform(world, order[0], order.slice(1))["ok"]:
+			if Actions.perform(world, order[0], order.slice(1), guided)["ok"]:
 				building = PLAN[plan][1]
 				marks[building + "_start"] = seconds
 				plan += 1
@@ -49,7 +49,7 @@ static func play(world: World, stop := "claimed", on_step := Callable(), fight :
 			marks["pillards_case"] = camp["tile"]
 		if fight and FirstSteps.threatening(world) and Strategy.battle(world).is_empty():
 			var army := Strategy.garrison(world)
-			if Actions.perform(world, "start_battle", ["pillards", army])["ok"]:
+			if Actions.perform(world, "start_battle", ["pillards", army], guided)["ok"]:
 				marks["combat_start"] = seconds
 				marks["combat_effectifs"] = army
 		var battle := Strategy.battle(world)
