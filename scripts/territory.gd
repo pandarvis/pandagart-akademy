@@ -12,6 +12,7 @@ const Format = preload("res://scripts/ui_format.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const ArmyUnits = preload("res://scripts/army_units.gd")
 const KEY := Map.SOLO_KEY
 const POPULATION_STEP := 3600
 const RAID_DELAY := 12 * 3600
@@ -46,7 +47,14 @@ const BOURG_NAMES := {
 	"1:1": "Bourg du Gué", "0:1": "Bourg des Halles", "-1:1": "Bourg de la Source",
 	"2:1": "Bourg Lunaire", "-1:2": "Bourg des Granges",
 }
-const ORDER_ARITY := {"claim": 3, "build": 3, "upgrade": 2, "repair": 2, "specialty": 3, "supply": 2, "remedy": 2, "research": 1, "workers": 3, "rename": 3}
+const ORDER_ARITY := {"claim": 3, "build": 3, "upgrade": 2, "repair": 2, "specialty": 3, "supply": 2,
+	"remedy": 2, "research": 1, "workers": 3, "rename": 3, "stabilize": 2, "accelerate_claim": 2}
+const CLAIM_ACCELERATION_SHARE := 0.5
+const CLAIM_ACCELERATION_MIN_SECONDS := 10
+const CLAIM_ACCELERATION_BASE_PRICE := 25
+const CLAIM_ACCELERATION_PRICE_PER_HEX := 4
+const CLAIM_ACCELERATION_SECONDS_PER_ECU := 5.0
+const INFLUENCE_SPENT := "influence_spent"
 const LEGACY_YIELDS := {"scierie": 34.0, "carriere": 23.0, "ferme": 18.0}
 
 
@@ -833,6 +841,32 @@ static func perform(world: World, order: Array) -> Dictionary:
 	return perform_on_map(world, map_state(world), "1", order)
 
 
+static func claim_acceleration(world: World, data: Dictionary, id: String) -> Dictionary:
+	var city_id: String = data["reserved_claims"].get(id, "")
+	var claim: Dictionary = data["claims"].get(city_id, {})
+	if claim.is_empty() or data["tiles"].has(id):
+		return {}
+	var rate := _pressure(data, world, city_id, id, 0)
+	if rate <= 0.0:
+		return {}
+	var reduction := float(claim["remaining"]) * CLAIM_ACCELERATION_SHARE
+	var saved := reduction / rate
+	if saved < CLAIM_ACCELERATION_MIN_SECONDS:
+		return {}
+	var steps := Map.distance(Map.coordinates(id), Map.coordinates(city_id))
+	var price := CLAIM_ACCELERATION_BASE_PRICE + steps * CLAIM_ACCELERATION_PRICE_PER_HEX \
+		+ ceili(saved / CLAIM_ACCELERATION_SECONDS_PER_ECU)
+	return {"city": city_id, "effort": reduction, "seconds": floori(saved), "price": price}
+
+
+static func _buy_influence(world: World, price: int) -> bool:
+	if not world.spend({"ecus": price}):
+		return false
+	var spent := int(world.strategy_data.get(INFLUENCE_SPENT, 0))
+	world.strategy_data[INFLUENCE_SPENT] = spent + price
+	return true
+
+
 static func perform_on_map(world: World, atlas: Dictionary, seat: String, order: Array) -> Dictionary:
 	if not atlas["seats"].has(seat):
 		return _failure("Ce siège ne dispose pas d’une cité.")
@@ -856,6 +890,24 @@ static func perform_on_map(world: World, atlas: Dictionary, seat: String, order:
 	if action != "claim" and not existing.is_empty() and not _owns_city(data, existing["city"]):
 		return _failure("Cette case relève d’une autre cité.")
 	match action:
+		"stabilize":
+			var price := Influence.stabilize_price(existing, world.now)
+			if price == 0:
+				return _failure("Cette case ne peut pas être stabilisée maintenant.")
+			if not Influence.report(atlas, seat, world.population, world.building_level("academie"))["missing"].has(id):
+				return _failure("La population suffit de nouveau à tenir cette case.")
+			if not _buy_influence(world, price):
+				return _failure("La capitale manque d’écus pour stabiliser la case.")
+			Influence.stabilize(existing, world.now)
+			return _success("Le compte à rebours est suspendu pendant 24 h.")
+		"accelerate_claim":
+			var offer := claim_acceleration(world, data, id)
+			if offer.is_empty():
+				return _failure("Ce rattachement ne peut pas être accéléré maintenant.")
+			if not _buy_influence(world, offer["price"]):
+				return _failure("La capitale manque d’écus pour accélérer le rattachement.")
+			data["claims"][offer["city"]]["remaining"] -= offer["effort"]
+			return _success("Le rattachement est accéléré.")
 		"rename":
 			return _rename(data, id, order[2])
 		"workers":
@@ -1023,18 +1075,21 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 	while current < timestamp:
 		var bot_tick := Bots.next_tick(atlas)
 		var next := WarMap.next_boundary(atlas, current, maxi(current, mini(timestamp, bot_tick)))
+		# Les arrivées des caravanes des sièges peuvent payer la solde ou modifier les escortes.
+		next = Commerce.next_boundary(atlas, current, next, worlds)
 		if next_city_event.is_valid():
 			next = next_city_event.call(current, next)
 		advance_seats.call(next)
 		WarMap.advance(atlas, worlds, current, next, events)
 		if atlas.has("wars"):
 			atlas["war_effects"] = WarMap.production_effects(atlas)
-		# Les voyages arrivés sont réglés à leur seconde exacte, sans découper l’horloge des cités.
+		# Les recettes et les changements d’escorte prennent effet à l’heure du voyage.
 		Commerce.advance(atlas, worlds, next, events)
 		if next >= bot_tick:
 			# Les cités du jeu suivent le rythme des sièges : leur Académie est relevée avant chaque tour.
 			Bots.observe_players(atlas, worlds)
 			Bots.advance(atlas, bot_tick)
+			_pay_bot_armies(atlas)
 			Commerce.plan_bots(atlas, bot_tick)
 			WarMap.launch_bot_raids(atlas, worlds, next, events)
 		current = next
@@ -1048,7 +1103,22 @@ static func advance_city(world: World, atlas: Dictionary, seat: String, timestam
 	world.strategy_data[World.SOLDIERS_AWAY_KEY] = WarMap.soldiers_of(atlas, seat) \
 		+ Commerce.escort_size(Commerce.escorts(atlas, seat))
 	return world.advance_to(timestamp, func(produce_to: Callable) -> void:
-		_advance_on_map(world, atlas, seat, timestamp, events, produce_to))
+		_advance_on_map(world, atlas, seat, timestamp, events, produce_to),
+		_desert_away.bind(atlas, seat))
+
+
+static func _desert_away(quantity: int, atlas: Dictionary, seat: String) -> int:
+	var gone := Commerce.desert_escorts(atlas, seat, quantity)
+	return gone + WarMap.desert(atlas, seat, quantity - gone)
+
+
+static func _pay_bot_armies(atlas: Dictionary) -> void:
+	var treasuries: Dictionary = Commerce.ensure(atlas)["treasuries"]
+	for capital: String in atlas["kingdoms"]:
+		var bot: Dictionary = atlas["kingdoms"][capital]
+		var holdings := 1 + Influence.bot_lands(atlas, capital).size()
+		var away := WarMap.soldiers_of(atlas, capital, true) + Commerce.escort_size(Commerce.escorts(atlas, capital))
+		treasuries[capital] = Bots.pay_army(bot, float(treasuries.get(capital, 0.0)), holdings, away)
 
 
 static func _advance_on_map(world: World, atlas: Dictionary, seat: String, timestamp: int,

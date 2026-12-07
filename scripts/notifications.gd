@@ -109,6 +109,12 @@ static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, val
 	var stock := _stock_full(world, at.call(world.now), scale)
 	if not stock.is_empty():
 		events.append(stock)
+	var pay_rate := world.daily_pay() / 24.0 - float(world.production_rates(true)["ecus"])
+	var hours_to_pay := (world.payroll_due - world.now) / 3600.0
+	if world.soldiers() > 0 and pay_rate > 0.0 and hours_to_pay > 0.0 \
+			and world.resources["ecus"] < pay_rate * hours_to_pay:
+		events.append(_event("solde", "solde." + str(world.payroll_due), at.call(world.payroll_due),
+			"Solde impayée : désertions possibles", "Si vos écus restent à zéro, des soldats quitteront l’armée."))
 	var upcoming: Array[Dictionary] = []
 	for event in events:
 		var delay := int(event["date"]) - wall_now
@@ -309,6 +315,7 @@ static func _interceptions(world: World, atlas: Dictionary, seat: String, at: Ca
 ## Premier entrepôt plein, si la production actuelle le rend prévisible.
 static func _stock_full(world: World, wall_at_world: int, speed: int) -> Dictionary:
 	var rates := world.production_rates(true)
+	rates["ecus"] -= world.daily_pay() / 24.0
 	var best := {}
 	for id: String in STOCK_RESOURCES:
 		var rate := float(rates.get(id, 0.0))

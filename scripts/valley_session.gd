@@ -30,7 +30,8 @@ const PORT := 24422
 ## 12 : habitants, postes et vivres comptés en personnes et en repas.
 ## 13 : troupes comptées en soldats, recrutement par lots et démobilisation (armées de masse).
 ## 14 : garnison des cités du jeu gardée dans la carte, selon la courbe par rang (« garrison »).
-const PROTOCOL := 14
+## 15 : solde des soldats et ordres d’influence achetée sur les cases.
+const PROTOCOL := 15
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"

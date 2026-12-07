@@ -13,6 +13,10 @@ static func decimal(value: float) -> String:
 	return ("%.3f" % value).rstrip("0").trim_suffix(".").replace(".", ",")
 
 
+static func payroll(daily_cost: float) -> String:
+	return "Solde : −%s écus/jour" % decimal(daily_cost)
+
+
 static func delivery_quantity(value: float) -> float:
 	return roundf(value * 100.0) / 100.0
 

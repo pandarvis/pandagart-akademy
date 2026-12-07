@@ -137,8 +137,30 @@ func _stability(id: String) -> void:
 		line.visible = not line.text.is_empty()
 		remaining.visible = Influence.is_unstable(plot) and missing >= 0
 		if remaining.visible:
-			remaining.value = maxi(0, int(plot[Influence.SINCE]) + Influence.GRACE - game_world.now)
+			remaining.value = Influence.loss_remaining(plot, game_world.now)
 			remaining.accessibility_name = "Délai avant perte · " + Format.duration(int(remaining.value))
+	update.call()
+	context.live_updates.append(update)
+	_influence_button("Stabiliser", ["territoire", "stabilize", id], func() -> int:
+		if not context.map.influence_summary()["missing"].has(id):
+			return 0
+		return Influence.stabilize_price(context.territory_map()["tiles"].get(id, {}), game_world.now))
+
+
+func _influence_button(title: String, order: Array, price_for: Callable) -> void:
+	var button := action_button(context.shell.options, title, context.submit_order.bind(order, ""), true, true)
+	button.name = title.replace("é", "e")
+	var update := func() -> void:
+		var price: int = price_for.call()
+		button.visible = price > 0
+		if not button.visible:
+			return
+		button.text = "%s · %s écus" % [title, Format.grouped(price)]
+		var blocker: String = context.shell.action_reason(order)
+		if blocker.is_empty() and not game_world.can_afford({"ecus": price}):
+			blocker = "Il manque des écus."
+		button.disabled = not blocker.is_empty()
+		button.tooltip_text = blocker
 	update.call()
 	context.live_updates.append(update)
 
@@ -204,6 +226,8 @@ func _influence(id: String, data: Dictionary, seats: Dictionary) -> void:
 			context.shell.footer.add_child(Fiche.rule())
 			context.shell.footer.add_child(caption)
 			context.shell.footer.add_child(progress)
+			_influence_button("Accélérer", ["territoire", "accelerate_claim", id], func() -> int:
+				return int(Territory.claim_acceleration(game_world, territory_data(), id).get("price", 0)))
 			context.live_updates.append(func() -> void:
 				var current := territory_data()
 				if current["claims"].get(settlement, {}).get("tile") != id:

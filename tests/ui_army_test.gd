@@ -218,6 +218,7 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_expect(no_reserve != null and no_reserve.disabled and _find_label(game, "Aucune troupe en réserve") != null
 		and _find_button(game, "Ouvrir les unités") != null, "La réserve vide affiche le motif et un accès à la formation")
 	var money_saved: float = game.world.resources["ecus"]
+	var payroll_saved: float = game.world.payroll_paid
 	var saved_at: int = game.world.now
 	game.free()
 
@@ -229,7 +230,9 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	var resumed_ms: int = Battle.engine_ms_at(resumed.get("state", {}), (game.world.now - battle_start) * 1000)
 	_expect(game.world.now >= saved_at and resumed.get("state", {}).get("elapsed_ms", -1) == resumed_ms,
 		"La bataille reprend à partir de la progression sauvegardée")
-	_expect(game.world.resources["ecus"] == money_saved, "Rouvrir ne règle pas une seconde fois l’ancienne vente")
+	var payroll_since_save: float = game.world.payroll_paid - payroll_saved
+	_expect(is_equal_approx(game.world.resources["ecus"], money_saved - payroll_since_save),
+		"Rouvrir prélève la solde écoulée sans régler une seconde fois l’ancienne vente")
 	_press(game, "Expéditions")
 	Actions.advance(game.world, battle_start + 3600)
 	game.render(true)

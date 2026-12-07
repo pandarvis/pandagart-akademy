@@ -47,6 +47,7 @@ func _run() -> void:
 
 	world.assign_workers("serre", 1_000)
 	world.strategy_data["units"]["garde"] = 0
+	world.resources["ecus"] = 0.0
 	world.start_upgrade("futaie")
 	advice = next_step.recommend(world, data, false, world.food_balance_per_hour(), world.worker_assignments())
 	_expect(advice.get("action") == "research" and advice.get("target") == "sylviculture",

@@ -139,7 +139,7 @@ La réserve de production d’une cité augmente d’un facteur 1,6 à chaque ni
 | Ressource | Dépenses principales |
 |---|---|
 | Bois et herbes | Bâtiments de la capitale, exploitations, troupes et expéditions |
-| Pierre et écus | Travaux urbains à partir du niveau 3, exploitations avancées et recherches. Les écus viennent surtout des routes commerciales. |
+| Pierre et écus | Travaux urbains à partir du niveau 3, exploitations avancées et recherches. Le Marché des Halles et les routes commerciales fournissent les écus. |
 | Cristaux | Académie, travaux urbains à partir du niveau 4 et recherches |
 | Vivres | Consommation des habitants, ravitaillement des bourgs, Signaux de lisière et Chartes des bourgs |
 | Fer | Pavois de scories, Cadence des batteries et modernisation des fortins |
@@ -149,7 +149,15 @@ L’affectation aux fermes et à la serre passe en premier, avec une marge de vi
 
 Sur la carte, les améliorations de niveau 3 et plus ajoutent de la pierre et des écus. Leur coût croît comme le carré du niveau en cours. Les fortins de niveau 4 et 5 utilisent du fer et le niveau 5 demande aussi 3 givres. Les tours de guet de niveau 4 et 5 demandent de l’ambre, avec 2 foudres au niveau 5.
 
-Les écus viennent désormais surtout des routes commerciales (voir [Commerce](#commerce)) et du Marché des Halles. Les anciens comptoirs d’achat et de vente ont été retirés le 2026-12-06.
+Le Marché des Halles fournit la production locale d’écus. Les routes commerciales ajoutent les recettes des caravanes. Les anciens comptoirs d’achat et de vente ont été retirés le 2026-12-06. [Commerce](#commerce)
+
+### Solde et influence achetée
+
+- **Solde.** `ArmyUnits.ECUS_PER_SOLDIER_DAY` vaut **0,10 écu** par soldat et par jour de jeu. Tous les soldats comptent, en formation, à la caserne, en expédition, en garnison, en campagne ou en escorte. La production et la solde sont réglées au prorata du temps écoulé, même en rattrapage. 50 gardes coûtent **5 écus/jour**, 300 coûtent **30 écus/jour**, et 20 000 coûtent **2 000 écus/jour**. En fin de partie, les Halles du Guerrier du TGN3 produisent environ 3 100 écus/jour bruts avec leurs bonus, auxquels s’ajoutent les caravanes. L’armée de 20 000 soldats absorbe environ 60 % de ces recettes.
+- **Départ et impayés.** Les 12 écus de fondation (`World.STARTING_ECUS`) paient plus de deux jours pour les 50 gardes de Maëlys. Au relevé quotidien (`ArmyUnits.PAY_PERIOD`), si une part de la solde reste impayée et que le coffre est vide, 10 % des soldats (`ArmyUnits.UNPAID_DESERTION_SHARE`), arrondis au-dessus, quittent l’armée. Ils redeviennent habitants dans la limite des logements. La réserve et la formation sont touchées avant les troupes engagées. L’iPhone peut prévenir d’un risque de désertion sur la base de l’état connu, et le jeu signale les départs effectifs. Les anciennes sauvegardes gardent leur stock et leurs effectifs au chargement, et leur premier relevé se fait un jour de jeu après le dernier instant sauvegardé.
+- **Cités du jeu.** Même tarif journalier, par garnison et par case tenue (capitale comprise), plus les escortes et les raids en cours au relevé. Leur trésor reçoit chaque jour 0,105 écu par poste de garnison prévu et par case (`Bots.ECUS_PER_GARRISON_POST`) et 12 écus par rang pour les escortes et raids (`Bots.ECUS_PER_RANK_FOR_AWAY`). Les garnisons du rang V restent finançables, y compris les 21 000 soldats par case des grandes cités humaines. Le commerce continue d’alimenter le même trésor.
+- **Stabiliser.** La perte d’une case instable est repoussée de 24 h (`Influence.STABILIZE_PERIOD`). Le temps restant se fige pendant ces 24 h. La production reste à 50 %. Le paiement coûte **40 × n² écus** (`Influence.STABILIZE_BASE_PRICE`), où `n` est le numéro de l’achat pendant l’instabilité en cours (40, 160, 360, 640…). Le bouton revient quand la protection expire si la case est encore instable. Une case que la population suffit de nouveau à tenir repart au premier tarif en cas de nouvelle instabilité.
+- **Accélérer.** Réduit de moitié l’effort restant (`Territory.CLAIM_ACCELERATION_SHARE`). Le bouton est proposé si le temps gagné atteint 10 s de jeu (`CLAIM_ACCELERATION_MIN_SECONDS`). Le prix est de **25 écus + 4 par case de distance à la ville qui rattache + 1 par tranche de 5 s gagnée**, arrondie au-dessus (`CLAIM_ACCELERATION_BASE_PRICE`, `CLAIM_ACCELERATION_PRICE_PER_HEX`, `CLAIM_ACCELERATION_SECONDS_PER_ECU`). Le serveur calcule le prix et le gain sur l’état courant. La file de travaux obligatoire pour Grand Maître garde son plancher de plus de 30 jours.
 
 ## Commerce
 

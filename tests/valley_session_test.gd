@@ -507,6 +507,12 @@ func _check_hex_map() -> void:
 			and pending["2"]["claims"].get("2:2", {}).get("remaining") == 40.0,
 			"Les deux sièges paient 40 pour une case collée à leur capitale (%s, %s)" %
 			[pending["1"]["claims"].get("0:0"), pending["2"]["claims"].get("2:2")])
+	await _hex_order(second, ["accelerate_claim", "1:0"], false)
+	host._worlds[1].resources["ecus"] = 100.0
+	await _hex_order(first, ["accelerate_claim", "1:0"], true)
+	_expect(first.territory_map["seats"]["1"]["claims"]["0:0"]["remaining"] == 20.0
+		and first.snapshot["resources"]["ecus"] < 100.0,
+		"Le serveur facture l’accélération au siège qui rattache la case et publie le nouvel effort")
 	host.clock += 60
 	second.refresh()
 	await _wait(func() -> bool: return second.snapshot["now"] == host.clock)

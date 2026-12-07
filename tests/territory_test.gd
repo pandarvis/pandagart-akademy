@@ -32,6 +32,8 @@ func _initialize() -> void:
 	_check_unstable_recovery()
 	_check_unstable_offline()
 	_check_influence_old_save()
+	_check_purchased_stability()
+	_check_paid_claim()
 	_check_v2_layout()
 	_check_v2_land_routes()
 	_check_v2_maps()
@@ -55,6 +57,46 @@ func _initialize() -> void:
 	if failures == 0:
 		print("OK — cases, influence locale, chantier, fortin, bourgs, recherche hors ligne, capacité d’influence et géographies")
 	quit(failures)
+
+
+func _check_purchased_stability() -> void:
+	var world := World.new(START)
+	world.resources["ecus"] = 500.0
+	var atlas: Dictionary = Territory.map_state(world)
+	for id in ["1:0", "1:-1", "2:-1", "2:0", "3:0"]:
+		atlas["tiles"][id] = {"city": "0:0", "building": "", "level": 0}
+	Influence.update(atlas, "1", world.population, 1, START)
+	var target := "3:0"
+	_expect(Territory.perform(world, ["stabilize", target])["ok"], "Une case instable peut être stabilisée contre des écus")
+	var first_price: float = 500.0 - world.resources["ecus"]
+	_expect(first_price > 0 and not Territory.perform(world, ["stabilize", target])["ok"],
+		"La protection payée ne peut être empilée d’avance")
+	Influence.update(atlas, "1", world.population, 1, START + Influence.GRACE)
+	_expect(atlas["tiles"].has(target), "Le délai de perte de la case est suspendu pendant la protection")
+	world.now += Influence.GRACE
+	var before: float = world.resources["ecus"]
+	_expect(Territory.perform(world, ["stabilize", target])["ok"] and before - world.resources["ecus"] > first_price,
+		"Le renouvellement consécutif coûte davantage")
+	_expect(Territory.valid_map(atlas, ["1"]), "La protection payée peut être enregistrée dans la carte")
+	Influence.update(atlas, "1", world.population, 1, START + 3 * Influence.GRACE)
+	_expect(not atlas["tiles"].has(target), "Sans nouveau paiement la case retrouve son échéance de perte")
+
+
+func _check_paid_claim() -> void:
+	var world := World.new(START)
+	var atlas: Dictionary = Territory.map_state(world)
+	_expect(Territory.perform(world, ["claim", "1:0", "0:0"])["ok"], "Lancement du rattachement à accélérer")
+	var claims: Dictionary = atlas["seats"]["1"]["claims"]
+	var before: float = claims["0:0"]["remaining"]
+	world.resources["ecus"] = 0.0
+	_expect(not Territory.perform(world, ["accelerate_claim", "1:0"])["ok"] and claims["0:0"]["remaining"] == before,
+		"Un ordre non finançable laisse le rattachement intact")
+	world.resources["ecus"] = 100.0
+	_expect(Territory.perform(world, ["accelerate_claim", "1:0"])["ok"]
+		and is_equal_approx(claims["0:0"]["remaining"], before / 2.0) and world.resources["ecus"] < 100.0,
+		"L’accélération débite les écus et écourte le rattachement en cours")
+	Actions.advance(world, START + 25)
+	_expect(atlas["tiles"].has("1:0"), "La ville termine plus tôt le rattachement accéléré")
 
 
 func _check_shared_format() -> void:
