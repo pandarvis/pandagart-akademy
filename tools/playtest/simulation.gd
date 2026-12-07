@@ -161,10 +161,11 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, run: Dic
 				if regular_visit:
 					robot.schedule_next_visit()
 				opening_follow_ups.erase(seat)
-				var work: Dictionary = city.jobs.get("construction", {})
-				var site: String = work.get("id", "")
-				if site in World.FIRST_BUILDINGS and city.building_level(site) == 0:
-					opening_follow_ups[seat] = int(work["end"]) - START
+				for site: String in World.FIRST_BUILDINGS:
+					var work := city.construction_at(site)
+					if not work.is_empty() and city.building_level(site) == 0:
+						var due := int(work["end"]) - START
+						opening_follow_ups[seat] = mini(due, int(opening_follow_ups.get(seat, due)))
 			# Une absence voulue n’est pas un blocage : la sonde ne la compte pas.
 			if visited:
 				Report.observe(notes, seconds, acted, reasons, journal["blocked_hours"] * Robot.HOUR, false)
@@ -291,6 +292,10 @@ static func _visit(robot: Robot, journal: Dictionary, city: World, atlas: Dictio
 			continue
 		var accepted := _submit(robot, journal, city, host, seconds, order)
 		acted = acted or accepted
+		if accepted and channel == "construction" and city.has_construction_capacity():
+			var second := robot.candidate(channel, city, atlas, request)
+			if not second.is_empty() and second["blocker"].is_empty():
+				_submit(robot, journal, city, host, seconds, second)
 		if accepted and order["command"] == "territoire" and order["args"][0] == "claim":
 			var acceleration := robot.accelerate_claim(city, atlas, order["args"][1])
 			if not acceleration.is_empty():

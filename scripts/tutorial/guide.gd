@@ -214,7 +214,7 @@ func _follow_city() -> void:
 		state["step"] = int(state["step"]) + 1
 		_persist()
 	if step_id() == "academy" and (game.world.building_level("academie") >= 2
-			or Route.active_construction(game.world) == "academie"):
+			or not game.world.construction_at("academie").is_empty()):
 		state["step"] = int(state["step"]) + 1
 		_persist()
 	if step_id() == "pillagers" and Route.pillagers_done(game.world):

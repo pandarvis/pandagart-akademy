@@ -256,13 +256,11 @@ static func _hero_taken(world, hero: String) -> bool:
 ## [{quest, at}] avec at la fin du chantier.
 static func upcoming(world) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	var construction: Variant = world.jobs.get("construction")
-	if not construction is Dictionary or not _number(construction.get("end")):
-		return result
 	for id: String in QUESTS:
 		var trigger: Dictionary = QUESTS[id].get("trigger", {})
 		var building := str(trigger.get("building", "academie"))
-		if construction.get("id") != building or not state(id, world).is_empty():
+		var construction: Dictionary = world.construction_at(building)
+		if construction.is_empty() or not state(id, world).is_empty():
 			continue
 		if int(world.building_level(building)) + 1 != int(trigger.get("level", 1)):
 			continue

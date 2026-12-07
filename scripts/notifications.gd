@@ -79,8 +79,7 @@ static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, val
 	var scale := maxi(1, speed)
 	var at := func(due: int) -> int:
 		return wall_now + ceili(float(due - sim_now) / scale)
-	var construction: Dictionary = world.jobs.get("construction", {})
-	if not construction.is_empty():
+	for construction: Dictionary in world.construction_jobs().values():
 		events.append(_construction(world, construction, at.call(int(construction["end"]))))
 	var formation: Dictionary = world.jobs.get("formation", {})
 	if not formation.is_empty():
@@ -247,8 +246,8 @@ static func read(path: String) -> Dictionary:
 static func long_construction(world: World, speed := 1) -> bool:
 	if world == null:
 		return false
-	var job: Dictionary = world.jobs.get("construction", {})
-	return not job.is_empty() and float(int(job["end"]) - int(job["start"])) / maxi(1, speed) > PERMISSION_THRESHOLD
+	return world.construction_jobs().values().any(func(job: Dictionary) -> bool:
+		return float(int(job["end"]) - int(job["start"])) / maxi(1, speed) > PERMISSION_THRESHOLD)
 
 
 ## Réglages persistants : interrupteur et demande d’autorisation déjà posée.

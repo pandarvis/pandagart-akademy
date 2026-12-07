@@ -4,7 +4,7 @@ class RecordingValley extends "res://scripts/valley_session.gd":
 	var orders: Array = []
 	var accept_orders := true
 
-	func send_order(command: String, parameters: Array, _request_id := "") -> bool:
+	func send_order(command: String, parameters: Array, _request_id := "", _guided := false) -> bool:
 		if not accept_orders:
 			return false
 		orders.append([command, parameters])

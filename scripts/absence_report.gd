@@ -209,7 +209,7 @@ static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary
 	match category:
 		"cité":
 			if title.begins_with("Amélioration · ") or title.begins_with("Construction · "):
-				_add(groups, "chantiers", title, detail, _construction_link(title, detail, before.get("construction_site", "")))
+				_add(groups, "chantiers", title, detail, _construction_link(title, detail, event.get("construction_site", before.get("construction_site", ""))))
 		"recherche":
 			_add(groups, "recherches", title, detail, _action("research", "Voir les recherches"))
 		"académie":

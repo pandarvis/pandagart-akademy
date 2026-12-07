@@ -106,15 +106,14 @@ var lot_requirements: Dictionary = {}
 var levels: Dictionary = {}
 ## Niveau du bâtiment de chaque lot occupé (World.lot_levels) ; 1 par défaut.
 var lot_levels: Dictionary = {}
-var active_site := ""
-## Fin du chantier en cours (secondes de la partie, World.jobs["construction"]["end"]) ; 0 sans chantier.
-var active_due := 0
+## Échéance par parcelle, en secondes de jeu.
+var construction_due := {}
 ## Heure de la partie (secondes), lue à chaque image pour le compte à rebours (city_screen.gd la fournit).
 var countdown_clock: Callable
 ## Dernière heure de partie lue et l’instant où elle a changé : entre deux pas de l’horloge (instantané
 ## de la vallée, pas de la partie), le compte à rebours avance à la seconde réelle.
 var _countdown_anchor := Vector2i(-1, 0)
-var _countdown_shown := -1
+var _countdown_shown := {}
 var _countdown_overview := false
 var mages := 1
 ## Cadrage de départ (bouton Académie) : le perron, la place et les quatre emprises de la fondation,
@@ -340,13 +339,13 @@ func synchronize() -> void:
 		_show_site_state(point, id, locked)
 		var icon: Texture2D
 		var in_relief := false
-		if id == active_site:
+		if construction_due.has(id):
 			icon = Ui.image("clock")
 		elif is_empty_lot and not locked:
 			icon = load(CONSTRUCTION_SIGN)
 			in_relief = true
 		marker.icon = icon
-		if id != active_site:
+		if not construction_due.has(id):
 			marker.text = ""
 		marker.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if in_relief else HORIZONTAL_ALIGNMENT_LEFT
 		marker.add_theme_constant_override("icon_max_width", 42 if in_relief else 17)
@@ -372,7 +371,7 @@ func synchronize() -> void:
 	_sync_palette()
 	_sync_countryside()
 	_street_stalls.visible = int(levels.get("atelier", 1)) > 0
-	_countdown_shown = -1
+	_countdown_shown.clear()
 	_update_countdown()
 	_place_markers()
 	if _unlocking:
@@ -390,7 +389,7 @@ func synchronize() -> void:
 ## les enfants dont l’état change sont reconstruits : le reste de la cité ne bouge pas.
 func _sync_site(point: Node3D, id: String) -> void:
 	var building: String = lots.get(id, id if int(levels.get(id, 1)) > 0 else "")
-	var work := not active_site.is_empty() and id == active_site
+	var work := construction_due.has(id)
 	var rank := site_rank(id)
 	var model_key := "%s|%d" % [building, rank]
 	if point.get_meta("model_key", "") != model_key:
@@ -2254,42 +2253,47 @@ func crops_layer() -> CityCrops:
 
 ## Secondes restantes du chantier en cours, -1 sans chantier. L’horloge de la partie fait foi ; entre deux de
 ## ses pas, le temps réel écoulé prend le relais (jamais au-delà de la livraison).
-func countdown_left() -> int:
-	if active_site.is_empty() or active_due <= 0 or not countdown_clock.is_valid():
+func countdown_left(site := "") -> int:
+	if site.is_empty() and not construction_due.is_empty():
+		site = construction_due.keys()[0]
+	if int(construction_due.get(site, 0)) <= 0 or not countdown_clock.is_valid():
 		return -1
 	var tick := Time.get_ticks_msec()
 	var now := int(countdown_clock.call())
 	if now != _countdown_anchor.x:
 		_countdown_anchor = Vector2i(now, tick)
-	return maxi(0, active_due - now - floori((tick - _countdown_anchor.y) / 1000.0))
+	return maxi(0, int(construction_due[site]) - now - floori((tick - _countdown_anchor.y) / 1000.0))
 
 
 ## Texte du repère du chantier : temps restant (« 0:18 », « 2 h 14 »), plus petit sur le plan.
-func countdown_text() -> String:
-	if not _markers.has(active_site):
-		return ""
-	return (_markers[active_site] as Button).text
+func countdown_text(site := "") -> String:
+	if site.is_empty() and not construction_due.is_empty():
+		site = construction_due.keys()[0]
+	return (_markers[site] as Button).text if construction_due.has(site) and _markers.has(site) else ""
 
 
 func _update_countdown() -> void:
-	if not _markers.has(active_site):
-		return
-	var left := countdown_left()
 	var overview := camera != null and _overview()
-	if left == _countdown_shown and overview == _countdown_overview:
-		return
-	# Le temps ne remonte pas : un instantané en retard de la vallée ne fait pas reculer l’affichage.
-	if left > _countdown_shown and _countdown_shown >= 0 and overview == _countdown_overview:
-		return
-	_countdown_shown = left
+	var changed := false
+	for site: String in construction_due:
+		if not _markers.has(site):
+			continue
+		var left := countdown_left(site)
+		# Un instantané en retard de la vallée ne fait pas remonter le compteur.
+		var shown := int(_countdown_shown.get(site, -1))
+		if shown >= 0 and left >= shown and overview == _countdown_overview:
+			continue
+		_countdown_shown[site] = left
+		changed = true
+		var marker: Button = _markers[site]
+		marker.text = "" if left < 0 else Format.countdown(left)
+		marker.add_theme_font_size_override("font_size", COUNTDOWN_PLAN_FONT if overview else COUNTDOWN_FONT)
+		marker.add_theme_constant_override("icon_max_width", COUNTDOWN_PLAN_ICON if overview else COUNTDOWN_ICON)
+		var label := World.LOTS.get(site, World.BUILDINGS.get(site, {}).get("name", "")) as String
+		marker.accessibility_name = label if left < 0 else "%s · travaux, reste %s" % [label, Format.duration(left)]
 	_countdown_overview = overview
-	var marker: Button = _markers[active_site]
-	marker.text = "" if left < 0 else Format.countdown(left)
-	marker.add_theme_font_size_override("font_size", COUNTDOWN_PLAN_FONT if overview else COUNTDOWN_FONT)
-	marker.add_theme_constant_override("icon_max_width", COUNTDOWN_PLAN_ICON if overview else COUNTDOWN_ICON)
-	var label := World.LOTS.get(active_site, World.BUILDINGS.get(active_site, {}).get("name", "")) as String
-	marker.accessibility_name = label if left < 0 else "%s · travaux, reste %s" % [label, Format.duration(left)]
-	_place_markers()
+	if changed:
+		_place_markers()
 
 
 func _create_marker(id: String) -> void:
@@ -2316,7 +2320,7 @@ func _place_markers() -> void:
 	for id in _markers:
 		var marker: Button = _markers[id]
 		var point: Vector3 = SITES[id]["position"] + Vector3.UP * float(SITES[id]["size"]) * 0.48
-		if id == active_site:
+		if construction_due.has(id):
 			point += Vector3.UP * 0.57
 		var screen := camera.unproject_position(point) * size / Vector2(_viewport.size)
 		marker.size = marker.get_combined_minimum_size()

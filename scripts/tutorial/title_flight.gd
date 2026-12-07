@@ -24,7 +24,8 @@ static func fill(stage: Control, city: World) -> void:
 	for site: String in World.LOTS:
 		access[site] = city.lot_unlocked(site)
 	stage.lot_access = access
-	stage.active_site = city.construction_site(city.jobs.get("construction", {}).get("id", ""))
+	for site: String in city.construction_jobs():
+		stage.construction_due[site] = int(city.construction_at(site)["end"])
 	stage.mages = city.mages
 	stage.population = city.population
 	stage.workers = city.worker_assignments()

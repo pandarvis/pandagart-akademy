@@ -220,8 +220,8 @@ func _transfer_workers(city: World, assignments: Dictionary, sites: Dictionary, 
 
 
 func _construction(city: World) -> Dictionary:
-	if city.jobs.has("construction"):
-		return {"blocker": "Un chantier est déjà en cours."}
+	if not city.has_construction_capacity():
+		return {"blocker": city.construction_blocker("")}
 	var choices := Audit._construction_choices(city)
 	if choices.is_empty():
 		return {}

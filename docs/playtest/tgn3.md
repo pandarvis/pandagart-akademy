@@ -164,6 +164,25 @@ Les scénarios de `war_map_test` tiennent une case neutre près de la capitale e
 
 La suite suit aussi une armée qui traverse les terres d’une cité de son camp, une escorte sur un trajet prolongé et deux chargements de sauvegarde. Le passage en territoire ami rend les 6 h de grâce. Quand le dernier soldat quitte une armée en marche, celle-ci se dissout et son héros rentre avec son expérience. Une ancienne sauvegarde démarre la grâce au chargement, et les chargements suivants reprennent le compteur enregistré sans répéter l’avis.
 
+## Deux chantiers
+
+Le plancher passe de **35,84 à 34,33 jours**. Le calcul du joueur parfait suppose les stocks illimités et applique aux travaux de l’Académie la réduction maximale de la bibliothèque dès le départ. Il compte le chantier d’Académie II sur la seule file disponible à la fondation, puis répartit le reste des durées sur deux files. Les coefficients IV et V passent respectivement de 420 à 800 et de 1 340 à 2 640.
+
+Dans la recette guidée avec un geste toutes les cinq secondes, le camp est livré à **5 s**, la serre à **10 s**, le camp II à **15 s** et l’Académie II à **20 s**, contre **3 min 35 s** auparavant. Maëlys arrive à **20 s**, les pillards à **22 s** et le combat dure **15 s**, contre **1 min 11 s**. La case est rattachée à **1 min 10 s**. Les premières minutes en jeu libre gardent leurs durées de référence. Le scénario réseau avance le serveur sans requête du siège et vérifie que le client reçoit la case dans les **5 s** qui suivent l’Académie II.
+
+Rejeu des sept profils sur la vallée v3 à J60 et ×1000 avec `tools/playtest/run_all.gd`. Les huit cités atteignent le niveau V pour leurs quinze bâtiments entre J39 et J48. Les contrôles ne relèvent aucun écart de règles. Le jour indiqué est le premier relevé quotidien où la capitale est complète. Les journaux du Prudent sont sous `build/playtest/deux-chantiers-final`, ceux des autres profils sous `build/playtest/deux-chantiers-profils`.
+
+| Profil | Capitale complète avant | Capitale complète après |
+|---|---:|---:|
+| 24 h/24 | J43 | J39 |
+| Régulier · Prudent | J52 | J45 |
+| Bâtisseur pressé | J47 | J42 |
+| Occasionnel | J55 | J48 |
+| Guerrier | J49 | J43 |
+| Commerçant | J48 | J42 |
+| Couple · siège 1 | J52 | J43 |
+| Couple · siège 2 | J52 | J44 |
+
 ## Décisions pour Kévin
 
 - **Garnisons en fin de jeu.** Le Guerrier a engagé jusqu’à 20 000 soldats contre 330 défenseurs. Les garnisons des cités du jeu croissaient à raison d’un effectif fixe par rang. Leur faire suivre l’échelle des armées des joueurs tout en gardant les petites garnisons de départ demande une courbe distincte par rang. **Appliqué** : voir [Garnisons](#garnisons).

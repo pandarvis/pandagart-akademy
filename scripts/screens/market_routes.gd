@@ -10,9 +10,10 @@ func open_capital() -> void:
 	var built: Variant = game_world.lots.find_key(Commerce.MARKET_BUILDING)
 	var site: String = built if built != null else ""
 	if site.is_empty():
-		var pending: String = game_world.jobs.get("construction", {}).get("id", "")
-		if pending.get_slice("/", 1) == Commerce.MARKET_BUILDING:
-			site = game_world.construction_site(pending)
+		for pending: Dictionary in game_world.construction_jobs().values():
+			if pending["id"].get_slice("/", 1) == Commerce.MARKET_BUILDING:
+				site = game_world.construction_site(pending["id"])
+				break
 	if site.is_empty():
 		var planned: Variant = game_world.lot_plan().find_key(Commerce.MARKET_BUILDING)
 		site = planned if planned != null else ""

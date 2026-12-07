@@ -99,7 +99,8 @@ static func _advance_seat(world: World, timestamp: int, atlas: Dictionary, seat:
 	return report
 
 
-static func perform(world: World, command: String, args: Array) -> Dictionary:
+static func perform(world: World, command: String, args: Array, guided := false) -> Dictionary:
+	guided = guided and world.building_level("academie") <= 2
 	if command == "guerre":
 		return WarMap.perform(Territory.map_state(world), {"1": world}, "1", args)
 	if command == "subside":
@@ -125,8 +126,8 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 		elif not args[index] is String or args[index].length() > 32:
 			return _failure("Argument %s invalide pour cet ordre." % (index + 1))
 	match command:
-		"upgrade": return _upgrade(world, args[0])
-		"build": return _build(world, args[0], args[1])
+		"upgrade": return _upgrade(world, args[0], guided)
+		"build": return _build(world, args[0], args[1], guided)
 		"train_mage":
 			if world.start_training():
 				return {"ok": true}
@@ -141,10 +142,11 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 		"select_hero": return Strategy.select_hero(world, args[0])
 		"study_hero": return Strategy.start_study(world, args[0])
 		"recall_hero": return Strategy.recall_study(world, args[0])
-		"train_unit": return Strategy.train_units(world, args[0], args[1])
+		"train_unit": return Strategy.train_units(world, args[0], args[1], guided)
 		"demobilize": return Strategy.demobilize(world, args[0], args[1])
 		"start_battle", "patrol":
-			return Strategy.start_battle(world, args[0], args[1] if custom_army else Strategy.garrison(world))
+			return Strategy.start_battle(world, args[0], args[1] if custom_army else Strategy.garrison(world),
+				guided and command == "start_battle")
 		"battle_reinforce": return Strategy.reinforce_battle(world, args[0], args[1])
 		"assign_worker": return _assign_worker(world, args[0])
 		"research": return world.start_research(args[0])
@@ -164,26 +166,33 @@ static func perform(world: World, command: String, args: Array) -> Dictionary:
 	return _failure("Ordre de cité inconnu.")
 
 
-static func _upgrade(world: World, site: String) -> Dictionary:
-	if world.start_upgrade(site):
+static func _upgrade(world: World, site: String, guided: bool) -> Dictionary:
+	if world.start_upgrade(site, guided):
 		return {"ok": true}
 	if world.upgrade_duration(site) == 0:
 		return _failure("Aucun bâtiment à améliorer à cet emplacement.")
 	if world.building_level(site) >= World.MAX_BUILDING_LEVEL:
 		return _failure("Ce bâtiment a atteint son niveau maximal.")
-	return _schedule_failure(world, "construction", "Un chantier est déjà en cours.")
+	return _construction_failure(world, site)
 
 
-static func _build(world: World, lot: String, building: String) -> Dictionary:
-	if world.build_on(lot, building):
+static func _build(world: World, lot: String, building: String, guided: bool) -> Dictionary:
+	if world.build_on(lot, building, guided):
 		return {"ok": true}
 	if not World.LOTS.has(lot):
 		return _failure("Terrain inconnu.")
 	if not World.LOT_BUILDINGS.has(building):
 		return _failure("Bâtiment inconnu.")
+	if not world.construction_at(lot).is_empty():
+		return _construction_failure(world, lot)
 	if not world.available_buildings(lot).has(building):
 		return _failure("Ce bâtiment ne peut pas être construit sur ce terrain.")
-	return _schedule_failure(world, "construction", "Un chantier est déjà en cours.")
+	return _construction_failure(world, lot)
+
+
+static func _construction_failure(world: World, site: String) -> Dictionary:
+	var blocker := world.construction_blocker(site)
+	return _failure("Ressources insuffisantes." if blocker.is_empty() else blocker)
 
 
 static func _schedule_failure(world: World, job: String, busy_message: String) -> Dictionary:

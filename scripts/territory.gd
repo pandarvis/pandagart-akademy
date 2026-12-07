@@ -1164,8 +1164,8 @@ static func _advance_on_map(world: World, atlas: Dictionary, seat: String, times
 	if timestamp <= current:
 		return
 	var academy := world.building_level("academie")
-	var upgrade: Dictionary = world.jobs.get("construction", {})
-	var level_at := int(upgrade.get("end", 0)) if upgrade.get("id") == "academie" else 0
+	var upgrade := world.construction_at("academie")
+	var level_at := int(upgrade.get("end", 0))
 	var recovering := {}
 	for id: String in data["cities"]:
 		var settlement: Dictionary = data["cities"][id]

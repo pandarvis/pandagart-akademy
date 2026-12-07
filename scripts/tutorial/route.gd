@@ -35,7 +35,8 @@ static func matches(step: String, order: Array, target: String) -> bool:
 
 
 static func active_construction(world: World) -> String:
-	return world.jobs.get("construction", {}).get("id", "")
+	var active := world.construction_jobs()
+	return "" if active.is_empty() else active.values()[0]["id"]
 
 
 static func chosen_construction(world: World, order: Array) -> String:
@@ -91,7 +92,7 @@ static func assignment_site(world: World, state: Dictionary) -> String:
 			return "futaie"
 		job = active_construction(world)
 	var site := world.construction_site(job)
-	if not site.is_empty() and (job == active_construction(world) or (world.worker_slots(site) > 0
+	if not site.is_empty() and (job == world.construction_at(site).get("id", "") or (world.worker_slots(site) > 0
 			and (not World.LOTS.has(site) or world.lots[site] == job.get_slice("/", 1)))):
 		return site
 	for available: String in World.BUILDINGS.keys() + World.LOTS.keys():
@@ -101,9 +102,7 @@ static func assignment_site(world: World, state: Dictionary) -> String:
 
 
 static func assignment_work(world: World, site: String, state: Dictionary) -> String:
-	var job := active_construction(world)
-	if world.construction_site(job) != site:
-		return ""
+	var job: String = world.construction_at(site).get("id", "")
 	return job if world.building_level(site) == 0 or job == state.get("opening_job", "") else ""
 
 
@@ -166,7 +165,7 @@ static func lesson(game: Control, spec: Array, state: Dictionary) -> Array:
 			var site := assignment_site(world, state)
 			var job := assignment_work(world, site, state)
 			if not job.is_empty():
-				var work: Dictionary = world.jobs["construction"]
+				var work := world.construction_at(site)
 				return [Text.WAIT_WORK_AT % [world.construction_name(job), Format.duration(int(work["end"]) - world.now)], Text.SEE_WORK]
 			if world.building_level(site) == 0:
 				return [Text.BUILD_GROVE_HINT, Text.SEE_FREE_PLOT]
@@ -395,4 +394,4 @@ static func pillagers_done(world: World) -> bool:
 	if not steps.has("academy_at"):
 		# Une cité passée au niveau II avant les premières minutes n’aura pas de pillards.
 		return world.building_level("academie") >= 2
-	return camp.is_empty() and world.now > int(steps["academy_at"]) + FirstSteps.PILLAGERS_DELAY
+	return camp.is_empty() and world.now > FirstSteps.pillagers_due(steps)

@@ -26,6 +26,8 @@ const STUDY_KEY := "hero_study"
 const BATTLE_LIMIT_SECONDS := 6 * 3600
 const BATTLE_LIMIT_TURNS := 72
 const GUIDED_GUARD_COUNT := 3 * ArmyUnits.COMPANY
+const GUIDED_TRAINING_SECONDS := 5
+const GUIDED_PILLAGERS_TURN_MS := 2700
 const INVALID_ARMY := "Choisissez des unités disponibles et indiquez un nombre entier positif pour chacune."
 ## Adversaires fixes, en soldats : les anciens effectifs × ArmyUnits.COMPANY (même rapport de force).
 const ENCOUNTERS := {
@@ -239,7 +241,7 @@ static func battle_blocker(world, site: String) -> String:
 	return ""
 
 
-static func start_battle(world, site: String, requested: Dictionary) -> Dictionary:
+static func start_battle(world, site: String, requested: Dictionary, guided := false) -> Dictionary:
 	var blocker := battle_blocker(world, site)
 	if not blocker.is_empty():
 		return _failure(blocker)
@@ -255,6 +257,8 @@ static func start_battle(world, site: String, requested: Dictionary) -> Dictiona
 	var state := Battle.begin({"units": troops, "context": context},
 		{"units": encounter["units"], "context": {"hero": encounter.get("hero", "")}}, terrain, world.now, ArmyUnits.COMPANY)
 	Battle.pace_by_size(state)
+	if guided and site == PILLAGERS:
+		state["turn_ms"] = mini(Battle.turn_ms(state), GUIDED_PILLAGERS_TURN_MS)
 	if not world.spend(world.expedition_cost(site)):
 		return _failure("Ressources insuffisantes.")
 	_reserve_units(world, troops)
@@ -646,9 +650,12 @@ static func unit_price(id: String, quantity: int) -> Dictionary:
 
 
 ## Durée d’un recrutement de « quantity » soldats, caserne comprise.
-static func unit_seconds(world, id: String, quantity: int) -> int:
+static func unit_seconds(world, id: String, quantity: int, guided := false) -> int:
 	if not UNITS.has(id):
 		return 0
+	if guided and id == "garde" and world.building_level("academie") <= 2 \
+			and quantity <= int(ArmyUnits.TRAINING_LOTS[0]) and int(garrison(world).get(id, 0)) < GUIDED_GUARD_COUNT:
+		return GUIDED_TRAINING_SECONDS
 	var per_lot := _faster(int(UNITS[id]["seconds"]), world.building_level("caserne"), 0.12)
 	return maxi(1, ceili(float(per_lot) * quantity / ArmyUnits.COST_LOT))
 
@@ -687,7 +694,7 @@ static func select_hero(world, id: String) -> Dictionary:
 
 ## Lance le recrutement de « quantity » soldats : autant d’habitants quittent aussitôt la population pour la
 ## caserne (les postes qu’ils tenaient se vident) et le prix du lot est payé.
-static func train_units(world, id: String, quantity: int = 1) -> Dictionary:
+static func train_units(world, id: String, quantity: int = 1, guided := false) -> Dictionary:
 	var status := unit_status(world, id)
 	if not status["can_train"]:
 		return _failure(status["message"])
@@ -697,7 +704,7 @@ static func train_units(world, id: String, quantity: int = 1) -> Dictionary:
 	if not world.spend(unit_price(id, quantity)):
 		return _failure("Ressources insuffisantes.")
 	world.enlist(quantity)
-	var due_at: int = world.now + unit_seconds(world, id, quantity)
+	var due_at: int = world.now + unit_seconds(world, id, quantity, guided)
 	world.strategy_data["training"].append({"kind": "unit", "id": id, "quantity": quantity, "started_at": world.now, "due_at": due_at})
 	return {"ok": true, "message": "%s habitants s’engagent : formation de %s lancée." % [Format.troops(quantity),
 		Format.soldiers(quantity, String(spec["name"]).to_lower())], "due_at": due_at}

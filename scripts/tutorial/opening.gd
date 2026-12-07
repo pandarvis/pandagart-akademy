@@ -7,6 +7,7 @@ const Strategy = preload("res://scripts/strategy.gd")
 const World = preload("res://scripts/world.gd")
 const KEY := "tutoriel_guide"
 const HOLD_SECONDS := 0.55
+const WAIT_TIMEOUT_MS := 20_000
 const NO_POINTER := -2
 const CITY_STEPS := {
 	"camp": ["futaie", 1],
@@ -33,6 +34,7 @@ var _hold_serial := 0
 var _reserve_seen := false
 var _target_serial := 0
 var _revealed: Button
+var _wait_deadline := 0
 
 
 func mount(host: Control) -> void:
@@ -57,6 +59,7 @@ func sync_city() -> void:
 	if _city_key == key and notebooks.get(key) == _carnet and not _carnet.is_empty():
 		return
 	_city_key = key
+	_wait_deadline = 0
 	_carnet = notebooks.get(key, {})
 	if _carnet.is_empty():
 		var fresh_city: bool = game._remote_play or (game.store != null and game.store.new_city
@@ -80,6 +83,15 @@ func expects_camp_upgrade() -> bool:
 	return _carnet.get("phase") == "camp_ii"
 
 
+func shortens_order(order: Array) -> bool:
+	var phase: String = _carnet.get("phase", "")
+	if phase == "jardin":
+		return order == ["build", "clos", "jardin"]
+	if CITY_STEPS.has(phase):
+		return order == ["upgrade", CITY_STEPS[phase][0]]
+	return phase == "pillagers" and order.slice(0, 2) == ["start_battle", Strategy.PILLAGERS]
+
+
 func keeps_camera_still() -> bool:
 	return active() and not Ui.Motion.preferences.tutorial_zoom
 
@@ -91,6 +103,7 @@ func restart() -> void:
 	game.navigate("cité")
 	game.dismiss_details()
 	_reserve_seen = false
+	_wait_deadline = 0
 	_camera_step = ""
 	_carnet = {"phase": "stock"}
 	_save()
@@ -161,7 +174,7 @@ func _suspended() -> bool:
 func _process(_delta: float) -> void:
 	if active() and not _suspended():
 		_refresh()
-	elif _veil_visible:
+	elif _card.visible:
 		hide_spotlight()
 		_clear_press()
 
@@ -205,10 +218,10 @@ func _city_step(phase: String, safe: Rect2, settings: Rect2) -> void:
 	var site: String = CITY_STEPS[phase][0]
 	var level: int = CITY_STEPS[phase][1]
 	var world: World = game.world
-	if game.view != "cité":
-		_button("return_city", game.shell._tab_buttons["cité"], safe, settings)
-	elif not world.jobs.get("construction", {}).is_empty() and level > world.building_level(site):
+	if level > world.building_level(site) and not world.construction_blocker(site).is_empty():
 		_show("wait_" + phase, safe, settings)
+	elif game.view != "cité":
+		_button("return_city", game.shell._tab_buttons["cité"], safe, settings)
 	elif game.city.inspecting and game.city.selected_site == site and game._resource_open.is_empty():
 		if level == 0 or world.building_level(site) >= level:
 			_button(phase + "_close", game.shell.sheet_close, safe, settings, _close_city_step.bind(phase))
@@ -251,16 +264,16 @@ func _map_step(phase: String, safe: Rect2, settings: Rect2) -> void:
 	if phase == "pillagers" and world.building_level("academie") < 2:
 		_show("wait_academy", safe, settings)
 		return
-	if cell.is_empty() and gift.has("academy_at") and world.now < int(gift["academy_at"]) + FirstSteps.PILLAGERS_DELAY:
+	if phase == "pillagers" and cell.is_empty() and gift.has("academy_at"):
 		_show("wait_pillagers", safe, settings)
 		return
 	if not battle.is_empty():
-		if game.view != "expéditions":
-			_button("return_battle", game.shell._tab_buttons["expéditions"], safe, settings)
-		elif battle.has("report"):
-			_button("battle_close", _named_button(game.shell.sheet.surface, "RetourCombat"), safe, settings)
-		else:
+		if not battle.has("report"):
 			_show("wait_battle", safe, settings)
+		elif game.view != "expéditions":
+			_button("return_battle", game.shell._tab_buttons["expéditions"], safe, settings)
+		else:
+			_button("battle_close", _named_button(game.shell.sheet.surface, "RetourCombat"), safe, settings)
 		return
 	if phase == "pillagers" and FirstSteps.threatening(world) and game.view == "expéditions" \
 			and game.expedition.selected_expedition == Strategy.PILLAGERS:
@@ -368,7 +381,18 @@ func _button(id: String, button: Button, safe: Rect2, settings: Rect2, action :=
 
 
 func _show(id: String, safe: Rect2, avoid: Rect2, rect := Rect2(), action := Callable(), fallback := "") -> void:
+	var waiting := id.begins_with("wait_")
+	if waiting:
+		var tick := Time.get_ticks_msec()
+		if _step != id or _wait_deadline == 0:
+			_wait_deadline = tick + WAIT_TIMEOUT_MS
+		elif tick >= _wait_deadline:
+			_finish(true)
+			return
+	else:
+		_wait_deadline = 0
 	if _step != id:
+		cancel_pointer()
 		_step = id
 		_target_serial += 1
 		if id not in CITY_STEPS and id not in ["pillagers", "claim_tile"]:
@@ -376,7 +400,7 @@ func _show(id: String, safe: Rect2, avoid: Rect2, rect := Rect2(), action := Cal
 	var words: Array = Text.GUIDED_STEPS[id]
 	if id == "claim":
 		words = [words[0], words[1] % game.capital_name()]
-	present_tip(words, rect, safe, true, action, fallback, avoid)
+	present_tip(words, rect, safe, true, action, fallback, avoid, not waiting and action.is_valid() and id != "jardin_close")
 
 
 func _activate_target() -> void:
@@ -403,7 +427,7 @@ func _input(event: InputEvent) -> void:
 
 func _guide_input(event: InputEvent) -> void:
 	if event is InputEventKey or event is InputEventJoypadButton:
-		if event.is_action_pressed("ui_accept"):
+		if event.is_action_pressed("ui_accept") and (_veil_visible or _skip.has_focus()):
 			if _skip.has_focus():
 				skip()
 			elif game.shell.settings_button.has_focus():
@@ -414,14 +438,16 @@ func _guide_input(event: InputEvent) -> void:
 		return
 	if not (event is InputEventScreenTouch or event is InputEventScreenDrag or event is InputEventMouse):
 		return
+	var point: Vector2 = get_global_transform_with_canvas().affine_inverse() * event.position
+	var command := _hit(point)
+	if not _veil_visible and _finger == NO_POINTER and (command in ["", "settings"] or not _pointer_event(event) or not event.pressed):
+		return
 	get_viewport().set_input_as_handled()
 	game._wake_rendering()
-	var point: Vector2 = get_global_transform_with_canvas().affine_inverse() * event.position
 	if not _pointer_event(event):
 		_cancel_drag(event, point)
 		return
 	var finger: int = event.index if event is InputEventScreenTouch else -1
-	var command := _hit(point)
 	if event.pressed and _finger == NO_POINTER and not command.is_empty():
 		_finger = finger
 		_start = point

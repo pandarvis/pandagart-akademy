@@ -52,7 +52,8 @@ func _check_construction_curve() -> void:
 	var city := World.new(Audit.START)
 	_expect(city.upgrade_duration("academie") <= 5 * 60, "Le premier chantier de l’académie dure quelques minutes")
 	var floor := Perfect.construction_floor()
-	_expect(World.UPGRADE_TIME_FACTORS == [1, 72, 420, 1340] and floor["relaxed"] >= 30 * DAY
+	_expect(World.UPGRADE_TIME_FACTORS.slice(0, 2) == [1, 72] and World.UPGRADE_TIME_FACTORS[2] > 420
+		and World.UPGRADE_TIME_FACTORS[3] > 1340 and floor["relaxed"] >= 32 * DAY and floor["relaxed"] <= 36 * DAY
 		and floor["precedence"] >= floor["relaxed"],
 		"Même les constructions et améliorations financées d’avance avec une bibliothèque fictive exigent trente jours")
 	for resource: String in city.resources:
@@ -369,7 +370,7 @@ func _check_perfect_playthroughs() -> void:
 		print("Capitale complète · %s J%.2f" % [scenario, float(run["maximum"]) / DAY])
 		_expect(run["events"].size() == expected and run["final"]["levels"][World.MAX_BUILDING_LEVEL] == 15,
 			"%s termine les quinze bâtiments après les %s chantiers" % [scenario, expected])
-		_expect(run["maximum"] >= 30 * DAY and run["maximum"] == run["work"] + run["idle"],
+		_expect(run["maximum"] >= 30 * DAY and run["slot_seconds"] == run["work"] + run["idle"],
 			"%s termine après trente jours, selon les durées des chantiers et l’inactivité" % scenario)
 		if scenario.begins_with("duo"):
 			_expect(run["caravans"] > 0, "Le duo utilise les caravanes entre cités")
@@ -565,7 +566,7 @@ func _expect(condition: bool, message: String) -> void:
 
 
 # Partie rapide : un joueur simple atteint l’Académie II en quelques minutes, reçoit
-# Maëlys et cinq gardes, chasse les pillards en une à deux minutes de combat et
+# Maëlys et ses gardes, chasse les pillards au rythme du tutoriel et
 # rattache la case libérée. Ensuite, les chantiers s’allongent (heures, puis jours).
 func _check_first_minutes() -> void:
 	_expect(World.build_duration("futaie") <= 20 and World.build_duration("serre") <= 30,
@@ -575,17 +576,17 @@ func _check_first_minutes() -> void:
 	print("Premières minutes · Futaie %s s · Serre %s s · Futaie II %s s · Académie II %s s · Maëlys %s s · pillards %s s · combat %.0f s · case rattachée %s s" % [
 		marks.get("futaie_fin"), marks.get("serre_fin"), marks.get("futaie_2_fin"), marks.get("academie_2_fin"),
 		marks.get("maelys"), marks.get("pillards"), marks.get("combat_duree", -1.0), marks.get("claimed")])
-	_expect(int(marks.get("futaie_fin", 999)) < 30, "La Futaie est livrée en moins de 30 s")
-	_expect(int(marks.get("futaie_2_fin", 999)) - int(marks.get("futaie_2_start", 0)) == 45,
-		"La première amélioration (Futaie II) dure 45 s")
-	_expect(int(marks.get("academie_2_fin", 9999)) < 6 * 60, "L’Académie atteint le niveau II en moins de six minutes")
+	_expect(int(marks.get("futaie_fin", 999)) == 5, "Le camp guidé est livré en cinq secondes")
+	_expect(int(marks.get("futaie_2_fin", 999)) - int(marks.get("futaie_2_start", 0)) == 5,
+		"La première amélioration guidée du camp dure cinq secondes")
+	_expect(int(marks.get("academie_2_fin", 9999)) <= 25, "Le parcours guidé atteint l’Académie II en moins de 25 secondes")
 	_expect(marks.get("maelys") == marks.get("academie_2_fin") and marks.get("gardes") == FirstSteps.GUARDS
 		and marks.get("heros") == FirstSteps.HERO, "Maëlys et cinq gardes rejoignent l’Académie au passage au niveau II")
-	_expect(marks.get("pillards") == int(marks.get("maelys", 0)) + FirstSteps.PILLAGERS_DELAY,
-		"Les pillards apparaissent une minute après Maëlys")
+	_expect(marks.get("pillards") == int(marks.get("maelys", 0)) + FirstSteps.GUIDED_PILLAGERS_DELAY,
+		"Les pillards apparaissent deux secondes après Maëlys")
 	var fight := float(marks.get("combat_duree", 999.0))
-	_expect(marks.get("combat_vainqueur") == "attacker" and fight >= 30.0 and fight < 180.0,
-		"Maëlys et ses gardes battent les pillards en moins de trois minutes de combat")
+	_expect(marks.get("combat_vainqueur") == "attacker" and fight >= 12.0 and fight <= 20.0,
+		"Maëlys et ses gardes battent les pillards en une vingtaine de secondes au plus")
 	_expect(marks.get("combat_butin", {}).get("bois", 0) > 0, "Les pillards laissent un butin modeste")
 	_expect(marks.has("claimed") and int(marks["claimed"]) < 10 * 60, "La case libérée devient le premier territoire")
 	_expect(city.upgrade_duration("futaie") > 10 * 60 and city.upgrade_duration("academie") > HOUR,
@@ -597,6 +598,10 @@ func _check_first_minutes() -> void:
 	Actions.advance(saved, saved.now + DAY)
 	_expect(int(Strategy.army(saved)["garde"]) == guards and saved.chronicle.filter(func(entry: Dictionary) -> bool:
 		return entry.get("type") == "first_steps").size() <= 1, "Maëlys et ses gardes ne sont offerts qu’une fois par partie")
+	var normal := Quick.play(World.new(Audit.START), "combat_fin", Callable(), true, false)
+	_expect(normal.get("futaie_fin") == 20 and normal.get("serre_fin") == 50 and normal.get("academie_2_fin") == 215
+		and int(normal.get("pillards", 0)) - int(normal.get("maelys", 0)) == FirstSteps.PILLAGERS_DELAY
+		and float(normal.get("combat_duree", 0)) >= 30, "En jeu libre, les durées normales s’appliquent")
 	_check_ignored_pillagers()
 	_check_first_steps_saves()
 	_check_valley_first_steps()

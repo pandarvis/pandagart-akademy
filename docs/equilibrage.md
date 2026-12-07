@@ -137,7 +137,11 @@ Décision de Kévin du 2026-12-05 : certains héros se méritent par une **quêt
 
 ## Courbe des chantiers
 
-Un seul chantier urbain avance à la fois. Les bâtiments emploient leurs durées de base et une durée plus longue à chaque palier. La bibliothèque peut accélérer les travaux de l’académie. Les 11 constructions et 60 améliorations obligatoires prennent au moins 36 j 5 h 58 min 07 s de temps de jeu, même avec des ressources illimitées. [Audit du joueur parfait](audit-joueur-parfait.md)
+Une cité ouvre sa deuxième file de construction dès l’Académie II. Construire ou améliorer l’Académie occupe une file. Une parcelle accueille un seul chantier à la fois. Chaque commande conserve son échéance dans la sauvegarde, y compris le chantier unique des anciennes parties.
+
+Les durées normales des niveaux I à III restent celles du catalogue. Pour atteindre le niveau IV, `LEVEL_IV_TIME_FACTOR` passe de 420 à **800**. Pour le niveau V, `LEVEL_V_TIME_FACTOR` passe de 1 340 à **2 640**. Ces facteurs multiplient la durée de base du bâtiment. La bibliothèque applique toujours sa réduction à l’Académie. La borne basse passe de **35,84 à 34,33 jours de jeu**. Elle suppose les stocks illimités, une bibliothèque de niveau V disponible dès la fondation et les deux files occupées dès l’Académie II. Le calcul inclut les raccourcis du tutoriel. [Rejeu des profils](playtest/tgn3.md#deux-chantiers)
+
+Les chantiers guidés du camp, de la serre, du jardin et de l’Académie II prennent **5 s**. Les premiers gardes de l’ancien parcours se forment en **5 s**. Maëlys arrive à la livraison de l’Académie II, les pillards apparaissent **2 s** après et le combat guidé de référence dure **15 s**. Les autres ordres utilisent les durées normales. Une attente du tutoriel laisse jouer et se ferme après **20 s** si l’événement manque.
 
 | Niveau visé | Durée d’un chantier | Ordre de grandeur du prix de base |
 |---|---:|---:|

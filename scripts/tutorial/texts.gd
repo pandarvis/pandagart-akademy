@@ -17,7 +17,7 @@ const GUIDED_NEXT := "Continuer"
 const GUIDED_OPEN_PLOT := "Ouvrir la parcelle"
 const GUIDED_OPEN_CELL := "Ouvrir la case"
 const BUILDING_TIPS := {
-	"academie": ["Académie", "Améliorez-la pour ouvrir de nouveaux quartiers. Vous y formez aussi vos héros et vos troupes."],
+	"academie": ["Académie", "Son niveau II ouvre un deuxième chantier. Vous y formez aussi vos héros et vos troupes."],
 	"futaie": ["Camp de bûcherons", "Les bûcherons rapportent du bois pour les chantiers. Un habitant prend le premier poste dès l’ouverture."],
 	"serre": ["Serre lunaire", "Les habitants y cultivent des herbes et préparent des repas pour la cité."],
 	"jardin": ["Jardin des simples", "Ce jardin produit des herbes et des repas quand des habitants y travaillent."],
@@ -63,11 +63,11 @@ const GUIDED_STEPS := {
 	"camp_ii": ["Plus de bois", "Retournez au Camp de bûcherons pour le passer au niveau II."],
 	"build_camp_ii": ["Agrandir le camp", "Le niveau II donne plus de place aux bûcherons. Touchez « Améliorer le Camp de bûcherons »."],
 	"camp_ii_close": BUILDING_TIPS["futaie"],
-	"wait_academy": ["Travaux en cours", "L’Académie II ouvre la suite du parcours. Le chantier avance au rythme de la cité."],
+	"wait_academy": ["Travaux en cours", "L’Académie II ouvre la suite du parcours."],
 	"academy": ["Académie", "L’Académie ouvre de nouveaux quartiers et forme vos héros. Touchez son bâtiment."],
-	"build_academy": ["Académie II", "Lancez l’amélioration. Quand l’Académie atteindra le niveau II, Maëlys rejoindra la cité avec ses gardes."],
+	"build_academy": ["Académie II", "Maëlys et ses gardes rejoindront la cité à la fin du chantier. L’Académie II ouvre un deuxième chantier."],
 	"academy_close": BUILDING_TIPS["academie"],
-	"wait_pillagers": ["Maëlys et ses gardes", "Maëlys mène votre première troupe. Dans un instant, les pillards apparaîtront sur une case voisine."],
+	"wait_pillagers": ["Maëlys et ses gardes", "Vous pouvez maintenant mener deux chantiers à la fois. Les pillards apparaîtront sur une case voisine."],
 	"map": ["Territoires", "Ouvrez la carte pour voir les terres autour de votre capitale."],
 	"pillagers": ["La case voisine", "Touchez la case indiquée pour ouvrir sa fiche. C’est ici que vous voyez qui tient le terrain."],
 	"fight": ["Chasser les pillards", "Les pillards bloquent le rattachement de la case. Ouvrez la préparation du combat."],

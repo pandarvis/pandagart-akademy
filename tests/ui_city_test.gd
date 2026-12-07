@@ -1287,7 +1287,7 @@ func _verify_city(screenshot_dir: String) -> void:
 	_press(game, "Fermer")
 	_press(game, "Herbes")
 	_press(game, "Voir la serre lunaire")
-	_expect(_find_label(game, "Un chantier est déjà en cours.") != null, "Une action bloquée explique le chantier concurrent")
+	_expect(_find_label(game, "Un chantier est déjà en cours. L'Académie II ouvre un deuxième chantier.") != null, "Une action bloquée explique le chantier concurrent")
 	await _capture(screenshot_dir, "mobile-action-bloquee")
 	_press(game, "Fermer")
 	game.city.stage.reset_camera()
@@ -1489,7 +1489,7 @@ func _verify_four_states(folder: String) -> void:
 	_expect(_changed_parcels(stage, before).is_empty() and stage._network == network_before and stage._district == district_before,
 		"Chantier · aucune emprise reconstruite, ni réseau ni décor")
 	_press(game, "Fermer")
-	game.submit_order(["build", "belvedere", "mur"])
+	game.submit_order(["build", "belvedere", "jardin"])
 	_expect(game._order_failed and stage.site_state("belvedere") == "libre" and not _shows(stage, "belvedere", "Echafaudage")
 		and game.world.jobs["construction"]["id"] == site + "/marche", "Ordre refusé · aucun échafaudage sans confirmation du modèle")
 	await _lot3_shot(game, folder, "etat-3-en-chantier", site)
@@ -1686,7 +1686,7 @@ func _verify_valley_delivery(folder: String) -> void:
 	var seat_world := CityFixture.established(int(Time.get_unix_time_from_system()))
 	Strategy.ensure(seat_world)
 	seat_world.levels["academie"] = 2
-	seat_world.resources.merge({"bois": 900.0, "herbes": 900.0}, true)
+	seat_world.resources.merge({"bois": 900.0, "herbes": 900.0, "pierre": 900.0}, true)
 	var atlas := Territory.new_map(seat_world.now, true)
 	var neighbor := {"seat": 1, "online": true, "level": 1}
 	var report := {"finished": [], "rivals": []}
@@ -1715,10 +1715,18 @@ func _verify_valley_delivery(folder: String) -> void:
 		_expect(client[0].city.stage.countdown_left() > 0 and client[0].city.stage.countdown_text().contains(":"),
 			"Vallée · le compte à rebours du chantier s’affiche chez chaque client")
 	game_a.submit_order(["build", "belvedere", "mur"])
-	var refusal := Actions.perform(seat_world, "build", ["belvedere", "mur"])
+	var second_work := Actions.perform(seat_world, "build", ["belvedere", "mur"])
+	for client: Array in clients:
+		client[1]._deliver(seat_world.snapshot(), neighbor, atlas, report, second_work)
+		var stage = client[0].city.stage
+		_expect(second_work["ok"] and stage.site_state("belvedere") == "chantier"
+			and stage.countdown_text("belvedere").contains(":") and stage.countdown_text(site).contains(":"),
+			"Vallée · chaque chantier garde son échafaudage et son compte à rebours")
+	game_a.submit_order(["build", "rives", "carriere"])
+	var refusal := Actions.perform(seat_world, "build", ["rives", "carriere"])
 	first[1]._deliver(seat_world.snapshot(), neighbor, atlas, report, refusal)
-	_expect(not refusal.get("ok", true) and game_a._order_failed and stage_a.site_state("belvedere") == "libre"
-		and not _shows(stage_a, "belvedere", "Echafaudage"), "Vallée · un ordre refusé ne pose aucun échafaudage")
+	_expect(refusal.get("message") == "Deux chantiers sont déjà en cours." and game_a._order_failed
+		and stage_a.site_state("rives") == "libre" and not _shows(stage_a, "rives", "Echafaudage"), "Vallée · un ordre refusé ne pose aucun échafaudage")
 	seat_world.advance_to(int(seat_world.jobs["construction"]["end"]))
 	for client: Array in clients:
 		client[1]._deliver(seat_world.snapshot(), neighbor, atlas, report, {})

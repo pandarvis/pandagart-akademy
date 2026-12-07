@@ -75,7 +75,8 @@ static func simulate(visits: Array, horizons: Array) -> Dictionary:
 	var blocked := false
 	var sample := 0
 	while elapsed <= last_day * DAY:
-		var pending_end := int(city.jobs.get("construction", {}).get("end", -1))
+		var pending := city.construction_jobs().values().map(func(job: Dictionary) -> int: return int(job["end"]))
+		var pending_end := int(pending.max()) if not pending.is_empty() else -1
 		var population := city.population
 		var report := Actions.advance(city, START + elapsed, atlas)
 		result["departures"] += maxi(0, population - city.population)
@@ -147,7 +148,7 @@ static func opening_duration() -> int:
 static func founding_choices(city: World) -> Array[Dictionary]:
 	var choices: Array[Dictionary] = []
 	for site: String in World.FIRST_BUILDINGS:
-		if city.building_level(site) == 0:
+		if city.building_level(site) == 0 and city.construction_at(site).is_empty():
 			choices.append({"site": site, "price": city.upgrade_cost(site)})
 	return choices
 
@@ -157,7 +158,7 @@ static func _construction_choices(city: World) -> Array[Dictionary]:
 	if not opening.is_empty():
 		return opening
 	var choices: Array[Dictionary] = []
-	if city.building_level("academie") < World.MAX_BUILDING_LEVEL:
+	if city.building_level("academie") < World.MAX_BUILDING_LEVEL and city.construction_at("academie").is_empty():
 		choices.append({"site": "academie", "price": city.upgrade_cost("academie")})
 	for site: String in LOT_PLAN:
 		var building: String = LOT_PLAN[site]
@@ -165,7 +166,8 @@ static func _construction_choices(city: World) -> Array[Dictionary]:
 			choices.append({"site": site, "build": building, "price": World.LOT_BUILDINGS[building]["cost"]})
 	for level in range(World.MAX_BUILDING_LEVEL):
 		for site: String in UPGRADE_ORDER:
-			if site != "academie" and city.building_level(site) == level and (level > 0 or World.BUILDINGS.has(site)):
+			if site != "academie" and city.building_level(site) == level and (level > 0 or World.BUILDINGS.has(site)) \
+					and city.construction_at(site).is_empty():
 				choices.append({"site": site, "price": city.upgrade_cost(site)})
 	return choices
 
@@ -176,7 +178,7 @@ static func _visit(city: World, atlas: Dictionary, result: Dictionary) -> void:
 	_staff(city, atlas, needs)
 
 	var reserve := {}
-	if not city.jobs.has("construction"):
+	if city.has_construction_capacity():
 		var choices := _construction_choices(city)
 		if not choices.is_empty():
 			reserve = choices[0]["price"]
@@ -184,6 +186,8 @@ static func _visit(city: World, atlas: Dictionary, result: Dictionary) -> void:
 				if float(city.resources[resource]) < reserve[resource]:
 					result["blockers"][resource] += 1
 		for choice: Dictionary in choices:
+			if not city.has_construction_capacity():
+				break
 			if not city.can_afford(choice["price"], choice["site"]):
 				continue
 			if choice.has("build"):
@@ -191,7 +195,6 @@ static func _visit(city: World, atlas: Dictionary, result: Dictionary) -> void:
 			else:
 				city.start_upgrade(choice["site"])
 			reserve = {}
-			break
 
 	_expand(city, atlas, reserve, needs)
 	if _should_supply(city, atlas) and Territory.perform(city, ["supply", BOURG])["ok"]:
@@ -555,7 +558,7 @@ static func _trade(city: World, _reserve: Dictionary, result: Dictionary) -> voi
 
 # Témoins d’action utile, consultés sans lancer d’ordre, même pendant la nuit.
 static func _useful_now(city: World, atlas: Dictionary) -> bool:
-	if not city.jobs.has("construction"):
+	if city.has_construction_capacity():
 		for choice: Dictionary in _construction_choices(city):
 			if city.can_afford(choice["price"]):
 				return true

@@ -1347,7 +1347,7 @@ func add_job(category: String, title: String) -> void:
 	stack.add_child(row)
 	row.add_child(Ui.icon("clock", 17))
 	var task := title
-	if category == "construction":
+	if category in World.CONSTRUCTION_QUEUES:
 		task = game_world.construction_name(job["id"]) + " en chantier"
 	var caption := Ui.label(task, 14, Ui.TEXT, false, true)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1409,7 +1409,7 @@ func _next_activity() -> Dictionary:
 	var jobs: Array[Dictionary] = []
 	for category in game_world.jobs:
 		var job: Dictionary = game_world.jobs[category].duplicate()
-		job["category"] = category
+		job["category"] = "construction" if category in World.CONSTRUCTION_QUEUES else category
 		jobs.append(job)
 	for training in game_world.strategy_data["training"]:
 		jobs.append({"category": training["kind"], "id": training["id"],

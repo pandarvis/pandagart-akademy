@@ -23,6 +23,9 @@ const LEGACY_GROVE_NAME := "Futaie"
 ## Les améliorations gardent la durée de base du catalogue (Futaie II : 45 s,
 ## Académie II : 2 min), puis la courbe s’allonge (facteurs UPGRADE_TIME_FACTORS).
 const OPENING_DURATIONS := {"futaie": 20, "serre": 30, "jardin": 35}
+const GUIDED_CONSTRUCTION_SECONDS := 5
+## La clé historique reste la première file, y compris dans les sauvegardes.
+const CONSTRUCTION_QUEUES := ["construction", "construction_2"]
 ## Marge de la fondation au-delà des chantiers de départ (bois et herbes).
 const OPENING_MARGIN := {"bois": 16, "herbes": 6}
 const STARTING_ECUS := 12.0
@@ -36,7 +39,9 @@ const SECONDS_PER_HOUR := 3600
 const MAX_BUILDING_LEVEL := 5
 # Indexés par niveau actuel, de 1 à 4. La durée de base dépend du bâtiment.
 const UPGRADE_COST_FACTORS := [1.0, 7.0, 28.0, 145.0]
-const UPGRADE_TIME_FACTORS := [1, 72, 420, 1340]
+const LEVEL_IV_TIME_FACTOR := 800
+const LEVEL_V_TIME_FACTOR := 2640
+const UPGRADE_TIME_FACTORS := [1, 72, LEVEL_IV_TIME_FACTOR, LEVEL_V_TIME_FACTOR]
 const BASE_STORAGE := {"bois": 3000, "herbes": 2400, "pierre": 1900,
 	"ecus": 1400, "cristaux": 600, "vivres": 750, "fer": 100}
 const ESSENCE_STORAGE := 16
@@ -605,8 +610,10 @@ func upgrade_cost(id: String) -> Dictionary:
 	return price
 
 
-func upgrade_duration(id: String) -> int:
+func upgrade_duration(id: String, guided := false) -> int:
 	var level := building_level(id)
+	if guided and ((id == "academie" and level == 1) or (id == "futaie" and level in [0, 1]) or (id == "serre" and level == 0)):
+		return GUIDED_CONSTRUCTION_SECONDS
 	if level == 0:
 		return build_duration(id) if BUILDINGS.has(id) else 0
 	if not BUILDINGS.has(id) and not LOTS.has(id):
@@ -621,8 +628,10 @@ func upgrade_duration(id: String) -> int:
 
 
 ## Durée de la construction initiale d’un bâtiment du cœur ou d’une parcelle.
-static func build_duration(id: String) -> int:
+static func build_duration(id: String, guided := false) -> int:
 	var spec: Dictionary = BUILDINGS.get(id, LOT_BUILDINGS.get(id, {}))
+	if guided and OPENING_DURATIONS.has(id):
+		return GUIDED_CONSTRUCTION_SECONDS
 	return int(OPENING_DURATIONS.get(id, spec.get("duration", 0)))
 
 
@@ -652,9 +661,8 @@ func available_stock(resource: String, construction := "") -> float:
 	if levels["futaie"] > 0 and levels["serre"] > 0:
 		return available
 	# Le stock d’un chantier payé a déjà été débité. Le reste garantit les deux productions de départ.
-	var paid: String = jobs.get("construction", {}).get("id", "")
 	for site: String in FIRST_BUILDINGS:
-		if site != construction and site != paid and levels[site] == 0:
+		if site != construction and construction_at(site).is_empty() and levels[site] == 0:
 			available -= BUILDINGS[site]["cost"].get(resource, 0)
 	return maxf(0.0, available)
 
@@ -682,8 +690,7 @@ func building_level(id: String) -> int:
 func lot_unlocked(lot: String) -> bool:
 	if not LOTS.has(lot):
 		return false
-	var job: Dictionary = jobs.get("construction", {})
-	return int(levels["academie"]) >= LOT_REQUIREMENTS[lot] or not lots[lot].is_empty() or construction_site(job.get("id", "")) == lot
+	return int(levels["academie"]) >= LOT_REQUIREMENTS[lot] or not lots[lot].is_empty() or not construction_at(lot).is_empty()
 
 
 ## Parcelle dédiée : le seul bâtiment que ce terrain peut recevoir maintenant (liste vide ou d’un élément).
@@ -692,7 +699,7 @@ func available_buildings(lot: String) -> Array[String]:
 	var available: Array[String] = []
 	if not lot_unlocked(lot) or not lots[lot].is_empty():
 		return available
-	if construction_site(jobs.get("construction", {}).get("id", "")) == lot:
+	if not construction_at(lot).is_empty():
 		return available
 	var building := planned_building(lot)
 	if not building.is_empty() and int(levels["academie"]) >= int(LOT_BUILDINGS[building].get("academy", 1)):
@@ -724,14 +731,14 @@ func lot_plan() -> Dictionary:
 	for lot: String in lots:
 		if not String(lots[lot]).is_empty():
 			placed[lots[lot]] = lot
-	var pending: String = jobs.get("construction", {}).get("id", "")
-	var pending_site := construction_site(pending)
-	if LOTS.has(pending_site) and String(lots.get(pending_site, "")).is_empty():
-		placed[pending.get_slice("/", 1)] = pending_site
+	var pending := construction_jobs()
+	for site: String in pending:
+		if LOTS.has(site) and String(lots.get(site, "")).is_empty():
+			placed[pending[site]["id"].get_slice("/", 1)] = site
 	var plan := {}
 	var waiting: Array[String] = []
 	for lot: String in LOTS:
-		if not String(lots.get(lot, "")).is_empty() or lot == pending_site:
+		if not String(lots.get(lot, "")).is_empty() or pending.has(lot):
 			continue
 		if placed.has(LOT_PLAN[lot]):
 			waiting.append(lot)
@@ -768,19 +775,19 @@ static func _matches_district(lot: String, building: String) -> bool:
 	return (lot in HARVEST_LOTS) == (building in HARVEST_BUILDINGS)
 
 
-func start_upgrade(id: String) -> bool:
-	var duration := upgrade_duration(id)
+func start_upgrade(id: String, guided := false) -> bool:
+	var duration := upgrade_duration(id, guided)
 	if duration == 0 or building_level(id) >= MAX_BUILDING_LEVEL:
 		return false
 	var target: String = id if BUILDINGS.has(id) else id + "/" + String(lots[id])
-	return _schedule("construction", target, upgrade_cost(id), duration)
+	return _schedule_construction(target, upgrade_cost(id), duration, guided and id == "academie" and building_level(id) == 1)
 
 
-func build_on(lot: String, id: String) -> bool:
+func build_on(lot: String, id: String, guided := false) -> bool:
 	if not available_buildings(lot).has(id):
 		return false
 	var spec: Dictionary = LOT_BUILDINGS[id]
-	return _schedule("construction", lot + "/" + id, spec["cost"], build_duration(id))
+	return _schedule_construction(lot + "/" + id, spec["cost"], build_duration(id, guided))
 
 
 func construction_name(id: String) -> String:
@@ -793,6 +800,52 @@ func construction_name(id: String) -> String:
 func construction_site(id: String) -> String:
 	var site := id.get_slice("/", 0)
 	return site if BUILDINGS.has(site) or LOTS.has(site) else ""
+
+
+func construction_jobs() -> Dictionary:
+	var active := {}
+	for queue: String in CONSTRUCTION_QUEUES:
+		if jobs.has(queue):
+			var job: Dictionary = jobs[queue]
+			active[construction_site(job["id"])] = job
+	return active
+
+
+func construction_at(site: String) -> Dictionary:
+	for queue: String in CONSTRUCTION_QUEUES:
+		var job: Dictionary = jobs.get(queue, {})
+		if not job.is_empty() and construction_site(job["id"]) == site:
+			return job
+	return {}
+
+
+func construction_capacity() -> int:
+	return 2 if building_level("academie") >= 2 else 1
+
+
+func has_construction_capacity() -> bool:
+	var active := int(jobs.has(CONSTRUCTION_QUEUES[0])) + int(jobs.has(CONSTRUCTION_QUEUES[1]))
+	return active < construction_capacity()
+
+
+func construction_blocker(site: String) -> String:
+	if not construction_at(site).is_empty():
+		return "Les travaux sont en cours ici."
+	if has_construction_capacity():
+		return ""
+	return "Deux chantiers sont déjà en cours." if construction_capacity() == 2 \
+		else "Un chantier est déjà en cours. L'Académie II ouvre un deuxième chantier."
+
+
+func _schedule_construction(id: String, price: Dictionary, duration: int, guided_academy := false) -> bool:
+	if not construction_blocker(construction_site(id)).is_empty() or not spend(price, id):
+		return false
+	var queue: String = CONSTRUCTION_QUEUES[1] if jobs.has(CONSTRUCTION_QUEUES[0]) else CONSTRUCTION_QUEUES[0]
+	jobs[queue] = {"id": id, "start": now, "end": now + duration}
+	if guided_academy:
+		jobs[queue]["guided"] = true
+	DailyGoals.note(academy_goals, "construction", 1)
+	return true
 
 
 func start_training() -> bool:
@@ -955,7 +1008,11 @@ func _advance_production(timestamp: int, report: Dictionary, desert_away: Callab
 		_produce_until(maxi(next, now), report, desert_away)
 		for category in jobs.keys():
 			if int(jobs[category]["end"]) <= now:
-				report["finished"].append(_finish(category, jobs[category]["id"]))
+				var job: Dictionary = jobs[category]
+				var completed := _finish(category, job["id"], job.get("guided", false))
+				if category in CONSTRUCTION_QUEUES:
+					completed["construction_site"] = construction_site(job["id"])
+				report["finished"].append(completed)
 				jobs.erase(category)
 		if not _research.is_empty() and _research["end"] <= now:
 			var id: String = _research["id"]
@@ -976,7 +1033,6 @@ func _advance_production(timestamp: int, report: Dictionary, desert_away: Callab
 
 func absence_snapshot() -> Dictionary:
 	return {"now": now, "resources": resources.duplicate(), "food_balance": food_balance_per_hour(),
-		"construction_site": construction_site(jobs.get("construction", {}).get("id", "")),
 		"battle_site": strategy_data.get("battle", {}).get("site", ""), "chronicle": chronicle.duplicate(),
 		"commerce": strategy_data.get("commerce", {}).duplicate()}
 
@@ -1097,6 +1153,7 @@ func restore(data: Dictionary) -> bool:
 			return false
 		if int(rival["level"]) < 1 or int(rival["next"]) <= 0:
 			return false
+	var pending_sites := {}
 	for category in data["jobs"]:
 		var job: Variant = data["jobs"][category]
 		if not job is Dictionary or not job.get("id") is String:
@@ -1107,11 +1164,17 @@ func restore(data: Dictionary) -> bool:
 			return false
 		if category == "expédition" and job.has("reward_reserved") and not job["reward_reserved"] is bool:
 			return false
-		if category == "construction" and LOTS.has(construction_site(job["id"])):
+		if job.has("guided") and (category not in CONSTRUCTION_QUEUES or job["id"] != "academie" or not job["guided"] is bool):
+			return false
+		if category in CONSTRUCTION_QUEUES:
 			var site := construction_site(job["id"])
-			var built: String = restored_lots[site]
-			if not built.is_empty() and built != job["id"].get_slice("/", 1):
+			if pending_sites.has(site):
 				return false
+			pending_sites[site] = true
+			if LOTS.has(site):
+				var built: String = restored_lots[site]
+				if not built.is_empty() and built != job["id"].get_slice("/", 1):
+					return false
 	for entry in data["chronicle"]:
 		if not entry is Dictionary or not entry.get("category") is String:
 			return false
@@ -1240,7 +1303,7 @@ static func _integer_in_range(value: Variant, lower: int, upper: int) -> bool:
 
 func _valid_job(category: String, id: String) -> bool:
 	match category:
-		"construction":
+		"construction", "construction_2":
 			return BUILDINGS.has(id) or (id.get_slice_count("/") == 2 and LOTS.has(id.get_slice("/", 0)) and LOT_BUILDINGS.has(id.get_slice("/", 1)))
 		"formation": return id == "mage"
 		"expédition": return EXPEDITIONS.has(id)
@@ -1248,11 +1311,9 @@ func _valid_job(category: String, id: String) -> bool:
 
 
 func _schedule(category: String, id: String, price: Dictionary, duration: int) -> bool:
-	if jobs.has(category) or not spend(price, id if category == "construction" else ""):
+	if jobs.has(category) or not spend(price):
 		return false
 	jobs[category] = {"id": id, "start": now, "end": now + duration}
-	if category == "construction":
-		DailyGoals.note(academy_goals, "construction", 1)
 	return true
 
 
@@ -1426,9 +1487,9 @@ func _staff_new_posts(site: String, previous_slots: int) -> void:
 		assign_workers(site, mini(opened, free_workers()))
 
 
-func _finish(category: String, id: String) -> Dictionary:
+func _finish(category: String, id: String, guided := false) -> Dictionary:
 	match category:
-		"construction":
+		"construction", "construction_2":
 			var site := construction_site(id)
 			var previous_slots := worker_slots(site)
 			if not BUILDINGS.has(id):
@@ -1451,6 +1512,8 @@ func _finish(category: String, id: String) -> Dictionary:
 			if id == "academie" and int(levels[id]) == 2 and not strategy_data.has(FIRST_STEPS_KEY):
 				# Une fois par partie : Maëlys et ses gardes rejoignent l’Académie (first_steps.gd).
 				strategy_data[FIRST_STEPS_KEY] = {"academy_at": now}
+				if guided:
+					strategy_data[FIRST_STEPS_KEY]["guided"] = true
 			if first_build and id in FIRST_BUILDINGS:
 				# Un bûcheron et un serriste : le bois arrive dès la livraison, la fondation
 				# est nourrie, et des bras restent libres pour les autres chantiers.

@@ -222,7 +222,7 @@ func _next_scenario() -> void:
 			_build_stage(4)
 		"livraison":
 			_build_stage(5)
-			stage.active_site = "clos"
+			stage.construction_due["clos"] = 0
 			stage.synchronize()
 			stage.complete_age_transition()
 	_last_tick = Time.get_ticks_usec()
@@ -328,7 +328,7 @@ func _drive(id: String, t: float) -> void:
 				var ranks := stage.lot_levels.duplicate()
 				ranks["clos"] = int(ranks.get("clos", 1)) + 1
 				stage.lot_levels = ranks
-				stage.active_site = ""
+				stage.construction_due.clear()
 				_timed_sync()
 
 

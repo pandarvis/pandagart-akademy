@@ -73,25 +73,26 @@ func _initialize() -> void:
 				best = result
 		if best.is_empty() or int(best["maximum"]) < floor["precedence"]:
 			failed = true
-		elif int(best["maximum"]) != int(best["work"]) + int(best["idle"]):
-			printerr("La durée totale doit égaler le temps des chantiers et l’inactivité.")
+		elif int(best["slot_seconds"]) != int(best["work"]) + int(best["idle"]):
+			printerr("La capacité des files doit égaler le temps des chantiers et des files libres.")
 			failed = true
 		print("RESULTAT ", scenario, " ", JSON.stringify(best))
 	quit(1 if failed else 0)
 
 
-## Tous les chantiers utilisent la même file. On relâche les prérequis et les prix.
+## Plancher de temps réel : ressources illimitées, aucune file libre après Académie II et prérequis relâchés.
 static func construction_floor() -> Dictionary:
 	var city := World.new(START)
 	city.lots = Audit.LOT_PLAN.duplicate()
 	var initial := 0
 	for site: String in World.BUILDINGS:
 		if city.building_level(site) == 0:
-			initial += city.upgrade_duration(site)
+			initial += city.upgrade_duration(site, true)
 	for building: String in World.LOT_BUILDINGS:
-		initial += World.build_duration(building)
-	var relaxed := initial
-	var precedence := initial
+		initial += World.build_duration(building, true)
+	var relaxed_work := initial
+	var precedence_work := initial
+	var single_queue := 0
 	var paid_levels: Array[int] = [initial]
 	for level in range(1, World.MAX_BUILDING_LEVEL):
 		var seconds := 0
@@ -101,15 +102,18 @@ static func construction_floor() -> Dictionary:
 			else:
 				city.lot_levels[site] = level
 			if site != "academie":
-				seconds += city.upgrade_duration(site)
+				seconds += city.upgrade_duration(site, true)
 		city.lot_levels["bosquet"] = World.MAX_BUILDING_LEVEL
-		var fastest := city.upgrade_duration("academie")
-		relaxed += seconds + fastest
+		var fastest := city.upgrade_duration("academie", true)
+		if level == 1:
+			single_queue = fastest
+		relaxed_work += seconds + fastest
 		# La bibliothèque requiert l’académie 4, même sur une parcelle déjà libre.
 		city.lot_levels["bosquet"] = 0 if level < World.LOT_BUILDINGS["bibliotheque"]["academy"] else World.MAX_BUILDING_LEVEL
-		precedence += seconds + city.upgrade_duration("academie")
+		precedence_work += seconds + city.upgrade_duration("academie", true)
 		paid_levels.append(seconds + fastest)
-	return {"relaxed": relaxed, "precedence": precedence, "tiers": paid_levels}
+	return {"relaxed": single_queue + ceili((relaxed_work - single_queue) / 2.0),
+		"precedence": single_queue + ceili((precedence_work - single_queue) / 2.0), "tiers": paid_levels}
 
 
 static func simulate(scenario: String, policy := "production") -> Dictionary:
@@ -126,7 +130,7 @@ static func simulate(scenario: String, policy := "production") -> Dictionary:
 		host.territory_map = atlas
 	else:
 		city.strategy_data[Territory.KEY] = atlas
-	var stats := {"maximum": -1, "idle": 0, "work": 0, "policy": policy, "curve": [],
+	var stats := {"maximum": -1, "idle": 0, "work": 0, "slot_seconds": 0, "policy": policy, "curve": [],
 		"events": [], "block_seconds": {}, "allied": {},
 		"routes": 0, "caravans": 0, "expeditions": 0, "wins": 0, "campaigns": 0,
 		"forge": [], "min_population": city.population, "combat_cycle": 0,
@@ -174,8 +178,9 @@ static func simulate(scenario: String, policy := "production") -> Dictionary:
 			next = mini(next, int(host._caravans[0]["due_at"]))
 		if sample < MILESTONES.size():
 			next = mini(next, START + MILESTONES[sample] * DAY)
-		if not city.jobs.has("construction"):
-			stats["idle"] += next - at
+		stats["slot_seconds"] += (next - at) * city.construction_capacity()
+		stats["idle"] += (next - at) * (city.construction_capacity() - city.construction_jobs().size())
+		if city.has_construction_capacity():
 			for good: String in reserve:
 				if city.resources[good] + 0.000001 < reserve[good]:
 					stats["block_seconds"][good] = stats["block_seconds"].get(good, 0) + next - at
@@ -257,19 +262,18 @@ static func _priority(city: World, site: String, level: int, policy: String) -> 
 
 
 static func _start_construction(city: World, choices: Array[Dictionary], stats: Dictionary) -> void:
-	if city.jobs.has("construction"):
-		return
 	for choice: Dictionary in choices:
+		if not city.has_construction_capacity():
+			return
 		if not city.can_afford(choice["price"], choice["site"]):
 			continue
 		var site: String = choice["site"]
 		var level := city.building_level(site) + 1
 		var order := ["upgrade", [site]] if choice["build"].is_empty() else ["build", [site, choice["build"]]]
 		if Actions.perform(city, order[0], order[1])["ok"]:
-			var due := int(city.jobs["construction"]["end"])
+			var due := int(city.construction_at(site)["end"])
 			stats["work"] += due - city.now
 			stats["events"].append([city.now - START, due - START, site, level])
-			return
 
 
 static func _deposit(site: String) -> Dictionary:
@@ -512,7 +516,7 @@ static func _send_cargo(host: Valley, reserve: Dictionary, options: Array[Dictio
 			remaining -= amount
 	if cargo.is_empty():
 		return
-	if remaining > 0 and not recipient.jobs.has("construction") and not host._caravans.is_empty():
+	if remaining > 0 and recipient.has_construction_capacity() and not host._caravans.is_empty():
 		return
 	var id := "audit-%s" % stats["caravans"]
 	if host._exchange_order(2, ["0:0", cargo, id], id)["ok"]:
@@ -564,7 +568,7 @@ static func _next_event(worlds: Dictionary, atlas: Dictionary, at: int, options:
 		if not research.is_empty():
 			next = mini(next, int(research["end"]))
 	var capital: World = worlds["1"]
-	if not capital.jobs.has("construction"):
+	if capital.has_construction_capacity():
 		next = mini(next, _next_affordable(capital, options, next))
 	# Chaque retour de caravane commerciale crédite des écus : on s’y arrête pour relancer un chantier.
 	return maxi(at + 1, Commerce.next_boundary(atlas, at, War.next_boundary(atlas, at, next)))
@@ -573,6 +577,8 @@ static func _next_event(worlds: Dictionary, atlas: Dictionary, at: int, options:
 static func _next_affordable(city: World, options: Array[Dictionary], limit: int) -> int:
 	var rates := city.production_rates(true)
 	for choice: Dictionary in options:
+		if not city.construction_at(choice["site"]).is_empty():
+			continue
 		var delay := 0
 		for good: String in choice["price"]:
 			var price := float(choice["price"][good])
