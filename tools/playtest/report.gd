@@ -16,7 +16,7 @@ static func new_city() -> Dictionary:
 	return {"visits": [], "actions": [], "milestones": {}, "samples": [], "shortages": [],
 		"refusals": {}, "combats": [], "blockages": [], "idle_since": -1, "idle_reasons": {},
 		"longest_idle_seconds": 0, "shortage_counts": {}, "successes": {}, "reward_ceiling": {},
-		"title_rank": -1, "preparations": 0, "famines": [], "lost_tiles": []}
+		"title_rank": -1, "preparations": 0, "famines": [], "lost_tiles": [], "diplomacy": []}
 
 
 static func titles(notes: Dictionary, city: World, atlas: Dictionary, seat: String, seconds: int) -> void:
@@ -47,6 +47,11 @@ static func events(notes: Dictionary, completed: Array, start: int, city: World,
 				title = "Héros niveau %d · %s" % [level, title]
 		if not key.is_empty():
 			notes["milestones"][key] = {"seconds": seconds, "day": float(seconds) / DAY, "title": title}
+		if event["category"] == "guerre" and (title.begins_with("Déclaration de guerre") or title.begins_with("Proposition de paix")
+				or title.begins_with("Paix acceptée") or title.begins_with("Tribut") or title.begins_with("Capitulation")
+				or title == "Départ d’une armée bot"):
+			# Guerre (diplomacy.gd) : déclarations, paix, tributs et attaques des cités du jeu.
+			notes.get_or_add("diplomacy", []).append({"seconds": seconds, "title": title, "detail": event["detail"]})
 		var outcome := ""
 		if event["category"] == "combat" and (title.begins_with("Victoire · ") or title.begins_with("Défaite · ")
 				or title.begins_with("Bataille indécise · ")):

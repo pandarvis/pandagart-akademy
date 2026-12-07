@@ -853,13 +853,18 @@ static func advance(atlas: Dictionary, worlds: Dictionary, at: int, events: Dict
 ## Guerre : les routes entre camps opposés sont suspendues (la caravane en route rentre sans son gain),
 ## puis reprennent à la paix, au premier pas d’horloge.
 static func _apply_war(atlas: Dictionary, routes: Dictionary, at: int, events: Dictionary) -> void:
+	# Sans état diplomatique, aucune guerre ni route suspendue : rien à faire à chaque pas d’horloge.
+	if not atlas.has(Diplomacy.KEY):
+		return
 	var ids: Array = routes.keys()
 	ids.sort_custom(func(a: String, b: String) -> bool: return int(a) < int(b))
 	for id: String in ids:
 		var route: Dictionary = routes[id]
 		var cut := war_cut(atlas, route["owner"], route["market"], at)
+		if cut == route.get("suspended", false):
+			continue
 		var partner := Diplomacy.name_of(atlas, holder(atlas, route["market"]))
-		if cut and not route.get("suspended", false):
+		if cut:
 			route["suspended"] = true
 			route["status"] = "halted"
 			route["gain"] = 0
@@ -868,7 +873,7 @@ static func _apply_war(atlas: Dictionary, routes: Dictionary, at: int, events: D
 			route.erase("lost_cell")
 			_notify(events, route["owner"], "Route suspendue · " + _market_name(atlas, route["market"]),
 				"La guerre contre %s coupe le commerce. La route reprendra à la paix." % partner, at)
-		elif not cut and route.get("suspended", false):
+		else:
 			route.erase("suspended")
 			_start_trip(atlas, route, at)
 			_notify(events, route["owner"], "Route rétablie · " + _market_name(atlas, route["market"]),
