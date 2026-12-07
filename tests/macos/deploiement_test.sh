@@ -68,7 +68,13 @@ touch "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist"
 cat > "$HOME/Applications/Godot.app/Contents/MacOS/Godot" <<'GODOT'
 #!/bin/bash
 set -euo pipefail
+if [[ "$4" == --import ]]; then
+    [[ "$#" == 4 && "$1" == --headless && "$2" == --path && -f "$3/project.godot" ]]
+    printf 'import Godot\n' >> "$trace"
+    exit "${IMPORT_STATUS:-0}"
+fi
 if [[ "$4" == --export-debug ]]; then
+    printf 'export Godot\n' >> "$trace"
     grep -Fxq 'application/app_store_team_id="AB12CDE345"' "$3/export_presets.cfg"
     grep -Fxq 'application/bundle_identifier="com.exemple.pandagart"' "$3/export_presets.cfg"
     grep -Fxq 'application/short_version="0.10.0"' "$3/export_presets.cfg"
@@ -146,7 +152,7 @@ launchctl() {
             fi
             printf 'loaded\n' > "$service"
             if [[ "$label" == com.pandagart.vallee ]]; then
-                printf 'vallée prête\n' >> "$HOME/Library/Logs/Pandagart/vallee.log"
+                printf '%s\n' "${SERVER_LOG:-$'Godot Engine v4.7.2\nvallée prête'}" >> "$HOME/Library/Logs/Pandagart/vallee.log"
             fi ;;
         kickstart)
             [[ "$#" == 2 && "$2" == */com.pandagart.deploiement ]] || return 1
@@ -320,6 +326,41 @@ log="$logs/deploiement.log"
 export retry="$HOME/Library/Application Support/Pandagart/deploiement/reessai-ios"
 export MAINTENANT=1700000000
 
+installer_serveur="$fixture_project/tools/macos/installer-serveur.sh"
+export PANDAGART_CITE_1=code-cite-1 PANDAGART_CITE_2=code-cite-2
+mkdir -p "$logs"
+printf 'Godot Engine v4.7.1\nSCRIPT ERROR: Ancien démarrage\nvallée prête\n' > "$logs/vallee.log"
+: > "$trace"
+if sortie=$(IMPORT_STATUS=7 bash "$installer_serveur" 2>&1); then
+    printf 'Un import Godot en échec doit arrêter l’installation du serveur.\n' >&2
+    exit 1
+fi
+verifier "$sortie" 'Impossible d’importer les ressources du projet avec Godot.'
+[[ $(cat "$trace") == 'import Godot' && $(cat "$launch_state/com.pandagart.vallee") == loaded ]]
+[[ ! -s "$HOME/Library/LaunchAgents/com.pandagart.vallee.plist" ]]
+
+: > "$trace"
+sortie=$(SERVER_LOG=$'Godot Engine v4.7.2\nSCRIPT ERROR: Première tentative\nGodot Engine v4.7.2\nvallée prête' \
+    bash "$installer_serveur" 2>&1)
+verifier "$sortie" 'Serveur de la vallée prêt.'
+verifier "$(cat "$trace")" $'import Godot\nbootout com.pandagart.vallee'
+[[ "$sortie" != *'SCRIPT ERROR'* ]]
+
+for erreur in 'SCRIPT ERROR: Compilation failed' 'ERROR: Failed to load script game.gd' \
+    'ERROR: Failed loading resource diplomatie.svg'; do
+    if sortie=$(SERVER_LOG=$(printf 'Godot Engine v4.7.2\n%s\nvallée prête' "$erreur") \
+        bash "$installer_serveur" 2>&1); then
+        printf 'Une erreur au dernier démarrage doit faire échouer l’installation.\n' >&2
+        exit 1
+    fi
+    verifier "$sortie" "$erreur"
+    [[ "$sortie" != *'Serveur de la vallée prêt.'* && "$sortie" != *'Ancien démarrage'* &&
+       "$sortie" != *'Première tentative'* ]]
+done
+unset PANDAGART_CITE_1 PANDAGART_CITE_2
+printf 'Tests du démarrage du serveur réussis.\n'
+
+: > "$trace"
 if PROFIL_COURT=1 bash "$deployer" --agent; then
     printf 'Le déploiement avec des iPhone ignorés doit être signalé comme incomplet.\n' >&2
     exit 1
@@ -337,6 +378,7 @@ verifier "$rapport" 'Profil iOS neuf demandé : aucun profil existant pour com.e
 [[ $(cat "$logs/version-ios-signee.txt") == 0.10.0 ]]
 [[ ! -e "$retry" ]]
 commandes=$(cat "$trace")
+verifier "$commandes" $'import Godot\nexport Godot'
 [[ "$commandes" != *pull* && "$commandes" != *bootout* && "$commandes" != *'install app jeu-ouvert'* ]]
 [[ "$commandes" != *tablette* && "$commandes" != *simulateur* ]]
 [[ "$commandes" != *'install app redemarre'* && "$commandes" != *'info lockState non-associe'* ]]
