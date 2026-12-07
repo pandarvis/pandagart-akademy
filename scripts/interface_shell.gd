@@ -1598,6 +1598,8 @@ func refresh_live(passive := false) -> void:
 			# La bande des premières minutes porte la marque de combat des sièges sur sa case.
 			wars = wars.merged({"pillards": {"attacked_tiles": [camp["tile"]]}})
 		context.map.atlas.sync_wars(wars)
+		context.map.atlas.sync_attrition(Territory.attrition_view(context.territory_map(),
+			context.territory_seat(), game_world.now))
 		context.map.sync_inspection()
 	context.resource.update_rates()
 	_sync_counters(passive)

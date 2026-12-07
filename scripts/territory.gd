@@ -1070,6 +1070,7 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 	for player: Dictionary in atlas["seats"].values():
 		current = mini(current, int(player["at"]))
 		Influence.adopt(player, timestamp)
+	WarMap.Attrition.migrate(atlas, current)
 	if current == timestamp:
 		advance_seats.call(timestamp)
 		return
@@ -1081,7 +1082,10 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 		next = Commerce.next_boundary(atlas, current, next, worlds)
 		if next_city_event.is_valid():
 			next = next_city_event.call(current, next)
+		var armies := WarMap.attrition_armies(atlas, worlds) + Commerce.attrition_escorts(atlas, current)
+		next = WarMap.Attrition.next_boundary(atlas, worlds, armies, current, next, events)
 		advance_seats.call(next)
+		WarMap.Attrition.apply(atlas, worlds, armies, current, next)
 		WarMap.advance(atlas, worlds, current, next, events)
 		if atlas.has("wars"):
 			atlas["war_effects"] = WarMap.production_effects(atlas)
@@ -1098,6 +1102,25 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 			Commerce.plan_bots(atlas, bot_tick)
 			WarMap.launch_bot_raids(atlas, worlds, next, events)
 		current = next
+	# Une entrée en territoire ami à l'instant final rend immédiatement la grâce entière.
+	WarMap.Attrition.next_boundary(atlas, worlds, WarMap.attrition_armies(atlas) + Commerce.attrition_escorts(atlas, current),
+		current, current, events)
+	for seat: String in worlds:
+		_set_away_soldiers(worlds[seat], atlas, seat)
+
+
+static func attrition_view(atlas: Dictionary, seat: String, at: int) -> Array:
+	if atlas.has("attrition_view"):
+		return atlas["attrition_view"]
+	var rows := []
+	for army: Dictionary in WarMap.attrition_armies(atlas) + Commerce.attrition_escorts(atlas, at):
+		if army["owner"] != seat:
+			continue
+		var status := WarMap.Attrition.view(atlas, army, at)
+		if not status.is_empty():
+			rows.append(status.merged({"id": army["id"], "cell": army["cell"],
+				"war": army.get("war", army["id"].get_slice("/", 1))}))
+	return rows
 
 
 static func advance_city(world: World, atlas: Dictionary, seat: String, timestamp: int, events: Array[Dictionary]) -> Dictionary:
@@ -1105,11 +1128,15 @@ static func advance_city(world: World, atlas: Dictionary, seat: String, timestam
 	Influence.adopt(atlas["seats"][seat], timestamp)
 	prepare_deposit_workers(world, atlas, seat)
 	# Armées de masse (P2) : la capitale nourrit aussi ses soldats en campagne et ses escortes.
-	world.strategy_data[World.SOLDIERS_AWAY_KEY] = WarMap.soldiers_of(atlas, seat) \
-		+ Commerce.escort_size(Commerce.escorts(atlas, seat))
+	_set_away_soldiers(world, atlas, seat)
 	return world.advance_to(timestamp, func(produce_to: Callable) -> void:
 		_advance_on_map(world, atlas, seat, timestamp, events, produce_to),
 		_desert_away.bind(atlas, seat))
+
+
+static func _set_away_soldiers(world: World, atlas: Dictionary, seat: String) -> void:
+	world.strategy_data[World.SOLDIERS_AWAY_KEY] = WarMap.soldiers_of(atlas, seat) \
+		+ Commerce.escort_size(Commerce.escorts(atlas, seat))
 
 
 static func _desert_away(quantity: int, atlas: Dictionary, seat: String) -> int:

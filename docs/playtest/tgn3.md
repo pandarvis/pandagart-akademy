@@ -156,6 +156,14 @@ La suite `war_map_test` provoque les situations qui dépendent du placement d’
 
 L’entretien de 900 écus par jour représente environ un quart à un tiers des rentrées brutes habituelles relevées lors du rejeu de la solde. Plusieurs postes engagent une part importante des recettes avant même de payer les garnisons.
 
+## Attrition
+
+Rejeu avec Godot 4.7.2 sur la vallée v3, 60 jours à ×1000. Les sept profils et les huit cités sont arrivés à J60. Les 488 pointages et les contrôles du rejeu ne relèvent aucune ressource négative ni aucun autre écart de règles. Les titres de Maître arrivent entre J2,87 et J15,88. Aucun profil n’atteint Grand Maître à J60, ce qui respecte la cible d’au moins 30 jours. Les journaux sont sous `build/playtest/attrition-final`.
+
+Les scénarios de `war_map_test` tiennent une case neutre près de la capitale et une autre plus loin. Les 1 000 gardes proches restent au complet pendant les 6 h de grâce, puis 3 rentrent à la cité la première heure payante. Le détachement éloigné s’use davantage. Les logements libres se remplissent et les soldats en trop quittent la cité. La garnison du poste reste au complet. Les soldats d’une cité du jeu suivent la même règle.
+
+La suite suit aussi une armée qui traverse les terres d’une cité de son camp, une escorte sur un trajet prolongé et deux chargements de sauvegarde. Le passage en territoire ami rend les 6 h de grâce. Quand le dernier soldat quitte une armée en marche, celle-ci se dissout et son héros rentre avec son expérience. Une ancienne sauvegarde démarre la grâce au chargement, et les chargements suivants reprennent le compteur enregistré sans répéter l’avis.
+
 ## Décisions pour Kévin
 
 - **Garnisons en fin de jeu.** Le Guerrier a engagé jusqu’à 20 000 soldats contre 330 défenseurs. Les garnisons des cités du jeu croissaient à raison d’un effectif fixe par rang. Leur faire suivre l’échelle des armées des joueurs tout en gardant les petites garnisons de départ demande une courbe distincte par rang. **Appliqué** : voir [Garnisons](#garnisons).

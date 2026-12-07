@@ -913,7 +913,15 @@ func advance_to(timestamp: int, advance_territory := Callable(), desert_away := 
 	if advance_territory.is_valid():
 		advance_territory.call(produce_to)
 	produce_to.call(timestamp)
+	advance_rivals(report["rivals"])
 
+	for id in RESOURCE_STOCK.keys() + TechCatalog.ESSENCES.keys():
+		report["gains"][id] = maxi(0, floori(resources[id] + 0.000001) - floori(before[id] + 0.000001))
+	return report
+
+
+## Les frontières internes de la carte ne publient qu'un bilan par visite.
+func advance_rivals(events: Array) -> void:
 	for id in FACTIONS if not _defer_rivals else {}:
 		var rival: Dictionary = rivals[id]
 		var due: int = rival["next"]
@@ -929,11 +937,7 @@ func advance_to(timestamp: int, advance_territory := Callable(), desert_away := 
 		var detail := "La cité a ouvert %s." % projects[(int(rival["level"]) - 2) % projects.size()]
 		if steps > 1:
 			detail = "%s étapes de développement. Le dernier projet a ouvert %s." % [steps, projects[(int(rival["level"]) - 2) % projects.size()]]
-		report["rivals"].append(_log("territoire", title, detail, int(rival["next"]) - period))
-
-	for id in RESOURCE_STOCK.keys() + TechCatalog.ESSENCES.keys():
-		report["gains"][id] = maxi(0, floori(resources[id] + 0.000001) - floori(before[id] + 0.000001))
-	return report
+		events.append(_log("territoire", title, detail, int(rival["next"]) - period))
 
 
 func _advance_production(timestamp: int, report: Dictionary, desert_away: Callable) -> void:

@@ -24,6 +24,7 @@ const Format = preload("res://scripts/ui_format.gd")
 const Commerce = preload("res://scripts/commerce.gd")
 const Diplomacy = preload("res://scripts/diplomacy.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Territory = preload("res://scripts/territory.gd")
 ## Carte de la partie solo dans world.strategy_data (territory.gd, KEY).
 const MAP_KEY := preload("res://scripts/territory_map.gd").SOLO_KEY
 ## Rappel d’une fièvre sans herbes envoyées, avant sa fin.
@@ -115,6 +116,11 @@ static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, val
 		for row: Dictionary in blockades:
 			events.append(_event("blocus", "blocus.%s.%d" % [row["id"], int(row["at"])], at.call(int(row["at"])),
 				row["title"], WarMap.Map.title(row["cell"], WarMap.Map.profile_of(atlas))))
+		for row: Dictionary in Territory.attrition_view(atlas, seat, sim_now):
+			if not row["notified"] and not row["active"]:
+				var due := int(row["start"])
+				events.append(_event("attrition", "attrition.%s.%d" % [String(row["id"]).replace("/", "."), due],
+					at.call(due), WarMap.Attrition.NOTICE, "Des soldats rentreront à la cité."))
 	if not valley.is_empty():
 		events.append_array(_valley_caravans(valley, at))
 	var stock := _stock_full(world, at.call(world.now), scale)

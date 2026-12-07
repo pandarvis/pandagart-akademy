@@ -654,6 +654,7 @@ func _receive_valley(response: Dictionary) -> void:
 	# Keep the last received map visible if the transport clears its snapshot on disconnect.
 	_remote_territory = _valley.territory_map.duplicate()
 	var wars_changed := campaigns.receive_wars(wars)
+	wars_changed = campaigns.sync_attrition() or wars_changed
 	if reconnecting and not first:
 		goals.watch_rewards(true)
 	redraw = redraw or (wars_changed and campaigns.is_viewing())

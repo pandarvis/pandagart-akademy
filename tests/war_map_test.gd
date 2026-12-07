@@ -16,6 +16,7 @@ const HeroEvents = preload("res://scripts/hero_events.gd")
 const Commerce = preload("res://scripts/commerce.gd")
 const Diplomacy = preload("res://scripts/diplomacy.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
+const Notifications = preload("res://scripts/notifications.gd")
 const DiplomacyCases = preload("res://tests/support/diplomacy_cases.gd")
 const HOUR := 3600
 const START := 1_800_000_000
@@ -58,6 +59,11 @@ func _run() -> void:
 	_test_blockade_caravan(true)
 	_test_blockade_allied_passage()
 	_test_blockade_bots()
+	_test_attrition()
+	_test_attrition_allied_march()
+	_test_attrition_disbands_march()
+	_test_attrition_escort()
+	_test_attrition_reload()
 	_test_human_campaign()
 	_test_defeat_return()
 	_test_economic_deterrence()
@@ -282,6 +288,155 @@ func _test_invalid_march_rows() -> void:
 
 ## Guerre (2026-12-07) : personne ne perd sa cité ; la guerre suspend la route vers Clairval à la fin du
 ## préavis, l’attaque est refusée avant et permise après ; la paix séparée rétablit la route.
+func _test_attrition() -> void:
+	var city := World.new(START)
+	var atlas := Territory.map_state(city)
+	var capital: String = atlas["seats"]["1"]["capital"]
+	var cells := ["1:0", "3:4", "3:0"]
+	for cell: String in cells:
+		atlas["tiles"].erase(cell)
+		atlas["bot_tiles"].erase(cell)
+	var near := _attrition_post(atlas, cells[0], "1", capital, 1000)
+	var far := _attrition_post(atlas, cells[1], "1", capital, 1000)
+	var bot := _attrition_post(atlas, cells[2], "-3:0", "-3:0", 1000)
+	var post := WarMap.Blockades.add(atlas, capital, {"owner": "1", "home_city": capital,
+		"units": {"garde": 1000}, "context": {}}, "post", START)
+	_prepare_army(city, 0)
+	city.resources["ecus"] = 100_000.0
+	var bot_people := int(atlas["kingdoms"]["-3:0"]["population"])
+	var notices := Notifications.deadlines(city, START, START)
+	_expect(notices.any(func(event: Dictionary) -> bool:
+		return event["titre"] == WarMap.Attrition.NOTICE and event["date"] == START + 6 * HOUR),
+		"L’iPhone reçoit l’échéance locale de la première usure")
+	var report := Actions.advance(city, START + 6 * HOUR)
+	_expect(near["army"]["units"]["garde"] == 1000 and far["army"]["units"]["garde"] == 1000,
+		"Les six premières heures sont gratuites")
+	city.population = city.housing_capacity() - 10
+	var residents := city.population
+	Actions.advance(city, START + 7 * HOUR)
+	_expect(near["army"]["units"]["garde"] < 1000 and far["army"]["units"]["garde"] < near["army"]["units"]["garde"],
+		"Après la grâce, les troupes neutres s’usent davantage loin du territoire ami")
+	_expect(post["army"]["units"]["garde"] == 1000, "La garnison du poste en territoire ami ne s’use pas")
+	_expect(city.population == residents + 10 and Strategy.army(city)["garde"] == 0,
+		"Les soldats redeviennent habitants et les autres partent quand les logements sont pleins")
+	_expect(bot["army"]["units"]["garde"] < 1000 and atlas["kingdoms"]["-3:0"]["population"] > bot_people,
+		"Les soldats des cités du jeu s’usent et rentrent chez eux aussi")
+	_expect(report["finished"].filter(func(event: Dictionary) -> bool: return event["title"] == "Votre armée commence à s’user").size() == 2,
+		"L’avis d’usure est émis une fois par armée")
+
+
+func _attrition_post(atlas: Dictionary, cell: String, owner: String, home: String, count: int) -> Dictionary:
+	var row := WarMap.Blockades.add(atlas, cell, {"owner": owner, "home_city": home,
+		"units": {"garde": count}, "context": {}}, "troops", START)
+	row["enabled"] = true
+	return row
+
+
+func _test_attrition_allied_march() -> void:
+	var city := World.new(START)
+	var atlas := Territory.map_state(city)
+	_prepare_army(city, 1000)
+	city.resources["ecus"] = 100_000.0
+	_at_war(atlas, "1", "2:-2", START)
+	_at_war(atlas, "-3:0", "2:-2", START)
+	atlas["bot_tiles"]["1:1"] = "-3:0"
+	_expect(Diplomacy.friendly_territory(atlas, "1", "1:1", START),
+		"Une case tenue par une cité du même camp est une terre amie")
+	var army := {"owner": "1", "home_city": "0:0", "units": {"garde": 1000}, "hero": "runes",
+		"allies": ["-3:0"], "context": Strategy.combat_context(city, "runes")}
+	var path := ["0:0", "1:0", "1:1", "2:1", "3:0"]
+	var hours := {"1:1": 5, "3:0": 10}
+	var trip := WarMap.March.begin(path, army, func(cell: String) -> int: return hours.get(cell, 1) * HOUR, START * 1000)
+	var tiles := WarMap._battlefield(atlas)
+	tiles["3:0"] = {"terrain": "foret"}
+	var campaign := WarMap._begin_campaign(tiles, [trip], START)
+	var id := WarMap._allocate_id(atlas)
+	atlas["wars"][id] = {"target": "3:0", "enemy": "", "lead": "1", "invited": "",
+		"state": campaign, "finished_at": 0}
+	Strategy.reserve_for_war(city, army["units"], "runes", id)
+	Actions.advance(city, START + 13 * HOUR + 3599)
+	_expect(WarMap.soldiers_of(atlas, "1") == 1000, "Traverser les terres du même camp remet les six heures à zéro")
+	Actions.advance(city, START + 14 * HOUR)
+	_expect(WarMap.soldiers_of(atlas, "1") < 1000 and Strategy.hero_in_war(city, "runes"),
+		"L’armée en marche s’use après sa nouvelle grâce, son héros reste avec elle")
+
+
+func _test_attrition_escort() -> void:
+	var city := World.new(START)
+	var atlas := Territory.map_state(city)
+	_prepare_army(city, 1000)
+	city.lots["porte"] = "marche"
+	city.lot_levels["porte"] = 2
+	var opened := Actions.perform(city, "commerce", ["ouvrir", "-3:0", {"garde": 1000}])
+	_expect(opened["ok"], "Une escorte part avec la caravane")
+	if not opened["ok"]:
+		return
+	var route: Dictionary = Commerce.ensure(atlas)["routes"][opened["route_id"]]
+	# Allonge le premier voyage sur le chemin valide pour isoler les frontières et le prélèvement.
+	route["trip_due_at"] = START + 40 * HOUR
+	var outside := START
+	while Commerce.caravan_position(atlas, route, outside)["cell"] == "0:0":
+		outside += 1
+	Actions.advance(city, outside + 6 * HOUR)
+	_expect(Commerce.escort_size(route["escort"]) == 1000, "La grâce de l’escorte commence au passage de la frontière")
+	Actions.advance(city, outside + 7 * HOUR)
+	_expect(Commerce.escort_size(route["escort"]) < 1000 and city.soldiers() == Commerce.escort_size(route["escort"]),
+		"Les soldats de l’escorte s’usent et cessent d’être comptés pour la solde et les repas")
+
+
+func _test_attrition_disbands_march() -> void:
+	var city := World.new(START)
+	var atlas := Territory.map_state(city)
+	_prepare_army(city, 1)
+	var hero_xp := Strategy.hero_xp(city, "runes")
+	var army := {"owner": "1", "home_city": "0:0", "units": {"garde": 1}, "hero": "runes",
+		"context": Strategy.combat_context(city, "runes")}
+	var trip := WarMap.March.begin(["3:4", "2:4"], army, func(_cell: String) -> int: return 100 * HOUR, START * 1000)
+	var campaign := WarMap._begin_campaign({"2:4": {"terrain": "lande"}}, [trip], START)
+	var id := WarMap._allocate_id(atlas)
+	atlas["wars"][id] = {"target": "2:4", "enemy": "", "lead": "1", "invited": "",
+		"state": campaign, "finished_at": 0}
+	Strategy.reserve_for_war(city, army["units"], "runes", id)
+	Actions.advance(city, START + 80 * HOUR)
+	_expect(WarMap.soldiers_of(atlas, "1") == 0 and campaign["status"] == "finished"
+		and Strategy.army(city)["garde"] == 0 and WarMap.valid_save(atlas),
+		"Les fractions s’additionnent : le dernier soldat rentre, l’armée en marche se dissout et son état reste sauvegardable")
+	_expect(not Strategy.hero_in_war(city, "runes") and Strategy.hero_status(city, "runes")["trained"]
+		and Strategy.hero_xp(city, "runes") == hero_xp, "Le héros rentre sans perdre son expérience")
+
+
+func _test_attrition_reload() -> void:
+	var city := World.new(START)
+	var atlas := Territory.map_state(city)
+	var capital: String = atlas["seats"]["1"]["capital"]
+	var cell: String = WarMap.March.neighbors(capital).filter(func(id: String) -> bool:
+		return WarMap.Blockades.neutral(atlas, id))[0]
+	atlas["tiles"].erase(cell)
+	atlas["bot_tiles"].erase(cell)
+	_attrition_post(atlas, cell, "1", capital, 1000)
+	_prepare_army(city, 0)
+	city.resources["ecus"] = 100_000.0
+	var folder := "user://test-attrition-%d" % Time.get_ticks_usec()
+	_expect(Store.new(folder).save(city), "Le détachement ancien est sauvegardé")
+	var store := Store.new(folder)
+	var restored: World = store.load_world(START + 24 * HOUR)
+	Actions.advance(restored, START + 24 * HOUR)
+	var map := Territory.map_state(restored)
+	_expect(WarMap.soldiers_of(map, "1") == 1000, "Une sauvegarde ancienne ne subit aucune usure rétroactive")
+	Actions.advance(restored, START + 31 * HOUR)
+	var count := WarMap.soldiers_of(map, "1")
+	_expect(count < 1000, "La grâce de la sauvegarde ancienne démarre au chargement")
+	_expect(store.save(restored), "Le compteur d’usure est sauvegardé")
+	var resumed: World = Store.new(folder).load_world(START + 31 * HOUR)
+	var report := Actions.advance(resumed, START + 32 * HOUR)
+	_expect(WarMap.soldiers_of(Territory.map_state(resumed), "1") < count
+		and not report["finished"].any(func(event: Dictionary) -> bool: return event["title"] == WarMap.Attrition.NOTICE),
+		"Un rechargement conserve l’heure du prochain départ et ne répète pas l’avis")
+	DirAccess.remove_absolute(folder.path_join("a.json"))
+	DirAccess.remove_absolute(folder.path_join("b.json"))
+	DirAccess.remove_absolute(folder)
+
+
 func _test_blockade_orders() -> void:
 	var world := World.new(START)
 	var worlds := {"1": world}

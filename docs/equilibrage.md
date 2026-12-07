@@ -578,3 +578,21 @@ Aucun écart n’appelle de réglage immédiat. **Kévin tranche** s’il veut a
 Le poste est une installation militaire sur une case tenue. Il laisse la place à l’exploitation de la case. Le premier entretien est dû à la fin du chantier. À chaque échéance, si la caisse ne couvre pas le montant entier, le poste cesse de bloquer jusqu’à un versement ultérieur. Sans garnison, il ne bloque plus. Le détachement sur une case neutre reste à la solde de sa cité.
 
 Au rejeu de la solde, les Halles et les caravanes rapportent environ 3 000 à 3 600 écus par jour pour la plupart des profils, avant le plafond du coffre. Un seul poste absorbe donc environ un quart à un tiers de ces rentrées, plus la solde de ses soldats.
+
+## Attrition des armées
+
+L’horloge de la carte applique la même règle en solo et en vallée, aux joueurs comme aux cités du jeu. Elle suit chaque armée sur sa case, en marche, en bataille, en garnison ou en escorte. Une case sous l’influence de sa nation ou d’une nation de son camp compte comme une terre amie. Dès qu’une armée y entre, elle retrouve ses 6 h de grâce.
+
+| Constante dans `scripts/army_attrition.gd` | Valeur |
+|---|---:|
+| `GRACE` | 6 h continues hors territoire ami |
+| `HOUR` | 3 600 s entre les prélèvements |
+| `FIRST_RING_RATE` | 0,30 % des soldats à 1 case |
+| `SECOND_RING_RATE` | 0,45 % à 2 cases |
+| `EXTRA_RING_RATE` | +0,35 point par case à partir de la troisième |
+| `MAX_RATE` | 3 % par heure |
+| `RATE_SCALE` | 10 000 dix-millièmes par soldat |
+
+La distance se compte en hexagones jusqu’à la case amie la plus proche. La première heure payante se termine après 7 h dehors. Les fractions de soldat s’ajoutent d’heure en heure jusqu’au départ d’un soldat entier. À effectif initial élevé, 48 h hors territoire ami coûtent environ 12 % à 1 case et 17 % à 2 cases. Après 72 h, ces chiffres passent à 18 % et 26 %. À 5 cases, le taux de 1,50 % par heure coûte environ 47 % en 48 h.
+
+Les soldats reprennent la vie civile dans leur cité d’origine, dans la limite des places disponibles. Partis de l’armée, ils cessent de toucher la solde et de prendre deux repas par heure. À zéro soldat, l’armée est dissoute et le héros rentre. Les anciennes sauvegardes commencent la grâce au premier chargement.

@@ -33,7 +33,7 @@ const PORT := 24422
 ## 15 : solde des soldats et ordres d’influence achetée sur les cases.
 ## 16 : état de guerre entre nations (camps, préavis de 12 h, paix séparée, tribut ; carte « diplomacy »).
 ## 17 : postes, troupes stationnées et batailles de blocus sur la carte commune.
-const PROTOCOL := 17
+const PROTOCOL := 18 # Attrition des armées et échéances affichées par les clients.
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
@@ -144,6 +144,7 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 	Map.use_map(territory_map)
 	Bots.ensure(territory_map)
 	WarMap.migrate(territory_map)
+	WarMap.Attrition.migrate(territory_map, now)
 	if territory_map.has("wars"):
 		territory_map["war_effects"] = WarMap.production_effects(territory_map)
 	for seat in [1, 2]:
@@ -1104,6 +1105,7 @@ func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void
 	map_view.erase("wars")
 	map_view.erase("next_war_id")
 	map_view["blockade_deadlines"] = WarMap.blockade_deadlines(territory_map, str(seat), world.now)
+	map_view["attrition_view"] = Territory.attrition_view(territory_map, str(seat), world.now)
 	map_view["bourg_food"] = Territory.bourg_food_estimates(world, territory_map, str(seat))
 	map_view["bourg_food"].merge(Territory.bourg_food_estimates(neighbor_world, territory_map, str(other)))
 	var reply := _empty_report() if report.is_empty() else report

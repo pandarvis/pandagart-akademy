@@ -91,6 +91,7 @@ const BOT_ESCORT := {"garde": 4 * ArmyUnits.COMPANY}
 ## Durée moteur maximale d’un combat d’escorte (72 tours de référence) : au-delà, les assaillants renoncent.
 const ESCORT_BATTLE_SECONDS := 72 * 300
 const ESCORT_OWNER := "escorte"
+const Attrition = preload("res://scripts/army_attrition.gd")
 const RAIDER_OWNER := "pillards"
 
 ## Combats d’escorte déjà prévus par forecast (clé : escorte, assaillants, terrain, technologies).
@@ -676,6 +677,65 @@ static func caravan_position(atlas: Dictionary, route: Dictionary, at: int) -> D
 	return {"cell": path[0], "next": path[0], "fraction": 0.0, "leg": "capitale"}
 
 
+static func attrition_escorts(atlas: Dictionary, at: int) -> Array:
+	var armies := []
+	var routes: Dictionary = atlas.get(KEY, {}).get("routes", {})
+	var ids := routes.keys()
+	ids.sort()
+	for id: String in ids:
+		var route: Dictionary = routes[id]
+		if route.get("blockade_fight", {}).get("id", "") != "":
+			continue # L’escorte est déjà comptée dans la bataille du blocus.
+		var army := _escort_army(atlas, id, route, at)
+		if not army.is_empty():
+			armies.append(army)
+	return armies
+
+
+static func _escort_army(atlas: Dictionary, id: String, route: Dictionary, at: int) -> Dictionary:
+	if route["escort"].is_empty() and not route.has(Attrition.KEY):
+		return {}
+	var spot := caravan_position(atlas, route, at)
+	var owner: String = route["owner"]
+	var home := origin_of(atlas, owner)
+	return {"clock": route, "owner": owner, "home": home,
+		"cell": spot.get("cell", home), "id": "escort/" + id, "units": route["escort"],
+		"position_before": func(when: int) -> String: return caravan_position(atlas, route, when).get("cell", home)}
+
+
+## Les frontières amies du trajet doivent être visitées même pendant un rattrapage.
+static func _escort_boundary(atlas: Dictionary, route: Dictionary, from: int, limit: int) -> int:
+	if route["escort"].is_empty() or route["status"] != "running" or route.has("blockade_fight"):
+		return limit
+	var owner: String = route["owner"]
+	var spot := caravan_position(atlas, route, from)
+	if spot.is_empty():
+		return limit
+	var friendly := Diplomacy.friendly_territory(atlas, owner, spot["cell"], from)
+	var turnback: Dictionary = route.get("turnback", {})
+	var path: Array = turnback.get("path", route["path"])
+	var steps: Array = turnback["steps"] if not turnback.is_empty() else _steps(atlas, route)
+	var elapsed := 0.0
+	var start := int(turnback.get("at", route["trip_started_at"]))
+	var scale := 1.0
+	if turnback.is_empty():
+		var travel := 0.0
+		for seconds in steps:
+			travel += float(seconds)
+		scale = float(int(route["trip_due_at"]) - start) / (2.0 * (LOAD_SECONDS + travel))
+	for back: bool in ([false, true] if turnback.is_empty() else [false]):
+		for offset in steps.size():
+			var index := steps.size() - offset - 1 if back else offset
+			elapsed += float(steps[index])
+			var at := start + ceili(elapsed * scale)
+			if at > limit:
+				return limit
+			if at > from and Diplomacy.friendly_territory(atlas, owner, path[index if back else index + 1], from) != friendly:
+				return at
+		elapsed += LOAD_SECONDS
+	return limit
+
+
 static func _walk(path: Array, steps: Array[float], elapsed: float, leg: String) -> Dictionary:
 	for index in steps.size():
 		if elapsed < steps[index]:
@@ -974,6 +1034,7 @@ static func next_boundary(atlas: Dictionary, from: int, limit: int, owners := {}
 		return next
 	for route: Variant in state["routes"].values():
 		if route is Dictionary:
+			next = _escort_boundary(atlas, route, from, next)
 			if not Blockades.rows(atlas).is_empty():
 				var gate := _blockade_crossing(atlas, route, from, next)
 				if not gate.is_empty():

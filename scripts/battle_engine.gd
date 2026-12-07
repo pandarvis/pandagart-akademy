@@ -155,24 +155,38 @@ static func desert(state: Dictionary, owner: String, quantity: int) -> int:
 	var remaining := quantity
 	for role: String in ROLES:
 		var source: Dictionary = state["forces"][role]["sources"].get(owner, {})
-		if source.is_empty():
-			continue
-		var departed: Dictionary = source.get("deserted", {})
-		for key: String in ["survivors", "wounded"]:
-			var units: Dictionary = source[key]
-			for unit: String in Catalog.UNITS:
-				var leaving := mini(int(units.get(unit, 0)), remaining)
-				if leaving == 0:
-					continue
-				units[unit] = int(units[unit]) - leaving
-				if units[unit] == 0:
-					units.erase(unit)
-				_add_count(departed, unit, leaving)
-				remaining -= leaving
-		if not departed.is_empty():
-			source["deserted"] = departed
+		remaining -= _withdraw(source, remaining, "deserted")
 	if remaining < quantity and state["status"] == "active":
 		_check_end(state)
+	return quantity - remaining
+
+
+static func withdraw_for_attrition(state: Dictionary, role: String, owner: String, quantity: int) -> int:
+	var source: Dictionary = state["forces"][role]["sources"].get(owner, {})
+	var lost := _withdraw(source, quantity, "attrition")
+	if lost > 0 and state["status"] == "active":
+		_check_end(state)
+	return lost
+
+
+static func _withdraw(source: Dictionary, quantity: int, reason: String) -> int:
+	if source.is_empty():
+		return 0
+	var remaining := quantity
+	var departed: Dictionary = source.get(reason, {})
+	for key: String in ["survivors", "wounded"]:
+		var units: Dictionary = source[key]
+		for unit: String in Catalog.UNITS:
+			var leaving := mini(int(units.get(unit, 0)), remaining)
+			if leaving == 0:
+				continue
+			units[unit] = int(units[unit]) - leaving
+			if units[unit] == 0:
+				units.erase(unit)
+			_add_count(departed, unit, leaving)
+			remaining -= leaving
+	if not departed.is_empty():
+		source[reason] = departed
 	return quantity - remaining
 
 
@@ -257,7 +271,9 @@ static func _valid_saved_battle(state: Variant) -> bool:
 static func _valid_saved_counts(source: Variant) -> bool:
 	if not source is Dictionary:
 		return false
-	for key in COUNTS + (["deserted"] if source.has("deserted") else []):
+	for key in COUNTS + ["deserted", "attrition"]:
+		if key in ["deserted", "attrition"] and not source.has(key):
+			continue
 		if not source.get(key) is Dictionary:
 			return false
 		for unit in source[key]:
@@ -268,6 +284,7 @@ static func _valid_saved_counts(source: Variant) -> bool:
 		var joined: int = int(source["initial"].get(unit, 0)) + int(source["reinforcements"].get(unit, 0))
 		var accounted: int = int(source["survivors"].get(unit, 0)) + int(source["dead"].get(unit, 0)) + int(source["wounded"].get(unit, 0))
 		accounted += int(source.get("deserted", {}).get(unit, 0))
+		accounted += int(source.get("attrition", {}).get(unit, 0))
 		if joined != accounted:
 			return false
 	return true
