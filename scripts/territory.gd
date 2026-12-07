@@ -7,6 +7,7 @@ const Map = preload("res://scripts/territory_map.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
@@ -1101,6 +1102,7 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 			WarMap.plan_bot_blockades(atlas, worlds, bot_tick, events)
 			Commerce.plan_bots(atlas, bot_tick)
 			WarMap.launch_bot_raids(atlas, worlds, next, events)
+			Diplomacy.bot_subsidies(atlas, worlds, bot_tick, events)
 		current = next
 	# Une entrée en territoire ami à l'instant final rend immédiatement la grâce entière.
 	WarMap.Attrition.next_boundary(atlas, worlds, WarMap.attrition_armies(atlas) + Commerce.attrition_escorts(atlas, current),

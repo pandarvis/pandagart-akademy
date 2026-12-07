@@ -16,26 +16,63 @@
 #import <UserNotifications/UserNotifications.h>
 
 static NSString *const kFileName = @"notifications.json";
+static NSString *const kActionFileName = @"notification-action.json";
 static NSString *const kPrefix = @"pandagart.";
 static const NSUInteger kMaximum = 6;
 
 static NSMutableArray *observers = nil;
 static BOOL launch_handled = NO;
 
-static NSString *notifications_path(void) {
+static NSString *documents_path(NSString *file_name) {
 	NSURL *documents = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory
 															  inDomains:NSUserDomainMask] firstObject];
-	return [documents.path stringByAppendingPathComponent:kFileName];
+	return [documents.path stringByAppendingPathComponent:file_name];
 }
 
 static NSDictionary *read_document(void) {
-	NSData *data = [NSData dataWithContentsOfFile:notifications_path()];
+	NSData *data = [NSData dataWithContentsOfFile:documents_path(kFileName)];
 	if (data == nil) {
 		return nil;
 	}
 	id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
 	return [parsed isKindOfClass:[NSDictionary class]] ? parsed : nil;
 }
+
+@interface PandagartNotificationDelegate : NSObject<UNUserNotificationCenterDelegate>
+@property (nonatomic, weak) id<UNUserNotificationCenterDelegate> previousDelegate;
+@end
+
+@implementation PandagartNotificationDelegate
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center
+	didReceiveNotificationResponse:(UNNotificationResponse *)response
+	withCompletionHandler:(void (^)(void))completionHandler {
+	UNNotificationRequest *request = response.notification.request;
+	id target = request.content.userInfo[@"diplomacy"];
+	if ([request.identifier hasPrefix:kPrefix]
+			&& [response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]
+			&& [target isKindOfClass:[NSDictionary class]]) {
+		NSData *data = [NSJSONSerialization dataWithJSONObject:target options:0 error:nil];
+		[data writeToFile:documents_path(kActionFileName) atomically:YES];
+	}
+	if ([self.previousDelegate respondsToSelector:_cmd]) {
+		[self.previousDelegate userNotificationCenter:center didReceiveNotificationResponse:response
+			withCompletionHandler:completionHandler];
+	} else {
+		completionHandler();
+	}
+}
+
+- (BOOL)respondsToSelector:(SEL)selector {
+	return [super respondsToSelector:selector] || [self.previousDelegate respondsToSelector:selector];
+}
+
+- (id)forwardingTargetForSelector:(SEL)selector {
+	return [self.previousDelegate respondsToSelector:selector] ? self.previousDelegate
+		: [super forwardingTargetForSelector:selector];
+}
+@end
+
+static PandagartNotificationDelegate *notification_delegate = nil;
 
 static BOOL flag(NSDictionary *document, NSString *key) {
 	id value = document[key];
@@ -99,6 +136,9 @@ static UNNotificationRequest *make_request(NSDictionary *item, NSTimeInterval no
 	content.body = body;
 	content.sound = [UNNotificationSound defaultSound];
 	content.threadIdentifier = @"pandagart";
+	if ([item[@"diplomacy"] isKindOfClass:[NSDictionary class]]) {
+		content.userInfo = @{@"diplomacy": item[@"diplomacy"]};
+	}
 	UNTimeIntervalNotificationTrigger *trigger = [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:delay
 																									repeats:NO];
 	return [UNNotificationRequest requestWithIdentifier:identifier content:content trigger:trigger];
@@ -191,6 +231,10 @@ void pandagart_notifications_init() {
 		return;
 	}
 	observers = [NSMutableArray array];
+	UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+	notification_delegate = [[PandagartNotificationDelegate alloc] init];
+	notification_delegate.previousDelegate = center.delegate;
+	center.delegate = notification_delegate;
 	NSNotificationCenter *notifications = [NSNotificationCenter defaultCenter];
 	NSOperationQueue *main = [NSOperationQueue mainQueue];
 	[observers addObject:[notifications addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil
@@ -221,5 +265,10 @@ void pandagart_notifications_deinit() {
 	for (id observer in observers) {
 		[[NSNotificationCenter defaultCenter] removeObserver:observer];
 	}
+	UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+	if (center.delegate == notification_delegate) {
+		center.delegate = notification_delegate.previousDelegate;
+	}
+	notification_delegate = nil;
 	observers = nil;
 }

@@ -192,7 +192,7 @@ func present(id: String, keep_scroll: bool) -> void:
 	context.campaigns.add_war_actions(_settlement_body, id)
 	if capital:
 		# Fiche d’un joueur (sa capitale) : diplomatie avec l’autre siège, ou ses propres guerres et tributs.
-		context.campaigns.add_diplomacy(_settlement_body, city["seat"])
+		destination_link(_settlement_body, "Diplomatie", context.diplomacy.open.bind({"nation": city["seat"]}), true)
 	if not mine:
 		if capital:
 			_settlement_body.add_child(Fiche.words(Format.residents(city["population"])))

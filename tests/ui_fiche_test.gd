@@ -474,7 +474,7 @@ func _verify_settings(game: Control, width: int) -> void:
 	var points := root.get_final_transform().get_scale().y
 	var view := game.get_viewport_rect()
 	var gear: Button = game.shell.settings_button
-	for tab: String in ["cité", "territoires", "expéditions", "chronique"]:
+	for tab: String in ["cité", "territoires", "diplomatie", "expéditions", "chronique"]:
 		game.navigate(tab)
 		for frame in 3:
 			await process_frame

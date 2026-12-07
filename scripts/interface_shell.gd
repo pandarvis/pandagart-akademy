@@ -6,6 +6,7 @@ const TechCatalog = preload("res://scripts/tech_catalog.gd")
 const TABS := {
 	"cité": "Cité",
 	"territoires": "Territoires",
+	"diplomatie": "Diplomatie",
 	"expéditions": "Expéditions",
 	"chronique": "Chronique",
 }
@@ -784,6 +785,8 @@ func _fit_sheet() -> void:
 		_nav_rail.position.y - _resource_bar.get_rect().end.y - _points(12)))
 	var full := minf(wanted, available)
 	var compact := maxf(fixed_sheet, minf(full, minf(context.size.y * 0.5, sheet_ceiling)))
+	if context.view == "diplomatie" and context._resource_open.is_empty():
+		compact = full
 	sheet.fit(compact, full)
 	_place_grip()
 	if previous_scroll < 0:
@@ -956,6 +959,9 @@ func stage_view_rect(with_sheet := true) -> Rect2:
 
 
 func update_stage() -> void:
+	if _stage_view == "diplomatie" and context.view == "diplomatie":
+		_stage.get_child(0).modulate = context.diplomacy.backdrop_tint()
+		return
 	if _stage_view == context.view and is_instance_valid(context.city.stage):
 		context.city.sync_stage()
 		return
@@ -985,11 +991,14 @@ func update_stage() -> void:
 		return
 
 	var map := StrategyBackdrop.new()
-	map.section = context.view
+	map.section = "chronique" if context.view == "diplomatie" else context.view
 	map.expeditions = context.view == "expéditions"
 	map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stage.add_child(map)
+	if context.view == "diplomatie":
+		map.modulate = context.diplomacy.backdrop_tint()
+		return
 	if context.campaigns.opened:
 		return
 	if context.view == "chronique":
@@ -1088,6 +1097,10 @@ func prepare_sheet(paper: bool, back: bool, compact_title: bool) -> void:
 	if _grip.get_parent() != sheet_title:
 		_grip.reparent(sheet_title, false)
 	sheet_close = _paper_close if paper else _legacy_close
+	var main_diplomacy: bool = context.view == "diplomatie" and context._resource_open.is_empty()
+	sheet_close.visible = not main_diplomacy
+	_grip.visible = not main_diplomacy
+	_grip_mark.visible = not main_diplomacy
 	sheet_close.text = ("‹" if back else "×") if paper else ("Retour" if back else "Fermer")
 	sheet_close.accessibility_name = "Retour" if back else "Fermer"
 	if not paper:

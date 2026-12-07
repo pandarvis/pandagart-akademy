@@ -489,11 +489,14 @@ func _tip_input(event: InputEvent) -> void:
 			hide_spotlight()
 		if _finger == NO_POINTER:
 			_long_resource = ""
-		if _finger != NO_POINTER or game.view != "cité" or is_instance_valid(game.heroes._hero_gallery):
+		if _finger != NO_POINTER or is_instance_valid(game.heroes._hero_gallery):
 			return
 		var safe := _safe()
-		for id: String in game.shell._counter_buttons:
-			if Text.RESOURCE_TIPS.has(id) and _button_rect(game.shell._counter_buttons[id], safe).has_point(point):
+		var ids := ["diplomatie"]
+		if game.view == "cité":
+			ids.append_array(game.shell._counter_buttons.keys())
+		for id: String in ids:
+			if (Text.RESOURCE_TIPS.has(id) or id == "diplomatie") and _button_rect(_tip_button(id), safe).has_point(point):
 				_resource = id
 				_pressed = id
 				_finger = finger
@@ -510,11 +513,16 @@ func _wait_resource(serial: int) -> void:
 	if serial != _hold_serial or _pressed.is_empty() or _suspended() or active():
 		return
 	var safe := _safe()
-	var button: Button = game.shell._counter_buttons[_resource]
+	var button := _tip_button(_resource)
 	var rect := _button_rect(button, safe)
 	if rect.has_area():
 		_long_resource = _resource
-		present_tip(Text.RESOURCE_TIPS[_resource], rect, safe, false, Callable())
+		var words: Array = Text.DIPLOMACY_TIP if _resource == "diplomatie" else Text.RESOURCE_TIPS[_resource]
+		present_tip(words, rect, safe, false, Callable())
+
+
+func _tip_button(id: String) -> Button:
+	return game.shell._tab_buttons[id] if id == "diplomatie" else game.shell._counter_buttons[id]
 
 
 func _release_long_resource(serial: int) -> void:

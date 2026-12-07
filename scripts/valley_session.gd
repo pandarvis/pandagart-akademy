@@ -13,6 +13,7 @@ const Territory = preload("res://scripts/territory.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const WarMap = preload("res://scripts/war_map.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 const TerritoryMigration = preload("res://scripts/territory_migration.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Activity = preload("res://scripts/valley_activity.gd")
@@ -33,7 +34,9 @@ const PORT := 24422
 ## 15 : solde des soldats et ordres d’influence achetée sur les cases.
 ## 16 : état de guerre entre nations (camps, préavis de 12 h, paix séparée, tribut ; carte « diplomacy »).
 ## 17 : postes, troupes stationnées et batailles de blocus sur la carte commune.
-const PROTOCOL := 18 # Attrition des armées et échéances affichées par les clients.
+## 18 : ordres de subside validés par la vallée et liens vers la diplomatie.
+## 19 : attrition des armées et échéances affichées par les clients.
+const PROTOCOL := 19
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
@@ -756,11 +759,11 @@ func _order(command: String, parameters: Array, id: String) -> void:
 func _commit_order(seat: int, command: String, parameters: Array, id: String, requests: Dictionary) -> Dictionary:
 	var world: World = _worlds[seat]
 	var previous := {seat: world.snapshot()}
-	if command in ["guerre", "commerce"]:
+	if command in ["guerre", "commerce", "subside"]:
 		previous[3 - seat] = _worlds[3 - seat].snapshot()
 	var has_returns := _caravans.any(func(route: Dictionary) -> bool:
 		return route["from_seat"] == seat and route.get("returning", false))
-	var previous_map := territory_map.duplicate(true) if has_returns or command in ["territoire", "guerre", "caravane", "commerce"] else {}
+	var previous_map := territory_map.duplicate(true) if has_returns or command in ["territoire", "guerre", "caravane", "commerce", "subside"] else {}
 	var previous_routes := _caravans.duplicate()
 	var result: Dictionary
 	if command == "territoire":
@@ -769,6 +772,8 @@ func _commit_order(seat: int, command: String, parameters: Array, id: String, re
 			result["message"] = "Ce nom est déjà utilisé. Choisissez-en un autre."
 	elif command == "guerre":
 		result = WarMap.perform(territory_map, _war_worlds(), str(seat), parameters)
+	elif command == "subside":
+		result = Diplomacy.perform_subsidy(territory_map, _war_worlds(), str(seat), parameters)
 	elif command == "commerce":
 		# Routes commerciales : le serveur tient la carte commune et les deux cités.
 		result = Commerce.perform(territory_map, _war_worlds(), str(seat), parameters)

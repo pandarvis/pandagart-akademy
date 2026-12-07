@@ -331,6 +331,10 @@ static func _add_war_event(groups: Dictionary, after: Dictionary, event: Diction
 	var wars: Dictionary = after.get("wars", {})
 	var title: String = event["title"]
 	var detail: String = event["detail"]
+	var target: Dictionary = event.get("diplomacy", {})
+	if not target.is_empty():
+		_add(groups, "combats", title, detail, _action("diplomatie", "Voir la diplomatie").merged(target))
+		return
 	var id: String = event.get("war_id", "")
 	if id.is_empty():
 		# Les anciennes chroniques n’ont pas d’identifiant de campagne.

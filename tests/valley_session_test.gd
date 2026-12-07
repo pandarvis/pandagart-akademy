@@ -107,6 +107,7 @@ func _run() -> void:
 	await _wait(func() -> bool: return first.neighbor.get("online", false) and second.neighbor.get("online", false))
 	_expect(first.neighbor.get("online") and second.neighbor.get("online"), "Chaque client voit l’autre en ligne")
 	await _check_refusals(host, first)
+	await _check_subsidy(host, first, second)
 	await _hex_order(first, ["claim", "1:0", "0:0"], true)
 	host.clock += 60
 	second.refresh()
@@ -665,6 +666,27 @@ func _check_influence_rule() -> void:
 
 func _hex_order(client: Session, args: Array, accepted: bool) -> void:
 	await _city_order(client, "territoire", args, accepted)
+
+
+func _check_subsidy(host: TestHost, first: Session, second: Session) -> void:
+	var payer: World = host._worlds[1]
+	var recipient: World = host._worlds[2]
+	payer.resources["ecus"] = 500.0
+	var before := float(recipient.resources["ecus"])
+	var order := ["don", "2", "", 300]
+	var receipt := "subside-essai"
+	_expect(first.send_order("subside", order, receipt), "Le don part au serveur")
+	await _wait(func() -> bool: return not first.busy)
+	second.refresh()
+	await _wait(func() -> bool: return float(second.snapshot["resources"]["ecus"]) == before + 300.0)
+	_expect(first.snapshot["resources"]["ecus"] == 200 and second.snapshot["resources"]["ecus"] == before + 300.0,
+		"La vallée débite le siège authentifié et crédite l’autre joueur immédiatement")
+	_expect(first.send_order("subside", order, receipt), "Le client peut renvoyer le même ordre")
+	await _wait(func() -> bool: return not first.busy)
+	_expect(recipient.resources["ecus"] == before + 300.0, "Renvoyer le même ordre ne double pas le don")
+	await _city_order(first, "subside", ["don", "2", "", 201], false)
+	_expect(payer.resources["ecus"] == 200 and recipient.resources["ecus"] == before + 300.0,
+		"Un subside trop cher laisse les deux stocks intacts")
 
 
 func _city_order(client: Session, command: String, args: Array, accepted: bool, message := "") -> void:

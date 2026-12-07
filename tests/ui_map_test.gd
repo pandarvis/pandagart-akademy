@@ -825,22 +825,54 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 			"La cité affiche son blason et sa devise · " + id)
 	await _expect_war_layout(game, "La fiche de Cendrecime")
 	await _capture(screenshot_dir, "mobile-cites-bots-cendrecime")
-	# Guerre (diplomacy.gd) : la fiche porte l’état diplomatique, la déclaration, la paix et le tribut.
-	_expect(_find_label(game.shell.options, "En paix") != null and _find_button(game.shell.options, "Déclarer la guerre") != null,
-		"La fiche de Cendrecime propose de lui déclarer la guerre (en paix par défaut)")
+	_expect(game.shell._tab_buttons.keys() == ["cité", "territoires", "diplomatie", "expéditions", "chronique"],
+		"Diplomatie occupe la troisième place dans le dock")
+	_expect(_find_button(game.shell.options, "Déclarer la guerre") == null, "La fiche ne duplique pas la déclaration")
+	var link := _find_button(game.shell.options, "Diplomatie")
+	_expect(link != null, "La fiche de Cendrecime renvoie vers l’onglet Diplomatie")
+	if link == null:
+		game.free()
+		return
+	link.pressed.emit()
+	var row: Node = game.shell.options.find_child("Nation_2_-2", true, false)
+	_expect(game.view == "diplomatie" and row != null and _find_label(row, "Paix") != null,
+		"L’onglet montre la relation de paix avec Cendrecime")
+	var declaration := _find_button(row, "Déclarer la guerre") if row != null else null
+	_expect(declaration != null, "La ligne de Cendrecime propose de déclarer la guerre")
+	if declaration != null:
+		declaration.pressed.emit()
+		var dialog := _find_confirmation(game)
+		_expect(dialog != null and "12 h" in dialog.dialog_text, "La déclaration rappelle le préavis")
+		if dialog != null:
+			dialog.confirmed.emit()
 	var seat: String = game.territory_seat()
-	Diplomacy.declare(atlas, seat, capital, game.world.now)
+	_expect(Diplomacy.declared(atlas, seat, capital, game.world.now), "La déclaration de l’onglet lance la guerre avec préavis")
 	atlas[Diplomacy.KEY]["tributes"].append({"payer": capital, "receivers": [seat], "war": "1", "total": 500,
 		"paid": 120, "left": 3, "started_at": game.world.now, "next_at": game.world.now + Bots.DAY})
+	game.render(true)
+	row = game.shell.options.find_child("Nation_2_-2", true, false)
+	_expect(row != null and _find_label(row, "Guerre déclarée") != null and _find_button(row, "Proposer la paix") != null
+		and _find_button(row, "Déclarer la guerre") == null, "La ligne donne le préavis et propose la paix")
+	_expect(_find_label(game.shell.options, "380 écus restants · 3 jours") != null,
+		"Le tribut indique le montant restant et les jours restants")
+	_expect(_find_label(game.shell.options, "Guerres dans la vallée") != null
+		and _find_label(game.shell.options, "Camp A") != null and _find_label(game.shell.options, "Camp B") != null,
+		"L’onglet énumère les deux camps de la guerre")
+	await _expect_war_layout(game, "L’onglet Diplomatie")
+	await _capture(screenshot_dir, "mobile-cites-bots-guerre")
+	_press(game, "Territoires")
 	game.map.select_cell("-3:0")
 	game.map.select_cell(capital)
-	_expect(_find_label(game.shell.options, "Guerre déclarée") != null and _find_button(game.shell.options, "Proposer la paix") != null
-		and _find_button(game.shell.options, "Déclarer la guerre") == null and _find_button(game.shell.options, "Envoyer une armée") == null,
-		"Guerre déclarée : la fiche montre le préavis et propose la paix, sans attaque avant 12 h")
-	_expect(_find_label(game.shell.options, "380 écus restants · 3 jours") != null,
-		"Le tribut est visible sur la fiche de la nation : montant restant et jours restants")
-	await _capture(screenshot_dir, "mobile-cites-bots-guerre")
+	_expect(_find_button(game.shell.options, "Envoyer une armée") == null, "Aucune attaque depuis la fiche pendant le préavis")
+	Diplomacy.declare(atlas, "-3:0", capital, game.world.now)
+	_press(game.shell.options, "Diplomatie")
+	row = game.shell.options.find_child("Nation_2_-2", true, false)
+	if row != null:
+		_press(row, "Proposer la paix")
+	_expect(not Diplomacy.opposed(atlas, seat, capital) and Diplomacy.opposed(atlas, "-3:0", capital),
+		"La paix proposée depuis l’onglet fait sortir le joueur, son allié reste en guerre")
 	atlas.erase(Diplomacy.KEY)
+	_press(game, "Territoires")
 	game.map.select_cell("-3:0")
 	game.map.select_cell(capital)
 	_press(game, "Tracer une route")

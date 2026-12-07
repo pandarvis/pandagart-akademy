@@ -46,6 +46,7 @@ const BOT_FACTIONS := {
 const NAV_EMBLEMS := {
 	"cité": preload("res://assets/navigation/citadelle.svg"),
 	"territoires": preload("res://assets/navigation/carte.svg"),
+	"diplomatie": preload("res://assets/navigation/diplomatie.svg"),
 	"marché": preload("res://assets/navigation/comptoir.svg"),
 	"expéditions": preload("res://assets/navigation/boussole.svg"),
 	"chronique": preload("res://assets/navigation/grimoire.svg"),

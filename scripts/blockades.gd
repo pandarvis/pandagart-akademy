@@ -147,6 +147,7 @@ static func notice(atlas: Dictionary, worlds: Dictionary, cell: String, recipien
 	for seat: String in recipients:
 		if worlds.has(seat):
 			var entry: Dictionary = worlds[seat].record("guerre", title, Map.title(cell, Map.profile_of(atlas)), at)
+			entry["diplomacy"] = {"cell": cell}
 			if events.has(seat):
 				events[seat].append(entry)
 

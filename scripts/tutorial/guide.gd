@@ -245,13 +245,13 @@ func _place_help() -> void:
 		header = game.heroes._hero_gallery.help_row
 	elif game.settlement.is_open():
 		header = game.settlement.help_row
-	elif game.shell.sheet.visible:
+	elif game.shell.sheet.visible and (game.view != "diplomatie" or not game._resource_open.is_empty()):
 		header = game.shell.help_host()
 	if help_button.get_parent() != header:
 		help_button.reparent(header, false)
 	# Écrans Territoires et Cité épurés : pas de « ? » sur la carte ni sur la cité ; le Grimoire reste dans
 	# les Réglages (⚙ → Aide) et les fiches.
-	_top_help.visible = header == _top_help and game.view not in ["territoires", "cité"]
+	_top_help.visible = header == _top_help and game.view not in ["territoires", "cité", "diplomatie"]
 
 
 func release_gallery(gallery: Control) -> void:
