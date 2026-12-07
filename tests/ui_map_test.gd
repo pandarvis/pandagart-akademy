@@ -1126,6 +1126,15 @@ func _verify_trade_routes(portrait: Vector2i, folder: String, shots := "") -> vo
 	var kinds := atlas._secondary.map(func(pin: Dictionary) -> String: return pin["kind"])
 	_expect(atlas.zoom_band() != "vallee" and kinds.has("trade"), "%s · les caravanes avancent sur la carte : %s" % [tag, kinds])
 	await _capture(shots, "5-caravanes-sur-la-carte")
+	var path: Array = atlas_state[Commerce.KEY]["routes"][bot_route]["path"]
+	var trail := atlas.screen_for_cell(path[-2]).lerp(atlas.screen_for_cell(path[-1]), 0.5)
+	var trail_global := atlas.get_global_transform_with_canvas() * trail
+	_atlas_finger(0, true, trail_global)
+	_atlas_finger(0, false, trail_global)
+	await _settle_trade()
+	_expect(game.trade.route_id == bot_route, "%s · toucher le tracé ouvre la fiche de la route" % tag)
+	game.trade.close()
+	await _settle_trade()
 	atlas.show_overview()
 	_expect(not atlas._secondary.any(func(pin: Dictionary) -> bool: return pin["kind"] == "trade") and atlas.trade_routes().size() == 2,
 		"%s · vallée entière : routes en trait discret, sans repère de caravane" % tag)
@@ -1184,12 +1193,24 @@ func _verify_trade_routes(portrait: Vector2i, folder: String, shots := "") -> vo
 	game.dismiss_details()
 	_expect(game.view == "cité" and game.city.inspecting and game.city.selected_site == "porte",
 		"%s · annuler revient au Marché des Halles" % tag)
-	game.navigate("marché")
+	game.navigate("chronique")
+	game.chronicle._follow_report_action({"route": "market"})
 	await _settle_trade()
-	_expect(_fact(game.shell.options, "RoutesTenues") == "1 / 2" and _find_button(game.shell.footer, "Nouvelle route") != null,
-		"%s · l’onglet Marché reprend la fiche du marché" % tag)
-	await _expect_fits(game, tag + " · onglet Marché")
-	await _capture(shots, "9-onglet-marche")
+	_expect(game.view == "cité" and game.city.selected_site == "porte" and _fact(game.shell.options, "RoutesTenues") == "1 / 2"
+		and _find_button(game.shell.options, "Nouvelle route") != null, "%s · le lien du bilan ouvre le Marché des Halles" % tag)
+	await _expect_fits(game, tag + " · Marché des Halles depuis le bilan")
+	_press_named(game, "OuvrirRoute_" + own_route)
+	await _settle_trade()
+	_expect(game.trade.route_id == own_route and not _fact(game.shell.options, "Risque").is_empty()
+		and game.shell.options.find_child("Escorte_garde", true, false) != null,
+		"%s · la fiche d’une route ouverte depuis les Halles indique le risque et permet de gérer l’escorte" % tag)
+	game.dismiss_details()
+	game.world.lots["porte"] = ""
+	game.world.lot_levels.erase("porte")
+	game.navigate("chronique")
+	game.chronicle._follow_report_action({"route": "market"})
+	_expect(game.view == "territoires" and game.map.selected_cell == market and _fact(game.shell.options, "RoutesTenues") == "1 / 1",
+		"%s · le bilan ouvre un marché de case lorsque la capitale n’en possède pas" % tag)
 	game.free()
 	await process_frame
 

@@ -106,10 +106,10 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Héros")
 	_expect(_find_label(game, "À la tête de la troupe") != null, "L’académie affiche le chef de troupe établi")
 	await _capture(screenshot_dir, "mobile-academie-heros")
-	_press(game, "Marché")
+	game.city.visit_site("porte")
 	var held := game.find_child("RoutesTenues", true, false)
 	_expect(held != null and _find_label(held, "1 / 1") != null, "Le marché affiche la route tenue et la capacité des marchés")
-	var full := _find_button(game.shell.footer, "Nouvelle route")
+	var full := _find_button(game.shell.options, "Nouvelle route")
 	_expect(full != null and full.disabled, "Une nouvelle route attend un niveau de marché de plus")
 	var held_route: String = Commerce.routes_of(game.territory_map(), "1")[0]
 	var follow := game.shell.options.find_child("OuvrirRoute_" + held_route, true, false) as Button
@@ -118,8 +118,9 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 		follow.pressed.emit()
 	_press(game.shell.footer, "Supprimer la route")
 	_press(game.shell.footer, "Confirmer la suppression")
-	_expect(Commerce.routes_of(game.territory_map(), "1").is_empty() and game.view == "marché", "La route se ferme depuis sa fiche")
-	_press(game.shell.footer, "Nouvelle route")
+	_expect(Commerce.routes_of(game.territory_map(), "1").is_empty() and game.view == "cité"
+		and game.city.inspecting and game.city.selected_site == "porte", "La suppression revient au Marché des Halles")
+	_press(game.shell.options, "Nouvelle route")
 	var first: Array = game.shell.options.get_children().filter(func(node: Node) -> bool: return String(node.name).begins_with("Destination_"))
 	_expect(game.view == "territoires" and not first.is_empty(), "La nouvelle route propose les marchés les plus rentables")
 	if not first.is_empty():

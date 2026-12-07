@@ -33,7 +33,7 @@ func _run() -> void:
 	game.settings.fit_safe_area()
 	game.render(true)
 	for tab: Array in [["cité", "1-cite-bouton-reglages"], ["territoires", "2-territoires-bouton-reglages"],
-			["marché", "3-marche-bouton-reglages"], ["chronique", "4-chronique-journal-objectifs"]]:
+			["expéditions", "3-expeditions-bouton-reglages"], ["chronique", "4-chronique-journal-objectifs"]]:
 		game.navigate(tab[0])
 		game.render(true)
 		await _capture(folder, tab[1])

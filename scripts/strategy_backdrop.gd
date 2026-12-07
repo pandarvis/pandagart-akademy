@@ -1,5 +1,5 @@
 extends Control
-## Illustrated backdrop for the market, expeditions and journal.
+## Fond illustré des Expéditions et de la Chronique.
 
 const Ui = preload("res://scripts/ui.gd")
 const POINTS := {
@@ -15,12 +15,11 @@ const RIVER := [
 ]
 
 const VIEWS := {
-	"marché": preload("res://assets/interface/gestion/comptoir.svg"),
 	"expéditions": preload("res://assets/interface/gestion/expedition.svg"),
 	"chronique": preload("res://assets/interface/gestion/chronique.svg"),
 }
 
-var section := "marché"
+var section := "chronique"
 var impression := 1.0
 var expeditions := false
 var markers: Dictionary = {}
@@ -77,7 +76,7 @@ func _draw() -> void:
 	draw_line(origin - Vector2(0, 24), origin + Vector2(0, 24), Ui.GOLD, 1.1, true)
 	draw_line(origin - Vector2(24, 0), origin + Vector2(24, 0), Color("#ac9770"), 1.0, true)
 
-	# Les trois planches sont imprimées sur le même support que la carte des actions.
+	# Les deux planches sont imprimées sur le même support que la carte des actions.
 	var art: Texture2D = VIEWS[section]
 	var area := _illustration_rect()
 	area.position.y += (1.0 - impression) * 8.0

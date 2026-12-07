@@ -1,5 +1,6 @@
 extends "res://scripts/screens/screen.gd"
 
+const Commerce = preload("res://scripts/commerce.gd")
 const HexAtlas = preload("res://scripts/hex_atlas.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
 
@@ -103,6 +104,11 @@ func refresh() -> void:
 func territory_changed(atlas: Dictionary) -> bool:
 	for key in ["tiles", "kingdoms", "bot_tiles"]:
 		if context._remote_territory.get(key) != atlas.get(key):
+			return true
+	var commerce: Dictionary = atlas.get(Commerce.KEY, {})
+	var previous_commerce: Dictionary = context._remote_territory.get(Commerce.KEY, {})
+	for key in ["routes", "capitals"]:
+		if commerce.get(key) != previous_commerce.get(key):
 			return true
 	var cities: Dictionary = atlas["cities"]
 	var previous_cities: Dictionary = context._remote_territory.get("cities", {})

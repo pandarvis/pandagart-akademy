@@ -59,10 +59,10 @@ func _verify_motion(game: Control) -> void:
 		_expect((not is_zero_approx(emblem.rotation)) == game.Ui.Motion.has_movement(),
 			"L’emblème pivote avec le mouvement activé")
 	await process_frame
-	_press(game, "Marché")
+	_press(game, "Expéditions")
 	await create_timer(0.36).timeout
 	await process_frame
-	var current: Button = game.shell._tab_buttons["marché"]
+	var current: Button = game.shell._tab_buttons["expéditions"]
 	_expect(game.shell._nav_cursor.position.is_equal_approx(current.position + Vector2.ONE),
 		"Après deux changements rapides, le repère s’aligne sur le dernier onglet")
 	var current_emblem := current.find_child("Emblem", true, false) as TextureRect
@@ -94,6 +94,22 @@ func _verify_orchestration(screenshot_dir: String) -> void:
 	_expect_touch_style(_find_button(game, "Bois"))
 	_expect_touch_style(_find_button(game, "Cité"))
 	var dock := game.find_child("NavigationRail", true, false) as PanelContainer
+	_expect(game.shell._tab_buttons.keys() == ["cité", "territoires", "expéditions", "chronique"],
+		"Le dock a quatre onglets dans l’ordre attendu")
+	game.safe_insets = Vector4i(12, 59, 22, 34)
+	game.shell.fit_safe_area()
+	await process_frame
+	await process_frame
+	var bounds := SafeArea.bounds(game.size, game.safe_insets)
+	var previous: Button
+	for tab: Button in game.shell._tab_buttons.values():
+		_expect(bounds.grow(1.0).encloses(tab.get_global_rect()), "L’onglet entier tient dans la zone sûre · " + tab.text)
+		if previous != null:
+			_expect(absf(tab.size.x - previous.size.x) <= 1.0 and is_equal_approx(previous.get_rect().end.x, tab.position.x),
+				"Les onglets ont la même largeur et se touchent · " + tab.text)
+		previous = tab
+	game.safe_insets = Vector4i.ZERO
+	game.shell.fit_safe_area()
 	_expect(dock != null and dock.get_theme_stylebox("panel").get_border_width_min() == 0,
 		"Le menu principal s’affiche sans liseré")
 	var resource_rail := game.find_child("ResourceBar", true, false) as PanelContainer

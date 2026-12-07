@@ -97,7 +97,7 @@ func _run() -> void:
 	entry = game.settings.find_child("PrendrePhotoCite", true, false)
 	_expect(entry.is_visible_in_tree(), "Le bouton photo réapparaît sans rouvrir les Réglages")
 	# Depuis un autre écran : les Réglages se ferment, la cité s’affiche et le mode photo s’ouvre.
-	game.navigate("marché")
+	game.navigate("expéditions")
 	entry.pressed.emit()
 	_expect(not game.settings.visible and game.view == "cité" and game.city.photo != null,
 		"« Prendre une photo de la cité » ouvre le mode photo sur la cité")
