@@ -150,6 +150,16 @@ static func number(value: float, round_up := false) -> String:
 	return str(roundi(value) if round_up else floori(value + 0.000001))
 
 
+## Compte à rebours court, posé au-dessus d’un chantier de la cité : « 0:18 », « 12:05 », « 2 h 14 », « 3 j 4 h ».
+static func countdown(value: int) -> String:
+	var seconds := maxi(0, value)
+	if seconds >= 86400:
+		return "%s j %s h" % [floori(seconds / 86400.0), floori((seconds % 86400) / 3600.0)]
+	if seconds >= 3600:
+		return "%s h %02d" % [floori(seconds / 3600.0), floori((seconds % 3600) / 60.0)]
+	return "%s:%02d" % [floori(seconds / 60.0), seconds % 60]
+
+
 static func _compact(value: float, suffix: String) -> String:
 	return ("%.1f" % value).trim_suffix(".0").replace(".", ",") + " " + suffix
 

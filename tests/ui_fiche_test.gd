@@ -276,9 +276,8 @@ func _verify_pages(game: Control, width: int, destination: String) -> void:
 	game.render(true)
 	await _verify_sheet(game, "serre", 0, destination, width)
 	game.city.visit_site("clos")
-	await _verify_sheet(game, "parcelle", 0, "", width)
-	_press_worker(game.shell.options, "Batiment_jardin")
-	await _verify_sheet(game, "devis-parcelle", 1, "", width)
+	# Parcelle dédiée : la fiche libre porte directement le devis de son seul bâtiment.
+	await _verify_sheet(game, "parcelle", 1, "", width)
 	for mode in ["technologies", "forge", "armurerie", "héros", "unités", "recherche"]:
 		game.city.visit_site("academie", mode)
 		var primary := 0 if mode in ["armurerie", "héros"] else 1

@@ -106,12 +106,11 @@ func _verify_opening(screenshot_dir: String) -> void:
 		_atlas_finger(0, true, tap)
 		_atlas_finger(0, false, tap)
 		_expect(game.city.selected_site == site and game.shell.sheet.visible, "Le toucher ouvre la parcelle · " + site)
-		_expect(game.shell.sheet_title.text == "Parcelle à construire", "Un site de fondation ouvre le choix · " + site)
-		_press_worker(game.shell.options, "Batiment_" + site)
+		_expect(game.shell.sheet_title.text == World.BUILDINGS[site]["name"], "Un site de fondation montre son seul bâtiment · " + site)
 		_expect(_find_label(game.shell.options, "Coût") != null and _find_label(game.shell.options, "À effectif complet") != null
 			and _find_label(game.shell.footer, Format.duration(World.build_duration(site))) != null,
 			"Le feuillet indique le coût, le rendement et la durée · " + site)
-		_press(game.shell.footer, "Construire la Futaie" if site == "futaie" else "Construire la Serre lunaire")
+		_press(game.shell.footer, "Construire le Camp de bûcherons" if site == "futaie" else "Construire la Serre lunaire")
 		_expect(plot.get_meta("building_work") and game.world.building_level(site) == 0,
 			"Le terrain montre un chantier avant le bâtiment · " + site)
 		if not game.world.jobs.has("construction"):
@@ -122,7 +121,7 @@ func _verify_opening(screenshot_dir: String) -> void:
 			"Le bâtiment remplace le chantier à l’échéance · " + site)
 		_press(game, "Fermer")
 		if site == "futaie":
-			_expect(game.world.assign_workers(site, 1_000), "Un habitant rejoint la Futaie")
+			_expect(game.world.assign_workers(site, 1_000), "Un habitant rejoint le Camp de bûcherons")
 			game.render(true)
 		stage.reset_camera()
 		await _capture(screenshot_dir, "cite-apres-%s-430x932" % site)
@@ -425,11 +424,10 @@ func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
 	_expect(game.find_child("ConsigneIris", true, false) == null and _find_label(game.shell.options, "Construisez la futaie.") == null,
 		"La parcelle guidée n’affiche plus de cartouche « Iris · Étape »")
 	_expect_no_floating_iris(game, "parcelle de la futaie")
-	_press_worker(game.shell.options, "Batiment_futaie")
 	var futaie_cost := _cost_component(game.shell.options)
 	_expect(futaie_cost != null and futaie_cost.get_class() == academy_cost_type,
-		"Le devis de la Futaie utilise le même composant de coût que l’Académie")
-	await _expect_priced_footer(game, "Construire la Futaie", World.build_duration("futaie"))
+		"Le devis du Camp de bûcherons utilise le même composant de coût que l’Académie")
+	await _expect_priced_footer(game, "Construire le Camp de bûcherons", World.build_duration("futaie"))
 	await _capture(screenshot_dir, "lot-d-futaie-" + suffix)
 	_press(game, "Fermer")
 	_expect_no_floating_iris(game, "fermeture de la fiche")
@@ -438,38 +436,35 @@ func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
 	game.world.resources["bois"] = 200
 	game.world.resources["herbes"] = 150
 	game.city.visit_site("clos")
-	_expect(game.shell.sheet_title.text == "Parcelle à construire" and _find_label(game.shell.sheet.surface, World.LOTS["clos"]) != null,
-		"La fiche libre nomme le terrain")
-	for id: String in game.world.available_buildings("clos"):
-		_expect(game.shell.options.find_child("Batiment_" + id, true, false) != null, "Option du terrain · " + id)
-	_expect(game.shell.options.find_child("Batiment_carriere", true, false) == null
-		and not game.shell.footer.visible, "Seuls les bâtiments disponibles sont proposés et aucune commande ne débite")
+	# Parcelle dédiée (2026-12-06) : la fiche montre le seul bâtiment prévu du terrain, sans liste de choix.
+	var garden: Dictionary = World.LOT_BUILDINGS["jardin"]
+	var garden_time := World.build_duration("jardin")
+	_expect(game.shell.sheet_title.text == garden["name"] and _find_label(game.shell.sheet.surface, "Parcelle libre · " + World.LOTS["clos"]) != null,
+		"La fiche libre nomme le bâtiment prévu et le terrain")
+	_expect(game.shell.options.find_children("Batiment_*", "Button", true, false).is_empty()
+		and _find_button(game.shell.options, "Changer de bâtiment") == null,
+		"Parcelle dédiée · ni liste de choix ni changement de bâtiment")
 	await _capture(screenshot_dir, "lot-d-parcelle-" + suffix)
 	var before: Dictionary = game.world.resources.duplicate()
-	_press_worker(game.shell.options, "Batiment_scierie")
-	_expect(game.shell.sheet_title.text == "Construire la Scierie du Val" and game.world.resources == before
-		and not game.world.jobs.has("construction"), "La sélection affiche le devis nominatif sans dépense")
-	_press(game.shell.options, "Changer de bâtiment")
-	_expect(game.city.selected_site == "clos" and game.shell.sheet_title.text == "Parcelle à construire"
-		and game.world.resources == before, "Changer de bâtiment conserve la parcelle et les stocks")
-	_press_worker(game.shell.options, "Batiment_scierie")
-	await _expect_priced_footer(game, "Construire la Scierie du Val", 85)
+	await _expect_priced_footer(game, "Construire le Jardin des simples", garden_time)
+	_expect(game.world.resources == before and not game.world.jobs.has("construction"),
+		"La fiche affiche le devis nominatif sans dépense")
 	await _capture(screenshot_dir, "lot-d-devis-" + suffix)
-	game.world.resources["bois"] = 38
+	game.world.resources["bois"] = float(garden["cost"]["bois"]) - 4.0
 	game.shell.refresh_live()
-	var build := _find_button(game.shell.footer, "Construire la Scierie du Val")
+	var build := _find_button(game.shell.footer, "Construire le Jardin des simples")
 	_expect(build != null and build.disabled and _find_label(game.shell.options, "Manque 4") != null,
 		"Le devis explique le stock manquant et bloque la confirmation")
-	game.submit_order(["build", "clos", "scierie"])
-	_expect(game._order_failed and game.shell.sheet_title.text == "Construire la Scierie du Val"
-		and not game.world.jobs.has("construction") and game.world.resources["bois"] == 38,
+	game.submit_order(["build", "clos", "jardin"])
+	_expect(game._order_failed and game.shell.sheet_title.text == garden["name"]
+		and not game.world.jobs.has("construction") and game.world.resources["bois"] == float(garden["cost"]["bois"]) - 4.0,
 		"Le refus de l’ordre conserve le devis et les stocks")
 	game.world.resources["bois"] = before["bois"]
 	game.shell.refresh_live()
-	_press(game.shell.footer, "Construire la Scierie du Val")
+	_press(game.shell.footer, "Construire le Jardin des simples")
 	var work: Dictionary = game.world.jobs.get("construction", {})
-	_expect(work.get("id") == "clos/scierie" and game.world.resources["bois"] == before["bois"] - 42
-		and game.world.resources["herbes"] == before["herbes"] - 14, "La confirmation débite le chantier choisi une seule fois")
+	_expect(work.get("id") == "clos/jardin" and game.world.resources["bois"] == before["bois"] - garden["cost"]["bois"]
+		and game.world.resources["herbes"] == before["herbes"] - garden["cost"]["herbes"], "La confirmation débite le chantier une seule fois")
 	if not work.is_empty():
 		_expect(_find_label(game.shell.footer, "Restant") != null and _find_label(game.shell.footer,
 			Format.duration(work["end"] - game.world.now)) != null, "Le délai restant occupe le pied du chantier")
@@ -477,23 +472,22 @@ func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
 		await _capture(screenshot_dir, "lot-d-chantier-" + suffix)
 		game._advance_world(work["start"] + 20)
 		game.shell.refresh_live()
-		_expect(_find_label(game.shell.footer, Format.duration(65)) != null, "Le temps restant s’actualise sur place")
+		_expect(_find_label(game.shell.footer, Format.duration(garden_time - 20)) != null, "Le temps restant s’actualise sur place")
 		_press(game, "Fermer")
 		game.city.visit_site("futaie")
-		_press_worker(game.shell.options, "Batiment_futaie")
-		var blocked := _find_button(game.shell.footer, "Construire la Futaie")
+		var blocked := _find_button(game.shell.footer, "Construire le Camp de bûcherons")
 		_expect(blocked != null and blocked.disabled and _find_label(game.shell.options, "Le Clos des Lanternes") != null,
 			"Le devis bloqué indique le lieu du chantier concurrent")
 		_press(game.shell.options, "Voir le chantier")
-		_expect(game.city.selected_site == "clos" and game.shell.sheet_title.text == "Scierie du Val",
+		_expect(game.city.selected_site == "clos" and game.shell.sheet_title.text == garden["name"],
 			"Le chantier se retrouve sur la même parcelle")
 		game._advance_world(work["end"])
 		game.render(true)
 		var workers: int = game.world.worker_assignments().get("clos", 0)
 		var staffing: float = float(workers) / game.world.worker_slots("clos")
-		var rate: float = World.LOT_BUILDINGS["scierie"]["rate"] * pow(staffing, World.PRODUCTION_STAFFING_EXPONENT)
+		var rate: float = garden["rate"] * pow(staffing, World.PRODUCTION_STAFFING_EXPONENT)
 		_expect(_find_label(game.shell.options, "Construction terminée") != null
-			and _find_label(game.shell.options, "%s bois/h" % Format.signed(rate)) != null,
+			and _find_label(game.shell.options, "%s %s/h" % [Format.signed(rate), game.world.resource_name("herbes").to_lower()]) != null,
 			"La livraison montre le rendement de l’effectif réel")
 		await _capture(screenshot_dir, "lot-d-livraison-" + suffix)
 		_press(game.shell.options, "Ouvrir Population")
@@ -501,7 +495,7 @@ func _verify_building_sheets(phone: Vector2i, screenshot_dir: String) -> void:
 		game.dismiss_details()
 		game.dismiss_details()
 		game.city.visit_site("clos")
-		_expect(_find_button(game.shell.footer, "Améliorer la Scierie du Val") != null,
+		_expect(_find_button(game.shell.footer, "Améliorer le Jardin des simples") != null,
 			"Une visite suivante ouvre la fiche du bâtiment existant")
 	game.free()
 	root.size = previous_size
@@ -755,7 +749,7 @@ func _verify_absence_layout() -> void:
 	game.resume_report.last_report = Report.build({"now": 1}, {"now": 901}, 901,
 		[{"at": 901, "category": "cité", "title": "Amélioration · Futaie", "detail": "Niveau 2 atteint."}])
 	game.chronicle.open_last_report()
-	_expect(view._primary.text == "Améliorer la futaie", "Le bilan propose un nouveau chantier disponible")
+	_expect(view._primary.text == "Améliorer le camp de bûcherons", "Le bilan propose un nouveau chantier disponible")
 	view._primary.pressed.emit()
 	_expect(game.city.selected_site == "futaie" and game.city.inspecting
 		and not game.world.jobs.has("construction"), "La recommandation ouvre le chantier")
@@ -828,14 +822,14 @@ func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int
 			for caption: Label in game.shell.options.find_children("*", "Label", true, false):
 				if caption.text.begins_with("+145,6 bois/h"):
 					city_rate_found = true
-			var upgrade := _find_button(game.shell.footer, "Améliorer la Futaie")
+			var upgrade := _find_button(game.shell.footer, "Améliorer le Camp de bûcherons")
 			_press(game, "Bois")
 			_expect(upgrade != null and upgrade.disabled and city_rate_found
 				and _find_label(game.shell._reserve_panel, "+145,6/h") != null,
-				"La Futaie et le détail du bandeau arrondissent le même débit, même si le chantier est inaccessible")
+				"Le Camp de bûcherons et le détail du bandeau arrondissent le même débit, même si le chantier est inaccessible")
 			_press(game, "Population")
 			_expect(_find_label(game.shell.options, "145,6 bois/h") != null,
-				"Population arrondit le débit de la Futaie comme la fiche et le bandeau")
+				"Population arrondit le débit du Camp de bûcherons comme la fiche et le bandeau")
 		else:
 			_expect(not report.visible and game.view == "cité" and game.city.selected_site == "academie",
 				"L’action d’Iris ouvre la préparation du combat à l’Académie")
@@ -844,7 +838,7 @@ func _verify_absence_return(folder: String, screenshot_dir: String, seconds: int
 		await _capture(screenshot_dir, "mobile-cite-absence-courte")
 		_press(game, "Chronique")
 		_expect(_find_label(game.shell.options, "Pendant votre absence") == null
-			and _find_label(game.shell.options, "Amélioration · Futaie") == null
+			and _find_label(game.shell.options, "Amélioration · Camp de bûcherons") == null
 			and game.shell.options.find_child("QuetesDesHeros", true, false) != null and game.world.levels["futaie"] == 2,
 			"Après une absence courte, la Chronique montre les quêtes : le chantier terminé se voit dans la cité, pas dans un journal")
 	game.free()
@@ -1272,13 +1266,13 @@ func _verify_city(screenshot_dir: String) -> void:
 		_zoom_board(game)
 		await _explore_city(game, screenshot_dir)
 	_press(game, "Bois")
-	_press(game, "Voir la futaie")
+	_press(game, "Voir le camp de bûcherons")
 	await _capture(screenshot_dir, "mobile-futaie")
 	if screenshot_dir != "":
 		var viewport_height: float = game.get_viewport_rect().size.y
 		_expect(game.shell.sheet.size.y / viewport_height <= 450.0 / 932.0 + 0.01,
 			"Le feuillet d’un bâtiment simple respecte son plafond de hauteur")
-	_press(game, "Améliorer la Futaie")
+	_press(game, "Améliorer le Camp de bûcherons")
 	_expect(game.world.jobs.has("construction"), "Le bouton de chantier débite et lance le chantier")
 	_press(game, "Fermer")
 	game.city.stage.reset_camera()
@@ -1375,6 +1369,20 @@ func _same_items(a: Array, b: Array) -> bool:
 	return true
 
 
+## Compte à rebours au-dessus de l’échafaudage : temps restant du modèle, qui diminue, plus petit sur le plan.
+func _expect_countdown(game: Control, stage: Node, site: String, tag: String) -> void:
+	var due: int = game.world.jobs.get("construction", {}).get("end", 0)
+	var marker: Button = stage._markers.get(site)
+	var left: int = stage.countdown_left()
+	# Entre deux pas de l’horloge, le temps réel prend le relais : quelques secondes de jeu au plus.
+	_expect(left <= due - game.world.now and left >= due - game.world.now - 3 and marker != null and marker.visible
+		and stage.countdown_text().contains(":"), "%s · le temps restant s’affiche au-dessus de l’échafaudage (%s)" % [tag, stage.countdown_text()])
+	game._advance_world(game.world.now + 7)
+	game.render(true)
+	_expect(stage.countdown_text() == Format.countdown(stage.countdown_left()) and stage.countdown_left() <= due - game.world.now
+		and stage.countdown_left() < left, "%s · le compte à rebours diminue avec la partie (%s)" % [tag, stage.countdown_text()])
+
+
 func _offered_buildings(game: Control) -> Array:
 	var listed := []
 	for button: Node in game.shell.options.find_children("Batiment_*", "Button", true, false):
@@ -1408,7 +1416,8 @@ func _verify_four_states(folder: String) -> void:
 	var save_folder := _test_folder.path_join("lot3-etats")
 	var game = await _load_city(save_folder, city)
 	var stage = game.city.stage
-	var site := "belvedere"
+	# La Porte de l’Aube : parcelle dédiée au Marché des Halles (World.LOT_PLAN), rang II.
+	var site := "porte"
 	var spot: Vector3 = Layout.SITES[site]["position"]
 	game.world.resources.merge({"bois": 9000.0, "herbes": 9000.0, "cristaux": 900.0, "pierre": 900.0, "ecus": 900.0}, true)
 
@@ -1457,9 +1466,9 @@ func _verify_four_states(folder: String) -> void:
 			ring_three.append(id)
 	_expect(_same_items(_bornes(stage), ring_three), "Les bornes passent à l’anneau suivant")
 	_open_site(game, site)
-	_expect(game.shell.sheet_title.text == "Parcelle à construire"
-		and _same_items(_offered_buildings(game), game.world.available_buildings(site)),
-		"À construire · la liste de choix vient de World.available_buildings()")
+	_expect(game.shell.sheet_title.text == "Marché des Halles" and _offered_buildings(game).is_empty()
+		and game.world.available_buildings(site) == ["marche"],
+		"À construire · la parcelle dédiée montre son seul bâtiment, sans liste de choix")
 	await _lot3_shot(game, folder, "etat-2-a-construire", site)
 
 	# 3 · Chantier : sur confirmation du modèle seulement ; seul l’échafaudage s’ajoute.
@@ -1467,16 +1476,16 @@ func _verify_four_states(folder: String) -> void:
 	network_before = stage._network
 	var district_before: Node3D = stage._district
 	_open_site(game, site)
-	_press_worker(game.shell.options, "Batiment_marche")
 	_press(game.shell.footer, "Construire le Marché des Halles")
 	_expect(game.world.jobs.get("construction", {}).get("id", "") == site + "/marche", "Chantier · le modèle confirme l’ordre")
 	_expect(stage.site_state(site) == "chantier" and _shows(stage, site, "Echafaudage") and not _shows(stage, site, "Panneau")
 		and stage._settlement[site].get_meta("scaffold") == "chantier", "Chantier · l’échafaudage et l’échelle occupent l’emprise")
+	_expect_countdown(game, stage, site, "Chantier")
 	_expect(_changed_parcels(stage, before).is_empty() and stage._network == network_before and stage._district == district_before,
 		"Chantier · aucune emprise reconstruite, ni réseau ni décor")
 	_press(game, "Fermer")
-	game.submit_order(["build", "porte", "mur"])
-	_expect(game._order_failed and stage.site_state("porte") == "libre" and not _shows(stage, "porte", "Echafaudage")
+	game.submit_order(["build", "belvedere", "mur"])
+	_expect(game._order_failed and stage.site_state("belvedere") == "libre" and not _shows(stage, "belvedere", "Echafaudage")
 		and game.world.jobs["construction"]["id"] == site + "/marche", "Ordre refusé · aucun échafaudage sans confirmation du modèle")
 	await _lot3_shot(game, folder, "etat-3-en-chantier", site)
 
@@ -1488,6 +1497,7 @@ func _verify_four_states(folder: String) -> void:
 	_expect(stage.site_state(site) == "batie" and int(stage._settlement[site].get_meta("rank")) == 1
 		and not _shows(stage, site, "Echafaudage") and parcel.get_meta("family", "") == "marche",
 		"Bâtie · le marché ouvre au niveau I sur sa parcelle")
+	_expect(stage.countdown_left() < 0 and stage.countdown_text().is_empty(), "Livraison · le compte à rebours disparaît")
 	_expect(_only_changed(stage, before, site) and stage._network == network_before, "Livraison · seule l’emprise du lot est reconstruite")
 	_open_site(game, site)
 	_expect(game.shell.sheet_title.text == "Marché des Halles" and game.world.building_level(site) == 1,
@@ -1501,11 +1511,13 @@ func _verify_four_states(folder: String) -> void:
 	_expect(stage.site_state(site) == "chantier" and stage._settlement[site].get_meta("scaffold") == "amelioration"
 		and _shows(stage, site, "Parcelle") and _changed_parcels(stage, before).is_empty(),
 		"Amélioration · échafaudage contre le bâtiment, sans le reconstruire")
+	_expect_countdown(game, stage, site, "Amélioration")
 	await _lot3_shot(game, folder, "amelioration-en-cours", site)
 	game._advance_world(game.world.jobs["construction"]["end"])
 	game.render(true)
 	_expect(int(stage._settlement[site].get_meta("rank")) == 2 and not _shows(stage, site, "Echafaudage")
 		and _only_changed(stage, before, site), "Amélioration livrée · le marché passe au niveau II, seul")
+	_expect(stage.countdown_text().is_empty(), "Amélioration livrée · plus de compte à rebours")
 	await _lot3_shot(game, folder, "marche-niveau-2", site)
 
 	# Rechargement pendant une amélioration : échafaudage, niveau et accès reconstitués.
@@ -1552,15 +1564,13 @@ func _verify_foundation_guide(folder: String) -> void:
 	await _capture(folder, "cartouche-fondation")
 	_open_site(game, "futaie")
 	_expect(game.city.selected_site == "futaie" and game.shell.sheet.visible, "La parcelle de la futaie s’ouvre sans cartouche")
-	_press_worker(game.shell.options, "Batiment_futaie")
-	_press(game.shell.footer, "Construire la Futaie")
+	_press(game.shell.footer, "Construire le Camp de bûcherons")
 	_press(game, "Fermer")
 	_expect(stage.site_state("futaie") == "chantier", "La futaie passe en chantier")
 	game._advance_world(game.world.jobs["construction"]["end"])
 	game.render(true)
 	stage.reset_camera()
 	_open_site(game, "serre")
-	_press_worker(game.shell.options, "Batiment_serre")
 	_press(game.shell.footer, "Construire la Serre lunaire")
 	_press(game, "Fermer")
 	game._advance_world(game.world.jobs["construction"]["end"])
@@ -1612,14 +1622,15 @@ func _verify_legacy_parcels(folder: String) -> void:
 	_expect(Countryside.rank_at(Vector2(site.x, site.z)) <= stage.countryside_rank() and _countryside_matches(stage, stage.countryside_rank()),
 		"La campagne s’efface autour du chantier de l’ancienne partie")
 	await _lot3_shot(game, folder, "ancienne-partie-rives", "rives", 16.0)
-	# Les anciens choix restent proposés : la liste suit World.available_buildings() (hors quartier compris).
+	# Parcelles dédiées : une ancienne partie garde ses bâtiments hors plan ; un terrain libre ne montre que
+	# son bâtiment prévu (World.lot_plan()), jamais une liste de choix.
 	game.world.levels["academie"] = 2
 	game.render(true)
 	stage.complete_age_transition()
 	_open_site(game, "belvedere")
-	var offered := _offered_buildings(game)
-	_expect(_same_items(offered, game.world.available_buildings("belvedere")) and offered.has("observatoire"),
-		"Ancienne partie · la fiche propose les choix de World.available_buildings(), anciens choix compris")
+	_expect(game.shell.sheet_title.text == World.LOT_BUILDINGS["mur"]["name"] and _offered_buildings(game).is_empty()
+		and game.world.available_buildings("belvedere") == ["mur"],
+		"Ancienne partie · le Belvédère libre montre son seul bâtiment prévu")
 	game.free()
 
 
@@ -1681,11 +1692,11 @@ func _verify_valley_delivery(folder: String) -> void:
 		client[1]._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
 	var game_a = first[0]
 	var valley_a: RecordingValley = first[1]
-	var site := "belvedere"
+	# La Porte de l’Aube est dédiée au Marché des Halles (parcelles dédiées, World.LOT_PLAN).
+	var site := "porte"
 	for client: Array in clients:
 		_expect(client[0]._remote_play and client[0].city.stage.site_state(site) == "libre", "Vallée · le lot est libre chez chaque client")
 	game_a.city.visit_site(site)
-	_press_worker(game_a.shell.options, "Batiment_marche")
 	_press(game_a.shell.footer, "Construire le Marché des Halles")
 	var stage_a = game_a.city.stage
 	_expect(valley_a.orders == [["build", [site, "marche"]]] and stage_a.site_state(site) == "libre"
@@ -1696,11 +1707,13 @@ func _verify_valley_delivery(folder: String) -> void:
 	for client: Array in clients:
 		_expect(accepted.get("ok", false) and client[0].city.stage.site_state(site) == "chantier"
 			and _shows(client[0].city.stage, site, "Echafaudage"), "Vallée · l’instantané accepté dresse l’échafaudage chez chaque client")
-	game_a.submit_order(["build", "porte", "mur"])
-	var refusal := Actions.perform(seat_world, "build", ["porte", "mur"])
+		_expect(client[0].city.stage.countdown_left() > 0 and client[0].city.stage.countdown_text().contains(":"),
+			"Vallée · le compte à rebours du chantier s’affiche chez chaque client")
+	game_a.submit_order(["build", "belvedere", "mur"])
+	var refusal := Actions.perform(seat_world, "build", ["belvedere", "mur"])
 	first[1]._deliver(seat_world.snapshot(), neighbor, atlas, report, refusal)
-	_expect(not refusal.get("ok", true) and game_a._order_failed and stage_a.site_state("porte") == "libre"
-		and not _shows(stage_a, "porte", "Echafaudage"), "Vallée · un ordre refusé ne pose aucun échafaudage")
+	_expect(not refusal.get("ok", true) and game_a._order_failed and stage_a.site_state("belvedere") == "libre"
+		and not _shows(stage_a, "belvedere", "Echafaudage"), "Vallée · un ordre refusé ne pose aucun échafaudage")
 	seat_world.advance_to(int(seat_world.jobs["construction"]["end"]))
 	for client: Array in clients:
 		client[1]._deliver(seat_world.snapshot(), neighbor, atlas, report, {})
@@ -1709,6 +1722,7 @@ func _verify_valley_delivery(folder: String) -> void:
 		_expect(stage.site_state(site) == "batie" and int(stage._settlement[site].get_meta("rank")) == 1
 			and not _shows(stage, site, "Echafaudage") and _parcel(stage, site, "Parcelle").get_meta("family", "") == "marche",
 			"Vallée · la livraison est reçue par les deux clients")
+		_expect(stage.countdown_left() < 0 and stage.countdown_text().is_empty(), "Vallée · le compte à rebours disparaît à la livraison")
 	if not folder.is_empty():
 		for shown: Array in clients:
 			for client: Array in clients:

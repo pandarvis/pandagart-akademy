@@ -371,6 +371,49 @@ func _check_districts() -> void:
 	_expect(world.available_buildings("porte").has("marche"), "Le marché peut s’installer dans le centre")
 	_expect(not world.available_buildings("porte").has("scierie"), "Une scierie ne se construit pas en centre-ville")
 	_expect(not world.available_buildings("clos").has("marche"), "Les parcelles agricoles restent dédiées à la récolte")
+	_check_dedicated_plots()
+
+
+## Niveau d’Académie auquel chaque bâtiment des parcelles devient constructible (terrain et bâtiment).
+const DEDICATED_LEVELS := {
+	"jardin": 1, "carriere": 2, "marche": 2, "mur": 2, "scierie": 3, "caserne": 3,
+	"observatoire": 4, "grenier": 4, "bibliotheque": 4, "infirmerie": 5, "ecurie": 5,
+}
+
+
+## Parcelles dédiées (2026-12-06) : un bâtiment réel par emplacement, dans son quartier, sans retard
+## d’Académie hormis l’infirmerie et l’écurie, logées sur les deux terrains du niveau V.
+func _check_dedicated_plots() -> void:
+	var planned: Array = World.LOT_PLAN.values()
+	_expect(World.LOT_PLAN.size() == World.LOTS.size() and World.LOT_PLAN.keys().all(func(lot: String) -> bool: return World.LOTS.has(lot)),
+		"Parcelles dédiées · chaque emplacement a son bâtiment prévu")
+	for building: String in World.LOT_BUILDINGS:
+		_expect(planned.count(building) == 1, "Parcelles dédiées · %s a exactement un emplacement" % building)
+	for lot: String in World.LOT_PLAN:
+		var building: String = World.LOT_PLAN[lot]
+		_expect(World.LOT_BUILDINGS.has(building), "Parcelles dédiées · %s reçoit un bâtiment des règles" % lot)
+		_expect(World._matches_district(lot, building), "Parcelles dédiées · %s respecte le quartier de %s" % [building, lot])
+		var own := int(World.LOT_BUILDINGS[building].get("academy", 1))
+		var needed := maxi(own, int(World.LOT_REQUIREMENTS[lot]))
+		# Un service n’attend jamais au-delà de son niveau, sauf les deux logés sur les terrains du niveau V ;
+		# un bâtiment de récolte attend seulement l’ouverture de sa lisière, comme avant.
+		_expect(needed == own or building in World.HARVEST_BUILDINGS or building in ["infirmerie", "ecurie"],
+			"Parcelles dédiées · %s garde son niveau d’Académie (%s)" % [building, own])
+		_expect(needed == DEDICATED_LEVELS[building], "Parcelles dédiées · %s se construit au niveau %s" % [building, DEDICATED_LEVELS[building]])
+	var world = World.new(START)
+	for resource: String in world.resources:
+		world.resources[resource] = 5000.0
+	for level in range(1, 6):
+		world.levels["academie"] = level
+		for lot: String in World.LOTS:
+			var offered: Array[String] = world.available_buildings(lot)
+			_expect(offered.size() <= 1 and (offered.is_empty() or offered[0] == World.LOT_PLAN[lot]),
+				"Parcelles dédiées · %s ne propose que son bâtiment au niveau %s" % [lot, level])
+			_expect(not world.build_on(lot, "grenier" if World.LOT_PLAN[lot] != "grenier" else "mur"),
+				"Parcelles dédiées · %s refuse un autre bâtiment" % lot)
+	world.levels["academie"] = 5
+	_expect(world.available_buildings("tours") == ["ecurie"] and world.available_buildings("hauts") == ["infirmerie"],
+		"Parcelles dédiées · l’écurie et l’infirmerie s’ouvrent au niveau V")
 
 
 func _check_construction() -> void:
@@ -425,7 +468,17 @@ func _check_legacy_save() -> void:
 	world.advance_to(START + 100)
 	_expect(world.lots["belvedere"] == "observatoire" and world.lot_unlocked("belvedere"), "Un ancien chantier termine sous le niveau requis aujourd’hui")
 	world.levels["academie"] = 2
-	_expect(world.available_buildings("clos").has("marche"), "Une partie déjà bâtie peut utiliser ses places libres malgré une ancienne affectation")
+	_expect(world.available_buildings("clos") == ["jardin"] and not world.available_buildings("clos").has("marche"),
+		"Ancienne partie · le Clos garde son bâtiment prévu")
+	# L’observatoire est déjà au Belvédère : le Coteau reçoit le bâtiment privé de son emplacement (le mur).
+	_expect(world.planned_building("coteau") == "mur" and world.planned_building("belvedere").is_empty(),
+		"Ancienne partie · le bâtiment déplacé libère son emplacement pour celui qu’il occupe")
+	var reachable := {}
+	for lot: String in world.lot_plan():
+		reachable[world.lot_plan()[lot]] = true
+	for building: String in World.LOT_BUILDINGS:
+		_expect(world.building_level(building) > 0 or reachable.has(building),
+			"Ancienne partie · %s reste constructible" % building)
 	legacy["levels"]["futaie"] = 6
 	_expect(world.restore(legacy) and world.building_level("futaie") == 6,
 		"Un niveau atteint avant l’introduction du plafond est conservé")

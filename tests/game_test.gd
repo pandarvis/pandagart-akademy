@@ -111,7 +111,7 @@ func _verify_orchestration(screenshot_dir: String) -> void:
 		_expect(emblem != null and emblem.texture is CompressedTexture2D
 			and emblem.texture.resource_path.ends_with(".svg"), "L’onglet a un emblème SVG · " + id)
 	_press(game, "Bois")
-	_press(game, "Voir la futaie")
+	_press(game, "Voir le camp de bûcherons")
 	var shell_ref: WeakRef = weakref(game.shell)
 	game.free()
 	await process_frame
@@ -153,7 +153,6 @@ func _verify_absence(screenshot_dir: String) -> void:
 		"L’action conseillée ferme le bilan et ouvre la gestion des vivres")
 	_press(game, "Fermer")
 	_press_site(game, "clos")
-	_press_worker(game.shell.options, "Batiment_jardin")
 	_press(game.shell.footer, "Construire le Jardin des simples")
 	_expect(game.world.jobs["construction"]["id"] == "clos/jardin", "La carte permet de choisir le terrain d’une nouvelle construction")
 	_press(game, "Fermer")
@@ -168,10 +167,10 @@ func _verify_absence(screenshot_dir: String) -> void:
 	_expect(game.chronicle.report_view.visible, "Le dernier bilan peut être rouvert depuis la chronique")
 	var building: Button
 	for button: Button in game.chronicle.report_view._rows.find_children("*", "Button", true, false):
-		if button.accessibility_name.begins_with("Voir la futaie"):
+		if button.accessibility_name.begins_with("Voir le camp de bûcherons"):
 			building = button
 			break
-	_expect(building != null and building.text == "Voir", "La Futaie garde une action courte et accessible")
+	_expect(building != null and building.text == "Voir", "Le Camp de bûcherons garde une action courte et accessible")
 	if building != null:
 		building.pressed.emit()
 	_expect(game.view == "cité" and game.city.selected_site == "futaie" and game.city.inspecting,

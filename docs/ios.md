@@ -184,7 +184,7 @@ La même ligne donne la préférence lue chez le système : `-1` signifie « inc
 
 ## 8. Notifications sur l’iPhone
 
-Le jeu prévient le joueur quand un travail se termine, même quand l’app est fermée : « La Futaie est terminée », « Maëlys a fini sa formation », « Vos mages sont de retour »… Le compte Apple gratuit ne permet pas les notifications push (APNs). Ce sont donc des **notifications locales**, programmées sur l’iPhone lui-même au moment où le joueur quitte l’app.
+Le jeu prévient le joueur quand un travail se termine, même quand l’app est fermée : « Le Camp de bûcherons est terminé », « Maëlys a fini sa formation », « Vos mages sont de retour »… Le compte Apple gratuit ne permet pas les notifications push (APNs). Ce sont donc des **notifications locales**, programmées sur l’iPhone lui-même au moment où le joueur quitte l’app.
 
 ### Ce qui est annoncé
 

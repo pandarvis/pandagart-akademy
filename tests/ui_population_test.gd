@@ -43,9 +43,8 @@ func _verify_opening(folder: String, screenshot_dir: String, phone: Vector2i) ->
 	if terrain != null:
 		terrain.pressed.emit()
 		_expect(game.view == "cité" and game.city.selected_site == "futaie" and game.city.inspecting,
-			"Le raccourci ouvre la parcelle prête à accueillir la Futaie")
-		_press_worker(game.shell.options, "Batiment_futaie")
-		_press(game.shell.footer, "Construire la Futaie")
+			"Le raccourci ouvre la parcelle prête à accueillir le Camp de bûcherons")
+		_press(game.shell.footer, "Construire le Camp de bûcherons")
 		var job: Dictionary = game.world.jobs.get("construction", {})
 		_expect(not job.is_empty(), "La commande lance le chantier")
 		if not job.is_empty():
@@ -58,7 +57,7 @@ func _verify_opening(folder: String, screenshot_dir: String, phone: Vector2i) ->
 			await process_frame
 			await process_frame
 			var plus := game.shell.options.find_child("Ajouter_futaie", true, false) as Button
-			_expect(_find_label(game.shell.options, "Futaie") != null
+			_expect(_find_label(game.shell.options, "Camp de bûcherons") != null
 				and _find_label(game.shell.options, "1 000 / 2 000 ·") != null
 				and _find_label(game.shell.options, "44,8 bois/h") != null,
 				"La livraison emploie un bûcheron : le bois arrive et un second poste reste libre")

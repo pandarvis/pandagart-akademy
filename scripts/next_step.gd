@@ -17,7 +17,7 @@ static func recommend(world: World, data: Dictionary, tutorial_active: bool, foo
 		return {}
 	if world.building_level("futaie") > 0 and world.building_level("atelier") == 0 \
 			and int(workers.get("futaie", 0)) == 0 and world.free_workers() > 0:
-		return _advice("population", "Ouvrir Population", "Affectez des travailleurs à la futaie pour produire du bois.")
+		return _advice("population", "Ouvrir Population", "Affectez des travailleurs au camp de bûcherons pour produire du bois.")
 	if not world.jobs.has("construction"):
 		for site: String in World.FIRST_BUILDINGS:
 			if world.building_level(site) == 0 and world.can_afford(world.upgrade_cost(site), site):

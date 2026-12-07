@@ -20,7 +20,7 @@ Le jeu (`scripts/notifications.gd`) écrit `user://notifications.json`, soit `Do
 	"demander_autorisation": true,
 	"notifications": [
 		{"id": "pandagart.chantier.futaie.2", "date": 1800003600,
-		 "titre": "La Futaie passe au niveau 2", "texte": "L’amélioration est achevée. Lancez le prochain chantier depuis la cité."}
+		 "titre": "Le Camp de bûcherons passe au niveau 2", "texte": "L’amélioration est achevée. Lancez le prochain chantier depuis la cité."}
 	]
 }
 ```

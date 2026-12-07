@@ -29,6 +29,12 @@ const TradesMotion = preload("res://scripts/city_trades_motion.gd")
 const CityCrops = preload("res://scripts/city_crops.gd")
 const Visibility = preload("res://scripts/city_visibility.gd")
 const Countryside = preload("res://scripts/city_countryside.gd")
+const Format = preload("res://scripts/ui_format.gd")
+## Compte à rebours d’un chantier (2026-12-06) : lisible à la distance de rue, discret sur le plan.
+const COUNTDOWN_FONT := 16
+const COUNTDOWN_ICON := 18
+const COUNTDOWN_PLAN_FONT := 11
+const COUNTDOWN_PLAN_ICON := 12
 ## Rue vivante (lot 5) : cadence des passants et des métiers, cadence du paysage sur le plan.
 const LIFE_INTERVAL := 1.0 / 24.0
 const MAP_INTERVAL := 1.0 / 6.0
@@ -100,6 +106,15 @@ var levels: Dictionary = {}
 ## Niveau du bâtiment de chaque lot occupé (World.lot_levels) ; 1 par défaut.
 var lot_levels: Dictionary = {}
 var active_site := ""
+## Fin du chantier en cours (secondes de la partie, World.jobs["construction"]["end"]) ; 0 sans chantier.
+var active_due := 0
+## Heure de la partie (secondes), lue à chaque image pour le compte à rebours (city_screen.gd la fournit).
+var countdown_clock: Callable
+## Dernière heure de partie lue et l’instant où elle a changé : entre deux pas de l’horloge (instantané
+## de la vallée, pas de la partie), le compte à rebours avance à la seconde réelle.
+var _countdown_anchor := Vector2i(-1, 0)
+var _countdown_shown := -1
+var _countdown_overview := false
 var mages := 1
 ## Cadrage de départ (bouton Académie) : le perron, la place et les quatre emprises de la fondation,
 ## au centre de la zone visible, à tout rang (lot 4).
@@ -326,8 +341,11 @@ func synchronize() -> void:
 			icon = load(CONSTRUCTION_SIGN)
 			in_relief = true
 		marker.icon = icon
+		if id != active_site:
+			marker.text = ""
 		marker.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER if in_relief else HORIZONTAL_ALIGNMENT_LEFT
 		marker.add_theme_constant_override("icon_max_width", 42 if in_relief else 17)
+		marker.add_theme_font_size_override("font_size", 13)
 		marker.add_theme_color_override("icon_normal_color", Color.WHITE if in_relief else Ui.GOLD)
 		var face := Ui.box(Color.TRANSPARENT) if in_relief or icon == null else Ui.box(Ui.HUD, Ui.EDGE, 12, 5, 5)
 		Ui.button_surfaces(marker, face, face)
@@ -349,6 +367,8 @@ func synchronize() -> void:
 	_sync_palette()
 	_sync_countryside()
 	_street_stalls.visible = int(levels.get("atelier", 1)) > 0
+	_countdown_shown = -1
+	_update_countdown()
 	_place_markers()
 	if _unlocking:
 		# Lot 6 : un anneau s’ouvre sous les yeux du joueur ; les couches d’ambiance se reconfigurent
@@ -1951,6 +1971,7 @@ func _process(delta: float) -> void:
 			_visibility_pending = true
 	if not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
 		return
+	_update_countdown()
 	_rehearse_festival(spent)
 	if _in_foreground and (Time.get_ticks_msec() >= climate.next_read or climate.weather_enabled != Ui.Motion.preferences.weather):
 		_sync_palette()
@@ -2211,6 +2232,46 @@ func trades_layer() -> TradesMotion:
 
 func crops_layer() -> CityCrops:
 	return _crops
+
+
+## Secondes restantes du chantier en cours, -1 sans chantier. L’horloge de la partie fait foi ; entre deux de
+## ses pas, le temps réel écoulé prend le relais (jamais au-delà de la livraison).
+func countdown_left() -> int:
+	if active_site.is_empty() or active_due <= 0 or not countdown_clock.is_valid():
+		return -1
+	var tick := Time.get_ticks_msec()
+	var now := int(countdown_clock.call())
+	if now != _countdown_anchor.x:
+		_countdown_anchor = Vector2i(now, tick)
+	return maxi(0, active_due - now - floori((tick - _countdown_anchor.y) / 1000.0))
+
+
+## Texte du repère du chantier : temps restant (« 0:18 », « 2 h 14 »), plus petit sur le plan.
+func countdown_text() -> String:
+	if not _markers.has(active_site):
+		return ""
+	return (_markers[active_site] as Button).text
+
+
+func _update_countdown() -> void:
+	if not _markers.has(active_site):
+		return
+	var left := countdown_left()
+	var overview := camera != null and _overview()
+	if left == _countdown_shown and overview == _countdown_overview:
+		return
+	# Le temps ne remonte pas : un instantané en retard de la vallée ne fait pas reculer l’affichage.
+	if left > _countdown_shown and _countdown_shown >= 0 and overview == _countdown_overview:
+		return
+	_countdown_shown = left
+	_countdown_overview = overview
+	var marker: Button = _markers[active_site]
+	marker.text = "" if left < 0 else Format.countdown(left)
+	marker.add_theme_font_size_override("font_size", COUNTDOWN_PLAN_FONT if overview else COUNTDOWN_FONT)
+	marker.add_theme_constant_override("icon_max_width", COUNTDOWN_PLAN_ICON if overview else COUNTDOWN_ICON)
+	var label := World.LOTS.get(active_site, World.BUILDINGS.get(active_site, {}).get("name", "")) as String
+	marker.accessibility_name = label if left < 0 else "%s · travaux, reste %s" % [label, Format.duration(left)]
+	_place_markers()
 
 
 func _create_marker(id: String) -> void:

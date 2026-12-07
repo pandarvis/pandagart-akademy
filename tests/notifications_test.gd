@@ -59,22 +59,22 @@ func _check_construction() -> void:
 	var city := _city()
 	city.resources.merge({"bois": 5000.0, "herbes": 5000.0, "cristaux": 500.0, "pierre": 500.0, "ecus": 500.0}, true)
 	city.levels["futaie"] = 0
-	_expect(city.start_upgrade("futaie"), "Le chantier de la Futaie démarre")
-	# La Futaie se construit en 45 s : trop court pour être annoncé, le joueur la verra en jeu.
+	_expect(city.start_upgrade("futaie"), "Le chantier du Camp de bûcherons démarre")
+	# Le Camp de bûcherons se construit en 45 s : trop court pour être annoncé, le joueur la verra en jeu.
 	_expect(Notifications.deadlines(city, city.now, NOON).is_empty(), "Une échéance de moins d’une minute n’est pas annoncée")
 	city.jobs["construction"]["end"] = city.now + 1800
 	var events := Notifications.deadlines(city, city.now, NOON)
 	_expect(events.size() == 1 and events[0]["kind"] == "chantier" and int(events[0]["date"]) == NOON + 1800, "La date absolue suit la fin du chantier")
-	_expect(events[0]["titre"] == "La Futaie est terminée", "Le titre annonce la Futaie terminée : %s" % events[0]["titre"])
+	_expect(events[0]["titre"] == "Le Camp de bûcherons est terminé", "Le titre annonce le Camp de bûcherons terminé : %s" % events[0]["titre"])
 	_expect(events[0]["id"] == "chantier.futaie.1", "L’identifiant est stable : %s" % events[0]["id"])
 	# Temps accéléré (PC) : 10 secondes de partie par seconde réelle.
 	events = Notifications.deadlines(city, city.now, NOON, 10)
 	_expect(int(events[0]["date"]) == NOON + 180, "La vitesse de la partie convertit l’échéance en heure réelle")
 	city.jobs.erase("construction")
 	city.levels["futaie"] = 2
-	_expect(city.start_upgrade("futaie"), "L’amélioration de la Futaie démarre")
+	_expect(city.start_upgrade("futaie"), "L’amélioration du Camp de bûcherons démarre")
 	events = Notifications.deadlines(city, city.now, NOON)
-	_expect(events[0]["titre"] == "La Futaie passe au niveau 3" and events[0]["id"] == "chantier.futaie.3",
+	_expect(events[0]["titre"] == "Le Camp de bûcherons passe au niveau 3" and events[0]["id"] == "chantier.futaie.3",
 		"Une amélioration annonce le niveau atteint : %s" % events[0]["titre"])
 	_expect(Notifications.long_construction(city), "Un chantier de plus de 10 minutes fait demander l’autorisation")
 	city.jobs["construction"]["end"] = int(city.jobs["construction"]["start"]) + 300

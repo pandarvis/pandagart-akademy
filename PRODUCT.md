@@ -8,7 +8,7 @@ La vallée privée, un serveur unique et persistant sur le Mac mini, héberge de
 
 ## Première partie actuelle
 
-Sur l’écran de titre, **Entrer à l’Académie** ouvre directement la cité, sans carte ni bouton flottant. Le parcours d’Iris avance sur les actions réelles du joueur : la futaie, la population, le rattachement, l’exploitation d’un gisement, la recherche et la préparation du premier combat. Il propose aussi un exercice de caravane en vallée. La Chronique propose de reprendre l’étape en cours. Les aides **?** et le **Grimoire** restent accessibles ; ses réglages relancent ou passent le guide.
+Sur l’écran de titre, **Entrer à l’Académie** ouvre directement la cité, sans carte ni bouton flottant. Le parcours d’Iris avance sur les actions réelles du joueur : le camp de bûcherons, la population, le rattachement, l’exploitation d’un gisement, la recherche et la préparation du premier combat. Il propose aussi un exercice de caravane en vallée. La Chronique propose de reprendre l’étape en cours. Les aides **?** et le **Grimoire** restent accessibles ; ses réglages relancent ou passent le guide.
 
 ## État de la V1
 

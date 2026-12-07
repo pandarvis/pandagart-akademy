@@ -161,7 +161,7 @@ ios_plugins_verify() {
     done
     # Les fichiers écrits par le jeu doivent rester des JSON lisibles par NSJSONSerialization.
     sample="$scratch/notifications.json"
-    printf '{"format":1,"actives":true,"demander_autorisation":true,"notifications":[{"id":"pandagart.chantier.futaie.2","date":%s,"titre":"La Futaie passe au niveau 2","texte":"L’amélioration est achevée."}]}\n' \
+    printf '{"format":1,"actives":true,"demander_autorisation":true,"notifications":[{"id":"pandagart.chantier.futaie.2","date":%s,"titre":"Le Camp de bûcherons passe au niveau 2","texte":"L’amélioration est achevée."}]}\n' \
         "$(( $(date +%s) + 3600 ))" > "$sample"
     if ios_plugin_json_readable "$sample"; then
         printf 'OK — exemple de notifications.json lisible.\n'

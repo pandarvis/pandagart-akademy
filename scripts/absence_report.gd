@@ -263,6 +263,9 @@ static func _add_event(groups: Dictionary, before: Dictionary, after: Dictionary
 
 static func _construction_link(title: String, detail: String, fallback: String) -> Dictionary:
 	var subject := title.get_slice(" · ", 1)
+	if subject == World.LEGACY_GROVE_NAME:
+		# Événement d’avant le renommage (2026-12-06) : le lien parle du camp de bûcherons.
+		subject = World.BUILDINGS["futaie"]["name"]
 	var site := fallback
 	for id: String in World.BUILDINGS:
 		if World.BUILDINGS[id]["name"] == subject:
@@ -275,7 +278,7 @@ static func _construction_link(title: String, detail: String, fallback: String) 
 		return _action("construction", "Voir le chantier", site)
 	var subject_lower := subject.to_lower()
 	var article := "la "
-	if (subject_lower.begins_with("jardin") or subject_lower.begins_with("marché")
+	if (subject_lower.begins_with("camp") or subject_lower.begins_with("jardin") or subject_lower.begins_with("marché")
 			or subject_lower.begins_with("mur") or subject_lower.begins_with("grenier")):
 		article = "le "
 	elif subject_lower.left(1) in ["a", "é", "i", "o"]:
