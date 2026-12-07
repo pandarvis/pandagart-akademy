@@ -2,7 +2,7 @@
 
 ## 1. Préparer le Mac mini
 
-1. Installe **Godot 4.7.2 standard** (édition GDScript) dans **Applications**. Ouvre le fichier `project.godot` du dépôt.
+1. Installe **Godot 4.7.2 standard** (build officiel `4.7.2.stable.official.ed1daf0bf`) dans **Applications**. Ouvre le fichier `project.godot` du dépôt. Le serveur du Mac mini et la vérification Mayhem utilisent ce même build.
 2. Dans Godot, ouvre **Éditeur → Gérer les modèles d’exportation**. Télécharge et installe les modèles **4.7.2.stable** de l’édition standard. Ce paquet contient les modèles iOS de développement et de production (`ios.zip`).
 3. Installe **Xcode** avec la prise en charge d’iOS. Lance-le une première fois pour accepter la licence et installer les composants demandés. Dans **Xcode → Settings → Accounts**, ajoute ton compte Apple. [Guide iOS de Godot](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html)
 

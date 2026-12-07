@@ -6,8 +6,10 @@ Même chemin que le client d’une vallée : instantané de `valley_session`, pr
 `Map.use_map`. Lumière de juin à 11 h, pour que la neige de décembre ne recouvre pas les
 régions. Rendu GL Compatibility, Godot 4.7.1, Windows, pilote audio Dummy.
 
+Commande avec le Godot 4.7.2 standard du poste de vérification.
+
 ```sh
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --rendering-method gl_compatibility \
+"C:/Users/gilge/AppData/Local/Temp/Pandagart-Godot/Godot_v4.7.2-stable_win64_console.exe" --audio-driver Dummy --rendering-method gl_compatibility \
   --resolution 430x932 --path . res://tools/geography/valley_v3_capture.tscn -- --geography-capture
 ```
 

@@ -48,7 +48,7 @@ Ces étapes ne sont pas encore découpées plus finement. Le lot 6 prévoit le p
 Contrôles automatiques dans `tests/ui_city_test.gd` (`_verify_lot3`, joué par `[verify]`). Le script `tests/city_lot3_capture.gd` les rejoue seul et prend les captures :
 
 ```powershell
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_lot3_capture.gd -- docs/ville-v2/lot-3
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --audio-driver Dummy --path . --resolution 430x932 --script res://tests/city_lot3_capture.gd -- docs/ville-v2/lot-3
 ```
 
 - **Quatre états sur une même adresse (le Belvédère)** : sous le voile (borne, halo, fiche « Académie niveau 2 »), déblocage en jeu (modules préparés sur les images suivantes, seule l’Académie reconstruite), à construire (cordeau, panneau, liste = `World.available_buildings()`, voie desservie), chantier sur confirmation du modèle (échafaudage seul, aucune emprise reconstruite), bâtie au niveau I, puis amélioration et niveau II. Rechargement pendant une amélioration : échafaudage, niveau et accès reconstitués, sans passage d’âge. Niveau V : voile retiré, plus aucune borne.

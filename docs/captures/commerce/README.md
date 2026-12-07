@@ -2,8 +2,8 @@
 
 Captures produites par le scénario de recette de `tests/ui_map_test.gd` (`_verify_trade_routes`) :
 
-```
-Godot_v4.7.1-stable_mono_win64_console.exe --audio-driver Dummy --path . --resolution 430x932 --script res://tests/commerce_capture.gd -- docs/captures/commerce
+```powershell
+& 'C:\Users\gilge\AppData\Local\Temp\Pandagart-Godot\Godot_v4.7.2-stable_win64_console.exe' --audio-driver Dummy --path . --resolution 430x932 --script res://tests/commerce_capture.gd -- docs/captures/commerce
 ```
 
 1. `1-fiche-du-marche` : marché bâti sur une case. Niveau, « Routes 0 / 2 » (Halles I + marché I), « Nouvelle route ».

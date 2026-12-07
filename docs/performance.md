@@ -9,9 +9,9 @@ consommation sont désactivés pendant les mesures graphiques.
 
 ```powershell
 $godot = Join-Path $env:LOCALAPPDATA 'Temp/Pandagart-Godot/Godot_v4.7.2-stable_win64_console.exe'
-& $godot --headless --path . --import
+& $godot --headless --audio-driver Dummy --path . --import
 & $godot --path . --audio-driver Dummy --script res://tools/perf_probe.gd
-& $godot --headless --path . --script res://tools/perf_probe.gd
+& $godot --headless --audio-driver Dummy --path . --script res://tools/perf_probe.gd
 ```
 
 Le profil crée une sauvegarde temporaire de 1 309 terres et 48 villes, avec
