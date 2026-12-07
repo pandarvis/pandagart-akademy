@@ -16,6 +16,33 @@ const COST_LOT := 100
 ## Lots de formation proposés : les deux premiers à l’Académie I, un de plus par niveau ensuite.
 const TRAINING_LOTS := [50, 100, 500, 1_000, 2_000, 5_000]
 const FIRST_LOTS := 2
+const PAY_PERIOD := 86_400
+const ECUS_PER_SOLDIER_DAY := 0.10
+const UNPAID_DESERTION_SHARE := 0.10
+
+
+static func daily_pay(soldiers: int) -> float:
+	return soldiers * ECUS_PER_SOLDIER_DAY
+
+
+static func unpaid_departures(soldiers: int) -> int:
+	return ceili(soldiers * UNPAID_DESERTION_SHARE)
+
+
+## Retire au plus `quantity` soldats, dans un ordre stable après une relecture JSON.
+static func remove(units: Dictionary, quantity: int, keep_empty := false) -> int:
+	var remaining := quantity
+	var ids := units.keys()
+	ids.sort()
+	for id in ids:
+		if remaining == 0:
+			break
+		var removed := mini(int(units[id]), remaining)
+		units[id] = int(units[id]) - removed
+		remaining -= removed
+		if units[id] == 0 and not keep_empty:
+			units.erase(id)
+	return quantity - remaining
 
 
 ## Lots de formation ouverts à ce niveau d’Académie, du plus petit au plus grand.

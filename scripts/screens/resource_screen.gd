@@ -12,6 +12,7 @@ func update_rates() -> void:
 	production = game_world.production_rates(true)
 	net = production.duplicate()
 	net["vivres"] -= game_world.population * World.FOOD_PER_RESIDENT
+	net["ecus"] -= game_world.daily_pay() / 24.0
 
 
 func amount_text(id: String) -> String:
@@ -99,7 +100,7 @@ func build_detail(panel: Container, id: String, close: Callable) -> Callable:
 	for label in [autonomy, base, city_bonus, terrain_bonus]:
 		body.add_child(label)
 	var consumption: Label
-	if id == "vivres":
+	if id in ["vivres", "ecus"]:
 		consumption = Ui.label("", 14, Ui.MUTED)
 		body.add_child(consumption)
 	if id in ["bois", "herbes"]:
@@ -129,7 +130,8 @@ func build_detail(panel: Container, id: String, close: Callable) -> Callable:
 		city_bonus.text = "Bonus des recherches et bâtiments · %s/h" % Format.signed(local - unmodified)
 		terrain_bonus.text = "Bonus des terrains · %s/h" % Format.signed(float(production[id]) - local)
 		if consumption != null:
-			consumption.text = "Consommation · %s/h" % Format.signed(rate - float(production[id]))
+			consumption.text = Format.payroll(game_world.daily_pay()) if id == "ecus" \
+				else "Consommation · %s/h" % Format.signed(rate - float(production[id]))
 
 
 func _build_group(panel: Container, id: String, close: Callable) -> Callable:

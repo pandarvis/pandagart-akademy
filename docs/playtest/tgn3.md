@@ -111,7 +111,32 @@ Résultat du Guerrier :
 
 Les cibles restent tenues : aucun robot n’est Grand Maître à J60 (la cible demande au moins 30 jours). Les titres de Maître n’ont pas changé : ils arrivent entre J2,87 et J15,88. Les contrôles du rejeu ne relèvent aucune ressource négative ni aucun autre dépassement.
 
+## Écus
+
+Rejeu avec Godot 4.7.2 sur la vallée v3, 60 jours à ×1000, avant (`db01528`) et après la solde et l’influence achetée. Les relevés quotidiens de J1 à J60 donnent le stock moyen. La production brute des Halles est estimée à partir des débits relevés chaque jour, avant plafond de stockage. La colonne Caravanes compte les écus effectivement crédités. Tous les montants sont arrondis à l’écu.
+
+| Profil | Halles brutes | Caravanes créditées | Solde versée | Influence achetée | Stock moyen avant → après |
+|---|---:|---:|---:|---:|---:|
+| 24 h/24 | 158 312 | 25 257 | 537 | 0 | 7 715 → 7 705 |
+| Régulier · Prudent | 162 522 | 27 267 | 561 | 386 | 7 989 → 7 987 |
+| Bâtisseur pressé | 156 346 | 23 431 | 552 | 587 | 8 274 → 8 254 |
+| Occasionnel | 158 365 | 21 481 | 567 | 480 | 7 657 → 7 657 |
+| Guerrier | 155 717 | 41 891 | 110 085 | 442 | 7 900 → 7 747 |
+| Commerçant | 161 909 | 23 786 | 433 | 583 | 8 507 → 8 504 |
+| Couple · siège 1 | 162 404 | 28 163 | 578 | 386 | 8 015 → 8 014 |
+| Couple · siège 2 | 162 355 | 25 257 | 577 | 710 | 7 979 → 7 975 |
+
+Entre J40 et J60, le Guerrier paie environ **2 000 écus par jour** pour 20 000 soldats. Ses Halles produisent environ **3 134 écus par jour** avant plafond et ses caravanes en créditent **438**, soit **56 %** de ces recettes consacrées à la solde. Il touche zéro à J1, avant sa première campagne, puis retrouve le plafond de 9 176 écus à J60. Sur les 60 jours, il crédite 20 002 → 41 891 écus de caravanes, avec davantage de place dans le coffre quand il paie l’armée.
+
+Le parcours guidé donne toujours l’Académie II et l’arrivée de Maëlys à **3 min 35 s**, puis **1 min 11 s** de combat contre les pillards. La réserve de départ est de 12 écus. Les robots gardent une réserve d’au moins 100 écus ou deux jours de solde avant d’acheter de l’influence. Ils accélèrent au plus une fois chaque rattachement qu’ils lancent et ne stabilisent une case que dans les trois dernières heures de son délai.
+
+Les robots ont payé **82 accélérations**. Ils n’ont acheté aucune stabilisation pendant ce passage. La suspension, sa reprise et le tarif croissant sont vérifiés dans la suite territoriale.
+
+Le stock moyen des huit sièges passe de **8 005 à 7 981 écus**. Tous retrouvent le plafond de **9 176 écus à J60**. Les cités du jeu paient chaque jour et gardent un trésor positif aux relevés de J1 à J60. Les contrôles ne relèvent aucune ressource négative et aucun robot n’atteint Grand Maître à J60.
+
 ## Guerre
+
+Mesures prises avant la solde des soldats : elles ne comptent pas cette dépense.
 
 Rejeu après l’état de guerre entre nations ([README](../../README.md#guerre-entre-nations), [équilibrage](../equilibrage.md#guerre-entre-nations)) : même protocole (60 jours, ×1000, vallée v3), journaux sous `build/playtest/guerre`. Le Guerrier déclare d’abord la guerre à la cité qu’il vise, attend le préavis de 12 h, puis attaque ; tous les robots acceptent la paix qu’on leur propose, sauf le Guerrier envers la cité qu’il vise.
 

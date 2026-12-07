@@ -20,6 +20,9 @@ func refresh() -> void:
 	var detail := context.workshop_controls.card(body, "Unite_" + selected, spec["name"]) as VBoxContainer
 	detail.add_child(Fiche.words(spec["role"], "caption", Fiche.SECONDARY))
 	detail.add_child(Fiche.fact("Dans la troupe", Format.troops(int(state["count"]))))
+	var payroll := Fiche.words(Format.payroll(game_world.daily_pay()), "caption", Fiche.SECONDARY)
+	detail.add_child(payroll)
+	context.live_updates.append(func() -> void: payroll.text = Format.payroll(game_world.daily_pay()))
 	detail.add_child(Fiche.words(spec["description"]))
 	# Armées de masse (P2) : on recrute par lots ; chaque soldat est un habitant qui s’engage.
 	var lots: Array = state["lots"]

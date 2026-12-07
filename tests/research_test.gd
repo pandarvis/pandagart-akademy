@@ -62,6 +62,7 @@ func _test_timing_and_production() -> void:
 
 func _test_refusals_and_army() -> void:
 	var city = CityFixture.established(START)
+	city.resources["ecus"] = 0.0
 	_test_refusal(city, "inconnue", "inconnue")
 	_test_refusal(city, "greffes_lunaires", "Prérequis")
 	_test_refusal(city, MILITARY, "Ressources")

@@ -85,6 +85,10 @@ func _test_solo() -> void:
 	_expect(store.save(world), "La marche solo est sauvegardée sur disque")
 	var stepped: World = Store.new(folder).load_world(START)
 	_expect(Territory.state(stepped)["wars"].has(id), "Le chargement solo restaure la marche")
+	var saved_map := Territory.map_state(stepped).duplicate(true)
+	_expect(WarMap.desert(saved_map, "1", 12) == 12 and WarMap.soldiers_of(saved_map, "1") == 108
+		and WarMap.seat_view(saved_map, "1")[id]["marches"][0]["strength"] == 108,
+		"Une désertion en marche réduit aussi l’effectif affiché après relecture de la sauvegarde")
 	Actions.advance(world, START + HOUR)
 	var campaigns: Dictionary = Territory.state(world).get("wars", {})
 	var war: Dictionary = campaigns.get(id, {})
@@ -638,6 +642,8 @@ func _test_bot_siege() -> void:
 	_prepare_army(defender, 214)
 	defender.strategy_data["units"]["veille_vitrail"] = 0
 	_prepare_army(host._worlds[2], 100)
+	defender.resources["ecus"] = 100.0
+	host._worlds[2].resources["ecus"] = 100.0
 	_add_frontier(host.territory_map, defender)
 	_make_raider(host.territory_map, {"1": defender, "2": host._worlds[2]})
 	var clients := await _clients(_port)

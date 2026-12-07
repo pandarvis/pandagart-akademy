@@ -933,14 +933,29 @@ static func seat_view(atlas: Dictionary, seat: String) -> Dictionary:
 
 ## Soldats d’un siège engagés dans les campagnes de la carte (P2 : sa capitale les nourrit) : armée qui
 ## attend un allié, contingents en marche, survivants et blessés d’un siège, renforts en route, retours.
-static func soldiers_of(atlas: Dictionary, seat: String) -> int:
+static func soldiers_of(atlas: Dictionary, seat: String, offensive_only := false) -> int:
+	return _campaign_troops(atlas, seat, offensive_only, -1)
+
+
+static func desert(atlas: Dictionary, seat: String, quantity: int) -> int:
+	return _campaign_troops(atlas, seat, false, quantity)
+
+
+static func _campaign_troops(atlas: Dictionary, seat: String, offensive_only: bool, quantity: int) -> int:
 	var total := 0
-	for campaign: Variant in atlas.get("wars", {}).values():
+	var wars: Dictionary = atlas.get("wars", {})
+	var ids := wars.keys()
+	if quantity >= 0:
+		ids.sort()
+	for id in ids:
+		var campaign: Variant = wars[id]
 		if not campaign is Dictionary:
+			continue
+		if offensive_only and campaign.get("lead") != seat:
 			continue
 		var pending: Variant = campaign.get("army")
 		if pending is Dictionary and pending.get("owner") == seat:
-			total += ArmyUnits.count(pending.get("units"))
+			total += _army_troops(pending, "units", quantity - total)
 		var state: Variant = campaign.get("state")
 		if not state is Dictionary:
 			continue
@@ -948,23 +963,40 @@ static func soldiers_of(atlas: Dictionary, seat: String) -> int:
 		if status in ["marching", "arrived"]:
 			for army: Variant in state.get("contingents", []):
 				if army is Dictionary and army.get("owner") == seat:
-					total += ArmyUnits.count(army.get("units"))
+					var soldiers := _army_troops(army, "units", quantity - total)
+					total += soldiers
+					if soldiers > 0 and quantity >= 0:
+						# Une marche relue depuis JSON possède sa propre copie de l’effectif.
+						for trip: Dictionary in Siege._outbound(state):
+							if trip["army"]["owner"] == seat:
+								trip["army"]["units"] = army["units"].duplicate()
 		elif status == "besieging" and state.get("battle") is Dictionary:
-			for force: Variant in state["battle"].get("forces", {}).values():
-				var source: Variant = force.get("sources", {}).get(seat) if force is Dictionary else null
-				if source is Dictionary:
-					total += ArmyUnits.count(source.get("survivors")) + ArmyUnits.count(source.get("wounded"))
+			if quantity >= 0:
+				total += Siege.Battle.desert(state["battle"], seat, quantity - total)
+			else:
+				for force: Variant in state["battle"].get("forces", {}).values():
+					var source: Variant = force.get("sources", {}).get(seat) if force is Dictionary else null
+					if source is Dictionary:
+						total += ArmyUnits.count(source.get("survivors")) + ArmyUnits.count(source.get("wounded"))
 		if status in ["marching", "arrived", "besieging"]:
 			for order: Variant in state.get("reinforcements", []):
 				if order is Dictionary and order.get("status") == "marching" and order.get("march") is Dictionary:
 					var army: Variant = order["march"].get("army")
 					if army is Dictionary and army.get("owner") == seat:
-						total += ArmyUnits.count(army.get("units"))
+						total += _army_troops(army, "units", quantity - total)
 		for retreat: Variant in state.get("retreats", []):
 			var back: Variant = retreat.get("army") if retreat is Dictionary else null
 			if back is Dictionary and retreat.get("status") in ["marching", "waiting"] and back.get("owner") == seat:
-				total += ArmyUnits.count(back.get("units")) + ArmyUnits.count(back.get("wounded"))
+				total += _army_troops(back, "units", quantity - total)
+				total += _army_troops(back, "wounded", quantity - total)
+		if total == quantity:
+			break
 	return total
+
+
+static func _army_troops(army: Dictionary, key: String, quantity: int) -> int:
+	var units: Dictionary = army.get(key, {})
+	return ArmyUnits.count(units) if quantity < 0 else ArmyUnits.remove(units, quantity)
 
 
 static func _trip_view(trip: Dictionary, viewer: String) -> Dictionary:

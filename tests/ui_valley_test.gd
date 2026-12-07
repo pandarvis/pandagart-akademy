@@ -173,14 +173,14 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_expect(not refusal_result.get("ok", true)
 		and _find_label(game, "Tous les postes sont occupés ici. Choisissez un autre lieu de travail.") != null,
 		"Le refus d’un ordre d’affectation en vallée apparaît dans la fiche")
-	game.navigate("marché")
+	game.city.visit_site("porte")
 	var sale := ["aube", "bois", "sell", 0]
 	game.submit_order(["trade"] + sale)
 	var trade_refusal := Actions.perform(seat_world, "trade", sale)
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, trade_refusal)
 	var reason: String = trade_refusal.get("message", "")
 	_expect(not trade_refusal["ok"] and not reason.is_empty() and _find_label(game, reason) != null,
-		"Le marché en vallée affiche le motif transmis par le serveur pour une vente à zéro unité")
+		"La fiche du Marché affiche le motif transmis par le serveur pour une vente à zéro unité")
 	valley.orders.clear()
 	_press(game, "Territoires")
 	# Laisse les mesures différées des fiches de population se terminer avant la suite synchrone.
@@ -873,11 +873,11 @@ func _verify_valley_trade(folder: String, portrait: Vector2i) -> void:
 	var one = games["1"]
 	var capital_one: String = atlas["seats"]["1"]["capital"]
 
-	two.navigate("marché")
+	two.city.visit_site("porte")
 	await _settle_valley()
 	_expect(two._remote_play and _named_fact(two.shell.options, "RoutesTenues") == "0 / 1",
 		"%s · la fiche du marché de la cité 2 : 0 / 1" % tag)
-	_press(two.shell.footer, "Nouvelle route")
+	_press(two.shell.options, "Nouvelle route")
 	await _settle_valley()
 	_expect(two.view == "territoires" and two.map.atlas.trade_plan().get("markets", {}).get(capital_one, false),
 		"%s · le Marché des Halles de la cité 1 est une destination de la cité 2" % tag)
@@ -901,10 +901,10 @@ func _verify_valley_trade(folder: String, portrait: Vector2i) -> void:
 		and Strategy.army(worlds["2"])["garde"] == 4, "%s · la caravane escortée de la cité 2 part sur sa carte" % tag)
 	two.dismiss_details()
 
-	one.navigate("marché")
+	one.city.visit_site("porte")
 	await _settle_valley()
 	_expect(_named_fact(one.shell.options, "RoutesTenues") == "0 / 2", "%s · la cité 1 garde ses deux routes possibles" % tag)
-	_press(one.shell.footer, "Nouvelle route")
+	_press(one.shell.options, "Nouvelle route")
 	await _settle_valley()
 	one.map.select_cell("2:-2")
 	await _settle_valley()
@@ -916,7 +916,7 @@ func _verify_valley_trade(folder: String, portrait: Vector2i) -> void:
 		and one.map.atlas.trade_routes()[0]["path"].back() == "2:-2", "%s · la carte de la cité 1 ne montre que sa route" % tag)
 	one.dismiss_details()
 
-	two.navigate("marché")
+	two.city.visit_site("porte")
 	await _settle_valley()
 	var route_id := String(opened.get("route_id", ""))
 	var link := two.shell.options.find_child("OuvrirRoute_" + route_id, true, false) as Button
@@ -929,7 +929,8 @@ func _verify_valley_trade(folder: String, portrait: Vector2i) -> void:
 	_expect(valleys["2"].orders == [["commerce", ["fermer", route_id]]], "%s · la suppression passe par la vallée" % tag)
 	serve.call("2")
 	await _settle_valley()
-	_expect(two.view == "marché" and _named_fact(two.shell.options, "RoutesTenues") == "0 / 1"
+	_expect(two.view == "cité" and two.city.inspecting and two.city.selected_site == "porte"
+		and _named_fact(two.shell.options, "RoutesTenues") == "0 / 1"
 		and Strategy.army(worlds["2"])["garde"] == 5, "%s · route supprimée, escorte rendue à la cité 2" % tag)
 	for seat: String in games:
 		games[seat].free()

@@ -176,7 +176,8 @@ static func sample(notes: Dictionary, city: World, atlas: Dictionary, seat: Stri
 	for id: String in atlas["kingdoms"]:
 		var bot: Dictionary = atlas["kingdoms"][id]
 		bots[id] = {"rank": Bots.rank(bot), "population": bot["population"],
-			"lands": Bots.lands_of(atlas, id).size() - 1}
+			"lands": Bots.lands_of(atlas, id).size() - 1, "payroll_paid": bot.get("payroll_paid", 0.0),
+			"treasury": Commerce.treasury(atlas, id)}
 	notes["samples"].append({"seconds": seconds, "day": float(seconds) / DAY,
 		"academie": city.building_level("academie"), "bourgs": bourgs, "population": city.population,
 		"soldiers": city.soldiers(), "bots": bots, "bot_target_rank": Bots.pace_rank(atlas),
@@ -184,6 +185,7 @@ static func sample(notes: Dictionary, city: World, atlas: Dictionary, seat: Stri
 		"production_per_hour": city.production_rates(true),
 		"food_balance_per_hour": city.food_balance_per_hour(), "research": city.acquired_technologies(),
 		"max_buildings": maximum, "heroes": _hero_xp(city), "commerce": Commerce.ledger(city),
+		"payroll_paid": city.payroll_paid, "influence_spent": city.strategy_data.get(Territory.INFLUENCE_SPENT, 0),
 		"routes": Commerce.routes_of(atlas, seat).size()})
 	if city.resources["vivres"] <= 0.000001:
 		shortage(notes, seconds, "vivres", ["Capitale sans vivres"])

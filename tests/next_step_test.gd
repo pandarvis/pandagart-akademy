@@ -47,6 +47,7 @@ func _run() -> void:
 
 	world.assign_workers("serre", 1_000)
 	world.strategy_data["units"]["garde"] = 0
+	world.resources["ecus"] = 0.0
 	world.start_upgrade("futaie")
 	advice = next_step.recommend(world, data, false, world.food_balance_per_hour(), world.worker_assignments())
 	_expect(advice.get("action") == "research" and advice.get("target") == "sylviculture",
@@ -309,7 +310,7 @@ func _check_navigation_interruption(game: Control) -> void:
 			_expect(link != null and game.shell.scroll.get_global_rect().encloses(link.get_global_rect()),
 				"Les ateliers présentent la destination %s" % caption)
 	game.dismiss_details()
-	game.navigate("marché")
+	game.navigate("territoires")
 	game.navigate("expéditions")
 	game.navigate("chronique")
 	await _settle()

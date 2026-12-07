@@ -6,6 +6,8 @@ const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const HeroEvents = preload("res://scripts/hero_events.gd")
 const Actions = preload("res://scripts/city_actions.gd")
+const Territory = preload("res://scripts/territory.gd")
+const Commerce = preload("res://scripts/commerce.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const MassArmyCases = preload("res://tests/support/mass_army_cases.gd")
@@ -31,10 +33,78 @@ func _initialize() -> void:
 	_test_modifier_conditions()
 	_test_stat_bounds()
 	_test_army()
+	_test_payroll()
+	_test_unpaid_payroll()
+	_test_payroll_reload()
+	_test_unpaid_escort()
 	failures += MassArmyCases.new().run()
 	if failures == 0:
 		print("OK — factions, unités, héros, portraits, moral, bouclier, ordre des bonus, statistiques d’armée et armées de masse")
 	quit(failures)
+
+
+func _test_payroll() -> void:
+	var city := World.new(1_800_000_000)
+	city.resources["ecus"] = 100.0
+	city.resources["vivres"] = 1_000_000.0
+	city.strategy_data = {"units": {"garde": 400}, World.SOLDIERS_AWAY_KEY: 300,
+		"training": [{"kind": "unit", "quantity": 300}]}
+	city.advance_to(city.now + 43_200)
+	_expect(is_equal_approx(city.resources["ecus"], 50.0),
+		"La réserve, les recrues, les escortes et les campagnes coûtent ensemble 50 écus pour 1 000 soldats sur une demi-journée")
+
+
+func _test_unpaid_payroll() -> void:
+	var city := World.new(1_800_000_000)
+	city.resources["ecus"] = 0.1
+	city.resources["vivres"] = 1_000_000.0
+	city.population = city.housing_capacity() - 3
+	city.strategy_data["units"] = {"garde": 100}
+	city.advance_to(city.now + 86_400)
+	_expect(city.resources["ecus"] == 0.0, "La solde épuise les écus sans créer de dette")
+	_expect(city.home_soldiers() == 90 and city.population == city.housing_capacity(),
+		"Dix soldats désertent pour solde impayée, trois redeviennent habitants et les autres partent")
+
+
+func _test_payroll_reload() -> void:
+	var city := World.new(1_800_000_000)
+	city.resources["ecus"] = 1.0
+	city.resources["vivres"] = 1_000_000.0
+	city.strategy_data["units"] = {"garde": 100}
+	var midnight := city.now + 86_400
+	city.advance_to(midnight - 1)
+	var reopened := World.new(city.now)
+	_expect(reopened.restore(JSON.parse_string(JSON.stringify(city.snapshot()))),
+		"Une paie partiellement acquittée peut être enregistrée")
+	var results := reopened.advance_to(midnight)
+	_expect(reopened.resources["ecus"] == 0.0 and reopened.home_soldiers() == 90
+		and results["finished"].size() == 1 and results["finished"][0]["at"] == midnight,
+		"Recharger avant le relevé ne reporte ni ne double les désertions")
+	reopened.advance_to(midnight)
+	_expect(reopened.home_soldiers() == 90, "Rejouer le même instant ne provoque aucune nouvelle désertion")
+
+
+func _test_unpaid_escort() -> void:
+	var city := World.new(1_800_000_000)
+	city.lots["porte"] = "marche"
+	city.lot_levels["porte"] = 1
+	Strategy.ensure(city)
+	city.strategy_data["units"]["garde"] = 100
+	city.resources["ecus"] = 0.0
+	city.resources["vivres"] = 1_000_000.0
+	var residents := city.population
+	var atlas := Territory.map_state(city)
+	var opened := Actions.perform(city, "commerce", ["ouvrir", "-3:0", {"garde": 100}])
+	_expect(opened["ok"] and city.home_soldiers() == 0, "Les cent gardes sont réservés en escorte")
+	if not opened["ok"]:
+		return
+	var route: Dictionary = Commerce.ensure(atlas)["routes"][Commerce.routes_of(atlas, "1")[0]]
+	route["status"] = "halted"
+	route["resume_at"] = city.now + 2 * 86_400
+	Actions.advance(city, city.now + 86_400)
+	_expect(Commerce.escort_size(Commerce.escorts(atlas, "1")) == 90
+		and city.population == residents + 10 and city.soldiers() == 90,
+		"Une escorte impayée perd dix gardes, qui rentrent dans la cité comme habitants")
 
 
 func _test_unit_catalog() -> void:

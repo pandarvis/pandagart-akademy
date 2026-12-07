@@ -107,10 +107,10 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_press(game, "Héros")
 	_expect(_find_label(game, "À la tête de la troupe") != null, "L’académie affiche le chef de troupe établi")
 	await _capture(screenshot_dir, "mobile-academie-heros")
-	_press(game, "Marché")
+	game.city.visit_site("porte")
 	var held := game.find_child("RoutesTenues", true, false)
 	_expect(held != null and _find_label(held, "1 / 1") != null, "Le marché affiche la route tenue et la capacité des marchés")
-	var full := _find_button(game.shell.footer, "Nouvelle route")
+	var full := _find_button(game.shell.options, "Nouvelle route")
 	_expect(full != null and full.disabled, "Une nouvelle route attend un niveau de marché de plus")
 	var held_route: String = Commerce.routes_of(game.territory_map(), "1")[0]
 	var follow := game.shell.options.find_child("OuvrirRoute_" + held_route, true, false) as Button
@@ -119,8 +119,9 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 		follow.pressed.emit()
 	_press(game.shell.footer, "Supprimer la route")
 	_press(game.shell.footer, "Confirmer la suppression")
-	_expect(Commerce.routes_of(game.territory_map(), "1").is_empty() and game.view == "marché", "La route se ferme depuis sa fiche")
-	_press(game.shell.footer, "Nouvelle route")
+	_expect(Commerce.routes_of(game.territory_map(), "1").is_empty() and game.view == "cité"
+		and game.city.inspecting and game.city.selected_site == "porte", "La suppression revient au Marché des Halles")
+	_press(game.shell.options, "Nouvelle route")
 	var first: Array = game.shell.options.get_children().filter(func(node: Node) -> bool: return String(node.name).begins_with("Destination_"))
 	_expect(game.view == "territoires" and not first.is_empty(), "La nouvelle route propose les marchés les plus rentables")
 	if not first.is_empty():
@@ -219,6 +220,7 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	_expect(no_reserve != null and no_reserve.disabled and _find_label(game, "Aucune troupe en réserve") != null
 		and _find_button(game, "Ouvrir les unités") != null, "La réserve vide affiche le motif et un accès à la formation")
 	var money_saved: float = game.world.resources["ecus"]
+	var payroll_saved: float = game.world.payroll_paid
 	var saved_at: int = game.world.now
 	game.free()
 
@@ -230,7 +232,9 @@ func _verify_expansion_session(folder: String, screenshot_dir: String) -> void:
 	var resumed_ms: int = Battle.engine_ms_at(resumed.get("state", {}), (game.world.now - battle_start) * 1000)
 	_expect(game.world.now >= saved_at and resumed.get("state", {}).get("elapsed_ms", -1) == resumed_ms,
 		"La bataille reprend à partir de la progression sauvegardée")
-	_expect(game.world.resources["ecus"] == money_saved, "Rouvrir ne règle pas une seconde fois l’ancienne vente")
+	var payroll_since_save: float = game.world.payroll_paid - payroll_saved
+	_expect(is_equal_approx(game.world.resources["ecus"], money_saved - payroll_since_save),
+		"Rouvrir prélève la solde écoulée sans régler une seconde fois l’ancienne vente")
 	_press(game, "Expéditions")
 	Actions.advance(game.world, battle_start + 3600)
 	game.render(true)

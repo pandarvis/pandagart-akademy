@@ -32,6 +32,7 @@ func _run() -> void:
 	_check_study_rank()
 	_check_fever()
 	_check_caravans_and_stock()
+	_check_unpaid_payroll()
 	_check_interception()
 	_check_valley_owner()
 	_check_quiet_hours()
@@ -53,6 +54,18 @@ func _city(at := NOON) -> World:
 	for site in ["futaie", "serre", "atelier"]:
 		city.release_workers(site, int(city.worker_assignments().get(site, 0)))
 	return city
+
+
+func _check_unpaid_payroll() -> void:
+	var city := _city()
+	city.strategy_data["units"]["garde"] = 100
+	city.resources["ecus"] = 2.0
+	var pending := Notifications.deadlines(city, city.now, NOON)
+	_expect(pending.size() == 1 and pending[0]["kind"] == "solde" and pending[0]["date"] == NOON + 86_400,
+		"L’iPhone reçoit l’échéance du premier risque de désertion")
+	city.resources["ecus"] = 100.0
+	_expect(Notifications.deadlines(city, city.now, NOON).is_empty(),
+		"Rétablir la réserve d’écus retire l’avis de désertion prévu")
 
 
 func _check_construction() -> void:

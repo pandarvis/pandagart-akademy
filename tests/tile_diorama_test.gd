@@ -178,7 +178,7 @@ func _ghost_paths(game: Control, tag: String) -> void:
 		await process_frame
 		_expect(is_instance_valid(lens) and back.is_visible_in_tree(),
 			"%s · fermer %s retrouve la case ouverte" % [tag, screen])
-	for tab: String in ["cité", "marché", "expéditions", "chronique"]:
+	for tab: String in ["cité", "expéditions", "chronique"]:
 		game.navigate("territoires")
 		game.map.focus_cell_details("1:0")
 		await process_frame

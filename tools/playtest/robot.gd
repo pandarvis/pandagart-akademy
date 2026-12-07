@@ -6,6 +6,7 @@ const Audit = preload("res://tools/economy_audit.gd")
 const World = preload("res://scripts/world.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Territory = preload("res://scripts/territory.gd")
+const Influence = preload("res://scripts/territory_influence.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Tech = preload("res://scripts/tech_catalog.gd")
 const Goals = preload("res://scripts/academy_goals.gd")
@@ -287,6 +288,19 @@ func _research(city: World) -> Dictionary:
 	return preferred
 
 
+## Le robot paie une fois après le lancement d’un rattachement et garde de quoi
+## payer deux jours de solde, avec une réserve minimale pour ses autres ordres.
+func accelerate_claim(city: World, atlas: Dictionary, id: String) -> Dictionary:
+	var offer := Territory.claim_acceleration(city, Territory.seat_view(atlas, seat, false), id)
+	if offer.is_empty() or _influence_budget(city) < offer["price"]:
+		return {}
+	return _order("territoire", ["accelerate_claim", id])
+
+
+func _influence_budget(city: World) -> float:
+	return float(city.resources["ecus"]) - maxf(100.0, 2.0 * city.daily_pay())
+
+
 func _territory(city: World, data: Dictionary) -> Dictionary:
 	var capital: String = data["capital"]
 	var bourgs: Array[String] = []
@@ -312,6 +326,10 @@ func _territory(city: World, data: Dictionary) -> Dictionary:
 		var owner: String = plot["city"]
 		if data["cities"][owner]["seat"] != seat or id == owner:
 			continue
+		var stabilization := Influence.stabilize_price(plot, city.now)
+		if stabilization > 0 and Influence.loss_remaining(plot, city.now) <= Influence.WARNING_BEFORE \
+				and _influence_budget(city) >= stabilization:
+			return _order("territoire", ["stabilize", id])
 		plots_by_city[owner] = int(plots_by_city.get(owner, 0)) + 1
 		var good: String = Audit._deposit(id).get("resource", "")
 		owned_goods[good] = true

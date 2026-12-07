@@ -50,9 +50,21 @@ func _initialize() -> void:
 	_check_armies()
 	_check_garrison_curve()
 	_check_garrison_migration()
+	_check_garrison_payroll()
 	if failures == 0:
 		print("OK — factions, spécialités, expansion, griefs, marchés, menace, influence, rythme, commerce et raids des cités bots")
 	quit(failures)
+
+
+func _check_garrison_payroll() -> void:
+	var atlas := Territory.new_map(START)
+	var bot: Dictionary = atlas["kingdoms"][CLAIRVAL]
+	Actions.advance_map({"1": World.new(START)}, START + DAY, atlas)
+	var holdings := Bots.lands_of(atlas, CLAIRVAL).size()
+	var daily_cost := Bots.army_size(Bots.garrison(bot)) * holdings / 10.0
+	_expect(holdings >= 1 and daily_cost > 0.0 and is_equal_approx(float(bot.get("payroll_paid", 0)), daily_cost)
+		and Commerce.treasury(atlas, CLAIRVAL) > 0,
+		"Clairval paie au tarif des joueurs la garnison de chaque case et sa recette couvre la solde")
 
 
 func _check_factions() -> void:
@@ -293,7 +305,7 @@ func _check_legacy_save() -> void:
 	_expect(world.restore(JSON.parse_string(JSON.stringify(legacy))), "Une sauvegarde antérieure au modèle des bots se charge")
 	Strategy.ensure(world)
 	Actions.advance(world, START + 28)
-	_expect(world.resources["ecus"] == 14 and not world.strategy_data.has("shipments") and not world.strategy_data.has("markets"),
+	_expect(world.resources["ecus"] == World.STARTING_ECUS + 14 and not world.strategy_data.has("shipments") and not world.strategy_data.has("markets"),
 		"La caravane historique est livrée au prix convenu et les comptoirs ferment")
 	world.lots["porte"] = "marche"
 	world.lot_levels["porte"] = 1

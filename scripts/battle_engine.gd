@@ -150,6 +150,32 @@ static func reinforce(state: Dictionary, role: String, sender: String, units: Di
 	return _enroll(force, sender, units, "reinforcements")
 
 
+## Départs pour solde impayée : les effectifs engagés restent au bilan.
+static func desert(state: Dictionary, owner: String, quantity: int) -> int:
+	var remaining := quantity
+	for role: String in ROLES:
+		var source: Dictionary = state["forces"][role]["sources"].get(owner, {})
+		if source.is_empty():
+			continue
+		var departed: Dictionary = source.get("deserted", {})
+		for key: String in ["survivors", "wounded"]:
+			var units: Dictionary = source[key]
+			for unit: String in Catalog.UNITS:
+				var leaving := mini(int(units.get(unit, 0)), remaining)
+				if leaving == 0:
+					continue
+				units[unit] = int(units[unit]) - leaving
+				if units[unit] == 0:
+					units.erase(unit)
+				_add_count(departed, unit, leaving)
+				remaining -= leaving
+		if not departed.is_empty():
+			source["deserted"] = departed
+	if remaining < quantity and state["status"] == "active":
+		_check_end(state)
+	return quantity - remaining
+
+
 ## Bilan indépendant de l'état, disponible pendant et après la bataille.
 ## winner contient le rôle du vainqueur. Une bataille terminée avec winner vide
 ## est une égalité. Les sources détaillent les mêmes comptes par type d'unité.
@@ -231,7 +257,7 @@ static func _valid_saved_battle(state: Variant) -> bool:
 static func _valid_saved_counts(source: Variant) -> bool:
 	if not source is Dictionary:
 		return false
-	for key in COUNTS:
+	for key in COUNTS + (["deserted"] if source.has("deserted") else []):
 		if not source.get(key) is Dictionary:
 			return false
 		for unit in source[key]:
@@ -241,6 +267,7 @@ static func _valid_saved_counts(source: Variant) -> bool:
 	for unit in Catalog.UNITS:
 		var joined: int = int(source["initial"].get(unit, 0)) + int(source["reinforcements"].get(unit, 0))
 		var accounted: int = int(source["survivors"].get(unit, 0)) + int(source["dead"].get(unit, 0)) + int(source["wounded"].get(unit, 0))
+		accounted += int(source.get("deserted", {}).get(unit, 0))
 		if joined != accounted:
 			return false
 	return true
