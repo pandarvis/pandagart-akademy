@@ -2,6 +2,8 @@
 
 ## Prochaine version
 
+- **Serveur Mac.** Remettez une cité à neuf avec sauvegarde et reprise du tutoriel sur son iPhone. Le déploiement écarte les métadonnées Godot locales qui bloquent la mise à jour Git.
+
 - Votre cité s’anime en 3D sur l’écran d’accueil, de jour comme de nuit.
 
 - Les champs autour de votre capitale nourrissent vos premiers habitants.

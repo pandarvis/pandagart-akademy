@@ -5,6 +5,7 @@ extends "res://scripts/tutorial/spotlight.gd"
 const FirstSteps = preload("res://scripts/first_steps.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const World = preload("res://scripts/world.gd")
+const Link = preload("res://scripts/valley_link.gd")
 const KEY := "tutoriel_guide"
 const HOLD_SECONDS := 0.55
 const WAIT_TIMEOUT_MS := 20_000
@@ -55,6 +56,9 @@ func sync_city() -> void:
 		var seat: String = game.territory_seat()
 		var capital: String = game.territory_map().get("seats", {}).get(seat, {}).get("capital", "")
 		key = "%s/%s/%s" % [seat, capital, world.founded_at]
+		var marker: Variant = world.strategy_data.get(Link.CITY_RESET_KEY)
+		if marker is String and not marker.is_empty():
+			key += "/" + marker
 	var notebooks: Dictionary = game.tutorial.local_world.strategy_data.get(KEY, {})
 	if _city_key == key and notebooks.get(key) == _carnet and not _carnet.is_empty():
 		return

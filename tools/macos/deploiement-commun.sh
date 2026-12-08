@@ -84,6 +84,62 @@ require_deployment_idle() {
     fi
 }
 
+# Retirer uniquement les métadonnées Godot locales à l’emplacement d’un fichier entrant.
+pull_deployment() {
+    local target path file parent tracked pathspec metadata_prefix=literal candidates=()
+    GIT_TERMINAL_PROMPT=0 git -C "$project_dir" fetch || return 1
+    target=$(git -C "$project_dir" rev-parse --verify '@{upstream}^{commit}') || return 1
+    if ! git -C "$project_dir" merge-base --is-ancestor HEAD "$target"; then
+        git -C "$project_dir" merge-base --is-ancestor "$target" HEAD && return 0
+        fail "Le dépôt a divergé de sa branche distante. La mise à jour exige une avance rapide."
+    fi
+    if [[ $(git -C "$project_dir" config --type=bool --get core.ignorecase) == true ]]; then
+        metadata_prefix=icase,literal
+    fi
+    git -C "$project_dir" diff --no-renames --name-only -z --diff-filter=A HEAD "$target" > "$work/fichiers-entrants" || return 1
+    while IFS= read -r -d '' path; do
+        file="$project_dir/$path"
+        [[ -e "$file" || -L "$file" ]] || continue
+        pathspec=":($metadata_prefix)$path"
+        tracked=$(git -C "$project_dir" ls-files -- "$pathspec") || return 1
+        [[ -z "$tracked" ]] || continue
+        parent=$(cd -- "$(dirname -- "$file")" && pwd -P) || return 1
+        [[ "$parent" == "$(dirname -- "$file")" && -f "$file" && ! -L "$file" && -f "${file%.*}" ]] ||
+            fail "Fichier local en conflit avec le dépôt : $path"
+        case "$path" in
+            *.import)
+                grep -Eq '^\[remap\]'$'\r?$' "$file" && grep -Eq '^source_file="res://' "$file" ||
+                    fail "Fichier local en conflit avec le dépôt : $path" ;;
+            *.uid)
+                [[ $(cat -- "$file") =~ ^uid://[a-z0-9]+$ ]] || fail "Fichier local en conflit avec le dépôt : $path" ;;
+            *) fail "Fichier local en conflit avec le dépôt : $path" ;;
+        esac
+        candidates+=("$path")
+    done < "$work/fichiers-entrants"
+    # Bash 3.2 traite un tableau vide comme une variable absente sous set -u.
+    for path in ${candidates[@]+"${candidates[@]}"}; do
+        printf 'Métadonnée Godot locale mise de côté : %s\n' "$path"
+        mkdir -p -- "$(dirname -- "$work/metadonnees/$path")" || return 1
+        staged_godot+=("$path")
+        mv -- "$project_dir/$path" "$work/metadonnees/$path" || return 1
+    done
+    # Intégrer exactement le commit examiné, même si la branche distante avance entre-temps.
+    GIT_TERMINAL_PROMPT=0 git -C "$project_dir" pull --ff-only . "$target" || return 1
+    staged_godot=()
+}
+
+restore_godot_metadata() {
+    local path backup status=0
+    for path in ${staged_godot[@]+"${staged_godot[@]}"}; do
+        backup="$work/metadonnees/$path"
+        [[ -f "$backup" ]] || continue
+        if [[ -e "$project_dir/$path" || -L "$project_dir/$path" ]] || ! mv -- "$backup" "$project_dir/$path"; then
+            status=1
+        fi
+    done
+    return "$status"
+}
+
 # Dernier passage automatique iOS réussi (secondes), rien s’il est inconnu.
 read_auto_pass() {
     local value=
