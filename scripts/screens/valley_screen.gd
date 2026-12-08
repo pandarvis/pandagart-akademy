@@ -15,8 +15,8 @@ const Activity = preload("res://scripts/valley_activity.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const SafeArea = preload("res://scripts/safe_area.gd")
 const Link = preload("res://scripts/valley_link.gd")
-const WAIT_ART = preload("res://assets/titre/academie-crepuscule.svg")
 const WAIT_SEAL = preload("res://assets/titre/sceau-lanterne.svg")
+const Flight = preload("res://scripts/tutorial/title_flight.gd")
 const ACTIVITY_LIMIT := 4
 ## Entrée des Réglages vers cette fiche (contenu de la vallée, jamais un choix de mode).
 const ENTRY := "Voir l’autre cité et les caravanes"
@@ -46,6 +46,8 @@ var _wait_status: Label
 var _wait_timeout: Label
 var _wait_retry: Button
 var _wait_ticker: Timer
+var _wait_camera: Flight.Director
+var _wait_city_parent: Node
 
 
 func open_elsewhere() -> void:
@@ -117,7 +119,7 @@ func waiting_visible() -> bool:
 	return is_instance_valid(_wait_overlay)
 
 
-## Couvre la partie : illustration du titre voilée, carte de parchemin, état de la connexion. Sans
+## Couvre la partie : cité 3D voilée, carte de parchemin, état de la connexion. Sans
 ## liaison, le même écran explique comment relier l’iPhone (aucun essai de connexion).
 func show_waiting() -> void:
 	if waiting_visible():
@@ -128,18 +130,20 @@ func show_waiting() -> void:
 	_wait_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	context.add_child(_wait_overlay)
 	_wait_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var background := ColorRect.new()
-	background.color = Ui.BG
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_wait_overlay.add_child(background)
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var art := Ui.texture_icon(WAIT_ART, 0)
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_wait_overlay.add_child(art)
-	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Même scène qu’en jeu, y compris si elle était rangée pendant la consultation de la carte.
+	var stage: Flight.CityStage = context.city.stage if is_instance_valid(context.city.stage) else context.city.parked_stage
+	if is_instance_valid(stage):
+		_wait_city_parent = context.shell.parking() if stage == context.city.parked_stage else stage.get_parent()
+		if stage.get_parent() != _wait_city_parent:
+			stage.reparent(_wait_city_parent, false)
+		if context._remote_play and stage.populate(context.world, context.city.production_factor()):
+			stage.synchronize()
+		stage.reparent(_wait_overlay, false)
+		stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_wait_camera = Flight.Director.new(stage, true)
+		stage.add_child(_wait_camera)
 	var veil := ColorRect.new()
-	veil.color = Color("#081418b8")
+	veil.color = Color("#08141852")
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_wait_overlay.add_child(veil)
 	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -210,8 +214,16 @@ func _waiting_body(out_of_reach: bool) -> String:
 
 func close_waiting() -> void:
 	if waiting_visible():
+		if is_instance_valid(_wait_camera):
+			var stage := _wait_camera.stage
+			_wait_camera.release()
+			_wait_camera.queue_free()
+			stage.reparent(_wait_city_parent, false)
+			stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		context.remove_child(_wait_overlay)
 		_wait_overlay.queue_free()
+	_wait_camera = null
+	_wait_city_parent = null
 	_wait_overlay = null
 	_wait_margin = null
 	_wait_title = null
@@ -259,11 +271,7 @@ func note_connection_status() -> void:
 
 ## « Réessayer maintenant » (et l’essai automatique après un refus) : la session repart du premier délai.
 func retry_now() -> void:
-	if session._profile.is_empty():
-		return
-	session._close_peer()
-	session._retry_index = 0
-	session._connect()
+	session.retry_connection()
 	note_connection_status()
 
 

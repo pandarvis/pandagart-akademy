@@ -5,6 +5,9 @@ const CityFixture = preload("res://tests/support/city_fixture.gd")
 const Session = preload("res://scripts/valley_session.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Game = preload("res://main.tscn")
+const Title = preload("res://titre.tscn")
+const News = preload("res://scripts/whats_new.gd")
+const AppVersion = preload("res://scripts/app_version.gd")
 const Link = preload("res://scripts/valley_link.gd")
 ## Noms choisis pour les capitales à la création de la vallée (configuration locale du Mac mini).
 const CAPITALS := ["Eresh", "Guira"]
@@ -54,7 +57,7 @@ func _run() -> void:
 			node.free()
 	# La dernière cité vient de lancer sa musique. Laisser le pilote terminer son arrêt.
 	await create_timer(0.25).timeout
-	for file in ["a.json", "b.json", Session.CONNECTION_FILE, Session.SAVE_FILE, Link.FILE,
+	for file in ["a.json", "b.json", "nouveautes.cfg", Session.CONNECTION_FILE, Session.SAVE_FILE, Link.FILE,
 			Link.DEVICE_FOLDER + "/a.json", Link.DEVICE_FOLDER + "/b.json", Link.DEVICE_FOLDER]:
 		var path := folder.path_join(file)
 		if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path):
@@ -85,7 +88,9 @@ func _check_reconnect() -> void:
 	if not _expect(FileAccess.file_exists(saved_profile), "La première connexion réussie mémorise le profil"):
 		return
 	game.free()
-	game = _open_game()
+	game = await _open_from_title()
+	if game == null:
+		return
 	client = game._valley
 	if not _expect(await _wait(_both_online), "Un nouveau lancement rejoint la vallée sans ressaisie"):
 		return
@@ -244,6 +249,37 @@ func _open_game() -> Control:
 	instance.launch_mode = Link.detect(folder, PackedStringArray(), true)
 	root.add_child(instance)
 	_set_fast_retries(instance._valley)
+	return instance
+
+
+func _open_from_title() -> Control:
+	var title = Title.instantiate()
+	title.save_folder = folder
+	title.news_settings_path = folder.path_join("nouveautes.cfg")
+	News.new(title.news_settings_path).remember(AppVersion.marketing(), AppVersion.build())
+	title.launch_mode = Link.detect(folder, PackedStringArray(), true)
+	root.add_child(title)
+	current_scene = title
+	var stage = title.get_node_or_null("SurvolCite")
+	if not _expect(stage != null and stage.academy_level() == 5, "L’accueil montre la démonstration dès son ouverture"):
+		title.free()
+		return null
+	if not _expect(await _wait(func() -> bool:
+		return stage.academy_level() == 1 and title._valley.state == "connected"),
+		"L’accueil passe de la démonstration à la cité réellement reçue en ENet"):
+		title.free()
+		return null
+	var client: Session = title._valley
+	var expected = host._worlds[GAME_SEAT]
+	_expect(stage.levels == expected.levels and stage.lots == expected.lots
+		and stage.workers == expected.worker_assignments() and stage.population == expected.population
+		and client.city_name() == CAPITALS[GAME_SEAT - 1], "L’accueil suit les bâtiments et les habitants de Guira")
+	title._enter.pressed.emit()
+	await scene_changed
+	var instance := current_scene
+	_expect(instance._valley == client and instance.city.stage == stage and not instance.valley_screen.waiting_visible()
+		and stage.camera_director.is_null(), "Entrer réutilise la connexion et la scène de Guira")
+	_set_fast_retries(client)
 	return instance
 
 

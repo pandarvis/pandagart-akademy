@@ -329,6 +329,38 @@ func _lap(step: String, started: int) -> int:
 	return now
 
 
+## Même état de rendu pour l’accueil et la partie, y compris les métiers à l’arrêt.
+func populate(city: World, production_factor := 1.0) -> bool:
+	var access := {}
+	var due := {}
+	var assignments := city.worker_assignments()
+	var running := {}
+	for site: String in World.LOTS:
+		access[site] = city.lot_unlocked(site)
+	for site: String in city.construction_jobs():
+		due[site] = int(city.construction_at(site)["end"])
+	for site: String in World.BUILDINGS.keys() + World.LOTS.keys():
+		var building: String = city.lots.get(site, site)
+		var spec: Dictionary = World.BUILDINGS.get(building, World.LOT_BUILDINGS.get(building, {}))
+		if city.building_level(site) <= 0 or site == "academie" or spec.is_empty():
+			continue
+		var staffed := spec.has("resource") or spec.has("food_per_worker")
+		running[site] = not staffed or (int(assignments.get(site, 0)) > 0 and production_factor > 0.0)
+	var changed := [lots, levels, lot_levels, lot_access, construction_due, mages, population, workers, producing] \
+		!= [city.lots, city.levels, city.lot_levels, access, due, city.mages, city.population, assignments, running]
+	lots = city.lots
+	levels = city.levels
+	lot_levels = city.lot_levels
+	lot_requirements = World.LOT_REQUIREMENTS
+	lot_access = access
+	construction_due = due
+	mages = city.mages
+	population = city.population
+	workers = assignments
+	producing = running
+	return changed
+
+
 func synchronize() -> void:
 	if not is_node_ready() and _field == null:
 		return
@@ -988,7 +1020,8 @@ static func _cell_reach(cell: Vector2i) -> float:
 ## Lot 3 : le choix des pièces du nouvel âge (15 à 60 ms) se fait à l’image suivante, hors de l’image
 ## de transition (_prepare_shift).
 func _begin_age_shift(from: int, to: int) -> void:
-	if Ages.age_of(to) > Ages.age_of(from) and _in_foreground and climate.confirm_age(Ages.age_of(to)):
+	if camera_director.is_null() and Ages.age_of(to) > Ages.age_of(from) and _in_foreground \
+			and climate.confirm_age(Ages.age_of(to)):
 		_sync_palette(true)
 		festival.celebrate(climate.night > 0.25, ambience_allowed())
 		var sound := get_node_or_null("/root/AudioDirector")
@@ -1444,14 +1477,15 @@ func guide_focus_site(id: String) -> void:
 
 
 ## Cadrage voulu en cours (parvis, plan, quartier ; vide pour un cadrage manuel).
-func camera_intent() -> Dictionary:
-	return {} if _intent.get("kind", "") == "site" else _intent.duplicate()
+func camera_intent(keep_site := false) -> Dictionary:
+	return {} if not keep_site and _intent.get("kind", "") == "site" else _intent.duplicate()
 
 
 ## Retour sur la cité : un cadrage voulu est rejoué dans la zone visible du moment, un cadrage manuel
 ## retrouve exactement son centre et son zoom.
-func restore_camera(center: Vector3, zoom: float, intent: Dictionary) -> void:
-	if intent.has("point") and intent.get("kind", "") != "site":
+func restore_camera(center: Vector3, zoom: float, intent: Dictionary, keep_site := false) -> void:
+	var site: bool = intent.get("kind", "") == "site"
+	if intent.has("point") and (not site or (keep_site and intent.get("site") == selected)):
 		_frame(intent, false)
 	else:
 		set_camera_view(center, zoom)
@@ -1615,7 +1649,7 @@ func camera_velocity() -> Vector3:
 
 ## Vue d’ensemble du territoire ouvert : la caméra a reculé presque autant que le rang le permet.
 func is_plan_view() -> bool:
-	return camera != null and camera.size >= max_zoom() * PLAN_SHARE - 0.01
+	return camera != null and camera_director.is_null() and camera.size >= max_zoom() * PLAN_SHARE - 0.01
 
 
 ## Vue d’ensemble par un trajet doux (captures, tests) ; le joueur y vient au pincement : l’écran Cité

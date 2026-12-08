@@ -64,25 +64,11 @@ func _clear_for_camera() -> void:
 
 func sync_stage() -> void:
 	_restore_heading()
+	if context.valley_only and not context._remote_play:
+		return
 	_sync_construction()
 	stage.selected = selected_site if inspecting else ""
-	stage.lots = game_world.lots
-	stage.levels = game_world.levels
-	stage.lot_levels = game_world.lot_levels
-	stage.lot_requirements = World.LOT_REQUIREMENTS
-	var access := {}
-	for site in World.LOTS:
-		access[site] = game_world.lot_unlocked(site)
-	stage.lot_access = access
-	stage.mages = game_world.mages
-	# Lot 5 · rue vivante : densité des passants, ateliers où vont les ouvriers, production effective.
-	stage.population = game_world.population
-	stage.workers = game_world.worker_assignments()
-	stage.producing = site_production(stage.workers)
-	# Le chantier n’existe qu’une fois l’ordre accepté par le modèle (en vallée : l’instantané du serveur).
-	stage.construction_due.clear()
-	for site: String in game_world.construction_jobs():
-		stage.construction_due[site] = int(game_world.construction_at(site)["end"])
+	stage.populate(game_world, production_factor())
 	stage.countdown_clock = _game_now
 	if stage.is_node_ready():
 		stage.synchronize()
@@ -301,25 +287,6 @@ func _show_yield(body: VBoxContainer, id: String, spec: Dictionary, level: int, 
 			var full := production_rate(spec, level, 1.0, factor)
 			var next := production_rate(spec, level + 1, 1.0, factor)
 			forecast.text = "%s → %s %s/h" % [Format.rate(full), Format.rate(next), resource_name])
-
-
-## Production effective de chaque site bâti, pour la rue vivante : un poste produit s’il a des ouvriers
-## et si la guerre ne l’arrête pas ; un service (mur, caserne, grenier, bibliothèque…) travaille dès sa
-## livraison. Lecture seule : aucune règle de jeu ne change.
-func site_production(assignments: Dictionary) -> Dictionary:
-	var running := {}
-	var factor := production_factor()
-	for site: String in World.BUILDINGS.keys() + World.LOTS.keys():
-		var level := game_world.building_level(site)
-		var building: String = game_world.lots.get(site, site)
-		if level <= 0 or site == "academie" or not (World.BUILDINGS.has(building) or World.LOT_BUILDINGS.has(building)):
-			continue
-		var spec := _building_spec(building)
-		if spec.has("resource") or spec.has("food_per_worker"):
-			running[site] = int(assignments.get(site, 0)) > 0 and factor > 0.0
-		else:
-			running[site] = true
-	return running
 
 
 func production_factor() -> float:
@@ -605,8 +572,10 @@ func mount_stage(parent: Control) -> void:
 	# telle quelle (boot_preparation.gd) ; sinon (tests, outils), elle se construit ici.
 	var prepared := Preparation.take_city_stage(context.save_folder) as CityStage
 	stage = prepared if prepared != null else CityStage.new()
-	if not context.demo_city:
+	if not context.demo_city and not context.valley_only:
 		stage.climate.remember_city(context.save_folder, context.world.founded_at)
+	if prepared == null and context.valley_only and not context._remote_play:
+		stage.populate(CityDemo.create_world(game_world.now))
 	stage.safe_insets = context.safe_insets
 	if context.demo_city:
 		stage.home_center = CityDemo.CAMERA_CENTER

@@ -64,8 +64,9 @@ func _run() -> void:
 	for step in 8:
 		await process_frame
 	var fixed = title.get_node_or_null("SurvolCite")
-	_expect(fixed != null and fixed.elapsed == fixed.TRAVEL and title.get_node_or_null("PortailVitrail") == null,
-		"En mouvement réduit, le titre compose directement le dernier cadre")
+	var camera: Node = fixed.get_node_or_null("CameraGenerique") if fixed != null else null
+	_expect(camera != null and is_zero_approx(camera.get("elapsed")) and title.get_node_or_null("PortailVitrail") == null,
+		"En mouvement réduit, le survol garde un cadre fixe")
 	title.free()
 	UiKit.Motion.set_system_preference_reader()
 	DirAccess.remove_absolute(folder.path_join("version.cfg"))

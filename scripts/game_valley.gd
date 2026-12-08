@@ -3,6 +3,7 @@ extends "res://scripts/valley_session.gd"
 const Goals = preload("res://scripts/academy_goals.gd")
 const GoalClock = preload("res://scripts/academy_goal_clock.gd")
 const Daily = preload("res://scripts/daily_goals.gd")
+const REFUSED_RETRY_MSEC := 30_000
 
 var _visit_at := 0
 

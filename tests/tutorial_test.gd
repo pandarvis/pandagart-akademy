@@ -462,22 +462,26 @@ func _verify_title(captures: String) -> void:
 	var previous_canvas := root.content_scale_size
 	root.content_scale_size = Vector2i(430, 932)
 	var launch := _launched_title()
-	var title := launch.instantiate()
-	if title.find_child("IllustrationTitre", true, false) == null and title.name != "EcranTitre":
+	var title = launch.instantiate()
+	title.save_folder = _test_folder.path_join("titre")
+	if title.name != "EcranTitre":
 		_expect(false, "Le projet lance l’écran de titre")
 		title.free()
 		root.content_scale_size = previous_canvas
 		return
 	root.add_child(title)
 	await _settle_layout()
-	var art := title.find_child("IllustrationTitre", true, false) as TextureRect
+	var stage := title.find_child("SurvolCite", true, false) as Control
+	var header := title.find_child("LettrageTitre", true, false) as Control
 	var enter := _find_button(title, "Entrer à l’Académie")
-	_expect(art != null and art.texture.resource_path.ends_with("/academie-crepuscule.svg")
-		and art.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		and art.get_global_rect() == root.get_visible_rect(), "L’illustration originale du titre couvre toute la vue")
+	_expect(stage != null and stage.get_global_rect() == root.get_visible_rect()
+		and stage.get("camera_director").is_valid() and header != null and header.is_visible_in_tree()
+		and title._version.is_visible_in_tree(), "Le survol 3D couvre la vue, sous le titre et la version")
 	var to_phone := root.get_final_transform()
 	_expect(enter != null and (to_phone * enter.get_global_rect()).size.y >= 44
-		and Rect2(44, 550, 302, 210).encloses(to_phone * enter.get_global_rect()), "La commande tient dans la zone libre du titre")
+		and Rect2(24, 680, 382, 215).encloses(to_phone * enter.get_global_rect())
+		and enter.get_global_rect().end.y < title._version.get_global_rect().position.y,
+		"La commande reste accessible en bas, au-dessus de la version")
 	root.content_scale_size = previous_canvas
 	await _capture(captures, "direction-titre")
 	if enter != null:
@@ -525,9 +529,10 @@ func _verify_title_valley() -> void:
 			"Titre %s : aucune commande de mode (%s)" % [mode, captions])
 		match mode:
 			"vallee":
-				_expect(captions == ["Entrer à l’Académie"] and title.find_child("IllustrationTitre", true, false).visible
-					and title.find_child("SurvolCite", true, false) == null,
-					"Titre relié : l’entrée seule sur l’illustration, aucune partie locale survolée")
+				var preview := title.get_node_or_null("SurvolCite")
+				_expect(captions == ["Entrer à l’Académie"] and preview != null
+					and preview.is_visible_in_tree() and preview.call("academy_level") == 5,
+					"Titre relié sans réponse : l’entrée seule sur la cité de démonstration")
 			"sans_liaison":
 				var notice := title.find_child("SansLiaison", true, false) as Control
 				var to_phone := root.get_final_transform()
@@ -547,6 +552,12 @@ func _verify_title_valley() -> void:
 			title.free()
 			continue
 		# L’entrée ouvre la partie directement sur sa cité, derrière l’écran d’attente.
+		var stage := title.get_node_or_null("SurvolCite")
+		var session: Node = title.get("_valley")
+		if session != null:
+			session.call("fail", "Le serveur refuse ce siège.")
+		var retry := title.get("_retry_refused") as Timer
+		_expect(retry != null and not retry.is_stopped(), "Le titre programme un nouvel essai après un refus")
 		current_scene = title
 		var same_mode := func(node: Node) -> void:
 			if node.scene_file_path == "res://main.tscn":
@@ -560,8 +571,11 @@ func _verify_title_valley() -> void:
 		var game := current_scene
 		game.get("_valley").set_process(false)
 		_expect(game.scene_file_path == "res://main.tscn" and game.find_child("AttenteVallee", true, false) != null
-			and game.get("_valley").requested_seat() == 2,
-			"Depuis le titre, la partie rejoint directement la Cité 2 derrière l’écran d’attente")
+			and game.get("_valley") == session and game.get("_valley").requested_seat() == 2
+			and stage != null and game.get("city").stage == stage,
+			"Depuis le titre, la partie attend la Cité 2 avec la même scène 3D")
+		game.call("watch_reach", int(game.get("_refused_at")) + 30_000)
+		_expect(session != null and session.get("state") == "connecting", "Un refus reçu sur le titre est aussi retenté en partie")
 		_expect(not FileAccess.file_exists(folder.path_join("a.json")) and not FileAccess.file_exists(folder.path_join("b.json")),
 			"Aucune partie solo n’est écrite par un iPhone relié")
 		game.free()

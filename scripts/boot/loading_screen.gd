@@ -424,9 +424,12 @@ func _read_save() -> void:
 	elif launch_mode.get("kind", Link.SOLO) == Link.SOLO:
 		_store = Store.new(save_folder)
 		_world = _store.load_world(wall)
-	# L’écran titre s’efface aussitôt en démonstration : pas de survol. En vallée, le titre garde son
-	# illustration fixe (pas de survol non plus).
-	_skip_title = demo or _world == null
+		if _store.new_city or _store.read_only:
+			_world = City.create_world(wall)
+	else:
+		_world = City.create_world(wall)
+	# Le mode de démonstration explicite mène directement à la partie.
+	_skip_title = demo
 	_set_fraction(1.0)
 
 
@@ -439,13 +442,13 @@ func _prepare_city(holder: Control) -> Control:
 	var stage: Control = CityStage.new()
 	stage.name = "CitePreparee"
 	stage.progressive_build = true
-	if _store != null:
+	if _store != null and not _store.new_city and not _store.read_only:
 		stage.climate.remember_city(save_folder, _world.founded_at)
-	else:
+	elif Demo.requested():
 		stage.home_center = Demo.CAMERA_CENTER
 		stage.home_zoom = Demo.CAMERA_ZOOM
 		stage.zoom_limit = Demo.CAMERA_ZOOM_LIMIT
-	load(CITY_SCRIPTS).fill(stage, _world)
+	stage.populate(_world)
 	holder.add_child(stage)
 	stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stage.reset_camera()
@@ -552,12 +555,12 @@ func _rehearse_flight(stage: Control) -> void:
 	var Flight = load(CITY_SCRIPTS)
 	var director: Node = Flight.Director.new(stage)
 	stage.add_child(director)
-	for at: float in [0.0, Flight.TRAVEL * 0.5, Flight.TRAVEL]:
+	for at: float in [0.0, Flight.ORBIT_PERIOD * 0.25, Flight.ORBIT_PERIOD * 0.75]:
 		director.elapsed = at
 		stage._place_camera()
 		await _next_frame()
 		await _next_frame()
-		_set_fraction(0.3 + at / Flight.TRAVEL * 0.6)
+		_set_fraction(0.3 + at / Flight.ORBIT_PERIOD * 0.6)
 	director.release()
 	director.queue_free()
 	await _next_frame()

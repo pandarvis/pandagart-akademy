@@ -226,20 +226,21 @@ func _check_saved_city() -> void:
 	await _close(game)
 
 
-## Un seul monde : un iPhone relié ne relit pas son ancienne partie solo (aucune cité préparée ni
-## survolée) ; le titre garde son illustration et la partie s’ouvre sur l’écran d’attente de la vallée.
+## En vallée, la démonstration remplit l’accueil et l’attente jusqu’à la réponse du serveur.
 func _check_valley() -> void:
 	_prepare("vallee", 3)
 	_launch_mode = {"kind": "vallee", "link": {"address": "127.0.0.1", "port": 1, "seat": 2, "code": "ville-deux"}}
 	var seen := await _launch()
 	_expect(seen["complete"], "Le chargement d’une partie en vallée va jusqu’au bout")
-	_expect(not Preparation.has_city_stage() and Preparation.last_report.get("city_prepared") == false,
-		"En vallée, l’ancienne partie solo n’est ni relue ni préparée")
+	var prepared := Preparation.borrow_city_stage(_folder)
+	_expect(prepared != null and prepared.call("academy_level") == 5 and Preparation.last_report.get("city_prepared") == true,
+		"En vallée, la démonstration est préparée à la place de l’ancienne partie solo de rang III")
 	var title := current_scene
-	_expect(title != null and title.get_node_or_null("SurvolCite") == null and title.get_node_or_null("IllustrationTitre").visible,
-		"Le titre d’un iPhone relié garde son illustration, sans survol de partie locale")
+	_expect(title != null and title.get_node_or_null("SurvolCite") == prepared,
+		"L’accueil emprunte la démonstration préparée, jusqu’à la réponse du serveur")
 	var game := await _wait_for_game()
-	_expect(game != null and game.valley_only and game.valley_screen.waiting_visible() and game._valley.requested_seat() == 2,
+	_expect(game != null and game.valley_only and game.valley_screen.waiting_visible()
+		and game._valley.requested_seat() == 2 and game.city.stage == prepared,
 		"La partie en vallée s’ouvre sur l’écran d’attente de sa cité")
 	if game != null:
 		game._valley.set_process(false)

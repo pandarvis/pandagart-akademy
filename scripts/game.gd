@@ -32,7 +32,7 @@ const Link = preload("res://scripts/valley_link.gd")
 ## « La vallée est hors de portée » (une coupure brève laisse la partie à l’écran).
 const OUT_OF_REACH_DELAY_MSEC := 6_000
 ## Après un refus du serveur (code, siège, version), l’écran d’attente retente toutes les 30 s.
-const REFUSED_RETRY_MSEC := 30_000
+const REFUSED_RETRY_MSEC := GameValley.REFUSED_RETRY_MSEC
 ## En vallée, le serveur avance sans la partie : les échéances restent valables au-delà du rattrapage solo.
 const VALLEY_NOTIFICATION_HORIZON := 7 * 86_400
 
@@ -72,6 +72,8 @@ var _feedback := ""
 var _latest_completion := ""
 var _completion_until := 0
 var _valley: Valley
+## Livraisons reçues pendant l’accueil, avant que le bilan de la partie soit prêt.
+var _entry_finished: Array = []
 var _remote_play := false
 var _valley_seat := 1
 var _valley_reconnecting := false
@@ -125,9 +127,13 @@ var settings: SettingsScreen
 
 
 func _ready() -> void:
-	_valley = GameValley.new()
-	_valley.name = "Vallee"
-	add_child(_valley)
+	var joined_at_title := is_instance_valid(_valley)
+	if not joined_at_title:
+		_valley = GameValley.new()
+		_valley.name = "Vallee"
+		add_child(_valley)
+	else:
+		_valley.move_client(self)
 	if "--serve" in OS.get_cmdline_user_args():
 		_start_valley_server()
 		return
@@ -193,8 +199,14 @@ func _ready() -> void:
 		_valley.connection_path = save_folder.path_join(Valley.CONNECTION_FILE)
 		if launch_mode["kind"] == Link.VALLEY:
 			_valley_seat = int(launch_mode["link"]["seat"])
-			_valley.link_to(launch_mode["link"])
-		valley_screen.show_waiting()
+			if not joined_at_title:
+				_valley.link_to(launch_mode["link"])
+		if joined_at_title and _valley.state == "connected":
+			_receive_valley({"order": {}, "report": {"finished": [], "rivals": []}})
+		if not _remote_play:
+			valley_screen.show_waiting()
+			if joined_at_title and _valley.state == "failed":
+				_refused_at = Time.get_ticks_msec()
 	if not valley_screen.waiting_visible() and _valley.state != "connecting":
 		if not _open_diplomacy_notification():
 			chronicle.present_pending_report()
@@ -711,7 +723,14 @@ func _receive_valley(response: Dictionary) -> void:
 		map.selected_cell = ""
 		trade.reset()
 		world = target
-		_update_valley_absence(routes, wars, response["report"])
+		if is_instance_valid(city.stage):
+			city.stage.climate.remember_city(save_folder, target.founded_at)
+		var report: Dictionary = response["report"]
+		if not _entry_finished.is_empty():
+			report = report.duplicate()
+			report["finished"] = _entry_finished + report["finished"]
+			_entry_finished.clear()
+		_update_valley_absence(routes, wars, report)
 		_latest_completion = ""
 		_completion_until = 0
 		var already_in_city := view == "cité"
@@ -720,6 +739,7 @@ func _receive_valley(response: Dictionary) -> void:
 			# La cité était déjà à l’écran : elle se redessine sur l’instantané accepté (parcelles,
 			# chantiers, niveaux et accès), sans attendre le prochain ordre.
 			render(false)
+			city.stage.reset_camera()
 		tutorial.refresh()
 		map.camera_state = Vector3.ZERO
 	else:

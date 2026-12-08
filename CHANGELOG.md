@@ -2,6 +2,8 @@
 
 ## Prochaine version
 
+- Votre cité s’anime en 3D sur l’écran d’accueil, de jour comme de nuit.
+
 - Les champs autour de votre capitale nourrissent vos premiers habitants.
 - Les héros se présentent dans une courte scène quand vous les débloquez.
 
