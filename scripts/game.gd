@@ -24,6 +24,7 @@ const FeedbackSheet = preload("res://scripts/screens/feedback_sheet.gd")
 const SettingsScreen = preload("res://scripts/screens/settings_screen.gd")
 const DisplaySettings = preload("res://scripts/display_settings.gd")
 const CityBench = preload("res://scripts/city_bench.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 const Notifications = preload("res://scripts/notifications.gd")
 const Preparation = preload("res://scripts/boot/boot_preparation.gd")
 const StartupWatch = preload("res://scripts/boot/startup_watch.gd")
@@ -70,6 +71,7 @@ var _resource_open := ""
 var _save_ok := true
 var _feedback := ""
 var _latest_completion := ""
+var _completion_diplomacy := {}
 var _completion_until := 0
 var _valley: Valley
 ## Livraisons reçues pendant l’accueil, avant que le bilan de la partie soit prêt.
@@ -308,6 +310,8 @@ func _update_render_power(delta: float) -> void:
 func _note_completion(report: Dictionary) -> void:
 	var finished: Array = report["finished"]
 	audio.completions(finished)
+	if _note_bot_messages(finished):
+		return
 	for index in range(finished.size() - 1, -1, -1):
 		var event: Dictionary = finished[index]
 		if event.get("category") == BotChronicle.BOT_EVENT:
@@ -315,8 +319,31 @@ func _note_completion(report: Dictionary) -> void:
 		if _remote_play and caravan.is_arrival(event):
 			continue
 		_latest_completion = event["title"]
+		_completion_diplomacy.clear()
 		_completion_until = world.now + 14
 		break
+
+
+func _note_bot_messages(events: Array) -> bool:
+	for index in range(events.size() - 1, -1, -1):
+		var entry: Dictionary = events[index]
+		if entry.has("bot_message"):
+			_note_bot_message(entry)
+			return true
+	return false
+
+
+func _note_bot_message(message: Dictionary) -> void:
+	_latest_completion = message["title"]
+	_completion_diplomacy = message["diplomacy"].duplicate()
+	_completion_until = world.now + 14
+
+
+func _note_new_bot_messages(previous: Array) -> void:
+	for entry: Dictionary in Diplomacy.letters(world):
+		if entry not in previous:
+			_note_bot_message(entry)
+			return
 
 
 func _notification(what: int) -> void:
@@ -381,6 +408,7 @@ func _catch_up(elapsed := 0) -> void:
 	if elapsed > AbsenceTracker.Report.MIN_ABSENCE_SECONDS:
 		before = AbsenceTracker.snapshot(world, territory_map(), "1")
 	var report := _advance_world(_timestamp(), false)
+	_note_bot_messages(report["finished"])
 	goals.watch_rewards(true)
 	var finished: Array = report["finished"].filter(func(event: Dictionary) -> bool: return event["category"] != BotChronicle.BOT_EVENT)
 	var after := {} if before.is_empty() else AbsenceTracker.snapshot(world, territory_map(), "1",
@@ -691,6 +719,7 @@ func _receive_valley(response: Dictionary) -> void:
 	var target := World.new(_timestamp()) if first else world
 	var population_before := target.population
 	var previous_chronicle := world.chronicle.duplicate()
+	var previous_letters := Diplomacy.letters(world)
 	var previous_earned: int = Commerce.ledger(world)["earned"]
 	var reconnecting := _valley_reconnecting
 	if not target.restore(data):
@@ -733,6 +762,7 @@ func _receive_valley(response: Dictionary) -> void:
 		_update_valley_absence(routes, wars, report)
 		_latest_completion = ""
 		_completion_until = 0
+		_note_bot_messages(response["report"]["finished"])
 		var already_in_city := view == "cité"
 		navigate("cité")
 		if already_in_city:
@@ -763,6 +793,7 @@ func _receive_valley(response: Dictionary) -> void:
 			coach.accept_result(tutorial.pending, result)
 		tutorial.receive_reply(result, caravan_result)
 		_note_completion(response["report"])
+		_note_new_bot_messages(previous_letters)
 		var followed_caravan := caravan_result and caravan.finish_order(result)
 		var followed_war := false
 		if campaigns.order_pending and not caravan_result and not result.is_empty():
@@ -1103,7 +1134,10 @@ func submit_order(order: Array, feedback := "") -> void:
 		return
 	var report := _advance_world(_timestamp())
 	_note_completion(report)
+	var previous := Diplomacy.letters(world) if order[0] in ["guerre", "subside"] else []
 	var result := Territory.perform(world, order.slice(1)) if territorial_order else Actions.perform(world, order[0], order.slice(1), guided_order(order))
+	if order[0] in ["guerre", "subside"]:
+		_note_new_bot_messages(previous)
 	_show_order_gain(order, result)
 	audio.order_result(order, result)
 	var followed_war := false

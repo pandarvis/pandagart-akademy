@@ -2,6 +2,7 @@ extends "res://scripts/screens/screen.gd"
 ## Vue de la capitale : relations, guerres dans la vallée et accords.
 
 const Diplomacy = preload("res://scripts/diplomacy.gd")
+const Mind = preload("res://scripts/bot_mind.gd")
 const Blockades = preload("res://scripts/blockades.gd")
 const Format = preload("res://scripts/ui_format.gd")
 const Map = preload("res://scripts/territory_map.gd")
@@ -94,6 +95,12 @@ func _nation(page: VBoxContainer, atlas: Dictionary, seat: String, nation: Strin
 			_tribute(row, tribute, "Tribut à recevoir", Fiche.GREEN)
 	if not expanded:
 		return
+	var bot: Dictionary = atlas.get("kingdoms", {}).get(nation, {})
+	if not bot.is_empty():
+		row.add_child(Fiche.words("Envers vous · " + Mind.attitude(bot, seat, now), "caption", Fiche.SECONDARY))
+		for entry: Dictionary in Diplomacy.letters(game_world):
+			if entry["diplomacy"]["nation"] == nation:
+				row.add_child(Fiche.words(entry["detail"], "body"))
 	_actions(row, atlas, seat, nation)
 	row.add_child(Fiche.rule())
 
@@ -158,6 +165,7 @@ func _order_button(row: VBoxContainer, caption: String, order: Array) -> void:
 
 
 func _subsidies(row: VBoxContainer, atlas: Dictionary, seat: String, nation: String, war: String) -> void:
+	_action(row, "Donner des écus", _donation_dialog.bind(nation, Diplomacy.name_of(atlas, nation)))
 	if not war.is_empty():
 		_subsidy_option(row, atlas, seat, nation, "paix", "", "Conclure la paix")
 	var foes: Array = []
@@ -167,13 +175,11 @@ func _subsidies(row: VBoxContainer, atlas: Dictionary, seat: String, nation: Str
 				foes.append(foe)
 	for foe: String in foes:
 		_subsidy_option(row, atlas, seat, nation, "guerre", foe, "Combattre " + Diplomacy.name_of(atlas, foe))
-	if war.is_empty() and foes.is_empty():
-		row.add_child(Fiche.words("Aucune guerre en cours à laquelle associer un subside.", "caption", Fiche.SECONDARY))
 
 
 func _subsidy_option(row: VBoxContainer, atlas: Dictionary, seat: String, nation: String,
 		purpose: String, foe: String, caption: String) -> void:
-	var quote := Diplomacy.subsidy_quote(atlas, seat, nation, purpose, foe)
+	var quote := Diplomacy.subsidy_quote(atlas, seat, nation, purpose, foe, game_world.now)
 	if not quote["ok"]:
 		row.add_child(Fiche.words(caption + " · " + quote["message"], "caption", Fiche.RED))
 		return

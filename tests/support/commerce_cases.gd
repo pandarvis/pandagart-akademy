@@ -389,7 +389,8 @@ func _bots() -> void:
 	var city := _city()
 	var atlas := Territory.map_state(city)
 	_expect(Commerce.markets(atlas).get(CENDRECIME, {}).get("kind") == "cite", "Bots · chaque cité bot a un marché")
-	Actions.advance(city, START + DAY + 60)
+	Commerce.Bots.Mind.seed_game(atlas, 109)
+	Actions.advance(city, START + 4 * DAY)
 	var capitals: Array = atlas["kingdoms"].keys()
 	var held := 0
 	for capital: String in capitals:
@@ -398,8 +399,8 @@ func _bots() -> void:
 		_expect(routes.size() <= Commerce.capacity(atlas, capital), "Bots · %s tient au plus les routes de son marché" % atlas["kingdoms"][capital]["name"])
 		for id: String in routes:
 			_expect(atlas[Commerce.KEY]["routes"][id]["escort"] == Commerce.Bots.escort(atlas["kingdoms"][capital]), "Bots · les caravanes bots sont escortées selon leur rang")
-	_expect(held >= capitals.size(), "Bots · les cités bots tracent leurs routes au premier jour")
-	Actions.advance(city, START + 4 * DAY)
+	_expect(held >= 3, "Bots · les cités ont ouvert plusieurs routes après quatre conseils")
+	Actions.advance(city, START + 7 * DAY)
 	var earned := 0
 	for capital: String in capitals:
 		earned += Commerce.treasury(atlas, capital)

@@ -115,8 +115,7 @@ static func _receive(atlas: Dictionary, worlds: Dictionary, entry: Dictionary, c
 			var room := World.bourg_housing_capacity(int(atlas["tiles"][home]["level"])) - int(city["population"])
 			city["population"] = int(city["population"]) + mini(count, maxi(room, 0))
 	elif atlas["kingdoms"].has(owner):
-		var bot: Dictionary = atlas["kingdoms"][owner]
-		bot["population"] = int(bot["population"]) + mini(count, maxi(0, Bots.MAX_POPULATION - int(bot["population"])))
+		Bots.welcome_veterans(atlas["kingdoms"][owner], count, Bots.pace_population(atlas))
 
 
 static func rate(atlas: Dictionary, owner: String, cell: String, at: int) -> int:

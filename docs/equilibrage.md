@@ -360,22 +360,22 @@ L’audit relève l’état avant la visite du matin à J1, J7, J30, J60, J90 et
 
 ## Cités du jeu (bots) — une base saine
 
-Consignes de Kévin (2026-12-06) : pas de bots hyper expansionnistes ; ils **évoluent au rythme des joueurs**. L’Aube et les Cendres misent sur la **prospérité et le commerce** ; les **humains** sont plus belliqueux, mais mesurés. Code : [bot_cities.gd](../scripts/bot_cities.gd) (règles et réglages), [commerce.gd](../scripts/commerce.gd) (`plan_bots`), [war_map.gd](../scripts/war_map.gd) (`launch_bot_raids`). Mesures : `tools/playtest/bots.gd` ([rapport complet](playtest/bots.md)).
+Les cités s’étendent avec mesure et évoluent au rythme des joueurs. L’Aube et les Cendres misent sur la prospérité et le commerce. Les humains sont plus belliqueux. Le relevé du rythme est dans [bot_cities.gd](../scripts/bot_cities.gd), les décisions dans [bot_council.gd](../scripts/bot_council.gd). [Playtest de l’IA](playtest/ia-cites.md).
 
 ### Comportement
 
 - **Rythme.** Chaque jour, l’horloge de la carte relève l’Académie des sièges (`observe_players`). Le **rang** de chaque cité vise l’Académie moyenne des sièges, arrondie, et monte d’un rang par jour au plus. La **population** vise 25 % de la population moyenne d’un siège (capitale et bourgs), arrondie au millier et bornée entre 12 000 et 120 000. Elle évolue de 3 000 habitants par jour au plus.
 - **Influence.** Les bots calculent leur capacité avec ⌊habitants / 2 000⌋ + 2 × rang. Les terres en excès deviennent instables, produisent moitié moins, puis redeviennent neutres après 24 h.
 - **Expansion modérée.** Une case tous les 2 jours au plus ; 2 cases par rang, 10 au plus, jamais au-delà de la capacité. La cité avance d’abord vers l’essence libre la plus proche (8 pas au plus). Sinon, elle prend le meilleur gisement à 3 pas de sa capitale : sa spécialité, puis les biens qui lui manquent.
-- **Aube et Cendres (Clairval, Val-du-Cerf, Cendrecime, Brumelac).** Agressivité 0 : elles ne déclarent jamais de guerre ; attaquées, elles se défendent, puis proposent et acceptent la paix dès leur conseil quotidien. Marché de niveau II au départ ; chaque jour, leur trésor paie le niveau suivant (1 500, 4 000 puis 8 000 écus), jusqu’à rang + 1 (V au plus). Une route par niveau : une vers un marché de joueur quand il y en a un à portée (30 cases), les autres vers les marchés les plus rentables par heure (leurs voisines). Elles se défendent avec leur garnison.
+- **Aube et Cendres (Clairval, Val-du-Cerf, Cendrecime, Brumelac).** Ces cités se défendent et privilégient la prospérité, le commerce et la paix. Leur marché part du niveau II et leur trésor paie les niveaux suivants (1 500, 4 000 puis 8 000 écus), jusqu’à rang + 1 (V au plus). Le conseil compare la rentabilité, le risque et la relation commerciale. Chaque niveau offre une route vers un marché à 30 cases au plus.
 - **Garnisons.** Chaque case et la capitale d’une cité du jeu sont défendues par la garnison de son rang, qui suit l’échelle des armées des joueurs : 30, 60, 1 000, 4 000 puis 12 000 gardes du rang I au rang V. Elle ne dépasse jamais 40 % de la population de la cité, arrondie à la compagnie de 10. La garnison est recalculée à chaque relevé quotidien ; une carte enregistrée avant cette courbe garde l’ancienne garnison (30 gardes par rang) jusqu’à son prochain relevé.
-- **Humains (Haut-Regain, Silexbourg).** Agressivité 0,8 ; marché de niveau I (une route). Garnison et escortes × 1,5 (arrondi à la compagnie de 10) ; leur garnison compte en plus 20, 40, 300, 1 000 puis 3 000 fusiliers du rang I au rang V. Un raid vise la case de joueur la plus menacée qui **touche** leurs terres : la cité déclare d’abord la guerre au siège (préavis de 12 h), puis son armée part au rythme normal des batailles ; déjà en guerre effective, elle part tout de suite. Il part de 60 gardes et 20 fusiliers par rang. Paix : après 4 jours sans bataille contre ce siège, ou tout de suite après une défaite nette. Une case prise devient humaine (influence comprise).
-- **Garde-fous des raids.** Un siège est épargné tant que son Académie est sous le niveau **III**. Il l’est aussi s’il a 2 niveaux d’Académie de retard sur l’autre siège, si sa capitale a faim, s’il a des terres instables, ou pendant **10 jours** après un raid, quelle que soit la cité. Une même cité humaine attend 12 jours entre deux raids. Chance quotidienne = 25 % × menace, à partir d’une menace de 0,30.
+- **Humains (Haut-Regain, Silexbourg).** Agressivité 0,8 ; marché de niveau I (une route). Garnison et escortes × 1,5 (arrondi à la compagnie de 10) ; leur garnison compte en plus 20, 40, 300, 1 000 puis 3 000 fusiliers du rang I au rang V. Un raid vise la case de joueur la plus menacée qui **touche** leurs terres : la cité déclare d’abord la guerre au siège (préavis de 12 h), puis son armée part au rythme normal des batailles ; déjà en guerre effective, elle part tout de suite. Il part de 60 gardes et 20 fusiliers par rang. Quatre jours sans bataille ou une défaite nette favorisent la paix. Une case prise devient humaine (influence comprise).
+- **Garde-fous des raids.** Un siège est épargné tant que son Académie est sous le niveau **III**. Il l’est aussi s’il a 2 niveaux d’Académie de retard sur l’autre siège, si sa capitale a faim, s’il a des terres instables, ou pendant **10 jours** après un raid, quelle que soit la cité. Une même cité humaine attend 12 jours entre deux raids. Le conseil envisage un raid à partir d’une menace de 0,30.
 - **Menace** (fiche de la cité et raids) = agressivité / (1 + production du siège / (200 × rang) + 0,5 × défenses). La production est la somme des productions par heure du siège. Chaque niveau de mur, de fortin ou de guet intact compte une défense. Repères avec un siège développé (1 500 à 2 000 /h au rang V) : menace 0,27 à 0,32 sans défense, 0,23 à 0,27 avec un fortin de niveau I.
 - **Interceptions.** Une cité en guerre effective contre un joueur (déclarée par elle ou par lui) intercepte ses caravanes sur ses terres et près de ses armées, comme toute civilisation ([Commerce](#commerce)). Hors guerre, rien.
-- **Parties en cours.** Au premier chargement, chaque cité reçoit l’agressivité de sa faction (l’ancienne Cendrecime à 0,65 redevient pacifique) et le rang de départ du rythme ; les terres déjà tenues restent tant que l’influence les couvre.
+- **Parties en cours.** Au premier chargement, chaque cité reçoit sa personnalité et garde ses possessions. Les nouvelles relations commencent à zéro.
 
-### Avant / après (vallée v3, partie miroir, robots Couple)
+### Relevé historique avant le nouveau conseil (vallée v3, robots Couple)
 
 Même protocole que [Vallée v3](playtest/geographie-v3.md) : 45 jours à ×1000. Valeurs identiques pour les six cités, sauf mention. « Avant » : code du 2026-12-06 avant ce lot (`carte_v2.gd --only=vallee-3:miroir`). « Après » : `tools/playtest/bots.gd`.
 
@@ -423,7 +423,7 @@ Même protocole que [Vallée v3](playtest/geographie-v3.md) : 45 jours à ×1000
 | `HUMAN_ARMY_FACTOR` · `HUMAN_FUSILIERS_BY_RANK` | 1,5 · 20 / 40 / 300 / 1 000 / 3 000 | Garnison et escortes humaines ; fusiliers de la garnison du rang I au rang V. |
 | `HUMAN_RAID_PER_RANK` | 60 gardes · 20 fusiliers | Armée d’un raid (rang III : 180 gardes et 60 fusiliers). |
 | `HUMAN_RAID_REACH` | 1 | Pas entre les terres humaines et la case visée (1 : frontière commune). |
-| `HUMAN_RAID_DAILY_CHANCE` · `RAID_MIN_THREAT` | 0,25 · 0,30 | Chance quotidienne × menace ; seuil de la menace. |
+| `RAID_MIN_THREAT` | 0,30 | Seuil de menace pour qu’un raid entre dans les choix du conseil. |
 | `RAID_COOLDOWN` · `SEAT_RESPITE` · `LAGGING_GAP` | 12 j · 10 j · 2 | Délai entre deux raids d’une cité ; répit d’un siège ; retard d’Académie épargné. |
 | `ECONOMY_RESPECT` · `DEFENSE_WEIGHT` | 200 · 0,5 | Poids de la production (par rang) et des défenses dans la menace. |
 
@@ -578,7 +578,6 @@ Aucun écart n’appelle de réglage immédiat. **Kévin tranche** s’il veut a
 | `DAILY_ECUS` | 900 écus par poste et par jour, en plus de la solde |
 | `FORTIFICATION_DEFENSE` | +4 en défense pour la garnison du poste |
 | `BOT_BUILD_ECUS` | 1 100 écus pour le chantier d’une cité du jeu (matériaux compris) |
-| `BOT_HUMAN_CHANCE` / `BOT_OTHER_CHANCE` | 25 % / 1 % par conseil quotidien éligible |
 | `BOT_RETRY_DAYS` | 10 jours entre deux chantiers d’une même cité du jeu |
 
 Le poste est une installation militaire sur une case tenue. Il laisse la place à l’exploitation de la case. Le premier entretien est dû à la fin du chantier. À chaque échéance, si la caisse ne couvre pas le montant entier, le poste cesse de bloquer jusqu’à un versement ultérieur. Sans garnison, il ne bloque plus. Le détachement sur une case neutre reste à la solde de sa cité.
@@ -623,3 +622,22 @@ L’horloge de la carte applique la même règle en solo et en vallée, aux joue
 La distance se compte en hexagones jusqu’à la case amie la plus proche. La première heure payante se termine après 7 h dehors. Les fractions de soldat s’ajoutent d’heure en heure jusqu’au départ d’un soldat entier. À effectif initial élevé, 48 h hors territoire ami coûtent environ 12 % à 1 case et 17 % à 2 cases. Après 72 h, ces chiffres passent à 18 % et 26 %. À 5 cases, le taux de 1,50 % par heure coûte environ 47 % en 48 h.
 
 Les soldats reprennent la vie civile dans leur cité d’origine, dans la limite des places disponibles. Partis de l’armée, ils cessent de toucher la solde et de prendre deux repas par heure. À zéro soldat, l’armée est dissoute et le héros rentre. Les anciennes sauvegardes commencent la grâce au premier chargement.
+
+
+## Conseil des cités du jeu
+
+Le conseil statue une fois par jour après le relevé du rang et de la population des sièges. Les besoins du conseil tiennent compte du solde horaire de repas, du trésor, des conflits et de la place encore disponible. Aube et Cendres privilégient les routes et peuvent rejoindre un camp pour le défendre. Les humains ont davantage d’options offensives au voisinage de leurs terres.
+
+| Réglage | Valeur et effet |
+|---|---|
+| `HUMAN_THREAT_ACADEMY` | Académie III du siège visé. Sous ce seuil, les humains ne déclarent pas la guerre contre lui, n’y lancent pas de raid et ne posent pas de nouveau blocus contre son camp. |
+| `OFFENSIVE_WAR_LIMIT` | Une seule guerre initiée ou rejointe volontairement par cité, préavis compris. Les déclarations des adversaires restent libres. |
+| `PEACE_RESPITE` | 14 jours après la paix séparée, la capitulation ou la fin du conflit, pour chacun des adversaires concernés. |
+| `EXPANSION_DAYS`, `LANDS_PER_RANK`, `MAX_LAND` | Deux jours au moins entre rattachements, deux cases par rang hors capitale et dix au maximum. L’influence reste une limite supplémentaire. |
+| `RAID_COOLDOWN`, `SEAT_RESPITE` | 12 jours entre raids d’une cité humaine, 10 jours de répit par siège. Le préavis reste de 12 h. |
+| `MEMORY_HALF_LIFE`, `MOOD_HALF_LIFE` | 24 jours en moyenne pour réduire de moitié un souvenir, avec un ajustement selon la rancune. Quatre jours pour l’humeur générale. |
+| `TRAIT_VARIATION`, `SCORE_WINDOW` | Traits tirés à ±0,24 autour du profil de faction, puis bornés entre 0,08 et 0,92. Les options à moins de 14 points de la meilleure gardent un poids proportionnel à leur marge. |
+| `BETRAYAL_LOYALTY_MAX`, `BETRAYAL_CHANCE` | Au plus 0,42 de loyauté et 3,5 % de chance que le conseil envisage une trahison lorsque le reste de la situation le permet. Toute nouvelle déclaration suit le préavis et le répit. |
+| `RELIEF_DAYS`, `SUBSIDY_MIN_TRUST` | 12 jours de repos diplomatique entre dons ou demandes. Une relation d’au moins 0,18, ou un même camp, ouvre l’entraide. |
+| `ROUTE_CHANGE_DAYS`, `MOBILIZATION_DAYS` | Quatre jours entre ouvertures ou fermetures choisies, cinq entre changements d’effectif. L’arrêt du commerce en guerre s’applique immédiatement. |
+| `GARRISON_STANCE_STEP`, `RECRUIT_ECUS_PER_GUARD` | L’effectif de gardes varie d’un quart autour de la garnison habituelle, dans la limite de la population. Un garde supplémentaire coûte un écu au recrutement, puis la solde habituelle. Les dépenses passent par le trésor disponible. |

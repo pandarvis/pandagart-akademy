@@ -796,9 +796,14 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 	game.set_process(false)
 	var capital: String = HexMap.kingdom_tile("cendres")
 	var atlas: Dictionary = game.territory_map()
-	game._advance_world(Bots.next_tick(atlas))
-	var land: String = atlas["bot_tiles"].find_key(capital)
-	_expect(not land.is_empty(), "Cendrecime rattache une terre au premier jour")
+	Bots.Mind.seed_game(atlas, 1701)
+	Bots.ensure(atlas)
+	for day in 8:
+		game._advance_world(Bots.next_tick(atlas))
+		if capital in atlas["bot_tiles"].values():
+			break
+	var land := str(atlas["bot_tiles"].find_key(capital))
+	_expect(atlas["bot_tiles"].has(land), "La carte comporte une terre de Cendrecime")
 	_press(game, "Territoires")
 	await process_frame
 	_expect(game.map.atlas.has_method("_bot_tint") and game.map.atlas._bot_tint(land) == game.map.atlas._bot_tint(capital)
@@ -833,10 +838,17 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 	if link == null:
 		game.free()
 		return
+	Bots.Mind.note(atlas, capital, game.territory_seat(), "aid", game.world.now)
+	Diplomacy.speak(atlas, {game.territory_seat(): game.world}, capital, game.territory_seat(),
+		"thanks", game.world.now, {}, 300)
 	link.pressed.emit()
 	var row: Node = game.shell.options.find_child("Nation_2_-2", true, false)
 	_expect(game.view == "diplomatie" and row != null and _find_label(row, "Paix") != null,
 		"L’onglet montre la relation de paix avec Cendrecime")
+	var letter: Dictionary = game.world.chronicle[0]
+	_expect(row != null and _find_label(row, "Envers vous · Reconnaissante") != null
+		and _find_label(row, letter["detail"]) != null,
+		"La fiche montre l’humeur en mots et la lettre adressée au siège")
 	var declaration := _find_button(row, "Déclarer la guerre") if row != null else null
 	_expect(declaration != null, "La ligne de Cendrecime propose de déclarer la guerre")
 	if declaration != null:
@@ -893,7 +905,7 @@ func _verify_bot_cities(folder: String, screenshot_dir: String) -> void:
 	game.dismiss_details()
 	_expect(not game.trade.opened, "La croix de la fiche annule le tracé")
 	_press(game, "Chronique")
-	_expect(game.world.chronicle.any(func(event: Dictionary) -> bool: return event["title"] == "Les cités s’étendent"),
+	_expect(game.world.chronicle.any(func(event: Dictionary) -> bool: return event["title"].ends_with(" s’étend") or event["title"] == "Les cités s’étendent"),
 		"Une expansion des bots reste connue de la partie (bilan d’absence)")
 	_expect(_find_label(game.shell.options, "Les cités s’étendent") == null,
 		"La Chronique n’affiche plus le journal : l’expansion se découvre sur la carte")
@@ -909,7 +921,7 @@ func _verify_bot_valley(game: Control, folder: String) -> void:
 	root.add_child(host)
 	var port := 32_000 + randi_range(0, 9000)
 	var path := folder.path_join("vallee")
-	var started := host.serve("127.0.0.1", port, path, ["forme-une", "forme-deux"]) == OK
+	var started := host.serve("127.0.0.1", port, path, ["forme-une", "forme-deux"], 1701) == OK
 	_expect(started, "Le serveur du jeu peut enregistrer la chronique des bots")
 	if started:
 		for city: World in host._worlds.values():
@@ -920,14 +932,17 @@ func _verify_bot_valley(game: Control, folder: String) -> void:
 		var capital := "2:-2"
 		atlas["kingdoms"][capital]["aggressiveness"] = 1.0
 		atlas["kingdoms"][capital]["specialty"] = "fer"
+		atlas["bot_tiles"]["7:-6"] = capital
+		atlas["bot_tiles"]["8:-8"] = "16:-14"
 		atlas["tiles"]["1:0"] = {"city": "0:0", "building": "fortin", "level": 5}
 		atlas["tiles"]["2:1"] = {"city": "2:2", "building": "fortin", "level": 5, "damaged": true}
 		var first_day := Bots.next_tick(atlas)
 		host.clock += 21 * Bots.DAY
 		var reports := host._advance_valley(host.clock)
 		var events: Array = reports.get(2, {}).get("finished", [])
-		_expect(host._worlds[1].chronicle == host._worlds[2].chronicle,
-			"Les deux sièges reçoivent les mêmes événements des bots")
+		var shared_history := func(event: Dictionary) -> bool: return event["category"] == "royaumes"
+		_expect(host._worlds[1].chronicle.filter(shared_history) == host._worlds[2].chronicle.filter(shared_history),
+			"Les événements territoriaux des bots sont partagés entre les deux sièges")
 		_expect(events.any(func(event: Dictionary) -> bool:
 				return event["title"] == "Cendrecime se spécialise" and event["at"] == first_day),
 			"La chronique date la nouvelle spécialité du jour où elle change")
@@ -935,7 +950,10 @@ func _verify_bot_valley(game: Control, folder: String) -> void:
 			and events.any(func(event: Dictionary) -> bool: return "conteste un gisement" in event["title"]),
 			"La chronique annonce les essences prises et les griefs")
 		_expect(events.any(func(event: Dictionary) -> bool:
-				return event["title"] == "Les cités s’étendent" and event["at"] == first_day),
+				var title: String = event["title"]
+				var at := int(event["at"])
+				return (title == "Les cités s’étendent" or title.ends_with(" s’étend")) \
+					and at >= first_day and at <= host.clock and (at - first_day) % Bots.DAY == 0),
 			"Le rattrapage de plusieurs jours conserve les dates d’expansion")
 		var restored := BotValleyHost.new()
 		restored._save_path = host._save_path

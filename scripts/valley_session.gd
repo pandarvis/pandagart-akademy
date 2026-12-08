@@ -38,7 +38,7 @@ const PORT := 24422
 ## 18 : ordres de subside validés par la vallée et liens vers la diplomatie.
 ## 19 : attrition des armées et échéances affichées par les clients.
 ## 20 : deux chantiers par cité et ordres du tutoriel à durée courte.
-const PROTOCOL := 21 # Économie des capitales du jeu recalculée avec les champs dans la carte partagée.
+const PROTOCOL := 22 # La carte partagée reçoit l’humeur publique des cités et la Chronique reçoit leurs messages.
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
@@ -143,7 +143,7 @@ func _exit_tree() -> void:
 	get_tree().set_multiplayer(null, get_path())
 
 
-func serve(address: String, port: int, folder: String, codes: PackedStringArray) -> Error:
+func serve(address: String, port: int, folder: String, codes: PackedStringArray, bot_seed: Variant = null) -> Error:
 	if codes.size() != 2 or codes[0] == codes[1]:
 		return ERR_INVALID_PARAMETER
 	for code in codes:
@@ -156,7 +156,7 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 		return result
 	var now := _timestamp()
 	_save_path = folder.path_join(SAVE_FILE)
-	if not _load_state(folder, now):
+	if not _load_state(folder, now, bot_seed):
 		peer.close()
 		return ERR_FILE_CORRUPT
 	now = _start_host_clock(now)
@@ -186,7 +186,7 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 	return OK
 
 
-func _load_state(folder: String, now: int) -> bool:
+func _load_state(folder: String, now: int, bot_seed: Variant = null) -> bool:
 	_primary_save_hash = ""
 	_recovery_notice = ""
 	var staged := _save_path + ".next"
@@ -228,7 +228,7 @@ func _load_state(folder: String, now: int) -> bool:
 	# avant-postes de l’ancien registre gardent la géographie historique.
 	var claims: Variant = registry.get("claims", {}) if registry is Dictionary else null
 	var geography := Map.new_games if fresh and claims is Dictionary and claims.is_empty() else Map.HISTORIC
-	territory_map = Territory.new_map(now, true, geography)
+	territory_map = Territory.new_map(now, true, geography, bot_seed)
 	_name_capitals()
 	return _migrate_outposts(registry, now)
 
@@ -1133,6 +1133,8 @@ func _send_snapshot(sender: int, report: Dictionary, result: Dictionary) -> void
 		return seat == caravan["from_seat"] or (seat == caravan["to_seat"] and not caravan.get("returning", false)))
 	data["wars"] = WarMap.seat_view(territory_map, str(seat))
 	var map_view := territory_map.duplicate()
+	map_view.erase(Bots.Mind.RANDOM_KEY)
+	map_view["kingdoms"] = Bots.Mind.public_view(territory_map, str(seat), world.now)
 	map_view.erase("wars")
 	map_view.erase("next_war_id")
 	map_view["blockade_deadlines"] = WarMap.blockade_deadlines(territory_map, str(seat), world.now)

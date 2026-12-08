@@ -43,6 +43,8 @@ const QUIET_END := 8
 const PERMISSION_THRESHOLD := 10 * 60
 ## Une échéance plus proche n’est pas annoncée : le joueur la verra en jeu.
 const MIN_DELAY := 60
+## Une lettre reçue peut être annoncée si le joueur quitte l’application peu après.
+const BOT_MESSAGE_DELAY := 10 * 60
 ## L’entrepôt plein n’est annoncé que dans cet horizon : au-delà, la production aura changé.
 const STOCK_HORIZON := 12 * 3600
 const STOCK_RESOURCES := ["bois", "herbes", "pierre", "cristaux", "ecus"]
@@ -95,6 +97,14 @@ static func deadlines(world: World, sim_now: int, wall_now: int, speed := 1, val
 		var study: String = TechCatalog.TECHNOLOGIES[research["id"]]["name"]
 		events.append(_event("recherche", "recherche." + str(research["id"]), at.call(int(research["end"])),
 			"Recherche terminée", "« %s » est acquise. Choisissez la prochaine étude." % study))
+	for entry: Dictionary in Diplomacy.letters(world):
+		var written := int(entry["at"])
+		if written > sim_now:
+			continue
+		var date := int(at.call(written)) + BOT_MESSAGE_DELAY
+		var target: Dictionary = entry["diplomacy"]
+		var id := "lettre.%s.%s.%d" % [target.get("nation", ""), entry["bot_message"], written]
+		events.append(_event("lettre", id, date, entry["title"], entry["detail"], target))
 	var data: Dictionary = world.strategy_data
 	for job: Variant in data.get("training", []):
 		if job is Dictionary:
@@ -162,7 +172,8 @@ static func arrange(events: Array[Dictionary], utc_bias_minutes: int) -> Array[D
 	var current: Array[Dictionary] = []
 	for event in shifted:
 		if not current.is_empty() and (int(event["date"]) - int(current[0]["date"]) >= GROUP_WINDOW
-				or event.get("diplomacy", {}) != current[0].get("diplomacy", {})):
+				or event.get("diplomacy", {}) != current[0].get("diplomacy", {})
+				or event["kind"] == "lettre" or current[0]["kind"] == "lettre"):
 			groups.append(_merge(current))
 			current = []
 		current.append(event)

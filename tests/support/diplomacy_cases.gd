@@ -15,6 +15,7 @@ const Siege = preload("res://scripts/war_siege.gd")
 const Battle = preload("res://scripts/battle_engine.gd")
 const Diplomacy = preload("res://scripts/diplomacy.gd")
 const Commerce = preload("res://scripts/commerce.gd")
+const Council = preload("res://scripts/bot_council.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const START := 1_800_000_000
 const HOUR := 3600
@@ -37,6 +38,7 @@ func run() -> int:
 	_camp_reinforcements()
 	_bot_peace()
 	_subsidies()
+	_paid_recruitment_age()
 	_bot_subsidies()
 	_migration()
 	return failures
@@ -101,11 +103,18 @@ func _bot_subsidies() -> void:
 		Diplomacy.declare(atlas, ally, REGAIN, START)
 		var treasuries: Dictionary = Commerce.ensure(atlas)["treasuries"]
 		treasuries[SILEX] = 20_000
-		for day in 60:
-			Diplomacy.bot_subsidies(atlas, worlds, START + day * DAY, {})
+		Bots.Mind.note(atlas, SILEX, ally, "aid", START)
+		var choices := Council.options(atlas, worlds, SILEX, {}, START + NOTICE)
+		_expect(choices.any(func(row: Dictionary) -> bool: return row["kind"] == "gift" and row["target"] == ally),
+			"Subsides · une nation aidée envisage de rendre le don à %s" % ally)
+		for day in 20:
+			var before := Commerce.treasury(atlas, SILEX)
+			Council.decide(atlas, worlds, {}, SILEX, {}, START + NOTICE + day * DAY)
+			if Commerce.treasury(atlas, SILEX) < before:
+				break
 		var gained: float = worlds["1"].resources["ecus"] if ally == "1" else Commerce.treasury(atlas, ally)
 		_expect(treasuries[SILEX] == 19_700 and gained == 300,
-			"Subsides · un seul don en 60 jours, destiné à l’allié %s" % ally)
+			"Subsides · un don en retour, destiné à l’allié %s" % ally)
 
 
 func _camps() -> void:
@@ -185,7 +194,8 @@ func _capitulation_and_tribute() -> void:
 	for seat: String in worlds:
 		worlds[seat].levels["academie"] = 5
 	Commerce.ensure(atlas)
-	Commerce.plan_bots(atlas, START - NOTICE - HOUR)
+	Commerce.open_bot_route(atlas, CENDRECIME, CLAIRVAL, START - NOTICE - HOUR)
+	Commerce.open_bot_route(atlas, CLAIRVAL, CENDRECIME, START - NOTICE - HOUR)
 	Diplomacy.declare(atlas, "1", CLAIRVAL, START - NOTICE)
 	Diplomacy.declare(atlas, "2", CLAIRVAL, START - NOTICE)
 	Diplomacy.declare(atlas, CENDRECIME, "1", START - NOTICE)
@@ -300,24 +310,29 @@ func _camp_reinforcements() -> void:
 
 
 func _bot_peace() -> void:
-	var atlas := Territory.new_map(START, true)
+	var atlas := Territory.new_map(START, true, Territory.Map.HISTORIC, 92)
 	var worlds := {"1": World.new(START), "2": World.new(START)}
 	Diplomacy.declare(atlas, "1", REGAIN, START - NOTICE)
 	WarMap.perform(atlas, worlds, "1", ["paix", REGAIN])
 	var events := {"1": [], "2": []}
-	Diplomacy.bot_peace(atlas, worlds, START + (Diplomacy.BOT_PEACE_QUIET_DAYS - 1) * DAY, events)
-	_expect(Diplomacy.at_war(atlas, "1", REGAIN, START + DAY), "Paix des bots · Haut-Regain refuse tant que la guerre est récente")
-	Diplomacy.bot_peace(atlas, worlds, START + Diplomacy.BOT_PEACE_QUIET_DAYS * DAY, events)
-	_expect(not Diplomacy.opposed(atlas, "1", REGAIN), "Paix des bots · après %d jours sans bataille, Haut-Regain accepte" % Diplomacy.BOT_PEACE_QUIET_DAYS)
+	var early := START + (Diplomacy.BOT_PEACE_QUIET_DAYS - 1) * DAY
+	var late := early + DAY
+	var earlier_choices := Council.options(atlas, worlds, REGAIN, {}, early)
+	var later_choices := Council.options(atlas, worlds, REGAIN, {}, late)
+	var accepts := func(row: Dictionary) -> bool: return row["kind"] == "accept"
+	_expect(later_choices.filter(accepts)[0]["score"] > earlier_choices.filter(accepts)[0]["score"],
+		"Paix des bots · le calme prolongé rend l’acceptation plus probable")
+	Council.decide(atlas, worlds, events, REGAIN, {}, late)
+	_expect(not Diplomacy.opposed(atlas, "1", REGAIN), "Paix des bots · Haut-Regain accepte au conseil")
 	Diplomacy.declare(atlas, "1", REGAIN, START + 10 * DAY)
 	Diplomacy.note_battle(atlas, REGAIN, "1", "1", START + 11 * DAY)
-	Diplomacy.bot_peace(atlas, worlds, START + 11 * DAY, events)
+	for day in range(11, 18):
+		Council.decide(atlas, worlds, events, REGAIN, {}, START + day * DAY)
+		if not Diplomacy.offer_from(atlas, "1", REGAIN).is_empty():
+			break
 	_expect(not Diplomacy.offer_from(atlas, "1", REGAIN).is_empty(), "Paix des bots · après une défaite nette, Haut-Regain propose la paix")
 	_expect(WarMap.perform(atlas, worlds, "1", ["accepter", REGAIN])["ok"] and not Diplomacy.opposed(atlas, "1", REGAIN),
-		"Paix des bots · Pandagart accepte : Haut-Regain quitte la guerre, qui se termine")
-	Diplomacy.declare(atlas, "1", CLAIRVAL, START + 12 * DAY)
-	Diplomacy.bot_peace(atlas, worlds, START + 12 * DAY, events)
-	_expect(not Diplomacy.offer_from(atlas, "1", CLAIRVAL).is_empty(), "Paix des bots · Clairval, pacifique, propose la paix dès son conseil")
+		"Paix des bots · Pandagart accepte et Haut-Regain quitte la guerre")
 
 
 ## Une sauvegarde d’avant la guerre : un raid au rythme de siège (×24) en plein combat devient une
@@ -377,3 +392,19 @@ func _expect(condition: bool, message: String) -> void:
 	if not condition:
 		failures += 1
 		printerr("ÉCHEC — " + message)
+
+
+func _paid_recruitment_age() -> void:
+	var atlas := Territory.new_map(START, true)
+	var worlds := {"1": World.new(START), "2": World.new(START)}
+	worlds["1"].resources["ecus"] = 20_000
+	worlds["2"].levels["academie"] = 2
+	Bots.observe_players(atlas, worlds)
+	Diplomacy.declare(atlas, "1", "2", START)
+	var quote := Diplomacy.subsidy_quote(atlas, "1", REGAIN, "guerre", "2")
+	var order := ["guerre", REGAIN, "2", quote.get("price", 0)]
+	_expect(not Diplomacy.perform_subsidy(atlas, worlds, "1", order)["ok"] and worlds["1"].resources["ecus"] == 20_000,
+		"Un subside ne peut tourner une cité humaine contre un siège protégé")
+	worlds["2"].levels["academie"] = 3
+	_expect(Diplomacy.perform_subsidy(atlas, worlds, "1", order)["ok"] and Diplomacy.opposed(atlas, REGAIN, "2"),
+		"Le subside tient compte de l’Académie III dès la fin du chantier")

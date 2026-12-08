@@ -1427,6 +1427,9 @@ func _next_activity() -> Dictionary:
 
 
 func _open_next_activity() -> void:
+	if game_world.now < context._completion_until and not context._completion_diplomacy.is_empty():
+		context.diplomacy.open(context._completion_diplomacy)
+		return
 	var job := _next_activity()
 	match job.get("category", ""):
 		"construction":
@@ -1459,12 +1462,13 @@ func _update_activity() -> void:
 	_activity.visible = not sheet.visible and (not job.is_empty() or completed)
 	if not _activity.visible:
 		return
-	if job.is_empty():
+	var diplomatic: bool = completed and not context._completion_diplomacy.is_empty()
+	if job.is_empty() or diplomatic:
 		_activity_title.text = context._latest_completion
 		_activity_time.text = ""
 		_activity_icon.texture = Ui.image("check")
 		_activity_progress.hide()
-		_activity_open.text = "Voir"
+		_activity_open.text = "Lire" if diplomatic else "Voir"
 		return
 	var category: String = job["category"]
 	if category == "battle":

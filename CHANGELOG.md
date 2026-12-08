@@ -2,6 +2,8 @@
 
 ## Prochaine version
 
+- **Les cités du jeu se souviennent.** Chaque cité a sa personnalité. Elle se rappelle vos dons, vos échanges et vos attaques. Ouvrez sa fiche dans Diplomatie pour voir son humeur envers vous et lire ses lettres. Les parties en cours gardent leur carte. Mettez à jour le Mac mini et les deux iPhone ensemble (protocole 22).
+
 - Votre cité s’anime en 3D sur l’écran d’accueil, de jour comme de nuit.
 
 - Les champs autour de votre capitale nourrissent vos premiers habitants.
