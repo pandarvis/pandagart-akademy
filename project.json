@@ -5,16 +5,8 @@
   "drive": "parallel",
   "routing": [
     {
-      "scope": "Rendus et animations (graphique)",
+      "scope": "Tout (plus de quota Claude, demande de Kévin le 2026-12-08)",
       "provider": "codex"
-    },
-    {
-      "scope": "Tâches secondaires : correctifs, écrans, tests, équilibrage, docs",
-      "provider": "codex"
-    },
-    {
-      "scope": "Gros chantiers de règles du jeu",
-      "provider": "claude"
     }
   ],
   "method": null,
