@@ -41,6 +41,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_check_seat_reset()
 	await _check_idle_pillagers()
 	await _check_save_generations()
 	await _check_invalid_bourgs()
@@ -153,6 +154,104 @@ func _run() -> void:
 	if failures == 0:
 		print("OK — deux clients, deux cités, contrôle des accès et reprise côté serveur")
 	quit(failures)
+
+
+func _check_seat_reset() -> void:
+	var folder := "user://reset-seat-test-%s" % Time.get_ticks_usec()
+	var path := folder.path_join(Session.SAVE_FILE)
+	var host := TestHost.new()
+	var at := host.clock
+	var port := 32000 + randi_range(0, 9000)
+	root.add_child(host)
+	if host.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"]) != OK:
+		_expect(false, "Remise à neuf · le serveur de test démarre")
+		host.free()
+		return
+	var atlas := host.territory_map
+	var worlds := host._war_worlds()
+	Territory.name_capital(atlas, "1", "Eresh")
+	Project.contribute(host._worlds, 1, at, "Contribution d’Eresh")
+	Project.contribute(host._worlds, 2, at, "Contribution de Guira")
+	for seat: String in worlds:
+		CityFixture.develop(worlds[seat])
+		worlds[seat].lots["porte"] = "marche"
+		worlds[seat].lot_levels["porte"] = 1
+	atlas["cities"]["0:0"]["population"] += 1000
+	atlas["cities"]["1:1"] = atlas["cities"]["0:0"].duplicate()
+	atlas["tiles"]["1:1"] = {"city": "1:1", "building": "prevot", "level": 1}
+	atlas["tiles"]["1:0"] = {"city": "1:1", "building": "marche", "level": 1}
+	atlas["tiles"]["3:2"] = {"city": "2:2", "building": "guet", "level": 2}
+	var route := Commerce.perform(atlas, worlds, "1", ["ouvrir", "-3:0"])
+	var ally_route := Commerce.perform(atlas, worlds, "2", ["ouvrir", "-3:0"])
+	_expect(route.get("ok") and ally_route.get("ok"), "Remise à neuf · deux routes comparables sont actives : %s / %s" % [route, ally_route])
+	var diplomacy := Session.Diplomacy
+	_expect(diplomacy.declare(atlas, "1", "2", at)["ok"], "Remise à neuf · guerre entre les deux sièges")
+	var army := {"owner": "1", "home_city": "0:0", "hero": "flamme", "units": {"garde": 10}}
+	atlas["next_war_id"] = 3
+	atlas["wars"] = {"1": {"lead": "1", "enemy": "2", "invited": "", "target": "2:2", "state": {},
+		"finished_at": 0, "expires_at": at + 50, "army": army},
+		"2": {"lead": "2", "enemy": "-3:0", "invited": "1", "target": "-3:0", "state": {},
+		"finished_at": 0, "expires_at": at + 50, "army": {"owner": "2", "home_city": "2:2",
+			"units": {"garde": 10}, "hero": "flamme"}}}
+	worlds["2"].strategy_data["units"]["garde"] = 20
+	Strategy.reserve_for_war(worlds["2"], {"garde": 10}, "flamme", "2")
+	WarMap.Blockades.add(atlas, "1:0", army, "post", at)
+	WarMap.Blockades.add(atlas, "3:2", army.merged({"owner": "2", "home_city": "2:2"}, true), "post", at)
+	atlas["bot_pace"] = {"academy": {"1": 3, "2": 4}, "raided": {"1": at, "2": at}}
+	var due := at + 120
+	host._order_requests["1"]["depart"] = {"request_id": "depart", "ok": true, "due_at": due}
+	host._caravans.append(host._caravan("depart", 1, "2:2", {"bois": 8}, at, due))
+	var saved_world := '"2":' + JSON.stringify(worlds["2"].snapshot(), "", false, true)
+	var saved_plots := {}
+	for section: String in ["seats", "cities", "tiles"]:
+		var ids: Array = ["2"] if section == "seats" else (["2:2"] if section == "cities" else ["2:2", "2:3", "3:2"])
+		for id: String in ids:
+			saved_plots[section + "/" + id] = '"%s":' % id + JSON.stringify(atlas[section][id], "", false, true)
+	_expect(host._save_state(at), "Remise à neuf · sauvegarde de la vallée jouée")
+	host.free()
+	var before_text := FileAccess.get_file_as_string(path)
+	var log: Array = []
+	var status := OS.execute(OS.get_executable_path(), ["--headless", "--audio-driver", "Dummy", "--path",
+		ProjectSettings.globalize_path("res://"), "--script", "res://tools/reset_seat.gd", "--", "1",
+		ProjectSettings.globalize_path(path)], log, true)
+	_expect(status == 0, "Remise à neuf · le script réussit (%s)" % log)
+	if status == 0:
+		var after_text := FileAccess.get_file_as_string(path)
+		var after: Dictionary = JSON.parse_string(after_text)
+		atlas = after["map"]
+		_expect(before_text.contains(saved_world) and after_text.contains(saved_world),
+			"Remise à neuf · le monde du siège 2 est identique octet pour octet")
+		for key: String in saved_plots:
+			_expect(before_text.contains(saved_plots[key]) and after_text.contains(saved_plots[key]),
+				"Remise à neuf · %s du siège 2 reste identique octet pour octet" % key)
+		var capital: Dictionary = atlas["cities"]["0:0"]
+		_expect(capital["population"] == World.STARTING_POPULATION and capital["food"] == World.STARTING_FOOD_STOCK
+			and capital["name"] == "Eresh" and atlas["tiles"]["0:1"]["building"] == "ferme"
+			and not atlas["cities"].has("1:1") and not atlas["tiles"].has("1:0"), "Remise à neuf · capitale et ferme de départ")
+		_expect(atlas["wars"].is_empty() and atlas["diplomacy"]["wars"].is_empty()
+			and atlas["blockades"].keys() == ["3:2"] and atlas["commerce"]["routes"].keys() == [ally_route["route_id"]],
+			"Remise à neuf · campagnes, guerre, blocus et routes du siège 1 retirés")
+		var pace: Dictionary = atlas["bot_pace"]
+		_expect(after["requests"]["1"].is_empty() and after["exchange"]["caravans"].is_empty(),
+			"Remise à neuf · demandes et caravanes du siège 1 retirées")
+		_expect(pace["academy"]["1"] == 1 and pace["academy"]["2"] == 4 and pace["raided"].keys() == ["2"],
+			"Remise à neuf · rythme des bots remis à zéro pour le seul siège 1 : %s" % pace)
+		var reopened := TestHost.new()
+		root.add_child(reopened)
+		_expect(reopened.serve("127.0.0.1", port, folder, ["forme-une", "forme-deux"]) == OK,
+			"Remise à neuf · le serveur recharge la sauvegarde modifiée")
+		_expect(reopened._worlds.get(1) != null and reopened._worlds[1].building_level("academie") == 1
+			and reopened._worlds[1].strategy_data.has(Link.CITY_RESET_KEY)
+			and not reopened._worlds[2].strategy_data.has(Link.CITY_RESET_KEY),
+			"Remise à neuf · la cité repart au niveau 1")
+		_expect(reopened._worlds[2].strategy_data["units"]["garde"] == 20
+			and not Strategy.hero_in_war(reopened._worlds[2], "flamme"),
+			"Remise à neuf · l’autre siège retrouve les troupes et le héros de son invitation annulée")
+		var contributions: Dictionary = Project.view(reopened._worlds[1], at)["contributions"]
+		_expect(contributions.keys() == ["2"] and contributions["2"]["text"] == "Contribution de Guira",
+			"Remise à neuf · le projet de la semaine garde seulement la contribution de l’autre cité")
+		reopened.free()
+	_remove_save(folder)
 
 
 func _check_idle_pillagers() -> void:

@@ -9,6 +9,7 @@ const Text = preload("res://scripts/tutorial/texts.gd")
 const Route = preload("res://scripts/tutorial/route.gd")
 const Book = preload("res://scripts/tutorial/grimoire.gd")
 const World = preload("res://scripts/world.gd")
+const Link = preload("res://scripts/valley_link.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const FirstSteps = preload("res://scripts/first_steps.gd")
 const KEY := "premiere_lanterne"
@@ -36,8 +37,25 @@ func setup(host: Control) -> void:
 	local_world = game.world
 	_load_state()
 	if state.is_empty() and not game.demo_city and game.store.new_city:
-		state = {"phase": "guided", "step": 0, "visits": {}, "opening": true, "route": ROUTE}
-		local_world.strategy_data[KEY] = state
+		_start_opening()
+
+
+func _start_opening() -> void:
+	state = {"phase": "guided", "step": 0, "visits": {}, "opening": true, "route": ROUTE}
+	local_world.strategy_data[KEY] = state
+
+
+## Le serveur garde le marqueur, l’appareil garde le carnet qui correspond à ce marqueur.
+func receive_city_reset(world: World) -> bool:
+	var marker: Variant = world.strategy_data.get(Link.CITY_RESET_KEY)
+	if not marker is String or marker.is_empty() or marker == local_world.strategy_data.get(Link.CITY_RESET_KEY):
+		return false
+	local_world.strategy_data[Link.CITY_RESET_KEY] = marker
+	clear_pending()
+	close_book()
+	_start_opening()
+	game._save_ok = game.store.save(local_world)
+	return true
 
 
 ## Lit le carnet de la cité. L’accueil d’Iris (phase « welcome ») attendait un nom sur sa carte :

@@ -17,6 +17,8 @@ const PORT := 24422
 const CODE_LIMIT := 128
 ## Dossier local de l’appareil en vallée : le carnet du guide d’Iris (jamais l’ancienne partie solo).
 const DEVICE_FOLDER := "appareil-vallee"
+## Identifie la remise à neuf de la cité dans l’instantané serveur et dans le carnet local.
+const CITY_RESET_KEY := "valley_city_reset"
 
 const VALLEY := "vallee"
 const UNLINKED := "sans_liaison"

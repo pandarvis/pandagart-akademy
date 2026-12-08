@@ -84,6 +84,29 @@ server_pid() {
     '
 }
 
+wait_for_valley() {
+    local log_size=$1 timeout=60 elapsed startup_log startup_errors
+    printf 'En attente du démarrage de la vallée…\n'
+    for ((elapsed = 0; elapsed <= timeout; elapsed++)); do
+        startup_log=$(tail -c "+$((log_size + 1))" "$log_file" | awk '
+            /^Godot Engine v/ { started = 1; count = 0 }
+            started { lines[++count] = $0 }
+            END { for (i = 1; i <= count; i++) print lines[i] }
+        ')
+        if startup_errors=$(grep -E 'SCRIPT ERROR|ERROR: Failed (to load script|loading resource)|Pandagart · démarrage impossible' <<< "$startup_log"); then
+            printf 'Erreurs au démarrage du serveur de la vallée :\n%s\n' "$startup_errors" >&2
+            return 1
+        fi
+        if grep -Fq 'vallée prête' <<< "$startup_log" && server_pid >/dev/null; then
+            return 0
+        fi
+        if (( elapsed < timeout )); then sleep 1; fi
+    done
+    printf 'Le serveur n’a pas confirmé son démarrage après %s secondes.\n' "$timeout" >&2
+    show_log >&2
+    return 1
+}
+
 # Configuration locale du Mac (jamais dans le dépôt) : signature iOS, liaison des iPhone et noms des
 # capitales. Une clé par ligne, KEY=valeur, valeur éventuellement entre guillemets.
 #   TEAM_ID=XXXXXXXXXX            équipe Apple (déploiement iOS)
