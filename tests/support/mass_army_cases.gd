@@ -156,10 +156,10 @@ func _famine() -> void:
 	garrison.population = World.MIN_POPULATION
 	for site in garrison.worker_assignments():
 		garrison.release_workers(site, int(garrison.worker_assignments()[site]))
-	garrison.strategy_data["units"]["garde"] = 100
+	garrison.strategy_data["units"]["garde"] = 1_100
 	garrison.resources["vivres"] = 0.0
 	garrison.advance_to(START + World.SHORTAGE_STEP)
-	_expect(garrison.population == World.MIN_POPULATION and Strategy.army(garrison)["garde"] == 93,
+	_expect(garrison.population == World.MIN_POPULATION and Strategy.army(garrison)["garde"] == 1_023,
 		"P2 · au minimum de population, la disette fait encore déserter la réserve")
 
 

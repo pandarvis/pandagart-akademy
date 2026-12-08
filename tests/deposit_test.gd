@@ -143,17 +143,17 @@ func _check_workers() -> void:
 		"La ferme augmente les postes et reste inactive sans habitants")
 	_expect(Territory.deposit(world, "1:0")["slots"] == 0 and not world.assign_workers("1:0", 1_000),
 		"Une case neutre a un gisement visible et aucun poste accessible")
-	_expect(world.production_rates()["vivres"] == 18_000.0, "Les deux serristes produisent 18 vivres")
+	_expect(world.production_rates()["vivres"] == 22_000.0, "La serre ajoute 18 000 repas aux 4 000 des champs")
 	_expect(world.release_workers("serre", 1_000) and world.assign_workers(farm, 1_000),
 		"Un serriste peut être envoyé à la ferme")
-	_expect(world.production_rates()["vivres"] == 9_000.0 and Territory.yield_rates(world)["vivres"] == 10_000.0,
+	_expect(world.production_rates()["vivres"] == 13_000.0 and Territory.yield_rates(world)["vivres"] == 10_000.0,
 		"Le départ réduit la production en ville et augmente celle du gisement")
 	_expect(world.assign_workers(farm, 2_000) and Territory.deposit(world, farm)["production"] == 30_000.0,
 		"Trois hommes produisent trois fois la richesse de la case")
 	_expect(not world.assign_workers(farm, 1_000), "On ne dépasse pas les trois postes de la ferme")
 	var stock: float = world.resources["vivres"]
 	Actions.advance(world, START + HOUR)
-	_expect(is_equal_approx(world.resources["vivres"], stock + 9_000.0 + 30_000.0 - 12_000.0),
+	_expect(is_equal_approx(world.resources["vivres"], stock + 13_000.0 + 30_000.0 - 12_000.0),
 		"Les vivres du gisement alimentent une fois le stock de la cité")
 	_expect(Territory.exploited_deposits(world, "0:0").keys() == [farm], "La cité expose les gisements occupés")
 	var available := world.free_workers()
@@ -340,7 +340,7 @@ func _check_valley() -> void:
 			host.clock += HOUR
 			client.refresh()
 			await _wait(func() -> bool: return client.snapshot["now"] == host.clock)
-			_expect(is_equal_approx(client.snapshot["resources"]["vivres"], stock + 18_000.0),
+			_expect(is_equal_approx(client.snapshot["resources"]["vivres"], stock + 22_000.0),
 				"Le serveur crédite les vivres du gisement à la bonne cité")
 			var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join(Session.SAVE_FILE)))
 			_expect(saved["worlds"]["2"]["worker_assignments"].get("2:3") == 1_000,

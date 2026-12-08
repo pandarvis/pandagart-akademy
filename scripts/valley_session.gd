@@ -38,7 +38,7 @@ const PORT := 24422
 ## 18 : ordres de subside validés par la vallée et liens vers la diplomatie.
 ## 19 : attrition des armées et échéances affichées par les clients.
 ## 20 : deux chantiers par cité et ordres du tutoriel à durée courte.
-const PROTOCOL := 20
+const PROTOCOL := 21 # Économie des capitales du jeu recalculée avec les champs dans la carte partagée.
 const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"

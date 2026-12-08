@@ -222,7 +222,7 @@ func _plant(crop: int, coarse: bool) -> ArrayMesh:
 	return s.commit()
 
 
-func _bake(kit: Kit, part: Node3D) -> void:
+static func _bake(kit: Kit, part: Node3D) -> void:
 	for draw in kit.bake(part):
 		draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -258,12 +258,20 @@ func _mill(m: Kit) -> void:
 
 
 func _farmer(m: Kit, origin: Vector3, yaw: float, coat: String) -> void:
-	var feet := Node3D.new()
+	var body := build_farmer(self, m, coat)
+	var feet: Node3D = body[0]
 	feet.name = "Paysan_%d" % farmers.size()
 	feet.position = origin
 	feet.rotation.y = yaw
 	feet.set_meta(&"centre", origin)
-	add_child(feet)
+	farmers.append(feet)
+	torsos.append(body[1])
+
+
+static func build_farmer(parent: Node3D, m: Kit, coat: String) -> Array[Node3D]:
+	var feet := Node3D.new()
+	feet.name = "Paysan"
+	parent.add_child(feet)
 	for side: float in [-1, 1]:
 		m._box(feet, Vector3(side * 0.10, 0.19, side * 0.075), Vector3(0.105, 0.32, 0.13), "#5d5753")
 		m._box(feet, Vector3(side * 0.10, 0.073, 0.035 + side * 0.075), Vector3(0.14, 0.11, 0.21), WOOD)
@@ -285,8 +293,7 @@ func _farmer(m: Kit, origin: Vector3, yaw: float, coat: String) -> void:
 	handle.rotation.z = -0.51
 	m._box(torso, Vector3(-0.13, -0.31, 0.24), Vector3(0.20, 0.055, 0.16), "#748084")
 	_bake(m, torso)
-	farmers.append(feet)
-	torsos.append(torso)
+	return [feet, torso]
 
 
 # --- Verrières maraîchères ---------------------------------------------------------------------------

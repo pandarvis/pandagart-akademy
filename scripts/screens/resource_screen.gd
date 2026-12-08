@@ -11,7 +11,7 @@ var net: Dictionary
 func update_rates() -> void:
 	production = game_world.production_rates(true)
 	net = production.duplicate()
-	net["vivres"] -= game_world.population * World.FOOD_PER_RESIDENT
+	net["vivres"] -= game_world.food_consumption_per_hour()
 	net["ecus"] -= game_world.daily_pay() / 24.0
 
 
@@ -99,6 +99,9 @@ func build_detail(panel: Container, id: String, close: Callable) -> Callable:
 	var terrain_bonus := Ui.label("", 14, Ui.MUTED, false, true)
 	for label in [autonomy, base, city_bonus, terrain_bonus]:
 		body.add_child(label)
+	var fields := World.CAPITAL_FIELDS_FOOD_PER_HOUR if id == "vivres" else 0
+	if fields > 0:
+		body.add_child(Ui.label("Champs de la capitale : %s/h" % Format.signed(fields), 14, Ui.TEXT))
 	var consumption: Label
 	if id in ["vivres", "ecus"]:
 		consumption = Ui.label("", 14, Ui.MUTED)
@@ -125,9 +128,9 @@ func build_detail(panel: Container, id: String, close: Callable) -> Callable:
 		autonomy.text = Format.depletion(game_world.resources[id], rate)
 		autonomy.visible = rate < 0.0
 		var local: float = game_world.production_rates()[id]
-		var unmodified := local / float(game_world.production_multipliers().get(id, 1.0))
+		var unmodified := (local - fields) / float(game_world.production_multipliers().get(id, 1.0))
 		base.text = "Base · %s/h" % Format.signed(unmodified)
-		city_bonus.text = "Bonus des recherches et bâtiments · %s/h" % Format.signed(local - unmodified)
+		city_bonus.text = "Bonus des recherches et bâtiments · %s/h" % Format.signed(local - fields - unmodified)
 		terrain_bonus.text = "Bonus des terrains · %s/h" % Format.signed(float(production[id]) - local)
 		if consumption != null:
 			consumption.text = Format.payroll(game_world.daily_pay()) if id == "ecus" \

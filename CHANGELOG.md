@@ -4,6 +4,7 @@
 
 - Votre cité s’anime en 3D sur l’écran d’accueil, de jour comme de nuit.
 
+- Les champs autour de votre capitale nourrissent vos premiers habitants.
 - Les héros se présentent dans une courte scène quand vous les débloquez.
 
 - Dès l’Académie II, menez deux chantiers à la fois. Les niveaux IV et V prennent plus de temps et le tutoriel avance plus vite, même en vallée (protocole 20).
