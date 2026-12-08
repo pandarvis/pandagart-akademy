@@ -43,6 +43,7 @@ const HANDSHAKE_MS := 7500
 const SAVE_FILE := "carte-vallee.json"
 const PREVIOUS_SAVE := SAVE_FILE + ".previous"
 const SAVE_VERSION := 7
+const RESET_RETURNS_KEY := "seat_reset_returns"
 ## Dernière version de sauvegarde où les habitants n’étaient pas encore comptés en personnes.
 const POPULATION_SAVE_VERSION := 6
 const CONNECTION_FILE := "connexion-vallee.cfg"
@@ -172,6 +173,8 @@ func serve(address: String, port: int, folder: String, codes: PackedStringArray)
 		TerritoryMigration.clear_legacy(world)
 		world.bind_deposit_map(territory_map, str(seat))
 		Strategy.ensure(world)
+	_settle_reset_returns()
+	Project.settle_seat_reset(territory_map, _worlds[1])
 	if DirAccess.make_dir_recursive_absolute(folder) != OK or _advance_valley(now, true).is_empty():
 		_host_clock_started = false
 		peer.close()
@@ -269,7 +272,7 @@ func _restore_save(data: Variant, folder: String, now: int) -> bool:
 		PopulationMigration.atlas(data.get("map"))
 	if version < SAVE_VERSION:
 		ArmyMigration.atlas(data.get("map"))
-	if not Territory.valid_map(data.get("map"), ["1", "2"]):
+	if not Territory.valid_map(data.get("map"), ["1", "2"]) or not _valid_reset_returns(data["map"]):
 		return false
 	for seat in [1, 2]:
 		var saved: Variant = data["worlds"].get(str(seat))
@@ -305,6 +308,44 @@ func _restore_save(data: Variant, folder: String, now: int) -> bool:
 
 func _migrate_outposts(registry: Variant, now: int) -> bool:
 	return TerritoryMigration.migrate_valley(territory_map, registry, {"1": _worlds[1], "2": _worlds[2]}, now)
+
+
+static func _valid_reset_returns(atlas: Dictionary) -> bool:
+	var returns: Variant = atlas.get(RESET_RETURNS_KEY, {})
+	if not returns is Dictionary:
+		return false
+	for seat: Variant in returns:
+		var pending: Variant = returns[seat]
+		if not atlas["seats"].has(seat) or not pending is Dictionary or not pending.get("wars") is Array \
+				or not WarMap._whole(pending.get("credits"), 0):
+			return false
+		for id: Variant in pending["wars"]:
+			if not id is String or atlas.get("wars", {}).has(id):
+				return false
+		for group: String in ["survivors", "wounded"]:
+			if not pending.get(group) is Dictionary:
+				return false
+			for unit: Variant in pending[group]:
+				if not unit is String or not WarMap._whole(pending[group][unit], 0):
+					return false
+	return true
+
+
+## Au redémarrage, restituer les forces de l’autre cité sans réécrire son monde hors ligne.
+func _settle_reset_returns() -> void:
+	var returns: Dictionary = territory_map.get(RESET_RETURNS_KEY, {})
+	for seat: String in returns:
+		var world: World = _worlds[int(seat)]
+		var pending: Dictionary = returns[seat]
+		Strategy.return_troops(world, pending)
+		var heroes: Dictionary = world.strategy_data.get("war_heroes", {})
+		for hero: String in heroes.keys():
+			var id: String = heroes[hero]
+			if id in pending["wars"]:
+				Strategy.release_war_hero(world, hero, id)
+		for _credit: int in mini(int(pending["credits"]), World.EXPEDITION_CREDIT_LIMIT):
+			world.refund_expedition_reward()
+	territory_map.erase(RESET_RETURNS_KEY)
 
 
 func _load_requests(requests: Variant) -> bool:

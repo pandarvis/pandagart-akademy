@@ -696,6 +696,7 @@ func _receive_valley(response: Dictionary) -> void:
 	if not target.restore(data):
 		_valley.fail("La vallée a envoyé une sauvegarde illisible.")
 		return
+	var reset_city := tutorial.receive_city_reset(target)
 	_ally_summary = _valley.neighbor.duplicate()
 	# Keep the last received map visible if the transport clears its snapshot on disconnect.
 	_remote_territory = _valley.territory_map.duplicate()
@@ -715,7 +716,7 @@ func _receive_valley(response: Dictionary) -> void:
 	_offline_since = -1
 	_refused_at = -1
 	valley_screen.close_waiting()
-	if first:
+	if first or reset_city:
 		_save()
 		chronicle.report_view.close()
 		_remote_play = true

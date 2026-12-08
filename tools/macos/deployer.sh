@@ -84,7 +84,7 @@ ios_schedule_origin() {
 if (( simulation )); then
     printf 'Simulation du déploiement de %s\n' "$project_dir"
     if (( pull )); then
-        printf 'Mettre de côté export_presets.cfg, lancer git pull --ff-only et réappliquer les réglages locaux.\n'
+        printf 'Mettre de côté export_presets.cfg, vérifier les métadonnées Godot entrantes, lancer git pull --ff-only et réappliquer les réglages locaux.\n'
     fi
     printf 'Préparer le numéro de build et importer le projet avec Godot en mode headless.\n'
     if (( server )); then
@@ -198,7 +198,7 @@ update_checkout() {
         git -C "$project_dir" restore --worktree -- export_presets.cfg
     fi
 
-    GIT_TERMINAL_PROMPT=0 git -C "$project_dir" pull --ff-only
+    pull_deployment
     restore_presets=0
     if [[ -n "$presets_backup" ]]; then
         awk '{ sub(/\r$/, ""); print }' "$presets" > "$work/presets-distants"
@@ -597,7 +597,7 @@ clear_updated_ios_retries() {
 }
 
 finish_deployment() {
-    local status=$? report="$work/rapport"
+    local status=$? report="$work/rapport" keep_work=0
     trap - EXIT
     set +e
     # Une interruption entre le déplacement du profil et la fin de la signature le remet en place.
@@ -615,6 +615,11 @@ finish_deployment() {
     fi
     if (( restore_presets )); then
         cp -- "$presets_backup" "$presets" && rm -f -- "$presets_backup" && presets_backup=
+    fi
+    if ! restore_godot_metadata; then
+        printf 'Métadonnées Godot locales à récupérer dans %s/metadonnees.\n' "$work" >> "$summary"
+        keep_work=1
+        status=1
     fi
     {
         printf 'Date : %s\nCommit : %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$commit"
@@ -641,7 +646,7 @@ finish_deployment() {
     if [[ -n "$token" ]]; then
         mv -f -- "$report" "$deploy_dir/resultat.$token"
     fi
-    rm -rf -- "$work"
+    if (( ! keep_work )); then rm -rf -- "$work"; fi
     exit "$status"
 }
 
@@ -686,6 +691,7 @@ signing_bundle=
 presets="$project_dir/export_presets.cfg"
 presets_backup=
 restore_presets=0
+staged_godot=()
 step="préparation"
 commit=inconnu
 version_marketing=
