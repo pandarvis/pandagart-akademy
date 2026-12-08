@@ -607,9 +607,11 @@ func _verify_hero_arrival(folder: String, screenshot_dir: String) -> void:
 	_expect(picture != null and picture.get("texture").resource_path.ends_with("/illustrations/flamme.webp")
 		and picture.get_global_rect().encloses(Rect2(Vector2.ZERO, Vector2(430, 932))),
 		"L’illustration entière couvre l’écran")
+	var bubble := scene.find_child("BulleDialogue", true, false) as PanelContainer
+	var reply := bubble.get_child(0) as Label if bubble != null else null
 	_expect(_find_label(scene, hero["name"]) != null and _find_label(scene, "Assaut · Cercle de l’Aube") != null
-		and _find_label(scene, "« %s »" % hero["chara_design"]["quote"]) != null,
-		"La scène présente le nom, le titre et une phrase du héros")
+		and reply != null and reply.text.begins_with("Je viens du Cercle de l’Aube"),
+		"La scène présente le nom, le titre et la réplique du héros dans une bulle")
 	await process_frame
 	await process_frame
 	var text := scene.find_child("Texte", true, false) as Control

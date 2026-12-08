@@ -122,10 +122,13 @@ func _run() -> void:
 	var center: Vector2 = root.get_visible_rect().get_center()
 	_send_mouse_button(center, true)
 	_send_mouse_button(center, false)
-	await create_timer(0.3).timeout
+	_expect(game.heroes.arrival != null and game.heroes.arrival.hero_id == "vie",
+		"Un toucher passe de Maëlys à Liora sans attendre")
+	if is_instance_valid(game.heroes.arrival):
+		_press(game.heroes.arrival, "Passer")
 	_expect(game.heroes.arrival == null and guide.resume_action_label().is_empty()
 		and Route.lesson(game, Text.STEPS[3], guide.state)[0] == Text.PILLAGERS_WAIT,
-		"Un toucher ferme l’arrivée ; rien n’est proposé avant l’arrivée des pillards")
+		"Passer ferme les présentations ; le guide reprend dès l’arrivée des pillards")
 	game._advance_world(game.world.now + FirstSteps.PILLAGERS_DELAY)
 	game.render(true)
 	var camp := Strategy.pillagers(game.world)
