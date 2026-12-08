@@ -10,8 +10,11 @@ const Robot = preload("res://tools/playtest/robot.gd")
 const Report = preload("res://tools/playtest/report.gd")
 const Campaign = preload("res://tools/playtest/campaign.gd")
 const Map = preload("res://scripts/territory_map.gd")
+const Commerce = preload("res://scripts/commerce.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
 const START := 1_800_000_000
 const PROBE := 15 * 60
+const TRADE_DISPUTE_DAY := 6
 
 
 class Host extends "res://scripts/game_valley.gd":
@@ -40,6 +43,7 @@ class Host extends "res://scripts/game_valley.gd":
 ## - reload_at : seconde à laquelle le serveur de la vallée est libéré puis relu depuis sa sauvegarde ;
 ## - checkpoints : jours des relevés complets (Campaign) ;
 ## - label : nom du dossier de sortie à la place du profil.
+## - tgn4 : litige commercial scénarisé sur une route existante du Commerçant.
 static func simulate(profile: String, days: int, factor: int, output: String, blocked_hours := 8.0,
 		options := {}) -> Dictionary:
 	if not Robot.PROFILES.has(profile) or days < 1 or factor < 1 or factor > Clock.MAX_FACTOR or blocked_hours <= 0:
@@ -86,7 +90,8 @@ static func simulate(profile: String, days: int, factor: int, output: String, bl
 		robots[seat] = Robot.new(profile, seat)
 		journal["cities"][seat] = Report.new_city()
 	var run := {"host": host, "worlds": worlds, "atlas": atlas, "folder": host_folder, "factor": factor,
-		"checkpoints": options.get("checkpoints", []), "away": {}, "last_target": 0}
+		"checkpoints": options.get("checkpoints", []), "away": {}, "last_target": 0,
+		"trade_dispute": options.get("tgn4", false) and profile == "commercant"}
 	if not run["checkpoints"].is_empty() or not journal["absences"].is_empty() or journal["reload_at"] >= 0:
 		journal["campaign"] = Campaign.create(atlas, worlds.keys())
 	var ok := _run(clock, journal, robots, run)
@@ -139,6 +144,9 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, run: Dic
 			var notes: Dictionary = journal["cities"][seat]
 			var finished: Array = reports[seat if host == null else int(seat)]["finished"]
 			Report.events(notes, finished, START, city, atlas, seat)
+			if run["trade_dispute"] and target >= TRADE_DISPUTE_DAY * Robot.DAY and target < horizon:
+				run["trade_dispute"] = not _start_trade_dispute(notes, city, atlas, seat)
+			Report.observe_war(notes, atlas, seat, START, now)
 			var absent := _absent(journal, run, campaign, seat, city, atlas, target, finished)
 			Report.titles(notes, city, atlas, seat, seconds)
 			Report.check_limits(journal, city, seat, seconds, now)
@@ -157,7 +165,7 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, run: Dic
 				if regular_visit:
 					robot.schedule_next_visit()
 			if visited:
-				acted = _visit(robot, journal, city, atlas, ally, host, seconds, reasons)
+				acted = _visit(robot, journal, city, atlas, ally, host, worlds, seconds, reasons)
 				if regular_visit:
 					robot.schedule_next_visit()
 				opening_follow_ups.erase(seat)
@@ -272,13 +280,30 @@ static func _normalized(value: Variant) -> String:
 	return JSON.stringify(JSON.parse_string(JSON.stringify(value)), "", true)
 
 
+## Un marché humain déjà client prend l’initiative. Le moteur gère le préavis, les routes et la paix.
+static func _start_trade_dispute(notes: Dictionary, city: World, atlas: Dictionary, seat: String) -> bool:
+	for id: String in Commerce.routes_of(atlas, seat):
+		var route: Dictionary = atlas["commerce"]["routes"][id]
+		var partner := Commerce.holder(atlas, route["market"])
+		if route["status"] != "running" or not atlas["kingdoms"].has(partner) \
+				or atlas["kingdoms"][partner]["faction"] in Diplomacy.PEACEFUL_FACTIONS:
+			continue
+		if not Diplomacy.declare(atlas, partner, seat, city.now)["ok"]:
+			continue
+		var events := {seat: []}
+		Diplomacy.record_bot_declaration(atlas, {seat: city}, partner, seat, city.now, events)
+		Report.events(notes, events[seat], START, city, atlas, seat)
+		return true
+	return false
+
+
 static func _visit(robot: Robot, journal: Dictionary, city: World, atlas: Dictionary, ally: Robot,
-		host: Host, seconds: int, reasons: PackedStringArray) -> bool:
+		host: Host, worlds: Dictionary, seconds: int, reasons: PackedStringArray) -> bool:
 	var notes: Dictionary = journal["cities"][robot.seat]
 	notes["visits"].append(seconds)
 	var acted := false
 	for order: Dictionary in robot.staffing_orders(city, atlas):
-		acted = _submit(robot, journal, city, host, seconds, order) or acted
+		acted = _submit(robot, journal, city, host, worlds, seconds, order) or acted
 	var request: Dictionary = ally.aid_request if ally != null else {}
 	for channel: String in robot.channels():
 		var order := robot.candidate(channel, city, atlas, request)
@@ -290,36 +315,45 @@ static func _visit(robot: Robot, journal: Dictionary, city: World, atlas: Dictio
 		if not order["blocker"].is_empty():
 			reasons.append(order["blocker"] if missing.is_empty() else "Manque de " + ", ".join(missing))
 			continue
-		var accepted := _submit(robot, journal, city, host, seconds, order)
+		var accepted := _submit(robot, journal, city, host, worlds, seconds, order)
 		acted = acted or accepted
 		if accepted and channel == "construction" and city.has_construction_capacity():
 			var second := robot.candidate(channel, city, atlas, request)
 			if not second.is_empty() and second["blocker"].is_empty():
-				_submit(robot, journal, city, host, seconds, second)
-		if accepted and order["command"] == "territoire" and order["args"][0] == "claim":
-			var acceleration := robot.accelerate_claim(city, atlas, order["args"][1])
-			if not acceleration.is_empty():
-				_submit(robot, journal, city, host, seconds, acceleration)
+				_submit(robot, journal, city, host, worlds, seconds, second)
 		if accepted and order["command"] == "caravane":
 			for good: String in order["args"][1]:
 				request["goods"].erase(good)
+		if accepted and order["command"] == "subside":
+			request.erase("ecus")
 	if not acted:
 		var preparation := robot.candidate("preparation", city, atlas, request)
 		if not preparation.is_empty():
-			acted = _submit(robot, journal, city, host, seconds, preparation)
+			acted = _submit(robot, journal, city, host, worlds, seconds, preparation)
 	if ally != null:
 		robot.share_needs(city)
 	return acted
 
 
 static func _submit(robot: Robot, journal: Dictionary, city: World, host: Host,
-		seconds: int, order: Dictionary) -> bool:
+		worlds: Dictionary, seconds: int, order: Dictionary) -> bool:
 	var command: String = order["command"]
 	var args: Array = order["args"]
 	var reward: Dictionary = order.get("reward", {})
 	var ceilings := {}
 	for good: String in reward:
 		ceilings[good] = minf(World.MAX_SAVED_STOCK, city.resources[good] + reward[good])
+	var chronicles := {}
+	var before := {}
+	var atlas := city._deposit_map()
+	var attack_due := -1
+	if command == "guerre" and args[0] == "envoyer":
+		var foe := Diplomacy.owner_of(atlas, args[1])
+		attack_due = Diplomacy.effective_at(atlas, robot.seat, foe)
+	if command in ["guerre", "subside"]:
+		for seat: String in worlds:
+			chronicles[seat] = worlds[seat].chronicle.duplicate()
+			before[seat] = float(worlds[seat].resources["ecus"])
 	var result: Dictionary
 	if host != null:
 		result = host.submit(int(robot.seat), command, args)
@@ -330,8 +364,34 @@ static func _submit(robot: Robot, journal: Dictionary, city: World, host: Host,
 	var notes: Dictionary = journal["cities"][robot.seat]
 	Report.order(notes, seconds, command, args, result, order.get("preparation", false))
 	if result["ok"]:
+		if attack_due > city.now:
+			journal["violations"].append({"seconds": seconds, "seat": robot.seat, "kind": "preavis",
+				"target": args[1], "effective_at": attack_due - START})
+		if command in ["build", "upgrade"] and city.jobs.has(World.CONSTRUCTION_QUEUES[1]):
+			notes["dual_construction_starts"] += 1
 		robot.note_success(order, city.now)
 		notes["reward_ceiling"].merge(ceilings, true)
+		for seat: String in chronicles:
+			var world: World = worlds[seat]
+			var seat_notes: Dictionary = journal["cities"][seat]
+			var entries := world.chronicle.filter(func(event: Dictionary) -> bool:
+				return not chronicles[seat].any(func(previous: Dictionary) -> bool: return is_same(previous, event)))
+			Report.events(seat_notes, entries, START, world, world._deposit_map(), seat)
+			Report.observe_war(seat_notes, world._deposit_map(), seat, START, world.now)
+			if command == "subside" and args[0] == "don":
+				var delta := roundi(float(world.resources["ecus"]) - float(before[seat]))
+				var expected := -int(args[3]) if seat == robot.seat else (int(args[3]) if seat == args[1] else 0)
+				if delta != expected:
+					journal["violations"].append({"seconds": seconds, "seat": seat, "kind": "subside",
+						"value": delta, "expected": expected})
+				seat_notes["subsidies"]["sent"] += maxi(0, -delta)
+				seat_notes["subsidies"]["received"] += maxi(0, delta)
+		# Le 24 h/24 peut exploiter immédiatement aussi les cases rattachées en préparatif.
+		if command == "territoire" and args[0] == "claim" \
+				and (not order.get("preparation", false) or robot.profile == "24h"):
+			var acceleration := robot.accelerate_claim(city, atlas, args[1])
+			if not acceleration.is_empty():
+				_submit(robot, journal, city, host, worlds, seconds, acceleration)
 	Report.check_limits(journal, city, robot.seat, seconds, START + seconds)
 	return result["ok"]
 

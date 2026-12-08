@@ -8,6 +8,9 @@ const Goals = preload("res://scripts/academy_goals.gd")
 const Commerce = preload("res://scripts/commerce.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Siege = preload("res://scripts/war_siege.gd")
+const Diplomacy = preload("res://scripts/diplomacy.gd")
+const Blockades = preload("res://scripts/blockades.gd")
+const Attrition = preload("res://scripts/army_attrition.gd")
 const DAY := 86_400
 const FIRST_PASS := "## Passage 1 — 35 jours"
 
@@ -16,7 +19,11 @@ static func new_city() -> Dictionary:
 	return {"visits": [], "actions": [], "milestones": {}, "samples": [], "shortages": [],
 		"refusals": {}, "combats": [], "blockages": [], "idle_since": -1, "idle_reasons": {},
 		"longest_idle_seconds": 0, "shortage_counts": {}, "successes": {}, "reward_ceiling": {},
-		"title_rank": -1, "preparations": 0, "famines": [], "lost_tiles": [], "diplomacy": []}
+		"title_rank": -1, "preparations": 0, "famines": [], "lost_tiles": [], "diplomacy": [],
+		"wars": {}, "trade_interruptions": [], "subsidies": {"sent": 0, "received": 0, "from_bots": 0},
+		"tributes": {"sent": 0, "received": 0},
+		"attrition": {"notices": [], "stationed_withdrawals": 0, "battle_withdrawals": 0}, "blockades": [],
+		"blockade_upkeep": 0, "observed_posts": {}, "dual_construction_starts": 0}
 
 
 static func titles(notes: Dictionary, city: World, atlas: Dictionary, seat: String, seconds: int) -> void:
@@ -48,13 +55,24 @@ static func events(notes: Dictionary, completed: Array, start: int, city: World,
 		if not key.is_empty():
 			notes["milestones"][key] = {"seconds": seconds, "day": float(seconds) / DAY, "title": title}
 		if event["category"] == "guerre" and (title.begins_with("Déclaration de guerre") or title.begins_with("Proposition de paix")
-				or title.begins_with("Paix acceptée") or title.begins_with("Tribut") or title.begins_with("Capitulation")
+				or title.begins_with("Paix acceptée") or title.begins_with("Paix conclue") or title.begins_with("Tribut")
+				or title.begins_with("Capitulation") or title.begins_with("Subside")
 				or title == "Départ d’une armée bot"):
 			# Guerre (diplomacy.gd) : déclarations, paix, tributs et attaques des cités du jeu.
-			notes.get_or_add("diplomacy", []).append({"seconds": seconds, "title": title, "detail": event["detail"]})
+			notes["diplomacy"].append({"seconds": seconds, "title": title, "detail": event["detail"],
+				"data": event.get("diplomacy", {})})
+		if title.begins_with("Tribut versé") or title.begins_with("Tribut reçu"):
+			var direction := "sent" if title.begins_with("Tribut versé") else "received"
+			notes["tributes"][direction] += event.get("diplomacy", {}).get("ecus", 0)
+		if title.begins_with("Subside reçu") and atlas["kingdoms"].has(event.get("diplomacy", {}).get("nation", "")):
+			notes["subsidies"]["from_bots"] += event["diplomacy"].get("ecus", 0)
+		if title.begins_with("Route suspendue · ") or title.begins_with("Route rétablie · "):
+			notes["trade_interruptions"].append({"seconds": seconds, "title": title})
+		if title == Attrition.NOTICE:
+			notes["attrition"]["notices"].append({"seconds": seconds, "place": event["detail"]})
 		if title in ["Blocus posé contre vous", "Blocus attaqué", "Blocus tombé", "Le blocus tient"] \
 				or title.begins_with("Caravane refoulée"):
-			notes.get_or_add("blockades", []).append({"seconds": seconds, "title": title, "detail": event["detail"]})
+			notes["blockades"].append({"seconds": seconds, "title": title, "detail": event["detail"]})
 		var outcome := ""
 		if event["category"] == "combat" and (title.begins_with("Victoire · ") or title.begins_with("Défaite · ")
 				or title.begins_with("Bataille indécise · ")):
@@ -86,6 +104,10 @@ static func events(notes: Dictionary, completed: Array, start: int, city: World,
 					var force: Dictionary = report["forces"][role]
 					forces[role] = {"initial": force["initial"], "reinforcements": force["reinforcements"],
 						"dead": force["dead"], "wounded": force["wounded"]}
+					if event["category"] == "guerre" and force["sources"].has(seat):
+						if not report["winner"].is_empty():
+							fight["outcome"] = "gagné" if report["winner"] == role else "perdu"
+						notes["attrition"]["battle_withdrawals"] += Strategy.ArmyUnits.count(force["sources"][seat].get("attrition", {}))
 				fight["forces"] = forces
 			notes["combats"].append(fight)
 		if title.begins_with("Pénurie · "):
@@ -93,6 +115,44 @@ static func events(notes: Dictionary, completed: Array, start: int, city: World,
 			shortage(notes, seconds, "vivres", [title, event["detail"]])
 		if title.begins_with("Case perdue · "):
 			notes["lost_tiles"].append({"seconds": seconds, "title": title, "cause": "influence"})
+
+
+static func observe_war(notes: Dictionary, atlas: Dictionary, seat: String, start: int, now: int) -> void:
+	var known: Dictionary = notes["wars"]
+	var diplomacy: Dictionary = atlas.get(Diplomacy.KEY, {})
+	for row: Dictionary in Diplomacy.wars_of(atlas, seat):
+		var war: Dictionary = row["war"]
+		var opponents := Diplomacy.side_of(war, Diplomacy.other_side(row["side"]))
+		var member: Dictionary = war["members"][seat]
+		var first_effective := now + Diplomacy.NOTICE_SECONDS
+		for foe: String in opponents:
+			first_effective = mini(first_effective, Diplomacy.effective_at(atlas, seat, foe))
+		var tracked: Dictionary = known.get_or_add(row["id"], {"declaration": int(member["declared_at"]) - start,
+			"effective": first_effective - start, "opponents": []})
+		for foe: String in opponents:
+			if foe not in tracked["opponents"]:
+				tracked["opponents"].append(foe)
+	for ended: Dictionary in diplomacy.get("ended", []):
+		if ended["nation"] == seat and known.has(ended["war"]):
+			known[ended["war"]]["end"] = int(ended["at"]) - start
+			known[ended["war"]]["reason"] = ended["reason"]
+	var observed := {}
+	for cell: String in Blockades.rows(atlas):
+		var row: Dictionary = Blockades.rows(atlas)[cell]
+		var army: Dictionary = row["army"]
+		if army["owner"] != seat:
+			continue
+		var units := Strategy.ArmyUnits.count(army["units"]) + Strategy.ArmyUnits.count(army.get("wounded", {}))
+		var previous: Dictionary = notes["observed_posts"].get(cell, {})
+		if row["kind"] == "post" and row["paid"] and previous.get("due", 0) != row["upkeep_at"]:
+			notes["blockade_upkeep"] += Blockades.DAILY_ECUS
+		var stationary: bool = row["kind"] == "troops" and not row.has("fight") and not row.has("stationing")
+		var attrition: Dictionary = army.get(Attrition.KEY, {})
+		var due := int(attrition.get("due", 0))
+		if stationary and previous.get("stationary", false) and due > previous.get("attrition_due", 0):
+			notes["attrition"]["stationed_withdrawals"] += maxi(0, int(previous["units"]) - units)
+		observed[cell] = {"due": row["upkeep_at"], "units": units, "stationary": stationary, "attrition_due": due}
+	notes["observed_posts"] = observed
 
 
 static func shortage(notes: Dictionary, seconds: int, good: String, context: Array) -> void:
@@ -187,6 +247,7 @@ static func sample(notes: Dictionary, city: World, atlas: Dictionary, seat: Stri
 		"stocks": city.resources.duplicate(), "capacity": capacity, "reward_ceiling": notes["reward_ceiling"].duplicate(),
 		"production_per_hour": city.production_rates(true),
 		"food_balance_per_hour": city.food_balance_per_hour(), "research": city.acquired_technologies(),
+		"fields_per_hour": World.CAPITAL_FIELDS_FOOD_PER_HOUR,
 		"max_buildings": maximum, "heroes": _hero_xp(city), "commerce": Commerce.ledger(city),
 		"payroll_paid": city.payroll_paid, "influence_spent": city.strategy_data.get(Territory.INFLUENCE_SPENT, 0),
 		"routes": Commerce.routes_of(atlas, seat).size()})

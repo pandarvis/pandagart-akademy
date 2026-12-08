@@ -48,6 +48,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_check_mass_recruitment()
 	_check_tgn3_journal()
+	_check_tgn4_scenarios()
 	_check_clock()
 	_check_solo_restart()
 	_check_valley_restart()
@@ -243,6 +244,34 @@ func _check_mass_recruitment() -> void:
 		"Le lot du guerrier recrute de vrais habitants par l’ordre normal.")
 
 
+func _check_tgn4_scenarios() -> void:
+	var folder := "res://build/playtest/tgn4-%s" % Time.get_ticks_usec()
+	var options := {"geography": TerritoryMap.VALLEY_V3, "tgn4": true}
+	var trade := Simulation.simulate("commercant", 12, 1000, folder, 8.0, options)
+	if not trade.is_empty():
+		var notes: Dictionary = trade["cities"]["1"]
+		var wars: Array = notes.get("wars", {}).values()
+		_expect(wars.size() == 1 and wars[0].get("end", 0) > wars[0].get("effective", 0),
+			"Le litige du Commerçant traverse le préavis, puis se termine par la paix.")
+		var routes: Array = notes.get("trade_interruptions", [])
+		_expect(routes.any(func(event: Dictionary) -> bool: return event["title"].begins_with("Route suspendue"))
+			and routes.any(func(event: Dictionary) -> bool: return event["title"].begins_with("Route rétablie")),
+			"Le commerce est observé avant et après la paix.")
+	else:
+		_expect(false, "Le scénario du Commerçant produit un journal.")
+	var couple := Simulation.simulate("couple", 4, 1000, folder, 8.0, options)
+	if not couple.is_empty():
+		var first: Dictionary = couple["cities"]["1"].get("subsidies", {"sent": 0, "received": 0})
+		var second: Dictionary = couple["cities"]["2"].get("subsidies", {"sent": 0, "received": 0})
+		_expect(couple["violations"].is_empty() and first["sent"] + second["sent"] > 0 and first["sent"] == second["received"]
+			and second["sent"] == first["received"], "L’aide en écus est débitée et créditée une fois.")
+	else:
+		_expect(false, "Le scénario du Couple produit un journal.")
+	for profile: String in ["commercant", "couple"]:
+		_remove_files(folder.path_join(profile), ["journal.json", "resume.md"])
+	DirAccess.remove_absolute(folder)
+
+
 func _check_territory_preparation() -> void:
 	var city := CityFixture.established(START)
 	var atlas := Territory.map_state(city)
@@ -266,8 +295,15 @@ func _check_territory_preparation() -> void:
 	Territory.tile(city, args[1])["level"] = 3
 	Territory.advance(city, START + 8 * 3600)
 	order = robot.candidate("preparation", city, atlas, {})
-	_expect(order.get("args", []).slice(0, 1) == ["claim"] and Territory.perform(city, order["args"])["ok"],
+	city.resources["ecus"] = 1000.0
+	var notes := Report.new_city()
+	var journal := {"cities": {"1": notes}, "violations": []}
+	_expect(order.get("args", []).slice(0, 1) == ["claim"]
+		and Simulation._submit(robot, journal, city, null, {"1": city}, 8 * 3600, order),
 		"La capitale ouvre un nouveau chantier si elle a épuisé ses améliorations.")
+	_expect(notes["actions"].size() == 2 and notes["actions"][1]["ok"]
+		and notes["actions"][1]["args"][0] == "accelerate_claim",
+		"Le 24 h/24 achète de l’influence pour accélérer ce préparatif finançable.")
 
 
 ## Carte v2 · lot 6 : la géographie choisie, une absence sans visite avec son bilan de retour,

@@ -220,6 +220,13 @@ func _capitulation_and_tribute() -> void:
 		"Tribut · un versement par jour ; Clairval ne verse que ce qu’elle a (jamais de trésor négatif)")
 	_expect(events["1"].any(func(entry: Dictionary) -> bool: return entry["title"].begins_with("Tribut reçu")),
 		"Tribut · chaque versement est annoncé aux vainqueurs")
+	for seat: String in worlds:
+		var announced := 0
+		for entry: Dictionary in events[seat]:
+			if entry["title"].begins_with("Tribut reçu"):
+				announced += int(entry["detail"].get_slice(" ", 0))
+		_expect(announced == int(worlds[seat].resources["ecus"]),
+			"Tribut · la Chronique annonce le crédit de ce siège après partage")
 	Diplomacy.advance(atlas, worlds, START + Diplomacy.TRIBUTE_DAYS * DAY, events)
 	var received: float = worlds["1"].resources["ecus"] + worlds["2"].resources["ecus"]
 	_expect(Diplomacy.tributes_of(atlas, CENDRECIME).is_empty() and Diplomacy.tributes_of(atlas, CLAIRVAL).is_empty()

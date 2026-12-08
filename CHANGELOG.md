@@ -2,6 +2,8 @@
 
 ## Prochaine version
 
+- Un poste de blocus coûte désormais 2 000 écus par jour, en plus de la solde de sa garnison.
+
 - Votre cité s’anime en 3D sur l’écran d’accueil, de jour comme de nuit.
 
 - Les champs autour de votre capitale nourrissent vos premiers habitants.
