@@ -180,7 +180,7 @@ func _check_local_supply_overflow() -> void:
 	_expect(Territory.perform(world, ["supply", BOURG])["ok"] and world.resources["vivres"] == 30_000.0,
 		"I03 · la caravane débite son chargement au départ")
 	var events := Territory.advance(world, START + 86)
-	_expect(bourg["food"] == 180_000.0 and is_equal_approx(world.resources["vivres"], 59_000.0 + 6_000.0 * 86.0 / 3600.0),
+	_expect(bourg["food"] == 180_000.0 and is_equal_approx(world.resources["vivres"], 59_000.0 + 10_000.0 * 86.0 / 3600.0),
 		"I03 · le bourg garde un vivre et la capitale récupère les vingt-neuf autres")
 	_expect(events.any(func(event: Dictionary) -> bool:
 		return "1 000 repas livrés" in event["detail"] and "29 k rapportés à Pandagart" in event["detail"]),
@@ -202,14 +202,14 @@ func _check_bourg_farm() -> void:
 	var bourg: Dictionary = atlas["cities"][BOURG]
 	bourg["food"] = 40_000.0
 	_expect(is_equal_approx(Territory.food(world, BOURG)["made"], 16_160.0)
-		and Territory.food(world, "0:0")["made"] == 18_000.0 and world.food_balance_per_hour() == 6_000.0,
+		and Territory.food(world, "0:0")["made"] == 22_000.0 and world.food_balance_per_hour() == 10_000.0,
 		"I04 · les douze vivres par heure de la ferme reviennent au Gué")
 	_expect(Territory.zone_report(world, BOURG)["food"]["hours"] == INF
 		and Territory.zone_advice(world, BOURG)[0].get("order") != ["supply", BOURG],
 		"I04 · le rapport et les conseils lisent le solde excédentaire du Gué")
 	var capital_stock: float = world.resources["vivres"]
 	Territory.advance(world, START + 1960)
-	_expect(is_equal_approx(bourg["food"], 42_080.0) and is_equal_approx(world.resources["vivres"], capital_stock + 3_000.0),
+	_expect(is_equal_approx(bourg["food"], 42_080.0) and is_equal_approx(world.resources["vivres"], capital_stock + 5_000.0),
 		"I04 · le rattrapage crédite chaque grenier de sa propre récolte")
 
 

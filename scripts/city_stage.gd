@@ -30,6 +30,7 @@ const TradesMotion = preload("res://scripts/city_trades_motion.gd")
 const CityCrops = preload("res://scripts/city_crops.gd")
 const Visibility = preload("res://scripts/city_visibility.gd")
 const Countryside = preload("res://scripts/city_countryside.gd")
+const CapitalFields = preload("res://scripts/city_capital_fields.gd")
 const Format = preload("res://scripts/ui_format.gd")
 ## Compte à rebours d’un chantier (2026-12-06) : lisible à la distance de rue, discret sur le plan.
 const COUNTDOWN_FONT := 16
@@ -147,6 +148,7 @@ var _street_stalls: Node3D
 var _selection_ring: MeshInstance3D
 ## Campagne (city_countryside.gd) : haies, bosquets et chemins par rang ; matériau des chemins de terre.
 var _countryside: Node3D
+var _capital_fields: CapitalFields
 var _lane_material: StandardMaterial3D
 ## Rang de cité dont la campagne s’efface (niveau de l’Académie, ou plus pour une ancienne partie).
 var _country_rank := -1
@@ -298,6 +300,9 @@ func _ready() -> void:
 	_crops = CityCrops.new()
 	_crops.name = "Cultures"
 	_field.add_child(_crops)
+	_capital_fields = CapitalFields.new()
+	_capital_fields.name = "ChampsCapitale"
+	_field.add_child(_capital_fields)
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.92
 	ring.outer_radius = 0.97
@@ -713,6 +718,7 @@ func _sync_countryside() -> void:
 		return
 	var previous := _country_rank
 	_country_rank = rank
+	_capital_fields.configure(rank)
 	if not _shift.is_empty() and previous > 0 and rank > previous:
 		var fields: Array = []
 		for group: Node3D in _countryside.get_children():
@@ -769,6 +775,7 @@ func _sync_palette(force := false) -> void:
 	_palette_level = level
 	climate.weather_enabled = with_weather
 	var colors := climate.palette(self, Palette.LEVELS[level])
+	_capital_fields.weather(climate.snow, climate.autumn, climate.summer, climate.night)
 	if _life != null:
 		_life.set_weather(climate.rain > 0.5, climate.snow > 0.5)
 	if weather_changed:
@@ -2109,6 +2116,7 @@ func sample_ambience() -> void:
 	_life.sample(ambience_clock, camera, width, street)
 	_trade_motion.sample(ambience_clock, camera, width, street)
 	_crops.sample(ambience_clock, camera, width, active)
+	_capital_fields.sample(ambience_clock, street)
 	_streets.water.set_shader_parameter("clock", ambience_clock)
 	climate.sample(self, active and (not _overview() or _crops.enabled))
 	festival.sample(ambience_clock, active, climate.summer and climate.weather_enabled and climate.night > 0.38

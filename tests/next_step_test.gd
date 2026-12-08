@@ -38,14 +38,14 @@ func _run() -> void:
 	_expect(advice.get("action") == "expedition" and advice.get("target") == "foret",
 		"Une troupe prête est orientée vers le repaire accessible")
 
-	world.release_workers("serre", 1_000)
+	world.release_workers("serre", 1_500)
 	advice = next_step.recommend(world, data, false, world.food_balance_per_hour(), world.worker_assignments())
-	_expect(advice.get("action") == "population" and String(advice.get("text", "")).contains("3 040 repas par heure"),
-		"La perte réelle de 3 040 repas par heure (20 gardes à deux repas compris, P2) passe avant l’expédition")
+	_expect(advice.get("action") == "population" and String(advice.get("text", "")).contains("3 540 repas par heure"),
+		"La perte réelle de 3 540 repas par heure (champs et 20 gardes compris) passe avant l’expédition")
 	advice = next_step.recommend(world, data, true, world.food_balance_per_hour(), world.worker_assignments())
 	_expect(advice.is_empty(), "Le parcours d’Iris masque le conseil même en cas de pénurie")
 
-	world.assign_workers("serre", 1_000)
+	world.assign_workers("serre", 1_500)
 	world.strategy_data["units"]["garde"] = 0
 	world.resources["ecus"] = 0.0
 	world.start_upgrade("futaie")

@@ -12,7 +12,7 @@ extends RefCounted
 ## Le rejet hors champ projette chaque boîte sur les trois axes de la caméra orthographique. Une pièce
 ## qui porte une ombre reste affichée jusqu’à SHADOW_MARGIN unités hors du cadre, côté soleil compris :
 ## son ombre peut entrer à l’écran (bords d’écran vérifiés dans tests/ui_city_test.gd).
-## Les couches mobiles (habitants, métiers, cultures) ont leur propre rejet et ne sont pas indexées.
+## Les couches mobiles (habitants, métiers et cultures) ne sont pas assemblées avec le décor fixe.
 
 const Kit = preload("res://scripts/city_kit.gd")
 const STREET := 0
@@ -36,7 +36,7 @@ const HUGE := 180.0
 ## chemins) se traite comme les bois : rejetée par secteur, sans ombre dès la distance moyenne.
 const ROOTS := {"Relief": "relief", "Bois": "bois", "Campagne": "bois", "Reseau": "reseau", "Quartiers": "decor",
 	"Comptoir": "site"}
-const MOBILE := ["Habitants", "Metiers", "Cultures", "CarteAssemblee"]
+const MOBILE := ["Habitants", "Metiers", "Cultures", "ChampsCapitale", "CarteAssemblee"]
 
 var tier := STREET
 var shadows := true

@@ -62,6 +62,8 @@ const WORKER_SLOTS_PER_LEVEL := 2 * PopulationUnits.COHORT
 const PRODUCTION_LEVEL_EXPONENT := 0.9
 const PRODUCTION_STAFFING_EXPONENT := 0.8
 const FOOD_PER_RESIDENT := 1
+## Récolte horaire fixe de la capitale, sans travailleurs ni bonus de production.
+const CAPITAL_FIELDS_FOOD_PER_HOUR := STARTING_POPULATION * FOOD_PER_RESIDENT
 ## Armées de masse (P2) : un soldat mange deux fois plus qu’un habitant.
 const FOOD_PER_SOLDIER := ArmyUnits.FOOD_PER_SOLDIER * FOOD_PER_RESIDENT
 ## Clé de strategy_data : soldats de la cité hors de ses murs (campagnes sur la carte, escortes des
@@ -224,6 +226,7 @@ func production_rates(include_deposits := false, ignore_war := false) -> Diction
 	var bonuses := production_multipliers()
 	for resource in bonuses:
 		rates[resource] *= bonuses[resource]
+	rates["vivres"] += CAPITAL_FIELDS_FOOD_PER_HOUR
 	return rates
 
 

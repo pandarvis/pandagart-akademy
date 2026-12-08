@@ -100,17 +100,17 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	await process_frame
 	_expect(game.shell._counter_values["population"].text in ["12 000 / 18 000", "12k/18k"], "Le bandeau affiche le rapport population/logement")
 	_press(game, "Repas")
-	_expect(_find_label(game.shell._reserve_panel, "−12 k/h") != null, "Le compteur des vivres ouvre le solde net")
+	_expect(_find_label(game.shell._reserve_panel, "−8 000/h") != null, "Le compteur des vivres ouvre le solde net")
 	_press(game, "Population")
 	_expect(game.shell.sheet_title.text == "Population", "Le compteur des habitants ouvre la fiche Population")
-	for caption in ["Logements", "12 000 / 18 000", "Libres", "8 000", "Réserves : 2,0 h"]:
+	for caption in ["Logements", "12 000 / 18 000", "Libres", "8 000", "Réserves : 3,0 h"]:
 		_expect(_find_label(game.shell.options, caption) != null, "La fiche Population affiche « %s »" % caption)
 	_press(game, "Afficher les gisements")
 	_expect(_find_label(game.shell.options, "Gisements") != null
 		and _find_button(game, "Voir les gisements sur la carte") != null,
 		"Le raccourci déploie les gisements et leur accès à la carte")
 	_press(game, "Replier les gisements")
-	var deficit := _find_label(game, "−12 k repas/h")
+	var deficit := _find_label(game, "−8 000 repas/h")
 	_expect(deficit != null and deficit.get_theme_color("font_color") == Fiche.RED, "Le déficit horaire est en alerte")
 	_expect(_find_label(game, "Sans repas, des habitants partent toutes les 6 h.") != null,
 		"La fiche prévient des départs après épuisement des réserves")
@@ -148,8 +148,8 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 		_expect(button != null and button.size.x >= 44 and button.size.y >= 44, "Cible tactile d’au moins 44 px · " + action)
 
 	_press_worker(game, "Ajouter_serre", not screenshot_dir.is_empty())
-	_expect(game.world.worker_assignments().get("serre", 0) == 500 and game.world.production_rates()["vivres"] == 4_500.0,
-		"Affecter 500 habitants à la serre produit 4 500 repas/h")
+	_expect(game.world.worker_assignments().get("serre", 0) == 500 and game.world.production_rates()["vivres"] == 8_500.0,
+		"Affecter 500 habitants à la serre ajoute 4 500 repas/h aux champs")
 	_expect(_find_label(game, "500 / 2 000 ·") != null and _find_label(game, "19,1 herbes/h · 4 500 repas/h") != null,
 		"Les postes et les deux productions de la serre changent immédiatement")
 	var plus := game.shell.options.find_child("Ajouter_serre", true, false) as Button
@@ -159,8 +159,8 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 		_press_worker(game, "Ajouter_serre")
 		await process_frame
 		await process_frame
-	var surplus := _find_label(game, "+6 000 repas/h")
-	_expect(surplus != null and surplus.get_theme_color("font_color") == Fiche.GREEN and _find_label(game, "Réserves : 2,0 h") == null,
+	var surplus := _find_label(game, "+10 k repas/h")
+	_expect(surplus != null and surplus.get_theme_color("font_color") == Fiche.GREEN and _find_label(game, "Réserves : 3,0 h") == null,
 		"Un excédent apparaît en vert et masque l’autonomie")
 	var full := game.shell.options.find_child("Ajouter_serre", true, false) as Button
 	_expect(game.world.worker_assignments().get("serre", 0) == 2_000 and full != null
@@ -180,10 +180,10 @@ func _verify_population(folder: String, screenshot_dir: String) -> void:
 	await _capture(screenshot_dir, "population-effectif-complet-390x844")
 	for index in 4:
 		_press_worker(game, "Retirer_serre")
-	_expect(game.world.worker_assignments().get("serre", 0) == 0 and game.world.production_rates()["vivres"] == 0.0
+	_expect(game.world.worker_assignments().get("serre", 0) == 0 and game.world.production_rates()["vivres"] == 4_000.0
 		and _find_label(game, "0 herbes/h · 0 repas/h") != null, "Libérer la serre ramène ses productions à zéro")
 	_press_worker(game, "Ajouter_clos")
-	_expect(game.world.worker_assignments().get("clos", 0) == 500 and game.world.production_rates()["vivres"] == 3_000.0
+	_expect(game.world.worker_assignments().get("clos", 0) == 500 and game.world.production_rates()["vivres"] == 7_000.0
 		and _find_label(game, "10,6 herbes/h · 3 000 repas/h") != null, "Le transfert vers la parcelle augmente la production du jardin")
 	game.world.population = 4_500
 	game.shell.refresh_live()

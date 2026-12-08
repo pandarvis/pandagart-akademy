@@ -19,6 +19,7 @@ extends RefCounted
 ##   HUMAN_THREAT_ACADEMY, ni contre un siège en difficulté (spared_reason).
 
 const PopulationUnits = preload("res://scripts/population_units.gd")
+const World = preload("res://scripts/world.gd")
 const ArmyUnits = preload("res://scripts/army_units.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
@@ -118,6 +119,7 @@ const DEFENSE_WEIGHT := 0.5
 const TEMPER_KEY := "temper"
 const TEMPER_VERSION := 2
 const NEEDS := {"bois": 16.0, "herbes": 12.0, "cristaux": 4.0, "pierre": 16.0, "vivres": 24_000.0, "fer": 9.0}
+const CAPITAL_FIELDS_KEY := "capital_fields"
 ## Valeur de référence de chaque bien, en écus : elle guide le choix de la spécialité d’une cité bot.
 const PRICES := {"bois": 7, "herbes": 4, "cristaux": 9, "pierre": 6, "vivres": 0.002, "fer": 8}
 
@@ -154,8 +156,9 @@ static func ensure(atlas: Dictionary) -> void:
 		# qui lui donne celle de son rang ; une nouvelle cité reçoit tout de suite celle de son rang.
 		if not bot.get(GARRISON_KEY) is Dictionary:
 			bot[GARRISON_KEY] = _legacy_garrison(bot) if settled else garrison_for(bot)
-		if not bot.has("balance"):
-			bot.merge(_economy(atlas, id, ""), true)
+		if not bot.has("balance") or not bot.get(CAPITAL_FIELDS_KEY, false):
+			bot.merge(_economy(atlas, id, bot.get("specialty", "")), true)
+			bot[CAPITAL_FIELDS_KEY] = true
 
 
 static func next_tick(atlas: Dictionary) -> int:
@@ -522,6 +525,8 @@ static func _economy(atlas: Dictionary, capital: String, specialty: String) -> D
 				best = profit
 				specialty = good
 	production[specialty] = 1.5 * float(production.get(specialty, 0.0))
+	# La récolte des champs ne dépend ni des gisements ni de la spécialité du marché.
+	production["vivres"] = float(production.get("vivres", 0.0)) + World.CAPITAL_FIELDS_FOOD_PER_HOUR
 	var balance := {}
 	for good: String in NEEDS:
 		balance[good] = float(production.get(good, 0.0)) - NEEDS[good]

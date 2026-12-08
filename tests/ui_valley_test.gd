@@ -154,7 +154,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 		"Le retrait passe par la vallée et attend la réponse du serveur")
 	var release_result := Actions.perform(seat_world, "release_worker", ["serre"])
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, release_result)
-	_expect(release_result.get("ok", false) and _find_label(game, "+2 500 repas/h") != null,
+	_expect(release_result.get("ok", false) and _find_label(game, "+6 500 repas/h") != null,
 		"La réponse du serveur actualise la production et le solde de la cité")
 	_press_worker(game, "Ajouter_serre")
 	_expect(valley.orders == [["release_worker", ["serre"]], ["assign_worker", ["serre"]]]
@@ -237,7 +237,7 @@ func _verify_valley_territory_game(folder: String, screenshot_dir: String) -> vo
 	_press(game, "Cité")
 	_press(game, "Population")
 	_expect(_find_label(game, "Prairie Lunaire") != null and _find_label(game, "6 000 repas/h") != null
-		and _find_label(game, "+13 k repas/h") != null, "Population compte les vivres produits par le gisement de vallée")
+		and _find_label(game, "+17 k repas/h") != null, "Population compte les vivres produits par le gisement de vallée et les champs")
 	_press_worker(game, "Retirer_2_1")
 	var workers_refusal := "Le gisement a changé de propriétaire."
 	valley._deliver(seat_world.snapshot(), neighbor, atlas, report, {"ok": false, "message": workers_refusal})
