@@ -51,6 +51,16 @@ Quand le terminal indique « vallée prête », laissez-le ouvert. Un seul monde
 
 Pour lancer la vallée automatiquement à l’ouverture de session et consulter ses journaux, suivez le [guide du serveur sur le Mac mini](docs/serveur-mac.md).
 
+Pour remettre une seule cité à neuf, ouvrez le dépôt du serveur dans Terminal sur le Mac mini et lancez la commande avec le numéro de siège voulu. Dans la vallée actuelle, `1` correspond à Eresh et `2` à Guira.
+
+```bash
+bash tools/macos/remettre-cite-a-neuf.sh 1
+```
+
+Saisissez `oui` pour confirmer, ou ajoutez `--oui` à la commande. Le serveur s’arrête le temps de copier la vallée dans `~/Jeux/sauvegardes-vallee/avant-remise-cite-<n>-<date>…` et de remettre la cité à son état de départ. Ses activités communes en cours sont annulées et les caravanes de l’autre cité font demi-tour. Le script redémarre la vallée et attend sa confirmation dans le journal. Le guide repart à la prochaine connexion de l’iPhone avec l’app à jour.
+
+Le déploiement Mac examine les fichiers ajoutés par la version distante avant de mettre le dépôt à jour. Il retire uniquement les métadonnées Godot locales non suivies qui occupent exactement ces chemins (`.import` et `.uid`). Les versions suivies arrivent ensuite avec la mise à jour en avance rapide.
+
 Les deux joueurs parcourent la même carte hexagonale dans **Territoires**. Les terres de la Cité 1 sont dorées, celles de la Cité 2 sont vert jade et les cités du jeu sont mauves. À la création de la vallée, les capitales portent les noms réglés sur le Mac (`CAPITALE_1`, `CAPITALE_2`), Pandagart et Lunargent par défaut. [Noms des capitales](docs/serveur-mac.md#noms-des-capitales-à-la-création-de-la-vallée) Chaque joueur peut consulter les terres de l’autre cité et gérer ses propres cases et bourgs depuis leurs fiches. La fiche de la vallée (**⚙ Réglages → Vallée → Voir l’autre cité et les caravanes**) affiche les marches ennemies et les sièges chez l’autre cité, avec un accès à la campagne. **Voir l’activité de la vallée** donne accès aux recherches, fondations de bourgs et livraisons récentes de l’autre cité. Ouvrez **Envoyer une caravane** depuis cette fiche ou depuis un bourg de l’autre cité pour livrer jusqu’à 100 unités à la capitale ou des vivres à un bourg. **Caravanes en route** indique les trajets envoyés et entrants.
 
 Le **Projet de la semaine** est facultatif. Chaque cité peut contribuer à son heure en livrant au moins 20 vivres à un bourg de l’autre cité ou en menant une expédition commune à la victoire. La semaine commence le lundi à 0 h UTC selon l’horloge du serveur. Deux contributions valent une mention dans chacune des chroniques.

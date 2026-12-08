@@ -575,14 +575,14 @@ Aucun écart n’appelle de réglage immédiat. **Kévin tranche** s’il veut a
 |---|---:|
 | `POST_PRICE` | 300 bois, 200 pierre, 600 écus |
 | `POST_SECONDS` | 3 h de chantier |
-| `DAILY_ECUS` | 900 écus par poste et par jour, en plus de la solde |
+| `DAILY_ECUS` | 2 000 écus par poste et par jour, en plus de la solde |
 | `FORTIFICATION_DEFENSE` | +4 en défense pour la garnison du poste |
 | `BOT_BUILD_ECUS` | 1 100 écus pour le chantier d’une cité du jeu (matériaux compris) |
 | `BOT_RETRY_DAYS` | 10 jours entre deux chantiers d’une même cité du jeu |
 
 Le poste est une installation militaire sur une case tenue. Il laisse la place à l’exploitation de la case. Le premier entretien est dû à la fin du chantier. À chaque échéance, si la caisse ne couvre pas le montant entier, le poste cesse de bloquer jusqu’à un versement ultérieur. Sans garnison, il ne bloque plus. Le détachement sur une case neutre reste à la solde de sa cité.
 
-Au rejeu de la solde, les Halles et les caravanes rapportent environ 3 000 à 3 600 écus par jour pour la plupart des profils, avant le plafond du coffre. Un seul poste absorbe donc environ un quart à un tiers de ces rentrées, plus la solde de ses soldats.
+En fin de partie, les Halles et les caravanes rapportent environ 3 000 à 3 600 écus par jour. Un poste absorbe 56 à 67 % de ces rentrées. Avec 20 000 soldats à la solde, le poste et l’armée coûtent ensemble 4 000 écus par jour. Le Trésor doit financer la différence, en particulier quand la guerre coupe des routes. Voir le [rejeu TGN4](playtest/tgn4.md#recalage).
 
 ### Subsides
 

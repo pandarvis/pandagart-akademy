@@ -68,6 +68,34 @@ func _run() -> void:
 	quit(failures)
 
 
+func _check_reset_guide() -> void:
+	if not _expect(game._remote_play and game._valley.state == "connected", "L’iPhone est en ligne avant la remise à neuf"):
+		return
+	game.tutorial.state["phase"] = "done"
+	game.tutorial._persist()
+	game.coach._carnet["phase"] = "done"
+	game.coach._save()
+	var at: int = host._worlds[GAME_SEAT].now
+	var fresh := Session.World.new(at)
+	fresh.founded_at = host._worlds[GAME_SEAT].founded_at
+	fresh.strategy_data[Link.CITY_RESET_KEY] = "reset-test-1"
+	host._worlds[GAME_SEAT] = fresh
+	game._valley.refresh()
+	_expect(await _wait(func() -> bool: return game.tutorial.step_id() == "build_futaie"),
+		"Une cité remise à neuf relance le guide malgré le carnet terminé sur l’appareil")
+	_expect(game.coach.active() and game.coach._carnet.get("phase") == "stock", "Le tutoriel tactile reprend aux réserves de la cité")
+	game.tutorial.state["phase"] = "done"
+	game.tutorial._persist()
+	game.coach._carnet["phase"] = "done"
+	game.coach._save()
+	game.free()
+	game = _open_game()
+	if _expect(await _wait(func() -> bool: return game._remote_play and game._valley.state == "connected"),
+			"L’iPhone rejoint à nouveau la même cité remise à neuf"):
+		_expect(game.tutorial.state.get("phase") == "done" and not game.coach.active(),
+			"Le même marqueur conserve les deux carnets au lancement suivant")
+
+
 func _check_reconnect() -> void:
 	# Un seul monde : le déploiement a déposé la liaison de cet iPhone (siège 2) dans ses documents.
 	_expect(Link.write(folder.path_join(Link.FILE), {"address": address, "port": port, "seat": GAME_SEAT,
@@ -161,6 +189,7 @@ func _check_reconnect() -> void:
 	game = _open_game()
 	_expect(await _wait(func() -> bool: return game._remote_play and game._valley.state == "connected"),
 		"Avec sa liaison, le lancement suivant rejoint de nouveau la vallée")
+	await _check_reset_guide()
 	game.free()
 	DirAccess.remove_absolute(folder.path_join(Link.FILE))
 	game = _open_game()

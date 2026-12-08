@@ -4,6 +4,10 @@
 
 - **Les cités du jeu se souviennent.** Chaque cité a sa personnalité. Elle se rappelle vos dons, vos échanges et vos attaques. Ouvrez sa fiche dans Diplomatie pour voir son humeur envers vous et lire ses lettres. Les parties en cours gardent leur carte. Mettez à jour le Mac mini et les deux iPhone ensemble (protocole 22).
 
+- Un poste de blocus coûte désormais 2 000 écus par jour, en plus de la solde de sa garnison.
+
+- **Serveur Mac.** Remettez une cité à neuf avec sauvegarde et reprise du tutoriel sur son iPhone. Le déploiement écarte les métadonnées Godot locales qui bloquent la mise à jour Git.
+
 - Votre cité s’anime en 3D sur l’écran d’accueil, de jour comme de nuit.
 
 - Les champs autour de votre capitale nourrissent vos premiers habitants.

@@ -54,6 +54,12 @@ cp "$project_dir/tools/version.sh" "$fixture_project/tools/"
 cp "$project_dir/project.godot" "$project_dir/export_presets.cfg" "$fixture_project/"
 cp "$fixture_project/export_presets.cfg" "$fixture_project/presets-base"
 export trace="$fixture/commandes.txt"
+mkdir "$fixture_project/assets"
+touch "$fixture_project/assets/arrivee.png"
+printf '[remap]\n[deps]\nsource_file="res://assets/arrivee.png"\n' > "$fixture_project/assets/arrivee.png.import"
+touch "$fixture_project/assets/script arrive.gd"
+printf 'uid://exemplentrant\n' > "$fixture_project/assets/script arrive.gd.uid"
+printf 'uid://exemple\n' > "$fixture_project/assets/locale.gd.uid"
 export launch_state="$fixture/launchctl"
 mkdir "$launch_state"
 printf 'loaded\n' > "$launch_state/com.pandagart.vallee"
@@ -95,8 +101,18 @@ git() {
         rev-list)
             [[ "$*" == 'rev-list --count 0123456789abcdef' ]] || return 1
             printf '412\n' ;;
-        ls-files) printf 'project.godot\0export_presets.cfg\0' ;;
-        diff) [[ "$*" == 'diff --cached --quiet -- export_presets.cfg' ]] ;;
+        ls-files)
+            if [[ "$2" == -z ]]; then printf 'project.godot\0export_presets.cfg\0'; fi ;;
+        diff)
+            if [[ "$2" == --cached ]]; then
+                [[ "$*" == 'diff --cached --quiet -- export_presets.cfg' ]]
+            else
+                printf 'assets/arrivee.png.import\0assets/script arrive.gd.uid\0'
+                if [[ "${PULL_LOCAL_COLLISION:-0}" == 1 ]]; then printf 'assets/notes.txt\0'; fi
+            fi ;;
+        fetch) [[ "$*" == fetch ]] ;;
+        config) [[ "$*" == 'config --type=bool --get core.ignorecase' ]] && printf 'true\n' ;;
+        merge-base) [[ "$*" == 'merge-base --is-ancestor HEAD 0123456789abcdef' ]] ;;
         status)
             if ! cmp -s "$fixture_project/presets-base" "$fixture_project/export_presets.cfg"; then
                 printf ' M export_presets.cfg\n'
@@ -104,7 +120,9 @@ git() {
         show) cat "$fixture_project/presets-base" ;;
         restore) cp "$fixture_project/presets-base" "$fixture_project/export_presets.cfg" ;;
         pull)
-            [[ "$*" == 'pull --ff-only' ]] || return 1
+            [[ "$*" == 'pull --ff-only . 0123456789abcdef' ]] || return 1
+            [[ ! -e "$fixture_project/assets/arrivee.png.import" && ! -e "$fixture_project/assets/script arrive.gd.uid" &&
+                -f "$fixture_project/assets/locale.gd.uid" ]] || return 1
             cmp -s "$fixture_project/presets-base" "$fixture_project/export_presets.cfg" || return 1
             printf 'pull\n' >> "$trace"
             [[ "${PULL_FAIL:-0}" == 0 ]] || return 1
@@ -434,11 +452,23 @@ unset MAINTENANT
 sed 's/app_store_team_id=""/app_store_team_id="ZZ99ZZZZZZ"/; s/export_filter="all_resources"/export_filter="customized"/' \
     "$fixture_project/presets-base" > "$fixture_project/export_presets.cfg"
 cp "$fixture_project/export_presets.cfg" "$fixture_project/presets-attendus"
+printf '[remap]\n[deps]\nsource_file="res://assets/arrivee.png"\n' > "$fixture_project/assets/arrivee.png.import"
+cp "$fixture_project/assets/arrivee.png.import" "$fixture_project/metadata-attendue"
 if PULL_FAIL=1 bash "$deployer" --sans-ios --sans-serveur; then
     printf 'Un échec de git pull doit rester visible.\n' >&2
     exit 1
 fi
 cmp "$fixture_project/presets-attendus" "$fixture_project/export_presets.cfg"
+cmp "$fixture_project/metadata-attendue" "$fixture_project/assets/arrivee.png.import"
+printf 'Notes locales à conserver.\n' > "$fixture_project/assets/notes.txt"
+: > "$trace"
+if PULL_LOCAL_COLLISION=1 bash "$deployer" --sans-ios --sans-serveur; then
+    printf 'Un fichier local ordinaire doit arrêter la mise à jour.\n' >&2
+    exit 1
+fi
+cmp "$fixture_project/metadata-attendue" "$fixture_project/assets/arrivee.png.import"
+grep -Fxq 'Notes locales à conserver.' "$fixture_project/assets/notes.txt"
+! grep -Fxq pull "$trace"
 
 # Un seul monde : chaque iPhone est lié à sa cité par son UDID ; les capitales portent les noms choisis.
 cat >> "$HOME/.config/pandagart/deploiement.conf" <<'CONF'

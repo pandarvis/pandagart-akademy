@@ -58,27 +58,6 @@ mv -f -- "$staged_plist" "$agent_plist"
 bootstrap_agent "$agent_plist" ||
     fail "Impossible de charger le serveur de la vallée. Vérifie le journal et relance l’installation."
 
-printf 'En attente du démarrage de la vallée…\n'
-timeout=60
-for ((elapsed = 0; elapsed <= timeout; elapsed++)); do
-    startup_log=$(tail -c "+$((log_size + 1))" "$log_file" | awk '
-        /^Godot Engine v/ { started = 1; count = 0 }
-        started { lines[++count] = $0 }
-        END { for (i = 1; i <= count; i++) print lines[i] }
-    ')
-    if startup_errors=$(grep -E 'SCRIPT ERROR|ERROR: Failed (to load script|loading resource)' <<< "$startup_log"); then
-        printf 'Erreurs au démarrage du serveur de la vallée :\n%s\n' "$startup_errors" >&2
-        exit 1
-    fi
-    if grep -Fq 'vallée prête' <<< "$startup_log" &&
-        server_pid >/dev/null; then
-        printf 'Serveur de la vallée prêt.\n'
-        show_address
-        exit 0
-    fi
-    if (( elapsed < timeout )); then sleep 1; fi
-done
-
-printf 'Le serveur n’a pas confirmé son démarrage après %s secondes.\n' "$timeout" >&2
-show_log >&2
-exit 1
+wait_for_valley "$log_size"
+printf 'Serveur de la vallée prêt.\n'
+show_address
