@@ -6,6 +6,7 @@ const RELEASES := {
 	# Prochaine version : notes ajoutées ticket après ticket, à compléter au moment de la publier.
 	"0.11.0": {
 		"notes": [
+			"Votre cité s’anime en 3D sur l’écran d’accueil, de jour comme de nuit.",
 			"Les héros se présentent dans une courte scène quand vous les débloquez.",
 			"Dès l’Académie II, menez deux chantiers à la fois. Les niveaux IV et V prennent plus de temps et le tutoriel avance plus vite, même en vallée.",
 			"Vos soldats touchent une solde. Sur la carte, dépensez des écus pour garder une case instable ou accélérer un rattachement.",

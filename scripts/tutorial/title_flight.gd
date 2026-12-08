@@ -1,150 +1,93 @@
-extends "res://scripts/city_stage.gd"
-## Le même décor que dans la partie, avec une caméra de générique et sans commandes.
-##
-## Démarrage : après l’écran de chargement, l’écran titre ne construit plus ce survol. Il emprunte la cité
-## déjà préparée pour la partie et lui pose la même caméra de générique (Director, ci-dessous), puis la
-## rend aux coulisses quand le joueur entre à l’Académie.
+extends RefCounted
+## Caméra de l’accueil, posée sur la même scène que la cité jouable.
 
-const TRAVEL := 9.0
-var elapsed := 0.0
-var _sample_time := 0.0
+const Ui = preload("res://scripts/ui.gd")
+const CityStage = preload("res://scripts/city_stage.gd")
+const Layout = preload("res://scripts/city_layout.gd")
+const ORBIT_PERIOD := 96.0
+const SAMPLE_INTERVAL := 1.0 / 30.0
 
 
-func populate(city: World) -> void:
-	fill(self, city)
-
-
-## Accorde une scène de cité à une partie chargée (survol, cité préparée par l’écran de chargement).
-static func fill(stage: Control, city: World) -> void:
-	stage.lots = city.lots
-	stage.levels = city.levels
-	stage.lot_levels = city.lot_levels
-	stage.lot_requirements = World.LOT_REQUIREMENTS
-	var access := {}
-	for site: String in World.LOTS:
-		access[site] = city.lot_unlocked(site)
-	stage.lot_access = access
-	for site: String in city.construction_jobs():
-		stage.construction_due[site] = int(city.construction_at(site)["end"])
-	stage.mages = city.mages
-	stage.population = city.population
-	stage.workers = city.worker_assignments()
-
-
-func _ready() -> void:
-	elapsed = first_pose()
-	super._ready()
-	mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
-	focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
-	set_process_input(false)
-	for decoration in get_children():
-		if decoration is BaseButton:
-			decoration.hide()
-	_place_camera()
-
-
-static func first_pose() -> float:
-	return Director.first_pose()
-
-
-func _orient_camera(_center: Vector3, _zoom: float) -> float:
-	return pose(camera, elapsed)
-
-
-static func pose(eye: Camera3D, at: float) -> float:
-	return Director.pose(eye, at)
-
-
-func _place_markers() -> void:
-	# Les aides interactives appartiennent à la cité jouable.
-	pass
-
-
-func _process(delta: float) -> void:
-	super._process(delta)
-	if elapsed >= TRAVEL or not is_visible_in_tree() or not RenderingServer.render_loop_enabled:
-		return
-	if not Ui.Motion.has_movement() or Ui.Motion.power_saving():
-		elapsed = TRAVEL
-	else:
-		elapsed = minf(TRAVEL, elapsed + delta)
-	_sample_time += delta
-	if _sample_time >= 1.0 / 30.0 or elapsed >= TRAVEL:
-		_sample_time = 0.0
-		_place_camera()
-
-
-## Caméra de générique posée sur une cité jouable (celle que la partie reprendra) : même trajet que le
-## survol, mêmes aides cachées, aucun geste ; release() rend la cité dans l’état où elle était.
 class Director extends Node:
-	var stage: Control
+	var stage: CityStage
 	var elapsed := 0.0
 	var _sample_time := 0.0
-	var _hidden: Array[CanvasItem] = []
-	var _mouse := Control.MOUSE_BEHAVIOR_INHERITED
-	var _focus := Control.FOCUS_BEHAVIOR_INHERITED
-	var _input := true
+	var _mouse: Control.MouseBehaviorRecursive
+	var _focus: Control.FocusBehaviorRecursive
+	var _input: bool
+	var _center: Vector3
+	var _zoom: float
+	var _intent: Dictionary
+	var _limit_fps: bool
+	var _previous_fps := -1
 
-	static func first_pose() -> float:
-		return 0.0 if Ui.Motion.has_movement() and not Ui.Motion.power_saving() else TRAVEL
-
-	## Pose de la caméra de générique à l’instant at du trajet ; renvoie sa distance au sol visé.
-	static func pose(eye: Camera3D, at: float) -> float:
-		var phase := smoothstep(0.0, TRAVEL, at)
-		var aim := Vector3(-0.7, 2.8, -1.6).lerp(Vector3(0.0, 2.3, -3.2), phase)
-		var bearing := Vector3(0.43, 0.34, 1.0).lerp(Vector3(-0.16, 0.27, 1.0), phase)
-		var distance := lerpf(26.0, 16.8, phase)
-		eye.projection = Camera3D.PROJECTION_PERSPECTIVE
-		eye.fov = lerpf(52.0, 45.0, phase)
-		# Le rejet de la cité se sert de cette enveloppe orthographique élargie pour les lointains.
-		eye.size = 46.0
-		eye.position = aim + bearing.normalized() * distance
-		eye.look_at(aim)
-		eye.far = 185.0
-		return distance
-
-	func _init(target: Control) -> void:
+	func _init(target: CityStage, limit_fps := false) -> void:
 		name = "CameraGenerique"
 		stage = target
-		elapsed = first_pose()
+		_limit_fps = limit_fps and OS.has_feature("ios")
 		_mouse = stage.mouse_behavior_recursive
 		_focus = stage.focus_behavior_recursive
 		_input = stage.is_processing_input()
+		stage.settle_camera()
+		_center = stage.camera_offset()
+		_zoom = stage.camera.size
+		_intent = stage.camera_intent(true)
 		stage.cancel_gesture()
 		stage.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 		stage.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 		stage.set_process_input(false)
 		for decoration in stage.get_children():
-			if decoration is BaseButton and decoration.visible:
+			if decoration is BaseButton:
 				decoration.hide()
-				_hidden.append(decoration)
 		stage.camera_director = func(eye: Camera3D) -> float: return pose(eye, elapsed)
 		stage._place_camera()
 
+	func _enter_tree() -> void:
+		if _limit_fps:
+			_previous_fps = Engine.max_fps
+			Engine.max_fps = 30
+
+	func _exit_tree() -> void:
+		_restore_fps()
+
+	func _restore_fps() -> void:
+		if _previous_fps >= 0:
+			Engine.max_fps = _previous_fps
+			_previous_fps = -1
+
 	func _process(delta: float) -> void:
-		if elapsed >= TRAVEL or not is_instance_valid(stage) or not stage.is_visible_in_tree() \
-				or not RenderingServer.render_loop_enabled:
+		if not stage.is_visible_in_tree() or not RenderingServer.render_loop_enabled \
+				or not Ui.Motion.has_movement() or Ui.Motion.power_saving():
 			return
-		if not Ui.Motion.has_movement() or Ui.Motion.power_saving():
-			elapsed = TRAVEL
-		else:
-			elapsed = minf(TRAVEL, elapsed + delta)
+		elapsed = fposmod(elapsed + delta, ORBIT_PERIOD)
 		_sample_time += delta
-		if _sample_time >= 1.0 / 30.0 or elapsed >= TRAVEL:
-			_sample_time = 0.0
+		if _sample_time >= SAMPLE_INTERVAL:
+			_sample_time = fposmod(_sample_time, SAMPLE_INTERVAL)
 			stage._place_camera()
 
-	## La cité retrouve son cadrage d’accueil, ses aides et ses gestes.
+	## Arc lent devant l’Académie, avec le parvis et les rues au premier plan.
+	static func pose(eye: Camera3D, at: float) -> float:
+		var azimuth := 0.16 + sin(at / ORBIT_PERIOD * TAU) * 0.46
+		var aim := Layout.ACADEMY + Vector3(0, 1.9, 1.7)
+		var bearing := Vector3(0, 0.57, 1).normalized().rotated(Vector3.UP, azimuth)
+		var distance := 32.0
+		eye.projection = Camera3D.PROJECTION_PERSPECTIVE
+		eye.fov = 54.0
+		# Le rejet emploie une enveloppe un peu plus large que le cadre en perspective.
+		eye.size = 42.0
+		eye.position = aim + bearing * distance
+		eye.look_at(aim)
+		eye.far = 185.0
+		return distance
+
 	func release() -> void:
-		if not is_instance_valid(stage):
-			return
+		set_process(false)
+		_limit_fps = false
+		_restore_fps()
 		stage.camera_director = Callable()
 		stage.mouse_behavior_recursive = _mouse
 		stage.focus_behavior_recursive = _focus
 		stage.set_process_input(_input)
-		for decoration: CanvasItem in _hidden:
-			if is_instance_valid(decoration):
-				decoration.show()
-		_hidden.clear()
-		stage.reset_camera()
+		stage.restore_camera(_center, _zoom, _intent, true)
+		stage._place_markers()
 		stage = null

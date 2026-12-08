@@ -58,6 +58,9 @@ func _verify_waiting_screen(folder: String, screenshot_dir: String) -> void:
 		and game._valley._profile["device"] == "0123456789abcdef0123456789abcdef",
 		"Le lancement relié rejoint directement la Cité 2 avec l’identifiant de l’appareil")
 	var waiting := game.find_child("AttenteVallee", true, false) as Control
+	_expect(waiting != null and waiting.is_ancestor_of(game.city.stage)
+		and game.city.stage.camera_director.is_valid() and game.city.stage.academy_level() == 5,
+		"L’attente affiche le rendu de la cité de démonstration")
 	_expect(waiting != null and _find_label(waiting, "Connexion à la vallée…") != null
 		and _find_label(waiting, "Guira vous attend sur le serveur de la maison.") != null,
 		"L’écran d’attente couvre la partie dès le lancement et nomme la cité")

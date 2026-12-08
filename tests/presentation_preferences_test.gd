@@ -73,8 +73,10 @@ func _run() -> void:
 	for frame in 6:
 		await process_frame
 	var flight = title.get_node_or_null("SurvolCite")
-	_expect(flight != null and is_equal_approx(flight.elapsed, flight.TRAVEL)
-		and not Motion.preferences.weather, "Le titre relit les préférences avant le survol")
+	var camera: Node = flight.get_node_or_null("CameraGenerique") if flight != null else null
+	_expect(camera != null and is_zero_approx(camera.get("elapsed"))
+		and not flight.street_life_running() and not Motion.preferences.weather,
+		"Le titre relit les préférences et garde le cadrage fixe en mouvement réduit")
 	title.free()
 	game = _game(folder)
 	game.shell.settings_button.pressed.emit()

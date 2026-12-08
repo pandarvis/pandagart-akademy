@@ -106,6 +106,19 @@ var _deadline := 0
 var _next_pull := 0
 var _pull_pending := false
 var _snapshot_deadline := 0
+var _moving_client := false
+
+
+## Le même pair passe de l’accueil à la partie. Les RPC restent relatives à ce nœud.
+func move_client(parent: Node) -> void:
+	_moving_client = true
+	reparent(parent, false)
+	_moving_client = false
+
+
+func _enter_tree() -> void:
+	if _moving_client:
+		get_tree().set_multiplayer(_network, get_path())
 
 
 func _ready() -> void:
@@ -125,7 +138,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	_close_peer()
+	if not _moving_client:
+		_close_peer()
 	get_tree().set_multiplayer(null, get_path())
 
 
@@ -424,6 +438,14 @@ func join(address: String, port: int, seat: int, code: String) -> void:
 	_clear_snapshot()
 	_profile = {"address": address, "port": port, "seat": seat, "code": code, "device": device}
 	_profile_saved = false
+	_retry_index = 0
+	_connect()
+
+
+func retry_connection() -> void:
+	if _profile.is_empty():
+		return
+	_close_peer()
 	_retry_index = 0
 	_connect()
 
