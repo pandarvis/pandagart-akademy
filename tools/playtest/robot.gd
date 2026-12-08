@@ -13,6 +13,8 @@ const Goals = preload("res://scripts/academy_goals.gd")
 const Relics = preload("res://scripts/relic_catalog.gd")
 const Commerce = preload("res://scripts/commerce.gd")
 const Diplomacy = preload("res://scripts/diplomacy.gd")
+const Blockades = preload("res://scripts/blockades.gd")
+const WarMap = preload("res://scripts/war_map.gd")
 
 const HOUR := 3600
 const DAY := 24 * HOUR
@@ -32,6 +34,9 @@ const RESEARCH_ORDER := ["economie", "militaire"]
 const AID_GOALS := {"1": {"bois": 150, "herbes": 95}, "2": {"vivres": 95_000, "pierre": 75}}
 const AID_RESERVES := {"bois": 55, "herbes": 40, "vivres": 35_000, "pierre": 30}
 const AID_REQUEST_LIFETIME := 6 * HOUR
+const AID_ECUS_TARGET := 600
+const AID_ECUS_RESERVE := 350
+const AID_ECUS_LIMIT := 250
 const FRONTIER_PLOTS := 8
 const PREPARATION_INTERVAL := 8 * HOUR
 const TRADE_INTERVAL := HOUR
@@ -42,6 +47,10 @@ const ESCORT_GUARDS := 4 * Strategy.ArmyUnits.COMPANY
 const SCOUT_PARTY := 6 * Strategy.ArmyUnits.COMPANY
 ## Objectifs du profil de test pour exercer les lots jusqu’aux armées de fin de jeu.
 const WARRIOR_ARMY_BY_ACADEMY := [200, 500, 3000, 10_000, 20_000]
+const WAR_PEACE_AFTER := 3 * DAY
+const WAR_REST := 5 * DAY
+const BLOCKADE_ROTATION := 2 * DAY
+const BLOCKADE_SCOUTS := 200
 const ROUTE_SEARCH := 6 * HOUR
 
 var profile: String
@@ -54,6 +63,8 @@ var _last_campaign := -DAY
 var _last_expedition := -DAY
 var _last_preparation := -DAY
 var _last_trade := -DAY
+var _last_post := -BLOCKADE_ROTATION
+var _last_station := -BLOCKADE_ROTATION
 var _last_route_search := -DAY
 var _route_choice := ""
 var _claim_map_signature: Array = []
@@ -80,7 +91,7 @@ func schedule_next_visit() -> void:
 
 func channels() -> Array:
 	match profile:
-		"guerrier": return ["goals", "peace", "army", "construction", "territory", "research", "forge", "trade"]
+		"guerrier": return ["goals", "peace", "blockade", "army", "construction", "territory", "research", "forge", "trade"]
 		"commercant": return ["goals", "peace", "trade", "construction", "territory", "research", "forge", "army"]
 		"couple": return ["goals", "peace", "aid", "construction", "territory", "research", "forge", "trade", "army"]
 		"prudent": return ["goals", "peace", "territory", "construction", "research", "forge", "trade", "army"]
@@ -96,6 +107,7 @@ func candidate(channel: String, city: World, atlas: Dictionary, ally_request: Di
 		"forge": return _forge(city)
 		"army": return _army(city, atlas)
 		"peace": return _peace(city, atlas)
+		"blockade": return _blockade(city, atlas)
 		"trade": return _trade(city, atlas)
 		"aid": return _aid(city, atlas, ally_request)
 		"preparation": return _preparation(city, Territory.seat_view(atlas, seat, false))
@@ -110,6 +122,10 @@ func note_success(order: Dictionary, now: int) -> void:
 			# Déclarer la guerre ou faire la paix n’est pas une campagne : seul l’envoi d’une armée compte.
 			if order["args"][0] == "envoyer":
 				_last_campaign = now
+			elif order["args"][0] == "poste_blocus":
+				_last_post = now
+			elif order["args"][0] == "stationner":
+				_last_station = now
 		"start_battle": _last_expedition = now
 		"commerce": _last_trade = now
 
@@ -153,6 +169,9 @@ func share_needs(city: World) -> void:
 		var quantity := floori(minf(room, goals[good] - stock) / scale) * scale
 		if quantity >= 5 * scale:
 			aid_request["goods"][good] = quantity
+	var need := floori(AID_ECUS_TARGET - float(city.resources["ecus"]) - float(rate["ecus"]) * 2.0)
+	if need > 0:
+		aid_request["ecus"] = need
 
 
 func staffing_orders(city: World, atlas: Dictionary) -> Array[Dictionary]:
@@ -444,14 +463,17 @@ func _army(city: World, atlas: Dictionary) -> Dictionary:
 		if quantity > 0:
 			return _order("train_unit", ["eclaireur", quantity])
 	if scouts >= SCOUT_PARTY and Strategy.battle_blocker(city, "foret").is_empty():
-		if profile == "guerrier" and not needs_victory and city.now - _last_campaign >= DAY and city.building_level("academie") >= 2:
+		if profile == "guerrier" and (not needs_victory or not _room_for_loot(city, "foret")) \
+				and city.now - _last_campaign >= DAY and city.building_level("academie") >= 2:
 			var target := _campaign_target(atlas)
 			if not target.is_empty():
 				# Guerre (diplomacy.gd) : déclarer d’abord, attendre le préavis de 12 h, puis attaquer.
 				var owner := Diplomacy.owner_of(atlas, target)
-				if Diplomacy.at_war(atlas, seat, owner, city.now):
+				if Diplomacy.at_war(atlas, seat, owner, city.now) and not WarMap._busy_target(atlas, target):
 					return _order("guerre", ["envoyer", target, troops])
-				if not Diplomacy.opposed(atlas, seat, owner) and Diplomacy.declare_blocker(atlas, seat, owner).is_empty():
+				var last_peace := Diplomacy.last_peace(atlas, seat)
+				if Diplomacy.wars_of(atlas, seat).is_empty() and city.now - int(last_peace.get("at", 0)) >= WAR_REST \
+						and Diplomacy.declare_blocker(atlas, seat, owner).is_empty():
 					return _order("guerre", ["declarer", owner])
 		var enough_room := city.expedition_reward_wait() > 0 or _room_for_loot(city, "foret")
 		if enough_room and (needs_victory or city.now - _last_expedition >= 3 * HOUR):
@@ -462,16 +484,83 @@ func _army(city: World, atlas: Dictionary) -> Dictionary:
 	return {}
 
 
-## Paix (diplomacy.gd) : un robot accepte la paix qu’une nation lui propose, sauf le Guerrier envers la
-## cité dont il vise les terres.
+## Le Guerrier laisse courir le préavis puis une fenêtre de campagne avant de répondre à sa cible.
 func _peace(city: World, atlas: Dictionary) -> Dictionary:
 	var target := _campaign_target(atlas) if profile == "guerrier" else ""
 	var aimed := Diplomacy.owner_of(atlas, target) if not target.is_empty() else ""
 	for row: Dictionary in Diplomacy.wars_of(atlas, seat):
 		for foe: String in Diplomacy.side_of(row["war"], Diplomacy.other_side(row["side"])):
-			if foe != aimed and not Diplomacy.offer_from(atlas, seat, foe).is_empty():
+			var deadline := Diplomacy.effective_at(atlas, seat, foe) + WAR_PEACE_AFTER
+			if (foe != aimed or city.now >= deadline) and not Diplomacy.offer_from(atlas, seat, foe).is_empty():
 				return _order("guerre", ["accepter", foe])
 	return {}
+
+
+func _blockade(city: World, atlas: Dictionary) -> Dictionary:
+	var enemies := Diplomacy.enemies(atlas, seat, city.now)
+	var own_post := false
+	var own_detachment := false
+	for cell: String in Blockades.rows(atlas):
+		var row: Dictionary = Blockades.rows(atlas)[cell]
+		if row["army"]["owner"] != seat:
+			continue
+		var post: bool = row["kind"] == "post"
+		if not row.has("fight") and not row.has("stationing"):
+			var age := city.now - int(row["built_at"])
+			if enemies.is_empty() or age >= BLOCKADE_ROTATION:
+				return _order("guerre", ["lever_blocus", cell])
+			if not post and not row["enabled"]:
+				return _order("guerre", ["bloquer", cell])
+		own_post = own_post or post
+		own_detachment = own_detachment or not post
+	if enemies.is_empty() or Strategy.garrison(city).get("eclaireur", 0) < 2 * BLOCKADE_SCOUTS:
+		return {}
+	var capital: String = atlas["seats"][seat]["capital"]
+	var troops := {"eclaireur": BLOCKADE_SCOUTS}
+	var routes: Dictionary = atlas.get("commerce", {}).get("routes", {})
+	var crossings := {}
+	for route: Dictionary in routes.values():
+		if enemies.has(route["owner"]) and not Commerce.war_cut(atlas, route["owner"], route["market"], city.now):
+			for cell: String in route["path"]:
+				crossings[cell] = int(crossings.get(cell, 0)) + 1
+	if not own_post and city.now - _last_post >= WAR_REST and city.can_afford(Blockades.POST_PRICE) \
+			and _influence_budget(city) >= int(Blockades.POST_PRICE["ecus"]) + Blockades.DAILY_ECUS:
+		var best := ""
+		var score := 0
+		for cell: String in atlas["tiles"]:
+			if not Blockades.post_blocker(atlas, seat, cell, city.now).is_empty():
+				continue
+			var value := 10 * int(crossings.get(cell, 0))
+			for foe: String in enemies:
+				var origin := Diplomacy.capital_of(atlas, foe)
+				var distance := Map.distance(Map.coordinates(cell), Map.coordinates(origin))
+				value += maxi(0, 12 - distance)
+			if value > score:
+				best = cell
+				score = value
+		if not best.is_empty():
+			return _order("guerre", ["poste_blocus", best, troops])
+	if own_detachment or city.now - _last_station < WAR_REST:
+		return {}
+	var tiles := WarMap._battlefield(atlas)
+	var closest := ""
+	var best_score := -INF
+	for tile: String in atlas["tiles"]:
+		if Diplomacy.owner_of(atlas, tile) != seat:
+			continue
+		for offset: Vector2i in Map.NEIGHBORS:
+			var cell := Map.key(Map.coordinates(tile) + offset)
+			if Blockades.rows(atlas).has(cell) or not Blockades.neutral(atlas, cell):
+				continue
+			var foe: String = enemies.keys().front()
+			var origin := Diplomacy.capital_of(atlas, foe)
+			var score := 10 * int(crossings.get(cell, 0)) - Map.distance(Map.coordinates(cell), Map.coordinates(origin))
+			if score <= best_score:
+				continue
+			if not WarMap._trip(tiles, atlas, capital, cell, {"owner": seat, "units": troops}, city.now, false).is_empty():
+				closest = cell
+				best_score = score
+	return {} if closest.is_empty() else _order("guerre", ["stationner", closest, troops])
 
 
 func _campaign_target(atlas: Dictionary) -> String:
@@ -542,6 +631,10 @@ func _aid(city: World, atlas: Dictionary, request: Dictionary) -> Dictionary:
 		var quantity := mini(100 * scale, mini(request["goods"][good], floori(surplus / scale) * scale))
 		if quantity >= 5 * scale:
 			return _order("caravane", [target, {good: quantity}])
+	var reserve := maxf(AID_ECUS_RESERVE, 2.0 * city.daily_pay())
+	var amount := mini(AID_ECUS_LIMIT, mini(int(request.get("ecus", 0)), floori(city.available_stock("ecus") - reserve)))
+	if amount > 0:
+		return _order("subside", ["don", other, "", amount])
 	return {}
 
 

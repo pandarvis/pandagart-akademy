@@ -472,7 +472,14 @@ func _test_blockade_orders() -> void:
 	var due := int(post["upkeep_at"])
 	world.resources["ecus"] = 1000.0
 	WarMap.advance(atlas, worlds, due - 1, due, {})
-	_expect(post["paid"] and float(world.resources["ecus"]) == 100.0, "L’entretien du poste est débité une fois par jour")
+	_expect(not post["paid"] and float(world.resources["ecus"]) == 1000.0,
+		"Mille écus ne suffisent plus à maintenir le poste et restent en caisse")
+	world.resources["ecus"] = 2 * WarMap.Blockades.DAILY_ECUS
+	due = int(post["upkeep_at"])
+	WarMap.advance(atlas, worlds, due - 1, due, {})
+	WarMap.advance(atlas, worlds, due, due, {})
+	_expect(post["paid"] and float(world.resources["ecus"]) == WarMap.Blockades.DAILY_ECUS,
+		"L’entretien du poste est débité une fois, même en rejouant son échéance")
 	world.resources["ecus"] = 0.0
 	due = int(post["upkeep_at"])
 	WarMap.advance(atlas, worlds, due - 1, due, {})
@@ -633,8 +640,9 @@ func _test_war_cuts_trade() -> void:
 	var report := Actions.advance(world, START + Diplomacy.NOTICE_SECONDS + 60)
 	var held: Dictionary = Commerce.ensure(atlas)["routes"][route]
 	_expect(held.get("suspended", false) and held["status"] == "halted"
-		and report["finished"].any(func(entry: Dictionary) -> bool: return String(entry["title"]).begins_with("Route suspendue")),
-		"La guerre effective suspend la route vers Clairval (avis passager)")
+		and report["finished"].any(func(entry: Dictionary) -> bool:
+			return String(entry["title"]).begins_with("Route suspendue") and entry["at"] == START + Diplomacy.NOTICE_SECONDS),
+		"La route est suspendue à la fin exacte du préavis, même si l’horloge avance au-delà")
 	_expect(WarMap.attack_blocker(atlas, "1", "-3:0", world.now).is_empty()
 		and Diplomacy.at_war(atlas, "1", "-3:0", world.now), "Le préavis écoulé, l’attaque est permise")
 	_expect(not Commerce.open_blocker(atlas, "1", "-3:0", world).is_empty(), "Aucune nouvelle route vers une nation en guerre")

@@ -516,6 +516,11 @@ static func tributes_of(atlas: Dictionary, nation: String) -> Array:
 static func next_boundary(atlas: Dictionary, from: int, limit: int) -> int:
 	var next := limit
 	var state := _state(atlas)
+	for war: Dictionary in state.get("wars", {}).values():
+		for member: Dictionary in war["members"].values():
+			var due := int(member["effective_at"])
+			if due > from:
+				next = mini(next, due)
 	for tribute: Dictionary in state.get("tributes", []):
 		if int(tribute["next_at"]) > from:
 			next = mini(next, int(tribute["next_at"]))
@@ -550,21 +555,26 @@ static func _pay_installment(atlas: Dictionary, worlds: Dictionary, tribute: Dic
 	paid = maxi(0, paid)
 	_add_ecus(atlas, worlds, payer, -paid)
 	var receivers: Array = tribute["receivers"].filter(func(nation: String) -> bool: return is_nation(atlas, nation))
+	var credits := {}
 	if not receivers.is_empty():
 		@warning_ignore("integer_division")
 		var share := paid / receivers.size()
 		for i in receivers.size():
-			_add_ecus(atlas, worlds, receivers[i], share + (paid - share * receivers.size() if i == 0 else 0))
+			var nation: String = receivers[i]
+			var before := _ecus(atlas, worlds, nation)
+			_add_ecus(atlas, worlds, nation, share + (paid - share * receivers.size() if i == 0 else 0))
+			credits[nation] = _ecus(atlas, worlds, nation) - before
 	tribute["paid"] = int(tribute["paid"]) + paid
 	tribute["left"] = left - 1
 	tribute["next_at"] = due_at + DAY
 	var detail := "%d écus versés à %s. %s" % [paid, ", ".join(receivers.map(func(n: String) -> String: return name_of(atlas, n))),
 		"Dernier versement." if int(tribute["left"]) == 0 else "Encore %d jour%s." % [int(tribute["left"]), "s" if int(tribute["left"]) > 1 else ""]]
 	if not receivers.is_empty():
-		_notify(worlds, events, payer, "Tribut versé", detail, due_at, {"nation": receivers[0]})
+		_notify(worlds, events, payer, "Tribut versé", detail, due_at, {"nation": receivers[0], "ecus": paid})
 	for nation: String in receivers:
 		_notify(worlds, events, nation, "Tribut reçu · " + name_of(atlas, payer),
-			"%d écus du tribut de %s." % [paid, name_of(atlas, payer)], due_at, {"nation": payer})
+			"%d écus du tribut de %s." % [floori(credits[nation] + 0.000001), name_of(atlas, payer)], due_at,
+			{"nation": payer, "ecus": credits[nation]})
 
 
 static func _ecus(atlas: Dictionary, worlds: Dictionary, nation: String) -> float:
@@ -763,9 +773,9 @@ static func _donate(atlas: Dictionary, worlds: Dictionary, payer: String, recipi
 	_add_ecus(atlas, worlds, payer, -amount)
 	_add_ecus(atlas, worlds, recipient, amount)
 	var message := "%d écus donnés à %s." % [amount, name_of(atlas, recipient)]
-	_notify(worlds, events, payer, "Subside versé", message, at, {"nation": recipient})
+	_notify(worlds, events, payer, "Subside versé", message, at, {"nation": recipient, "ecus": amount})
 	_notify(worlds, events, recipient, "Subside reçu · " + name_of(atlas, payer),
-		"%s vous donne %d écus." % [name_of(atlas, payer), amount], at, {"nation": payer})
+		"%s vous donne %d écus." % [name_of(atlas, payer), amount], at, {"nation": payer, "ecus": amount})
 	return {"ok": true, "message": message}
 
 

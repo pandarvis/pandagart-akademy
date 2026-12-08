@@ -31,6 +31,8 @@ func _run() -> void:
 			options["geography"] = arg.trim_prefix("--geography=")
 		elif arg.begins_with("--output="):
 			output = OUTPUT.path_join(arg.trim_prefix("--output=").validate_filename())
+		elif arg == "--tgn4":
+			options["tgn4"] = true
 		elif not arg.begins_with("--time-scale="):
 			printerr("Option inconnue · ", arg)
 			quit(2)
