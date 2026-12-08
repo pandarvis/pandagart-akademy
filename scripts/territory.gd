@@ -4,6 +4,7 @@ extends RefCounted
 const PopulationUnits = preload("res://scripts/population_units.gd")
 const World = preload("res://scripts/world.gd")
 const Map = preload("res://scripts/territory_map.gd")
+const BotCouncil = preload("res://scripts/bot_council.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const WarMap = preload("res://scripts/war_map.gd")
@@ -63,7 +64,7 @@ static func prepare(world: World, at: int) -> Dictionary:
 	return seat_view(map_state(world, at), "1")
 
 
-static func new_map(at: int, two_seats := false, geography := Map.HISTORIC) -> Dictionary:
+static func new_map(at: int, two_seats := false, geography := Map.HISTORIC, bot_seed: Variant = null) -> Dictionary:
 	var atlas := {"seats": {}, "tiles": {}, "cities": {}, "kingdoms": {}}
 	Map.stamp(atlas, geography)
 	var kingdoms := Map.kingdoms(geography)
@@ -78,6 +79,8 @@ static func new_map(at: int, two_seats := false, geography := Map.HISTORIC) -> D
 		atlas["cities"][capital] = _settlement(start[1], World.STARTING_POPULATION, World.STARTING_FOOD_STOCK, seat)
 		atlas["tiles"][capital] = _plot(capital, "academie", 1)
 		atlas["tiles"][start[2]] = _plot(capital, "ferme", 1)
+	if bot_seed != null:
+		Bots.Mind.seed_game(atlas, int(bot_seed))
 	Bots.ensure(atlas)
 	return atlas
 
@@ -250,7 +253,7 @@ static func valid_map(atlas: Variant, seats: Array) -> bool:
 			var battle: Variant = state.get("battle", {})
 			if not battle is Dictionary or (not battle.is_empty() and not Battle.valid_saved_state(battle)):
 				return false
-	return Bots.valid_pace(atlas) and WarMap.valid_save(atlas)
+	return Bots.valid_pace(atlas) and Bots.Mind.valid_save(atlas) and WarMap.valid_save(atlas)
 
 
 static func _valid_bourg_convalescence(atlas: Dictionary, city_id: String, settlement: Dictionary) -> bool:
@@ -1097,12 +1100,11 @@ static func run_map_clock(atlas: Dictionary, worlds: Dictionary, timestamp: int,
 		if next >= bot_tick:
 			# Les cités du jeu suivent le rythme des sièges : leur Académie est relevée avant chaque tour.
 			Bots.observe_players(atlas, worlds)
-			Bots.advance(atlas, bot_tick)
+			Bots.advance(atlas, bot_tick,
+				func(capital: String, expansion: Dictionary, at: int) -> bool:
+					return BotCouncil.decide(atlas, worlds, events, capital, expansion, at))
 			_pay_bot_armies(atlas)
-			WarMap.plan_bot_blockades(atlas, worlds, bot_tick, events)
-			Commerce.plan_bots(atlas, bot_tick)
-			WarMap.launch_bot_raids(atlas, worlds, next, events)
-			Diplomacy.bot_subsidies(atlas, worlds, bot_tick, events)
+			Commerce._apply_war(atlas, atlas[Commerce.KEY]["routes"], next, events)
 		current = next
 	# Une entrée en territoire ami à l'instant final rend immédiatement la grâce entière.
 	WarMap.Attrition.next_boundary(atlas, worlds, WarMap.attrition_armies(atlas) + Commerce.attrition_escorts(atlas, current),
@@ -1148,11 +1150,12 @@ static func _desert_away(quantity: int, atlas: Dictionary, seat: String) -> int:
 
 static func _pay_bot_armies(atlas: Dictionary) -> void:
 	var treasuries: Dictionary = Commerce.ensure(atlas)["treasuries"]
+	var population_limit := Bots.pace_population(atlas)
 	for capital: String in atlas["kingdoms"]:
 		var bot: Dictionary = atlas["kingdoms"][capital]
 		var holdings := 1 + Influence.bot_lands(atlas, capital).size()
 		var away := WarMap.soldiers_of(atlas, capital, true) + Commerce.escort_size(Commerce.escorts(atlas, capital))
-		treasuries[capital] = Bots.pay_army(bot, float(treasuries.get(capital, 0.0)), holdings, away)
+		treasuries[capital] = Bots.pay_army(bot, float(treasuries.get(capital, 0.0)), holdings, away, population_limit)
 
 
 static func _advance_on_map(world: World, atlas: Dictionary, seat: String, timestamp: int,

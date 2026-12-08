@@ -853,6 +853,8 @@ static func _turn_back(atlas: Dictionary, route: Dictionary, gate: Dictionary, a
 	route["turnback"] = {"path": path, "steps": steps, "at": at}
 	route["trip_due_at"] = at + maxi(1, duration)
 	route["gain"] = 0
+	var post: Dictionary = Blockades.rows(atlas).get(gate["cell"], {})
+	Bots.Mind.note(atlas, route["owner"], post.get("army", {}).get("owner", ""), "interception", at)
 	_notify(events, route["owner"], "Caravane refoulée · " + _market_name(atlas, route["market"]),
 		"Le blocus de %s a fait rebrousser chemin à votre caravane." % Map.title(gate["cell"], Map.profile_of(atlas)), at)
 
@@ -1039,7 +1041,8 @@ static func next_boundary(atlas: Dictionary, from: int, limit: int, owners := {}
 				var gate := _blockade_crossing(atlas, route, from, next)
 				if not gate.is_empty():
 					next = mini(next, int(gate["at"]))
-			if not owners.is_empty() and not owners.has(route["owner"]):
+			# Les voyages bots repartent eux aussi à leur échéance pour compter exactement l’attrition.
+			if not owners.is_empty() and atlas["seats"].has(route["owner"]) and not owners.has(route["owner"]):
 				continue
 			var due := _due(route)
 			if due > from:
@@ -1181,6 +1184,7 @@ static func _finish_trip(atlas: Dictionary, worlds: Dictionary, treasuries: Dict
 	var world = worlds.get(owner)
 	var result := _outcome(atlas, id, route, at, world)
 	if result["attacked"]:
+		Bots.Mind.note(atlas, owner, result["attacker"], "interception", at)
 		var name := _market_name(atlas, route["market"])
 		var fight: Dictionary = result["fight"]
 		var enemy_name: String = _civ_name(atlas, result["attacker"]) if result["by_war"] else "Des pillards"
@@ -1207,6 +1211,9 @@ static func _finish_trip(atlas: Dictionary, worlds: Dictionary, treasuries: Dict
 				_notify(events, result["attacker"], "Caravane adverse interceptée · " + _civ_name(atlas, owner),
 					"Vos patrouilles ont arrêté une caravane ennemie près de vos terres.", at)
 			return
+	var partner := holder(atlas, route["market"])
+	Bots.Mind.note(atlas, owner, partner, "trade", at)
+	Bots.Mind.note(atlas, partner, owner, "trade", at)
 	route["trips"] = int(route["trips"]) + 1
 	if world != null:
 		var before := float(world.resources["ecus"])
@@ -1305,39 +1312,26 @@ static func _losses_text(fight: Dictionary) -> String:
 
 ## Chaque jour, une cité bot trace les routes que son marché peut tenir vers le marché le plus rentable
 ## par heure, risque compris, et remet son escorte à niveau. Ordre déterministe (q puis r croissants).
-## Tour commercial quotidien des cités bots. Une cité marchande (Aube, Cendres) agrandit d’abord son
-## marché avec son trésor (Bots.market_upgrade), puis trace les routes que son marché peut tenir :
-## une vers un marché de joueur quand il y en a un à portée, les autres vers les plus rentables par heure,
-## risque compris (ses voisines). Les escortes suivent le rang de la cité.
-static func plan_bots(atlas: Dictionary, at: int) -> void:
+## Entretien du marché et de ses escortes. Le conseil choisit les routes.
+static func maintain_bot_market(atlas: Dictionary, capital: String) -> void:
 	var state := ensure(atlas)
-	var capitals: Array = atlas.get("kingdoms", {}).keys()
-	capitals.sort()
-	for capital: String in capitals:
-		var bot: Dictionary = atlas["kingdoms"][capital]
-		var upgrade := Bots.market_upgrade(bot, treasury(atlas, capital))
-		if upgrade > 0:
-			state["treasuries"][capital] = treasury(atlas, capital) - int(Bots.MARKET_UPGRADE_COST[upgrade])
-			bot["market"] = upgrade
-		for id: String in routes_of(atlas, capital):
-			if not state["routes"][id].has("blockade_fight"):
-				state["routes"][id]["escort"] = Bots.escort(bot)
-		var limit := Bots.market_level(bot)
-		var held := routes_of(atlas, capital)
-		if held.size() >= limit:
-			continue
-		var options := route_options(atlas, capital, at).filter(func(row: Dictionary) -> bool: return row["blocker"].is_empty())
-		options.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			return a["expected_per_hour"] > b["expected_per_hour"] \
-				or (a["expected_per_hour"] == b["expected_per_hour"] and a["market"] < b["market"]))
-		if Bots.trades(bot) and not held.any(func(id: String) -> bool:
-				return atlas.get("seats", {}).has(holder(atlas, state["routes"][id]["market"]))):
-			for index in options.size():
-				if atlas.get("seats", {}).has(options[index]["market_owner"]):
-					options.push_front(options.pop_at(index))
-					break
-		for row: Dictionary in options.slice(0, limit - held.size()):
-			_open(atlas, capital, row["market"], Bots.escort(bot), at)
+	var bot: Dictionary = atlas["kingdoms"][capital]
+	var upgrade := Bots.market_upgrade(bot, treasury(atlas, capital))
+	if upgrade > 0:
+		state["treasuries"][capital] = treasury(atlas, capital) - int(Bots.MARKET_UPGRADE_COST[upgrade])
+		bot["market"] = upgrade
+	for id: String in routes_of(atlas, capital):
+		if not state["routes"][id].has("blockade_fight"):
+			state["routes"][id]["escort"] = Bots.escort(bot)
+
+
+static func open_bot_route(atlas: Dictionary, capital: String, market: String, at: int) -> void:
+	if open_blocker(atlas, capital, market).is_empty():
+		_open(atlas, capital, market, Bots.escort(atlas["kingdoms"][capital]), at)
+
+
+static func close_bot_route(atlas: Dictionary, id: String, at: int) -> void:
+	_close(atlas, {}, ensure(atlas)["routes"], id, at, {}, "")
 
 
 static func treasury(atlas: Dictionary, capital: String) -> float:

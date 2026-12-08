@@ -13,17 +13,20 @@ extends RefCounted
 ## - Expansion modérée : une case tous les EXPANSION_DAYS jours au plus, LANDS_PER_RANK cases par rang
 ##   (MAX_LAND au plus) ; d’abord vers les essences, sinon le meilleur gisement à HOME_RADIUS pas.
 ## - Aube et Cendres : prospérité et commerce. Jamais de guerre offensive ; leur marché grandit avec le
-##   trésor de leurs routes (commerce.gd, plan_bots) et leur garnison les défend.
+##   trésor de leurs routes (commerce.gd) et leur garnison les défend.
 ## - Humains : plus belliqueux mais mesurés (réglages HUMAN_*) : armée plus forte, raids sur les cases
 ##   de joueurs à leurs frontières, jamais contre un siège dont l’Académie n’atteint pas
 ##   HUMAN_THREAT_ACADEMY, ni contre un siège en difficulté (spared_reason).
 
+const Mind = preload("res://scripts/bot_mind.gd")
 const PopulationUnits = preload("res://scripts/population_units.gd")
 const World = preload("res://scripts/world.gd")
 const ArmyUnits = preload("res://scripts/army_units.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Influence = preload("res://scripts/territory_influence.gd")
 const DAY := 86_400
+const GARRISON_STANCE := "garrison_stance"
+const GARRISON_STANCE_STEP := 0.25
 
 # --- Rythme des joueurs ---------------------------------------------------------------------------
 ## Clé de la carte : {"academy": {siège: niveau}, "raided": {siège: instant du dernier raid}}.
@@ -88,7 +91,7 @@ const RAIDING_FACTIONS := ["humains"]
 ## Agressivité de départ par faction (0 : jamais de guerre offensive).
 const FACTION_AGGRESSIVENESS := {"aube": 0.0, "cendres": 0.0, "humains": 0.8}
 ## Les humains ne menacent pas un siège dont l’Académie est sous ce niveau.
-const HUMAN_THREAT_ACADEMY := 3
+const HUMAN_THREAT_ACADEMY := Mind.HUMAN_THREAT_ACADEMY
 ## Garnison et escortes des humains : gardes des autres cités × HUMAN_ARMY_FACTOR ; leur garnison
 ## compte en plus des fusiliers, du rang I au rang V (20 et 40 aux rangs I–II, comme avant).
 const HUMAN_ARMY_FACTOR := 1.5
@@ -98,8 +101,6 @@ const HUMAN_RAID_PER_RANK := {"garde": 6 * ArmyUnits.COMPANY, "fusilier": 2 * Ar
 ## Une case de joueur est à portée de raid à HUMAN_RAID_REACH pas au plus des terres humaines
 ## (1 : seules les cases qui touchent leurs terres, à leur frontière).
 const HUMAN_RAID_REACH := 1
-## Chance quotidienne d’un raid = HUMAN_RAID_DAILY_CHANCE × menace, au-delà de RAID_MIN_THREAT.
-const HUMAN_RAID_DAILY_CHANCE := 0.25
 const RAID_MIN_THREAT := 0.30
 ## Délai entre deux raids d’une même cité humaine.
 const RAID_COOLDOWN := 12 * DAY
@@ -159,6 +160,7 @@ static func ensure(atlas: Dictionary) -> void:
 		if not bot.has("balance") or not bot.get(CAPITAL_FIELDS_KEY, false):
 			bot.merge(_economy(atlas, id, bot.get("specialty", "")), true)
 			bot[CAPITAL_FIELDS_KEY] = true
+	Mind.adopt(atlas)
 
 
 static func next_tick(atlas: Dictionary) -> int:
@@ -271,6 +273,8 @@ static func garrison(bot: Dictionary) -> Dictionary:
 static func garrison_for(bot: Dictionary) -> Dictionary:
 	var step := rank(bot) - MIN_RANK
 	var guards := int(GARRISON_BY_RANK[step])
+	var stance := clampi(int(bot.get(GARRISON_STANCE, 0)), -1, 1)
+	guards = maxi(ArmyUnits.COMPANY, roundi(guards * (1.0 + stance * GARRISON_STANCE_STEP) / ArmyUnits.COMPANY) * ArmyUnits.COMPANY)
 	var units := {"garde": guards}
 	if bot.get("faction", "") == "humains":
 		# Les humains arrondissent leur renfort à la compagnie supérieure, comme l’ancien effectif à l’unité.
@@ -338,8 +342,10 @@ static func market_upgrade(bot: Dictionary, treasury: float) -> int:
 	return next if treasury >= int(MARKET_UPGRADE_COST.get(next, 0)) else 0
 
 
-static func pay_army(bot: Dictionary, treasury: float, holdings: int, away: int) -> float:
-	var posts := army_size(garrison_for(bot))
+static func pay_army(bot: Dictionary, treasury: float, holdings: int, away: int, population_limit: int) -> float:
+	var baseline := bot.duplicate()
+	baseline.erase(GARRISON_STANCE)
+	var posts := army_size(garrison_for(baseline))
 	var available := treasury + ECUS_PER_GARRISON_POST * posts * holdings + ECUS_PER_RANK_FOR_AWAY * rank(bot)
 	var posted := army_size(garrison(bot))
 	var strength := posted * holdings + away
@@ -349,15 +355,21 @@ static func pay_army(bot: Dictionary, treasury: float, holdings: int, away: int)
 	if available < due:
 		var leaving := ceili(float(ArmyUnits.unpaid_departures(strength)) / holdings)
 		var gone := ArmyUnits.remove(bot[GARRISON_KEY], leaving) * holdings
-		bot["population"] = mini(MAX_POPULATION, int(bot["population"]) + gone)
+		welcome_veterans(bot, gone, population_limit)
 	return available - paid
+
+
+## Les vétérans occupent les places que le rythme des sièges permet à cette cité de tenir.
+static func welcome_veterans(bot: Dictionary, count: int, population_limit: int) -> void:
+	var residents := int(bot["population"])
+	bot["population"] = residents + mini(count, maxi(0, population_limit - residents))
 
 
 # --- Tour quotidien -----------------------------------------------------------------------------------
 
 ## Les réservations des deux sièges sont protégées. Les intentions d’un jour
 ## sont calculées ensemble, puis départagées par q et r croissants.
-static func advance(atlas: Dictionary, timestamp: int) -> void:
+static func advance(atlas: Dictionary, timestamp: int, decide := Callable()) -> void:
 	ensure(atlas)
 	var capitals: Array = atlas["kingdoms"].keys()
 	capitals.sort_custom(_axial_before)
@@ -377,6 +389,10 @@ static func advance(atlas: Dictionary, timestamp: int) -> void:
 			var bot: Dictionary = atlas["kingdoms"][capital]
 			var rested := at >= int(bot.get("expanded_at", 0)) + EXPANSION_DAYS * DAY
 			intentions[capital] = _plan_expansion(atlas, capital, reserved, essences) if rested else {}
+		if decide.is_valid():
+			for capital: String in capitals:
+				if not decide.call(capital, intentions[capital], at):
+					intentions[capital]["tile"] = ""
 		for capital: String in capitals:
 			var id: String = intentions[capital].get("tile", "")
 			if not id.is_empty() and not atlas["bot_tiles"].has(id):
@@ -389,6 +405,8 @@ static func advance(atlas: Dictionary, timestamp: int) -> void:
 			for essence: String in intentions[capital].get("essences", []):
 				var winner: String = atlas["bot_tiles"].get(essence, "")
 				if not winner.is_empty() and winner != capital:
+					if bot["grievances"].get(essence, {}).get("against") != winner:
+						Mind.note(atlas, capital, winner, "rivalry", at)
 					bot["grievances"][essence] = {"against": winner, "at": at}
 			bot.merge(_economy(atlas, capital, bot["specialty"]), true)
 		atlas["bots_at"] = at
@@ -423,15 +441,6 @@ static func threat(bot: Dictionary, production: Dictionary, defenses: int) -> fl
 	output += maxf(0.0, float(production.get("ecus", 0.0)))
 	var aggression := clampf(float(bot.get("aggressiveness", 0.0)), 0.0, 1.0)
 	return aggression / (1.0 + output / (ECONOMY_RESPECT * rank(bot)) + DEFENSE_WEIGHT * maxi(0, defenses))
-
-
-## Un tirage quotidien par cité, même quand plusieurs cases bordent son royaume. Seules les cités
-## humaines lancent des raids : l’Aube et les Cendres ne déclarent jamais de guerre d’elles-mêmes.
-static func can_raid(bot: Dictionary, capital: String, at: int, danger: float) -> bool:
-	if not is_raider(bot) or danger < RAID_MIN_THREAT or at < int(bot.get("raid_again_at", 0)):
-		return false
-	var roll := float(("%s/%s" % [capital, at]).hash() % 100_000) / 100_000.0
-	return roll < HUMAN_RAID_DAILY_CHANCE * danger
 
 
 ## Pourquoi un siège est épargné par les raids à `at`, vide s’il peut être visé.

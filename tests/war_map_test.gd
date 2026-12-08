@@ -243,7 +243,7 @@ func _test_preventive_reinforcement(late: bool) -> void:
 	_at_war(atlas, "2", "2:-2", at)
 	atlas["bot_tiles"]["2:1" if late else "2:0"] = "2:-2"
 	atlas["tiles"][target] = _plot("0:0", "ferme")
-	WarMap.launch_bot_raids(atlas, worlds, at, {"1": [], "2": []})
+	WarMap.prepare_bot_raid(atlas, worlds, "2:-2", "1", at, {"1": [], "2": []})
 	var wars := WarMap.seat_view(atlas, "2")
 	_expect(wars.size() == 1, "Une armée bot marche vers le site sans garnison")
 	if wars.is_empty():
@@ -303,7 +303,8 @@ func _test_attrition() -> void:
 		"units": {"garde": 1000}, "context": {}}, "post", START)
 	_prepare_army(city, 0)
 	city.resources["ecus"] = 100_000.0
-	var bot_people := int(atlas["kingdoms"]["-3:0"]["population"])
+	var bot_people := Bots.pace_population(atlas) - 10
+	atlas["kingdoms"]["-3:0"]["population"] = bot_people
 	var notices := Notifications.deadlines(city, START, START)
 	_expect(notices.any(func(event: Dictionary) -> bool:
 		return event["titre"] == WarMap.Attrition.NOTICE and event["date"] == START + 6 * HOUR),
@@ -319,8 +320,9 @@ func _test_attrition() -> void:
 	_expect(post["army"]["units"]["garde"] == 1000, "La garnison du poste en territoire ami ne s’use pas")
 	_expect(city.population == residents + 10 and Strategy.army(city)["garde"] == 0,
 		"Les soldats redeviennent habitants et les autres partent quand les logements sont pleins")
-	_expect(bot["army"]["units"]["garde"] < 1000 and atlas["kingdoms"]["-3:0"]["population"] > bot_people,
-		"Les soldats des cités du jeu s’usent et rentrent chez eux aussi")
+	var returned := int(atlas["kingdoms"]["-3:0"]["population"])
+	_expect(bot["army"]["units"]["garde"] < 1000 and returned > bot_people and returned <= Bots.pace_population(atlas),
+		"Les soldats des cités du jeu s’usent et retrouvent une place chez eux tant qu’il y en a")
 	_expect(report["finished"].filter(func(event: Dictionary) -> bool: return event["title"] == "Votre armée commence à s’user").size() == 2,
 		"L’avis d’usure est émis une fois par armée")
 
@@ -541,8 +543,10 @@ func _test_blockade_bots() -> void:
 	var state := Commerce.ensure(atlas)
 	state["treasuries"][human] = 50_000.0
 	state["routes"]["fixture"] = {"owner": "1", "market": "-3:0", "path": ["0:0", human, "-3:0"]}
-	for day in 32:
-		WarMap.plan_bot_blockades(atlas, worlds, START + 12 * HOUR + day * 24 * HOUR, {})
+	var at := START + 12 * HOUR
+	var site := WarMap.bot_blockade_site(atlas, human, Diplomacy.enemies(atlas, human, at), at)
+	if not site.is_empty():
+		WarMap.post_bot_blockade(atlas, worlds, human, site["cell"], at)
 	var posts := WarMap.Blockades.rows(atlas)
 	_expect(posts.size() == 1 and posts.has(human) and float(state["treasuries"][human]) < 50_000.0,
 		"Une cité humaine choisit sa case traversée par les caravanes ennemies et paie son poste")
@@ -981,6 +985,10 @@ func _test_bot_siege() -> void:
 	host._worlds[2].resources["ecus"] = 100.0
 	_add_frontier(host.territory_map, defender)
 	_make_raider(host.territory_map, {"1": defender, "2": host._worlds[2]})
+	var raider: Dictionary = host.territory_map["kingdoms"]["2:-2"]
+	raider[Bots.Mind.KEY]["traits"]["ambition"] = 0.92
+	raider[Bots.Mind.KEY]["traits"]["prudence"] = 0.08
+	raider[Bots.Mind.KEY]["relations"]["1"] = {"value": -0.85, "at": RAID_AT}
 	var clients := await _clients(_port)
 	if clients.is_empty():
 		_close(host, clients, folder)
@@ -998,7 +1006,10 @@ func _test_bot_siege() -> void:
 		and Diplomacy.declared(second.territory_map, "2:-2", "1", RAID_AT),
 		"Un bot agressif déclare la guerre ; les deux iPhone reçoivent l’état de guerre")
 	_expect(first.snapshot["chronicle"].any(func(entry: Dictionary) -> bool:
-		return String(entry["title"]).begins_with("Déclaration de guerre")), "Le siège visé est prévenu tout de suite (Chronique)")
+		return entry.get("bot_message") == "declaration"), "Le siège visé est prévenu tout de suite (Chronique)")
+	_expect(not second.snapshot["chronicle"].any(func(entry: Dictionary) -> bool: return entry.has("bot_message"))
+		and not first.territory_map.has(Bots.Mind.RANDOM_KEY) and not first.territory_map["kingdoms"]["2:-2"].has(Bots.Mind.KEY),
+		"Le deuxième siège ne reçoit pas la lettre et l’état privé reste sur le serveur")
 	var joining := await _order(second, ["declarer", "2:-2"], true)
 	_expect(joining.get("joined", false) and Diplomacy.relation(host.territory_map, "2", "1", RAID_AT) == Diplomacy.FRIEND
 		and Diplomacy.relation(host.territory_map, "2", "2:-2", RAID_AT + Diplomacy.NOTICE_SECONDS) == Diplomacy.ENEMY,

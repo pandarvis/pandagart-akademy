@@ -20,11 +20,7 @@ extends RefCounted
 ##   pendant TRIBUTE_DAYS (5) jours, partagés entre les nations du camp vainqueur. Personne ne perd sa
 ##   cité. La capitale d’un simple membre qui tombe : ce membre capitule seul (il quitte la guerre et
 ##   verse le même tribut), la guerre continue pour les autres.
-## - Mêmes règles pour les cités du jeu : elles déclarent, attendent le préavis puis attaquent au rythme
-##   normal des batailles (war_map.gd, launch_bot_raids). Paix des bots (règle simple, bot_peace) :
-##   l’Aube et les Cendres, pacifiques, proposent et acceptent la paix dès leur conseil quotidien ; les
-##   humains la proposent ou l’acceptent après BOT_PEACE_QUIET_DAYS jours sans bataille contre cet
-##   ennemi, ou tout de suite après une défaite nette (leur dernière bataille contre lui perdue).
+## - Le conseil des cités (bot_council.gd) utilise ces mêmes ordres et le même préavis.
 ##
 ## Points d’appui des tickets Blocus et Attrition : relation() (ami, ennemi, neutre) et
 ## friendly_territory() (la case est-elle à soi ou à une nation de son camp ?).
@@ -32,8 +28,13 @@ extends RefCounted
 ## L’état vit dans la carte (atlas[KEY]) : le solo et le serveur de vallée le calculent sur la même
 ## horloge (territory.gd, run_map_clock) et l’instantané de la vallée le transmet tel quel aux iPhone.
 
+const Mind = preload("res://scripts/bot_mind.gd")
+const Voice = preload("res://scripts/bot_voice.gd")
+
 const DAY := 86_400
 const KEY := "diplomacy"
+const LETTERS_KEY := "bot_letters"
+const LETTERS_LIMIT := 48
 ## Préavis entre la déclaration et l’effet de la guerre.
 const NOTICE_SECONDS := 12 * 3600
 ## Capitulation : part des rentrées d’écus versée chaque jour, pendant TRIBUTE_DAYS jours.
@@ -60,7 +61,6 @@ const SUBSIDY_WAR_HUMAN := 1000
 const SUBSIDY_PER_RANK := 450
 const SUBSIDY_CAMP_PRESSURE := 250
 const SUBSIDY_MIN_PRICE := 250
-const BOT_SUBSIDY_PERIOD := 60
 const BOT_SUBSIDY_AMOUNT := 300
 const BOT_SUBSIDY_RESERVE_PER_RANK := 2500
 
@@ -334,6 +334,15 @@ static func _declare(atlas: Dictionary, from: String, to: String, at: int) -> Di
 		state["wars"][id] = {"started_at": at, "offers": {}, "battles": {}, "members": {
 			from: {"side": "a", "declared_at": at, "effective_at": due},
 			to: {"side": "b", "declared_at": at, "effective_at": due}}}
+	var members: Dictionary = state["wars"][id]["members"]
+	members[from]["initiated"] = true
+	var friends := side_of(state["wars"][id], members[from]["side"])
+	for friend: String in friends:
+		Mind.remember_ally(atlas, from, friend, at)
+		Mind.remember_ally(atlas, friend, from, at)
+	for foe: String in side_of(state["wars"][id], other_side(members[from]["side"])):
+		var betrayed := former_ally(atlas, from, foe) or former_ally(atlas, foe, from)
+		Mind.note(atlas, foe, from, "betrayal" if betrayed else "declaration", at)
 	var message := "Guerre déclarée à %s. Préavis de 12 h : les attaques seront possibles ensuite." % name_of(atlas, to)
 	if joined:
 		message = "Vous entrez dans la guerre contre %s et son camp. Préavis de 12 h." % name_of(atlas, to)
@@ -408,7 +417,7 @@ static func _leave(atlas: Dictionary, id: String, nation: String, at: int, reaso
 		if war["offers"][proposer]["to"] == nation:
 			war["offers"].erase(proposer)
 	war["battles"].erase(nation)
-	_note_end(state, id, war, nation, side, at, reason)
+	_note_end(atlas, state, id, war, nation, side, at, reason)
 	if side_of(war, "a").is_empty() or side_of(war, "b").is_empty():
 		_end(atlas, id, at, reason)
 
@@ -418,12 +427,15 @@ static func _end(atlas: Dictionary, id: String, at: int, reason: String) -> void
 	var war: Dictionary = state["wars"][id]
 	state["wars"].erase(id)
 	for nation: String in war["members"]:
-		_note_end(state, id, war, nation, war["members"][nation]["side"], at, reason)
+		_note_end(atlas, state, id, war, nation, war["members"][nation]["side"], at, reason)
 
 
-static func _note_end(state: Dictionary, id: String, war: Dictionary, nation: String, side: String, at: int,
+static func _note_end(atlas: Dictionary, state: Dictionary, id: String, war: Dictionary, nation: String, side: String, at: int,
 		reason: String) -> void:
 	var foes := side_of(war, other_side(side))
+	for foe: String in foes:
+		Mind.remember_peace(atlas, nation, foe, at)
+		Mind.remember_peace(atlas, foe, nation, at)
 	state["ended"].append({"war": id, "nation": nation, "against": foes, "at": at, "reason": reason})
 	while state["ended"].size() > HISTORY_LIMIT * 4:
 		state["ended"].pop_front()
@@ -626,45 +638,67 @@ static func clear_plan(atlas: Dictionary, capital: String) -> void:
 	_state(atlas).get("plans", {}).erase(capital)
 
 
-## Conseil quotidien des cités du jeu sur la paix (règle de l’en-tête) : elles acceptent les propositions
-## reçues, puis proposent la paix à leurs ennemis quand la règle le permet.
-static func bot_peace(atlas: Dictionary, worlds: Dictionary, at: int, events: Dictionary) -> void:
-	var state := _state(atlas)
-	if state.is_empty():
-		return
-	var capitals: Array = atlas.get("kingdoms", {}).keys()
-	capitals.sort()
-	for capital: String in capitals:
-		for row: Dictionary in wars_of(atlas, capital):
-			var id: String = row["id"]
-			if not state["wars"].has(id) or not state["wars"][id]["members"].has(capital):
-				continue
-			var war: Dictionary = state["wars"][id]
-			var foes := side_of(war, other_side(war["members"][capital]["side"]))
-			for foe: String in foes:
-				if not war["members"].has(foe) or not war["members"].has(capital):
-					continue
-				if not bot_wants_peace(atlas, capital, foe, at):
-					continue
-				var offer: Dictionary = war["offers"].get(foe, {})
-				if offer.get("to") == capital:
-					accept_peace(atlas, capital, foe, at)
-					_record_separate_peace(atlas, worlds, foe, capital, at, events)
-				elif not war["offers"].has(capital):
-					propose_peace(atlas, capital, foe, at)
-					_notify(worlds, events, foe, "Proposition de paix · " + name_of(atlas, capital),
-						"%s vous propose la paix. Répondez dans Diplomatie." % name_of(atlas, capital), at, {"nation": capital})
-	clear_finished_plans(atlas, at)
+## Ancien partenaire de camp, même après une paix séparée.
+static func former_ally(atlas: Dictionary, nation: String, other: String) -> bool:
+	return atlas.get("kingdoms", {}).get(nation, {}).get(Mind.KEY, {}).get("allies", {}).has(other)
 
 
-## La cité du jeu capital veut-elle la paix avec foe ? (règle de l’en-tête)
+static func offensive_wars(atlas: Dictionary, nation: String) -> int:
+	var count := 0
+	for row: Dictionary in wars_of(atlas, nation):
+		var member: Dictionary = row["war"]["members"][nation]
+		if member.get("initiated", _legacy_initiated(row["war"], nation)):
+			count += 1
+	return count
+
+
+## Dans une ancienne guerre, seul le défenseur initial a été engagé d’office.
+static func _legacy_initiated(war: Dictionary, nation: String) -> bool:
+	var member: Dictionary = war["members"][nation]
+	return member["side"] == "a" or leader_of(war, "b") != nation \
+		or int(member["declared_at"]) > int(war["started_at"])
+
+
+static func protected_player(worlds: Dictionary, nation: String) -> bool:
+	return worlds.has(nation) and int(worlds[nation].building_level("academie")) < Mind.HUMAN_THREAT_ACADEMY
+
+
+## Le prochain ordre « déclarer » vise tout le camp, y compris pendant le préavis.
+static func declaration_foes(atlas: Dictionary, target: String) -> Array:
+	var id := _joined_war(atlas, target)
+	if id.is_empty():
+		return [target]
+	var war: Dictionary = _wars(atlas)[id]
+	return side_of(war, war["members"][target]["side"])
+
+
+static func bot_declare_blocker(atlas: Dictionary, capital: String, foe: String, at: int) -> String:
+	var blocked := declare_blocker(atlas, capital, foe)
+	if not blocked.is_empty():
+		return blocked
+	if offensive_wars(atlas, capital) >= Mind.OFFENSIVE_WAR_LIMIT:
+		return "Cette cité mène déjà une guerre."
+	var bot: Dictionary = atlas["kingdoms"][capital]
+	for enemy: String in declaration_foes(atlas, foe):
+		if enemy in camp_allies(atlas, capital) or opposed(atlas, capital, enemy):
+			return "Cette cité combat déjà avec cette nation ou contre elle."
+		if at < Mind.rearm_at(bot, enemy):
+			return "Cette cité respecte encore le répit de la dernière paix."
+		# Historique des sauvegardes d’avant la mémoire des relations.
+		for ended: Dictionary in _state(atlas).get("ended", []):
+			if ended["nation"] == capital and enemy in ended["against"] and at < int(ended["at"]) + Mind.PEACE_RESPITE:
+				return "Cette cité respecte encore le répit de la dernière paix."
+	return ""
+
+
+## Un conflit calme ou une défaite facilite la paix.
 static func bot_wants_peace(atlas: Dictionary, capital: String, foe: String, at: int) -> bool:
 	var bot: Dictionary = atlas.get("kingdoms", {}).get(capital, {})
 	if bot.is_empty():
 		return false
 	if bot.get("faction", "") in PEACEFUL_FACTIONS or float(bot.get("aggressiveness", 0.0)) <= 0.0:
 		return true
-	if not plan_of(atlas, capital).is_empty() and plan_of(atlas, capital)["seat"] == foe:
+	if plan_of(atlas, capital).get("seat") == foe:
 		return false
 	var id := war_between(atlas, capital, foe)
 	if id.is_empty():
@@ -687,7 +721,7 @@ static func clear_finished_plans(atlas: Dictionary, at: int) -> void:
 # --- Subsides -----------------------------------------------------------------------------------------
 
 ## Prix de l’accord dans l’état actuel de la guerre. La déclaration suit la règle du camp opposé.
-static func subsidy_quote(atlas: Dictionary, payer: String, recipient: String, purpose: String, foe := "") -> Dictionary:
+static func subsidy_quote(atlas: Dictionary, payer: String, recipient: String, purpose: String, foe := "", at := -1) -> Dictionary:
 	var bot: Dictionary = atlas.get("kingdoms", {}).get(recipient, {})
 	if bot.is_empty() or payer == recipient or not is_nation(atlas, payer):
 		return _failure("Choisissez une autre cité du jeu.")
@@ -708,8 +742,9 @@ static func subsidy_quote(atlas: Dictionary, payer: String, recipient: String, p
 			return _failure("Cette déclaration ne rejoindrait pas votre camp dans cette guerre.")
 		if opposed(atlas, payer, recipient):
 			return _failure("Cette cité refuse de combattre à vos côtés tant qu’elle est en guerre contre vous.")
-		if not declare_blocker(atlas, recipient, foe).is_empty():
-			return _failure("Cette cité fait déjà partie du conflit ou combat aux côtés de la cible.")
+		var blocked := bot_declare_blocker(atlas, recipient, foe, maxi(int(atlas.get("bots_at", 0)), at))
+		if not blocked.is_empty():
+			return _failure(blocked)
 		price += SUBSIDY_WAR_PEACEFUL if peaceful else SUBSIDY_WAR_HUMAN
 		price += _camp_pressure(_wars(atlas)[id], foe)
 	else:
@@ -732,10 +767,10 @@ static func perform_subsidy(atlas: Dictionary, worlds: Dictionary, seat: String,
 	var at := int(worlds[seat].now)
 	var amount := int(args[3])
 	if args[0] == "don":
-		if not worlds.has(recipient) or not is_nation(atlas, recipient) or not args[2].is_empty():
+		if not is_nation(atlas, recipient) or not args[2].is_empty():
 			return _failure("Cette cité ne peut pas recevoir votre don.")
-		return _donate(atlas, worlds, seat, recipient, amount, at, {})
-	var quote := subsidy_quote(atlas, seat, recipient, args[0], args[2])
+		return donate(atlas, worlds, seat, recipient, amount, at, {})
+	var quote := subsidy_quote(atlas, seat, recipient, args[0], args[2], at)
 	if not quote["ok"]:
 		return quote
 	if quote["price"] != amount:
@@ -746,9 +781,13 @@ static func perform_subsidy(atlas: Dictionary, worlds: Dictionary, seat: String,
 	var message := ""
 	if args[0] == "paix":
 		_leave(atlas, quote["diplomacy_war"], seat, at, "paix")
-		_record_separate_peace(atlas, worlds, seat, recipient, at, {})
+		record_separate_peace(atlas, worlds, seat, recipient, at, {})
 		message = "%s accepte votre subside de %d écus : vous quittez la guerre." % [name, amount]
 	else:
+		if atlas["kingdoms"][recipient].get("faction") == "humains":
+			for enemy: String in declaration_foes(atlas, args[2]):
+				if protected_player(worlds, enemy):
+					return _failure("Cette cité humaine refuse de combattre un siège avant l’Académie III.")
 		var result := declare(atlas, recipient, args[2], at)
 		if not result["ok"]:
 			return result
@@ -756,14 +795,16 @@ static func perform_subsidy(atlas: Dictionary, worlds: Dictionary, seat: String,
 		message = "%s rejoint votre camp pour %d écus. Son préavis dure 12 h." % [name, amount]
 	_add_ecus(atlas, worlds, seat, -amount)
 	_add_ecus(atlas, worlds, recipient, amount)
+	Mind.note(atlas, recipient, seat, "aid", at)
+	speak(atlas, worlds, recipient, seat, "thanks", at, {}, amount)
 	_notify(worlds, {}, seat, "Subside versé", message, at, {"nation": recipient})
 	return {"ok": true, "message": message}
 
 
 ## Un don arrive d’un seul tenant, à la capitale, dans la limite de la place disponible.
-static func _donate(atlas: Dictionary, worlds: Dictionary, payer: String, recipient: String,
+static func donate(atlas: Dictionary, worlds: Dictionary, payer: String, recipient: String,
 		amount: int, at: int, events: Dictionary) -> Dictionary:
-	if not worlds.has(recipient) and not atlas.get("kingdoms", {}).has(recipient):
+	if amount <= 0 or payer == recipient or not is_nation(atlas, recipient) or not is_nation(atlas, payer):
 		return _failure("Cette cité ne peut pas recevoir votre don.")
 	var stock := float(worlds[payer].available_stock("ecus")) if worlds.has(payer) else _ecus(atlas, worlds, payer)
 	if stock < amount:
@@ -772,35 +813,14 @@ static func _donate(atlas: Dictionary, worlds: Dictionary, payer: String, recipi
 		return _failure("L’entrepôt de cette cité n’a pas assez de place pour ce don.")
 	_add_ecus(atlas, worlds, payer, -amount)
 	_add_ecus(atlas, worlds, recipient, amount)
+	Mind.note(atlas, recipient, payer, "aid", at)
+	speak(atlas, worlds, recipient, payer, "thanks", at, events, amount)
+	speak(atlas, worlds, payer, recipient, "gift", at, events, amount)
 	var message := "%d écus donnés à %s." % [amount, name_of(atlas, recipient)]
 	_notify(worlds, events, payer, "Subside versé", message, at, {"nation": recipient, "ecus": amount})
 	_notify(worlds, events, recipient, "Subside reçu · " + name_of(atlas, payer),
 		"%s vous donne %d écus." % [name_of(atlas, payer), amount], at, {"nation": payer, "ecus": amount})
 	return {"ok": true, "message": message}
-
-
-## Un conseil quotidien déterministe. Une cité qui a de la marge peut aider une nation en paix avec
-## elle, en donnant la priorité à ses alliés. Le même rattrapage donne les mêmes dons.
-static func bot_subsidies(atlas: Dictionary, worlds: Dictionary, at: int, events: Dictionary) -> void:
-	var capitals: Array = atlas.get("kingdoms", {}).keys()
-	capitals.sort()
-	var nations := capitals + worlds.keys()
-	nations.sort()
-	@warning_ignore("integer_division")
-	var day := at / DAY
-	for capital: String in capitals:
-		if posmod(day + hash(capital), BOT_SUBSIDY_PERIOD) != 0:
-			continue
-		var rank := int(atlas["kingdoms"][capital].get("rank", 1))
-		if _ecus(atlas, worlds, capital) < BOT_SUBSIDY_RESERVE_PER_RANK * rank + BOT_SUBSIDY_AMOUNT:
-			continue
-		var candidates := camp_allies(atlas, capital)
-		if candidates.is_empty():
-			candidates = nations.filter(func(nation: String) -> bool:
-				return nation != capital and not opposed(atlas, capital, nation))
-		if not candidates.is_empty():
-			var recipient: String = candidates[posmod(hash([capital, day]), candidates.size())]
-			_donate(atlas, worlds, capital, recipient, BOT_SUBSIDY_AMOUNT, at, events)
 
 
 # --- Ordres des joueurs -------------------------------------------------------------------------------
@@ -829,14 +849,17 @@ static func perform(atlas: Dictionary, worlds: Dictionary, seat: String, args: A
 			if result["ok"]:
 				_notify(worlds, events, other, "Proposition de paix · " + name_of(atlas, seat),
 					"%s vous propose la paix. Répondez dans Diplomatie." % name_of(atlas, seat), at, {"nation": seat})
-				if atlas.get("kingdoms", {}).has(other) and bot_wants_peace(atlas, other, seat, at):
+				var bot: Dictionary = atlas.get("kingdoms", {}).get(other, {})
+				# Une cité disposée à signer peut répondre sur-le-champ à une offre reçue.
+				if not bot.is_empty() and bot_wants_peace(atlas, other, seat, at) \
+						and Mind.relation(bot, seat, at) > -0.75:
 					accept_peace(atlas, other, seat, at)
-					_record_separate_peace(atlas, worlds, seat, other, at, events)
+					record_separate_peace(atlas, worlds, seat, other, at, events)
 					result["message"] = "%s accepte la paix : vous quittez la guerre." % name_of(atlas, other)
 		"accepter":
 			result = accept_peace(atlas, seat, other, at)
 			if result["ok"]:
-				_record_separate_peace(atlas, worlds, other, seat, at, events)
+				record_separate_peace(atlas, worlds, other, seat, at, events)
 		"refuser":
 			result = decline_peace(atlas, seat, other)
 	return result
@@ -861,16 +884,52 @@ static func record_bot_declaration(atlas: Dictionary, worlds: Dictionary, from: 
 	var members: Dictionary = _wars(atlas).get(id, {}).get("members", {})
 	for nation: String in members:
 		if worlds.has(nation):
-			_notify(worlds, events, nation, "Déclaration de guerre · " + name_of(atlas, from), detail, at,
-				{"nation": to if members[nation]["side"] == members[from]["side"] else from})
+			if members[nation]["side"] != members[from]["side"]:
+				speak(atlas, worlds, from, nation, "betrayal" if former_ally(atlas, from, nation) else "declaration", at, events)
+			else:
+				_notify(worlds, events, nation, "Déclaration de guerre · " + name_of(atlas, from), detail, at, {"nation": to})
 
 
-static func _record_separate_peace(atlas: Dictionary, worlds: Dictionary, leaving: String, accepter: String,
+static func record_separate_peace(atlas: Dictionary, worlds: Dictionary, leaving: String, accepter: String,
 		at: int, events: Dictionary) -> void:
+	speak(atlas, worlds, accepter, leaving, "accepted", at, events)
 	_notify(worlds, events, leaving, "Paix acceptée · " + name_of(atlas, accepter),
 		"%s accepte la paix : vous quittez la guerre." % name_of(atlas, accepter), at, {"nation": accepter})
 	_notify(worlds, events, accepter, "Paix conclue · " + name_of(atlas, leaving),
 		"%s quitte la guerre." % name_of(atlas, leaving), at, {"nation": leaving})
+
+
+## Les messages visent un seul siège. La Chronique les conserve avec le lien vers la fiche.
+static func speak(atlas: Dictionary, worlds: Dictionary, from: String, to: String, kind: String,
+		at: int, events: Dictionary, amount := 0) -> void:
+	var bot: Dictionary = atlas.get("kingdoms", {}).get(from, {})
+	if bot.is_empty() or not worlds.has(to):
+		return
+	var stream := Mind.rng(atlas)
+	var detail := Voice.message({"kind": kind, "variant": stream.randi_range(0, 1),
+		"faction": bot.get("faction"), "prudence": Mind.trait_value(bot, "prudence"), "amount": amount,
+		"anger": Mind.mood(bot, "anger", at), "fear": Mind.mood(bot, "fear", at)})
+	Mind.keep(atlas, stream)
+	var world = worlds[to]
+	var archive := letters(world)
+	var entry: Dictionary = world.record("guerre", "Message de " + name_of(atlas, from), detail, at)
+	entry["diplomacy"] = {"nation": from}
+	entry["bot_message"] = kind
+	archive.push_front(entry)
+	world.strategy_data[LETTERS_KEY] = archive.slice(0, LETTERS_LIMIT)
+	if events.has(to):
+		events[to].append(entry)
+
+
+## Le courrier reste dans la sauvegarde du siège après le roulement de la Chronique.
+static func letters(world) -> Array:
+	var archive: Variant = world.strategy_data.get(LETTERS_KEY, world.chronicle)
+	if not archive is Array:
+		return []
+	return archive.filter(func(entry: Variant) -> bool:
+		return entry is Dictionary and entry.has("bot_message") and entry.get("detail") is String \
+			and entry.get("title") is String and entry.get("diplomacy") is Dictionary \
+			and entry["diplomacy"].get("nation") is String and _whole(entry.get("at"), 0))
 
 
 ## Une entrée de Chronique (catégorie « guerre ») pour un siège présent.
@@ -944,7 +1003,10 @@ static func normalize(atlas: Dictionary) -> void:
 	state["next_id"] = int(state.get("next_id", 1))
 	for war: Dictionary in state.get("wars", {}).values():
 		war["started_at"] = int(war["started_at"])
-		for member: Dictionary in war["members"].values():
+		for nation: String in war["members"]:
+			var member: Dictionary = war["members"][nation]
+			if not member.has("initiated"):
+				member["initiated"] = _legacy_initiated(war, nation)
 			member["declared_at"] = int(member["declared_at"])
 			member["effective_at"] = int(member["effective_at"])
 		for offer: Dictionary in war["offers"].values():

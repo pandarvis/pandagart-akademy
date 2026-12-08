@@ -29,6 +29,8 @@ func _run() -> void:
 			profile = arg.trim_prefix("--profile=")
 		elif arg.begins_with("--geography="):
 			options["geography"] = arg.trim_prefix("--geography=")
+		elif arg.begins_with("--seed=") and arg.trim_prefix("--seed=").is_valid_int():
+			options["bot_seed"] = arg.trim_prefix("--seed=").to_int()
 		elif arg.begins_with("--output="):
 			output = OUTPUT.path_join(arg.trim_prefix("--output=").validate_filename())
 		elif arg == "--tgn4":

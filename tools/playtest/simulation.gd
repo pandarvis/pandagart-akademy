@@ -9,6 +9,7 @@ const GoalClock = preload("res://scripts/academy_goal_clock.gd")
 const Robot = preload("res://tools/playtest/robot.gd")
 const Report = preload("res://tools/playtest/report.gd")
 const Campaign = preload("res://tools/playtest/campaign.gd")
+const Bots = preload("res://scripts/bot_cities.gd")
 const Map = preload("res://scripts/territory_map.gd")
 const Commerce = preload("res://scripts/commerce.gd")
 const Diplomacy = preload("res://scripts/diplomacy.gd")
@@ -20,6 +21,8 @@ const TRADE_DISPUTE_DAY := 6
 class Host extends "res://scripts/game_valley.gd":
 	var replay_msec := 0
 	var sequence := 0
+	var daily_bot_checkpoints := false
+	var last_bot_checkpoint := -1
 	## Horloge murale du serveur : avancée au rechargement pour reprendre à l’heure enregistrée.
 	var wall_msec := START * 1000
 
@@ -28,6 +31,16 @@ class Host extends "res://scripts/game_valley.gd":
 
 	func _monotonic_msec() -> int:
 		return replay_msec
+
+	## Le relevé à graine fixe tourne par sauts de temps. Il vérifie l’écriture chaque jour
+	## sans réécrire la même partie à chaque sonde. Un scénario de reprise garde toutes ses écritures.
+	func _save_state(now: int) -> bool:
+		if daily_bot_checkpoints and last_bot_checkpoint >= 0 and now - last_bot_checkpoint < Robot.DAY:
+			return true
+		if not super._save_state(now):
+			return false
+		last_bot_checkpoint = now
+		return true
 
 	func submit(seat: int, command: String, parameters: Array) -> Dictionary:
 		sequence += 1
@@ -42,6 +55,7 @@ class Host extends "res://scripts/game_valley.gd":
 ## - absences : siège → [début, fin] en secondes, sans aucune visite pendant l’intervalle ;
 ## - reload_at : seconde à laquelle le serveur de la vallée est libéré puis relu depuis sa sauvegarde ;
 ## - checkpoints : jours des relevés complets (Campaign) ;
+## - bot_seed : graine des décisions des cités du jeu et relevé quotidien de leurs choix ;
 ## - label : nom du dossier de sortie à la place du profil.
 ## - tgn4 : litige commercial scénarisé sur une route existante du Commerçant.
 static func simulate(profile: String, days: int, factor: int, output: String, blocked_hours := 8.0,
@@ -62,12 +76,13 @@ static func simulate(profile: String, days: int, factor: int, output: String, bl
 	var atlas := {}
 	if profile == "couple":
 		host = Host.new()
+		host.daily_bot_checkpoints = options.has("bot_seed") and int(options.get("reload_at", -1)) < 0
 		host._host_clock = Clock.new(factor)
 		Engine.get_main_loop().root.add_child(host)
 		var pinned := Map.new_games
 		if not geography.is_empty():
 			Map.new_games = geography
-		var error := host.serve("127.0.0.1", 0, host_folder, ["robot-un", "robot-deux"])
+		var error := host.serve("127.0.0.1", 0, host_folder, ["robot-un", "robot-deux"], options.get("bot_seed"))
 		Map.new_games = pinned
 		if error != OK:
 			printerr("Impossible de démarrer la vallée de simulation · ", error_string(error))
@@ -80,12 +95,18 @@ static func simulate(profile: String, days: int, factor: int, output: String, bl
 		Strategy.ensure(city)
 		worlds["1"] = city
 		atlas = Territory.map_state(city, -1, Map.HISTORIC if geography.is_empty() else geography)
+		if options.has("bot_seed"):
+			Bots.Mind.seed_game(atlas, int(options["bot_seed"]))
+			Bots.ensure(atlas)
 		Map.use_map(atlas)
 	var robots := {}
 	var journal := {"profile": profile, "name": Robot.PROFILES[profile]["name"], "factor": factor,
 		"days": days, "seconds": days * Robot.DAY, "real_msec": 0, "probe_seconds": PROBE,
 		"blocked_hours": blocked_hours, "cities": {}, "violations": [], "geography": Map.profile_of(atlas),
 		"absences": options.get("absences", {}), "reload_at": int(options.get("reload_at", -1))}
+	if options.has("bot_seed"):
+		journal["bot_seed"] = options["bot_seed"]
+		journal["bot_councils"] = []
 	for seat: String in worlds:
 		robots[seat] = Robot.new(profile, seat)
 		journal["cities"][seat] = Report.new_city()
@@ -133,6 +154,10 @@ static func _run(clock: Clock, journal: Dictionary, robots: Dictionary, run: Dic
 			if reports.is_empty():
 				return false
 		var seconds := now - START
+		if journal.has("bot_councils") and seconds % Robot.DAY == 0:
+			_observe_bots(journal, atlas, seconds, now)
+			if seconds > 0 and seconds % (10 * Robot.DAY) == 0:
+				print("  Conseils relevés · J%d" % roundi(float(seconds) / Robot.DAY))
 		if not campaign.is_empty():
 			@warning_ignore("integer_division")
 			var day := target / Robot.DAY
@@ -417,3 +442,19 @@ static func _observe(robot: Robot, journal: Dictionary, city: World, atlas: Dict
 			available = not robot.candidate("preparation", city, atlas, request).is_empty()
 	var notes: Dictionary = journal["cities"][robot.seat]
 	Report.observe(notes, seconds, available, reasons, journal["blocked_hours"] * Robot.HOUR, final)
+
+
+static func _observe_bots(journal: Dictionary, atlas: Dictionary, seconds: int, now: int) -> void:
+	var bots := {}
+	for capital: String in atlas["kingdoms"]:
+		var bot: Dictionary = atlas["kingdoms"][capital]
+		var advice: Dictionary = bot[Bots.Mind.KEY].get("last_decision", {})
+		var holdings := Bots.lands_of(atlas, capital).size() - 1
+		var offensive := Diplomacy.offensive_wars(atlas, capital)
+		bots[capital] = {"rank": Bots.rank(bot), "population": bot["population"], "lands": holdings,
+			"choice": advice, "offensive_wars": offensive}
+		if offensive > Bots.Mind.OFFENSIVE_WAR_LIMIT or holdings > Bots.MAX_LAND \
+				or Territory.Commerce.treasury(atlas, capital) < 0.0:
+			journal["violations"].append({"kind": "bot_limit", "city": capital, "at": now})
+	journal["bot_councils"].append({"seconds": seconds, "target_rank": Bots.pace_rank(atlas),
+		"target_population": Bots.pace_population(atlas), "cities": bots})

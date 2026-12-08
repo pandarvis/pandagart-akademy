@@ -37,6 +37,7 @@ func _run() -> void:
 	_check_interception()
 	_check_valley_owner()
 	_check_diplomacy_targets()
+	_check_bot_letter()
 	_check_quiet_hours()
 	_check_grouping_and_cap()
 	_check_json_round_trip()
@@ -408,3 +409,17 @@ func _check_fever() -> void:
 	saved["remedy"] = {"sent_at": NOON, "arrives_at": NOON + 90}
 	_expect(Notifications.deadlines(city, city.now, NOON).all(func(event: Dictionary) -> bool: return event["kind"] != "fievre"),
 		"Fièvre · plus de rappel une fois les herbes parties")
+
+
+func _check_bot_letter() -> void:
+	var world := _city()
+	var other := _city()
+	var entry := world.record("guerre", "Message de Clairval", "Nos gens espèrent la paix.")
+	entry["diplomacy"] = {"nation": "-3:0"}
+	entry["bot_message"] = "peace"
+	var letters := Notifications.deadlines(world, world.now, NOON).filter(func(row: Dictionary) -> bool:
+		return row["kind"] == "lettre")
+	_expect(letters.size() == 1 and letters[0].get("diplomacy") == {"nation": "-3:0"}
+		and letters[0]["texte"] == entry["detail"], "La lettre reçue donne une notification qui ouvre la fiche")
+	_expect(not Notifications.deadlines(other, other.now, NOON).any(func(row: Dictionary) -> bool:
+		return row["kind"] == "lettre"), "Un autre siège ne reçoit pas cette notification")

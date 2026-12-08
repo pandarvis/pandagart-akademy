@@ -3,6 +3,7 @@ extends RefCounted
 
 const Map = preload("res://scripts/territory_map.gd")
 const March = preload("res://scripts/war_march.gd")
+const Mind = preload("res://scripts/bot_mind.gd")
 const Diplomacy = preload("res://scripts/diplomacy.gd")
 const ArmyUnits = preload("res://scripts/army_units.gd")
 
@@ -13,8 +14,6 @@ const DAILY_ECUS := 2_000
 const FORTIFICATION_DEFENSE := 4.0
 const BOT_BUILD_ECUS := 1100
 const BOT_RETRY_DAYS := 10
-const BOT_HUMAN_CHANCE := 25
-const BOT_OTHER_CHANCE := 1
 const ORDERS := {"poste_blocus": 3, "stationner": 3, "bloquer": 2, "lever_blocus": 2, "garnir_blocus": 3}
 
 
@@ -106,6 +105,8 @@ static func advance(atlas: Dictionary, worlds: Dictionary, at: int, events: Dict
 
 
 static func pay(atlas: Dictionary, worlds: Dictionary, owner: String, amount: int) -> bool:
+	if amount == 0:
+		return true
 	if worlds.has(owner):
 		return worlds[owner].spend({"ecus": amount})
 	var bank: Dictionary = atlas.get("commerce", {}).get("treasuries", {})
@@ -123,6 +124,7 @@ static func announce(atlas: Dictionary, worlds: Dictionary, cell: String, at: in
 		notice(atlas, worlds, cell, notified + [row["army"]["owner"]], "Blocus tombé", at, events)
 	for enemy: String in enemies:
 		if enemy not in notified:
+			Mind.note(atlas, enemy, row["army"]["owner"], "blockade", at)
 			notice(atlas, worlds, cell, [enemy], "Blocus posé contre vous", at, events)
 	row["notified"] = enemies.keys()
 

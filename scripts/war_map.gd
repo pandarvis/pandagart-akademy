@@ -287,6 +287,7 @@ static func _reinforce(atlas: Dictionary, worlds: Dictionary, seat: String, capi
 	if trip.is_empty() or not Siege.send_reinforcement(state, capital, army, tiles, trip, side):
 		return _failure("Aucun trajet de renfort autorisé.")
 	Strategy.reserve_for_war(world, units, "", id)
+	Bots.Mind.note(atlas, defender if side == "defender" else campaign["lead"], seat, "aid", world.now)
 	_record(worlds, id, campaign, "Renforts envoyés", world.now)
 	if status == "besieging" and trip["status"] == "arrived":
 		_record(worlds, id, campaign, "Renforts arrivés", world.now)
@@ -784,6 +785,7 @@ static func _open_siege(atlas: Dictionary, worlds: Dictionary, id: String, campa
 			"context": Strategy.combat_context(world, hero),
 			"allies": _defender_allies(atlas, defender)}
 		Strategy.reserve_for_war(world, units, hero, id)
+	Bots.Mind.note(atlas, defender, campaign["lead"], "attack", at)
 	_record(worlds, id, campaign, "Début du siège", at, events)
 	Siege.open_siege(state, tiles)
 
@@ -1133,46 +1135,14 @@ static func _allows_passage(atlas: Dictionary, seat: String, owner: String) -> b
 	return (atlas["seats"].has(seat) and atlas["seats"].has(owner)) or owner in Diplomacy.camp_allies(atlas, seat)
 
 
-## Attaques des cités du jeu, au tour quotidien : mêmes règles que les joueurs (guerre, 2026-12-07). Seules
-## les cités humaines attaquent (Bots.is_raider) : la case de joueur la plus menacée à Bots.HUMAN_RAID_REACH
-## pas de leurs terres, jamais celle d’un siège épargné (Académie sous le seuil, retard, répit après une
-## attaque, famine, terres instables). La décision d’attaquer devient une déclaration de guerre (préavis de
-## 12 h, diplomacy.gd) ; l’armée part à la fin du préavis (launch_bot_attacks). Une cité déjà en guerre
-## effective contre ce siège attaque tout de suite. La fréquence reste celle des raids d’avant
-## (Bots.can_raid, RAID_COOLDOWN). Puis le conseil de paix des cités (Diplomacy.bot_peace).
-static func launch_bot_raids(atlas: Dictionary, worlds: Dictionary, at: int, events: Dictionary) -> void:
-	var capitals: Array = atlas["kingdoms"].keys()
-	capitals.sort()
-	var strength := {}
-	var spared := {}
-	for seat: String in worlds:
-		strength[seat] = worlds[seat].production_rates(true)
-		spared[seat] = not Bots.spared_reason(atlas, worlds, seat, at).is_empty()
-	var map_tiles := _battlefield(atlas)
-	for capital: String in capitals:
-		var bot: Dictionary = atlas["kingdoms"][capital]
-		if not Bots.is_raider(bot) or at < int(bot.get("raid_again_at", 0)) or not Diplomacy.plan_of(atlas, capital).is_empty():
-			continue
-		var choice := _raid_target(atlas, capital, bot, map_tiles, strength,
-			func(seat: String) -> bool: return not spared.get(seat, true))
-		if choice.is_empty() or not Bots.can_raid(bot, capital, at, float(choice["danger"])):
-			continue
-		var seat: String = map_tiles[choice["target"]]["owner"]
-		var war := Diplomacy.at_war(atlas, capital, seat, at)
-		if not war and not Diplomacy.opposed(atlas, capital, seat) \
-				and not Diplomacy.declare_blocker(atlas, capital, seat).is_empty():
-			continue
-		bot["raid_again_at"] = at + Bots.RAID_COOLDOWN
-		Bots.note_raid(atlas, seat, at)
-		if war:
-			_launch_raid(atlas, worlds, capital, choice, map_tiles, at, events)
-		elif Diplomacy.opposed(atlas, capital, seat):
-			Diplomacy.set_plan(atlas, capital, seat, Diplomacy.effective_at(atlas, capital, seat))
-		else:
-			var declared := Diplomacy.declare(atlas, capital, seat, at)
-			Diplomacy.set_plan(atlas, capital, seat, int(declared["effective_at"]))
-			Diplomacy.record_bot_declaration(atlas, worlds, capital, seat, at, events)
-	Diplomacy.bot_peace(atlas, worlds, at, events)
+## Un raid choisi par le conseil attend l’ouverture des hostilités.
+static func prepare_bot_raid(atlas: Dictionary, worlds: Dictionary, capital: String, seat: String,
+		at: int, events: Dictionary) -> void:
+	var bot: Dictionary = atlas["kingdoms"][capital]
+	bot["raid_again_at"] = at + Bots.RAID_COOLDOWN
+	Bots.note_raid(atlas, seat, at)
+	Diplomacy.set_plan(atlas, capital, seat, maxi(at, Diplomacy.effective_at(atlas, capital, seat)))
+	launch_bot_attacks(atlas, worlds, at, events)
 
 
 ## Fin du préavis d’une cité du jeu : son armée part au rythme normal des batailles contre la case la
@@ -1192,10 +1162,15 @@ static func launch_bot_attacks(atlas: Dictionary, worlds: Dictionary, at: int, e
 		if bot.is_empty() or not worlds.has(seat) or not Diplomacy.at_war(atlas, capital, seat, at) \
 				or Bots.spared_reason(atlas, worlds, seat, at) not in ["", "repit"]:
 			continue
-		var choice := _raid_target(atlas, capital, bot, map_tiles, {seat: worlds[seat].production_rates(true)},
-			func(player: String) -> bool: return player == seat)
+		var choice := bot_raid_target(atlas, worlds, capital, seat, map_tiles)
 		if not choice.is_empty():
 			_launch_raid(atlas, worlds, capital, choice, map_tiles, at, events)
+
+
+static func bot_raid_target(atlas: Dictionary, worlds: Dictionary, capital: String, seat: String,
+		map_tiles: Dictionary) -> Dictionary:
+	return _raid_target(atlas, capital, atlas["kingdoms"][capital], map_tiles, {seat: worlds[seat].production_rates(true)},
+		func(player: String) -> bool: return player == seat)
 
 
 ## Case de joueur la plus menacée par une cité du jeu ; à menace égale, la plus proche de ses terres.
@@ -1257,56 +1232,46 @@ static func _launch_raid(atlas: Dictionary, worlds: Dictionary, capital: String,
 	var campaign := {"target": target, "enemy": map_tiles[target]["owner"], "lead": capital,
 		"invited": "", "state": state, "finished_at": 0}
 	atlas["wars"][id] = campaign
+	Diplomacy.speak(atlas, worlds, capital, campaign["enemy"], "threat", at, events)
 	_record(worlds, id, campaign, "Départ d’une armée bot", at, events)
 
 
-## Les villes proches des combats choisissent d'abord une case empruntée par un ennemi.
-static func plan_bot_blockades(atlas: Dictionary, worlds: Dictionary, at: int, events: Dictionary) -> void:
-	var posts := Blockades.rows(atlas)
+## Un poste doit pouvoir gêner une route ou couvrir une frontière proche.
+static func bot_blockade_site(atlas: Dictionary, capital: String, enemies: Dictionary, at: int) -> Dictionary:
 	var routes: Dictionary = atlas.get("commerce", {}).get("routes", {})
-	var castles: Array = atlas["kingdoms"].keys()
-	castles.sort()
-	for capital: String in castles:
-		var bot: Dictionary = atlas["kingdoms"][capital]
-		var held := posts.keys().filter(func(cell: String) -> bool: return posts[cell]["army"]["owner"] == capital)
-		var enemies := Diplomacy.enemies(atlas, capital, at)
-		if enemies.is_empty():
-			for cell: String in held:
-				if not posts[cell].has("fight"):
-					Blockades.remove(atlas, worlds, cell, at, events)
+	var best := ""
+	var score := 0
+	for cell: String in Bots.lands_of(atlas, capital):
+		if not Blockades.post_blocker(atlas, capital, cell, at).is_empty():
 			continue
-		if not held.is_empty() or at < int(bot.get("blockade_again_at", 0)):
-			continue
-		var chance := Blockades.BOT_HUMAN_CHANCE if Bots.is_raider(bot) else Blockades.BOT_OTHER_CHANCE
-		if posmod(hash([capital, floori(at / float(Diplomacy.DAY))]), 100) >= chance:
-			continue
-		var land := Bots.lands_of(atlas, capital)
-		var best := ""
-		var score := 0
-		for cell: String in land:
-			if not Blockades.post_blocker(atlas, capital, cell, at).is_empty():
-				continue
-			var useful := 0
-			for route: Dictionary in routes.values():
-				if enemies.has(route["owner"]) and cell in route["path"] \
-						and not Diplomacy.at_war(atlas, route["owner"], Diplomacy.owner_of(atlas, route["market"]), at):
-					useful += 10
-			if useful == 0:
-				for enemy: String in enemies:
-					var destination := Diplomacy.capital_of(atlas, enemy)
-					var distance := Map.distance(Map.coordinates(cell), Map.coordinates(destination))
-					useful = maxi(useful, Bots.HUMAN_RAID_REACH + 2 - distance)
-			if useful > score:
-				score = useful
-				best = cell
-		var guards := mini(600, floori(int(Bots.garrison(bot).get("garde", 0)) / 4.0))
-		var bank: Dictionary = atlas.get("commerce", {}).get("treasuries", {})
-		if best.is_empty() or guards < ArmyUnits.COMPANY \
-				or float(bank.get(capital, 0.0)) < Blockades.BOT_BUILD_ECUS + Blockades.DAILY_ECUS \
-				or not Blockades.pay(atlas, worlds, capital, Blockades.BOT_BUILD_ECUS):
-			continue
-		Blockades.add(atlas, best, {"owner": capital, "home_city": capital, "units": {"garde": guards}}, "post", at)
-		bot["blockade_again_at"] = at + Blockades.BOT_RETRY_DAYS * Diplomacy.DAY
+		var useful := 0
+		for route: Dictionary in routes.values():
+			if enemies.has(route["owner"]) and cell in route["path"] \
+					and not Diplomacy.at_war(atlas, route["owner"], Diplomacy.owner_of(atlas, route["market"]), at):
+				useful += 10
+		if useful == 0:
+			for enemy: String in enemies:
+				var destination := Diplomacy.capital_of(atlas, enemy)
+				var distance := Map.distance(Map.coordinates(cell), Map.coordinates(destination))
+				useful = maxi(useful, Bots.HUMAN_RAID_REACH + 2 - distance)
+		if useful > score:
+			score = useful
+			best = cell
+	return {} if best.is_empty() else {"cell": best, "value": score}
+
+
+static func post_bot_blockade(atlas: Dictionary, worlds: Dictionary, capital: String, cell: String, at: int) -> void:
+	var bot: Dictionary = atlas["kingdoms"][capital]
+	var guards := bot_blockade_guards(bot)
+	if guards < ArmyUnits.COMPANY or not Blockades.post_blocker(atlas, capital, cell, at).is_empty() \
+			or not Blockades.pay(atlas, worlds, capital, Blockades.BOT_BUILD_ECUS):
+		return
+	Blockades.add(atlas, cell, {"owner": capital, "home_city": capital, "units": {"garde": guards}}, "post", at)
+	bot["blockade_again_at"] = at + Blockades.BOT_RETRY_DAYS * Diplomacy.DAY
+
+
+static func bot_blockade_guards(bot: Dictionary) -> int:
+	return mini(600, floori(int(Bots.garrison(bot).get("garde", 0)) / (4.0 * ArmyUnits.COMPANY)) * ArmyUnits.COMPANY)
 
 
 static func production_effects(atlas: Dictionary) -> Dictionary:

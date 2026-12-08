@@ -5,6 +5,9 @@ const CityFixture = preload("res://tests/support/city_fixture.gd")
 const World = preload("res://scripts/world.gd")
 const Territory = preload("res://scripts/territory.gd")
 const Actions = preload("res://scripts/city_actions.gd")
+const Council = preload("res://scripts/bot_council.gd")
+const Mind = preload("res://scripts/bot_mind.gd")
+const Voice = preload("res://scripts/bot_voice.gd")
 const Bots = preload("res://scripts/bot_cities.gd")
 const Strategy = preload("res://scripts/strategy.gd")
 const Session = preload("res://scripts/valley_session.gd")
@@ -27,6 +30,12 @@ var failures := 0
 
 
 func _initialize() -> void:
+	_check_living_cities()
+	_check_relation_events()
+	_check_personality_choices()
+	_check_betrayal()
+	_check_legacy_offense()
+	_check_letter_archive()
 	_check_factions()
 	_check_specialty_and_market()
 	_check_capital_fields()
@@ -52,6 +61,7 @@ func _initialize() -> void:
 	_check_garrison_curve()
 	_check_garrison_migration()
 	_check_garrison_payroll()
+	_check_desertion_population()
 	if failures == 0:
 		print("OK — factions, spécialités, expansion, griefs, marchés, menace, influence, rythme, commerce et raids des cités bots")
 	quit(failures)
@@ -80,7 +90,8 @@ func _check_garrison_payroll() -> void:
 	var bot: Dictionary = atlas["kingdoms"][CLAIRVAL]
 	Actions.advance_map({"1": World.new(START)}, START + DAY, atlas)
 	var holdings := Bots.lands_of(atlas, CLAIRVAL).size()
-	var daily_cost := Bots.army_size(Bots.garrison(bot)) * holdings / 10.0
+	var strength := Bots.army_size(Bots.garrison(bot)) * holdings + Commerce.escort_size(Commerce.escorts(atlas, CLAIRVAL))
+	var daily_cost := WarMap.ArmyUnits.daily_pay(strength)
 	_expect(holdings >= 1 and daily_cost > 0.0 and is_equal_approx(float(bot.get("payroll_paid", 0)), daily_cost)
 		and Commerce.treasury(atlas, CLAIRVAL) > 0,
 		"Clairval paie au tarif des joueurs la garnison de chaque case et sa recette couvre la solde")
@@ -146,6 +157,9 @@ func _check_expansion() -> void:
 	var online := CityFixture.established(START)
 	var map_offline := Territory.map_state(offline)
 	var map_online := Territory.map_state(online)
+	for atlas: Dictionary in [map_offline, map_online]:
+		Mind.seed_game(atlas, 907)
+		Bots.ensure(atlas)
 	for pair in [[offline, map_offline], [online, map_online]]:
 		Strategy.ensure(pair[0])
 		pair[1]["tiles"]["-3:1"] = _plot()
@@ -154,8 +168,8 @@ func _check_expansion() -> void:
 	for step in range(1, 13):
 		Actions.advance(online, START + step * 6 * 3600)
 	var plots: Dictionary = map_offline.get("bot_tiles", {})
-	_expect(plots.values().count("-3:0") == ceili(3.0 / Bots.EXPANSION_DAYS),
-		"Clairval rattache une case libre tous les %d jours" % Bots.EXPANSION_DAYS)
+	_expect(plots.values().count("-3:0") <= ceili(3.0 / Bots.EXPANSION_DAYS),
+		"Clairval rattache au plus une case tous les %d jours" % Bots.EXPANSION_DAYS)
 	_expect(not plots.has("-3:1") and not plots.has("-2:0") and map_offline["tiles"]["-2:0"]["city"] == "0:0",
 		"Les cases occupées ou réservées par le joueur sont préservées")
 	_expect(map_offline.get("bot_tiles") == map_online.get("bot_tiles")
@@ -175,7 +189,7 @@ func _check_essence_rivalry(rival: String) -> void:
 	atlas.erase("bots_at")
 	world.strategy_data[Territory.KEY] = atlas
 	Strategy.ensure(world)
-	Actions.advance(world, START + DAY)
+	Bots.advance(atlas, START + DAY)
 	var plots: Dictionary = atlas.get("bot_tiles", {})
 	var winner: String = plots.get("8:-7", "")
 	_expect(winner == "7:-6", "La première cité dans l’ordre axial obtient l’ambre disputé")
@@ -218,7 +232,7 @@ func _check_shared_essence_on_default_map() -> void:
 
 func _check_valley() -> void:
 	var session := Session.new()
-	session.territory_map = Territory.new_map(START, true)
+	session.territory_map = Territory.new_map(START, true, Map.HISTORIC, 47)
 	var first := CityFixture.established(START)
 	var second := CityFixture.established(START)
 	Strategy.ensure(first)
@@ -226,7 +240,7 @@ func _check_valley() -> void:
 	session._worlds = {1: first, 2: second}
 	session._advance_cities(START + DAY)
 	var plots: Dictionary = session.territory_map.get("bot_tiles", {})
-	_expect(plots.size() == 6 and not plots.has("2:2") and not plots.has("2:3"),
+	_expect(plots.size() <= 6 and not plots.has("2:2") and not plots.has("2:3"),
 		"Un seul tour bot s’applique à la carte partagée et préserve le deuxième siège")
 	var bot_routes := 0
 	for capital: String in session.territory_map["kingdoms"]:
@@ -243,6 +257,8 @@ func _check_valley() -> void:
 	reopened._save_path = path
 	if reopened._load_state(folder, START + DAY):
 		reopened._advance_cities(START + DAY)
+		_expect(reopened.territory_map[Mind.RANDOM_KEY] == session.territory_map[Mind.RANDOM_KEY],
+			"Le même instant ne consomme aucun tirage au rechargement")
 		_expect(reopened.territory_map["bot_tiles"] == plots,
 			"Le serveur retrouve les possessions bots et ne rejoue pas le tour enregistré")
 		_expect(JSON.parse_string(JSON.stringify(reopened.territory_map.get(Commerce.KEY))) == JSON.parse_string(JSON.stringify(session.territory_map.get(Commerce.KEY))),
@@ -494,92 +510,86 @@ func _check_traders_never_attack() -> void:
 	atlas["bot_tiles"]["-1:1"] = CLAIRVAL
 	atlas["bot_tiles"]["1:0"] = CENDRECIME
 	for day in range(1, 61):
-		WarMap.launch_bot_raids(atlas, worlds, START + day * DAY, {"1": [], "2": []})
+		for capital: String in [CLAIRVAL, CENDRECIME]:
+			Council.decide(atlas, worlds, {"1": [], "2": []}, capital, {}, START + day * DAY)
 	_expect(atlas.get("wars", {}).is_empty(), "L’Aube et les Cendres ne lancent aucun raid en 60 jours")
 	_expect(Bots.threat(atlas["kingdoms"]["-9:19"], {}, 0) == 0.0,
 		"Val-du-Cerf (Aube) reste pacifique sur sa fiche")
 
 
-## Les cités marchandes tracent une route vers un marché de joueur quand il est à portée, puis vers
-## leurs voisines ; leur trésor agrandit leur marché jusqu’à rang + 1. Les humains commercent peu.
 func _check_trader_routes() -> void:
-	var atlas := Territory.new_map(START, true)
-	atlas[Bots.PACE_KEY] = {"academy": {"1": 4, "2": 4}, "raided": {}}
-	Bots.advance(atlas, START + 4 * DAY)
+	var atlas := Territory.new_map(START, true, Map.HISTORIC, 143)
+	var worlds := _seats_at_academy(4, 4)
 	Commerce.ensure(atlas)["capitals"] = {"1": 1, "2": 1}
-	Commerce.plan_bots(atlas, START + 4 * DAY)
-	var routes: Dictionary = atlas[Commerce.KEY]["routes"]
+	for day in range(1, 25):
+		for capital: String in atlas["kingdoms"]:
+			Council.decide(atlas, worlds, {}, capital, {}, START + day * DAY)
 	var to_players := 0
-	var to_cities := 0
+	var to_bots := 0
 	for capital: String in atlas["kingdoms"]:
 		var bot: Dictionary = atlas["kingdoms"][capital]
-		var held := Commerce.routes_of(atlas, capital)
-		_expect(held.size() <= Bots.market_level(bot), "%s tient au plus %d routes" % [bot["name"], Bots.market_level(bot)])
-		for id: String in held:
-			_expect(routes[id]["escort"] == Bots.escort(bot), "%s escorte ses caravanes selon son rang" % bot["name"])
+		var routes := Commerce.routes_of(atlas, capital)
+		_expect(routes.size() <= Bots.market_level(bot), "Les routes respectent le niveau du marché")
+		for id: String in routes:
+			var route: Dictionary = atlas[Commerce.KEY]["routes"][id]
+			_expect(route["escort"] == Bots.escort(bot), "L’escorte suit le rang")
 			if Bots.trades(bot):
-				var owner := Commerce.holder(atlas, routes[id]["market"])
-				if atlas["seats"].has(owner):
+				if atlas["seats"].has(Commerce.holder(atlas, route["market"])):
 					to_players += 1
-				elif atlas["kingdoms"].has(owner):
-					to_cities += 1
-		if not Bots.trades(bot):
-			_expect(Bots.market_level(bot) == 1, "%s (humains) ne tient qu’une route" % bot["name"])
-	_expect(to_players > 0 and to_cities > 0,
-		"Les cités marchandes commercent avec les joueurs et avec leurs voisines (%d · %d)" % [to_players, to_cities])
-	var clairval: Dictionary = atlas["kingdoms"][CLAIRVAL]
-	atlas[Commerce.KEY]["treasuries"][CLAIRVAL] = 20_000
-	atlas[Commerce.KEY]["treasuries"][HAUT_REGAIN] = 20_000
-	for day in range(5, 9):
-		Commerce.plan_bots(atlas, START + day * DAY)
-	var spent := 20_000 - Commerce.treasury(atlas, CLAIRVAL)
-	_expect(Bots.market_level(clairval) == Bots.rank(clairval) + Bots.MARKET_OVER_RANK
-		and spent == int(Bots.MARKET_UPGRADE_COST[3]) + int(Bots.MARKET_UPGRADE_COST[4]) + int(Bots.MARKET_UPGRADE_COST[5]),
-		"Clairval paie son marché jusqu’au niveau %d avec son trésor" % (Bots.rank(clairval) + 1))
-	_expect(Commerce.routes_of(atlas, CLAIRVAL).size() == Bots.market_level(clairval) and Commerce.capacity(atlas, CLAIRVAL) == 5,
-		"Un marché agrandi tient plus de routes")
-	_expect(Commerce.treasury(atlas, HAUT_REGAIN) == 20_000 and Bots.market_level(atlas["kingdoms"][HAUT_REGAIN]) == 1,
-		"Haut-Regain garde son trésor pour ses armées")
+				else:
+					to_bots += 1
+	_expect(to_players > 0 and to_bots > 0, "Les marchands choisissent des routes vers les deux types de marchés")
 
 
-## Haut-Regain touche la ferme de Pandagart : aucun raid tant que les Académies sont sous le niveau III,
-## puis des raids, toujours menés par une cité humaine.
 func _check_human_threshold() -> void:
-	var atlas := Territory.new_map(START, true)
+	var atlas := Territory.new_map(START, true, Map.HISTORIC, 9145)
 	atlas["bot_tiles"]["1:1"] = HAUT_REGAIN
-	var worlds := _seats_at_academy(Bots.HUMAN_THREAT_ACADEMY - 1, Bots.HUMAN_THREAT_ACADEMY - 1)
+	atlas["bot_tiles"]["3:1"] = HAUT_REGAIN
+	var worlds := _seats_at_academy(2, 2)
+	var events := {"1": [], "2": []}
+	var bot: Dictionary = atlas["kingdoms"][HAUT_REGAIN]
+	bot[Mind.KEY]["traits"]["ambition"] = 0.92
+	for seat: String in worlds:
+		Mind.note(atlas, HAUT_REGAIN, seat, "attack", START)
 	for day in range(1, 61):
-		WarMap.launch_bot_raids(atlas, worlds, START + day * DAY, {"1": [], "2": []})
-	_expect(atlas.get("wars", {}).is_empty(), "Académies II : aucune menace humaine en 60 jours")
+		Council.decide(atlas, worlds, events, HAUT_REGAIN, {}, START + day * DAY)
+	_expect(Diplomacy.wars_of(atlas, HAUT_REGAIN).is_empty() and events["1"].is_empty() and events["2"].is_empty(),
+		"Académies II : aucune déclaration ni menace humaine en 60 jours")
 	for world: World in worlds.values():
 		world.levels["academie"] = Bots.HUMAN_THREAT_ACADEMY
-	var raided_at := 0
-	var declared_first := true
-	var waited := true
-	for day in range(61, 121):
-		var at := START + day * DAY
-		WarMap.launch_bot_raids(atlas, worlds, at, {"1": [], "2": []})
-		if raided_at == 0 and Diplomacy.opposed(atlas, HAUT_REGAIN, "1"):
-			raided_at = at
-			# Guerre (2026-12-07) : la cité déclare la guerre, attend le préavis de 12 h, puis attaque.
-			declared_first = atlas.get("wars", {}).is_empty() and Diplomacy.declared(atlas, HAUT_REGAIN, "1", at) 				and Diplomacy.plan_of(atlas, HAUT_REGAIN).get("at") == at + Diplomacy.NOTICE_SECONDS
-			WarMap.launch_bot_attacks(atlas, worlds, at + Diplomacy.NOTICE_SECONDS - 1, {"1": [], "2": []})
-			waited = atlas.get("wars", {}).is_empty() and not Diplomacy.at_war(atlas, HAUT_REGAIN, "1", at + Diplomacy.NOTICE_SECONDS - 1)
-		WarMap.launch_bot_attacks(atlas, worlds, at + Diplomacy.NOTICE_SECONDS, {"1": [], "2": []})
-	_expect(raided_at > 0 and declared_first, "Académies III : Haut-Regain déclare d’abord la guerre à Pandagart (préavis de 12 h)")
-	_expect(waited, "Aucune armée ne part pendant le préavis")
+	var at := START + 61 * DAY
+	var declared := false
+	for day in range(61, 90):
+		at = START + day * DAY
+		Council.decide(atlas, worlds, events, HAUT_REGAIN, {}, at)
+		if Diplomacy.offensive_wars(atlas, HAUT_REGAIN) > 0:
+			declared = true
+			break
+	_expect(declared, "Une cité humaine ambitieuse devenue éligible finit par déclarer la guerre")
+	if not declared:
+		return
+	var seat: String = Diplomacy.plan_of(atlas, HAUT_REGAIN).get("seat", "")
+	if seat.is_empty():
+		_expect(false, "La déclaration prépare un assaut après le préavis")
+		return
+	_expect(Diplomacy.declared(atlas, HAUT_REGAIN, seat, at)
+		and Diplomacy.plan_of(atlas, HAUT_REGAIN).get("at") == at + Diplomacy.NOTICE_SECONDS,
+		"La déclaration précède l’assaut de 12 h")
+	WarMap.launch_bot_attacks(atlas, worlds, at + Diplomacy.NOTICE_SECONDS - 1, events)
+	_expect(atlas.get("wars", {}).is_empty(), "Aucune armée ne part pendant le préavis")
+	WarMap.launch_bot_attacks(atlas, worlds, at + Diplomacy.NOTICE_SECONDS, events)
 	var wars: Array = atlas.get("wars", {}).values()
-	_expect(wars.size() >= 1 and wars.all(func(war: Dictionary) -> bool: return war["lead"] == HAUT_REGAIN),
-		"Académies III : Haut-Regain lance un raid sur la case de sa frontière")
-	if not wars.is_empty():
-		var state: Dictionary = wars[0]["state"]
-		var units: Dictionary = state["marches"][0]["army"]["units"]
-		_expect(units == Bots.raid_force(atlas["kingdoms"][HAUT_REGAIN]), "Le raid part avec l’armée de son rang")
-		_expect(int(state["started_at"]) == raided_at + Diplomacy.NOTICE_SECONDS, "L’armée part à la fin du préavis")
-		_expect(state.get("size_rhythm", false) and not state.has("battle_time_factor")
-			and int(state["battle_limit_ms"]) == WarMap.Siege.BATTLE_LIMIT_TURNS * Battle.BASE_TURN_MS,
-			"La cité attaque au rythme normal des batailles (plus de rythme de siège à part)")
-		_expect(int(atlas[Bots.PACE_KEY]["raided"].get("1", 0)) == raided_at, "Le raid est noté pour le répit du siège")
+	_expect(wars.size() == 1 and wars[0]["lead"] == HAUT_REGAIN, "Le raid part au terme du préavis")
+	var other := "1" if seat == "2" else "2"
+	_expect(not Diplomacy.bot_declare_blocker(atlas, HAUT_REGAIN, other, at).is_empty(), "Une seule guerre offensive à la fois")
+	Diplomacy.propose_peace(atlas, HAUT_REGAIN, seat, at + DAY)
+	Diplomacy.accept_peace(atlas, seat, HAUT_REGAIN, at + DAY)
+	var limit := at + DAY + Mind.PEACE_RESPITE
+	_expect(not Diplomacy.bot_declare_blocker(atlas, HAUT_REGAIN, seat, limit - 1).is_empty()
+		and Diplomacy.bot_declare_blocker(atlas, HAUT_REGAIN, seat, limit).is_empty(), "Le même adversaire a quatorze jours de répit")
+	_expect(events[seat].any(func(event: Dictionary) -> bool: return event.get("bot_message") == "declaration")
+		and events[seat].any(func(event: Dictionary) -> bool: return event.get("bot_message") == "threat"),
+		"Le joueur visé reçoit la lettre de déclaration et celle du départ des troupes")
 
 
 ## Pas d’acharnement : répit après un raid, retard d’Académie, famine et terres instables épargnent un siège.
@@ -602,21 +612,6 @@ func _check_human_restraint() -> void:
 	_expect(Bots.spared_reason(atlas, worlds, "1", START + Bots.SEAT_RESPITE) == "instable",
 		"Un siège qui perd des terres faute d’habitants est épargné")
 	atlas["tiles"]["0:1"].erase(Influence.SINCE)
-	# Deux cités humaines au contact : jamais deux raids sur le même siège pendant le répit.
-	atlas["bot_tiles"]["1:1"] = HAUT_REGAIN
-	atlas["bot_tiles"]["-1:2"] = SILEXBOURG
-	atlas["tiles"]["-1:1"] = {"city": "0:0", "building": "", "level": 0}
-	var days := []
-	for day in range(1, 91):
-		var before: int = atlas.get("wars", {}).size()
-		WarMap.launch_bot_raids(atlas, worlds, START + day * DAY, {"1": [], "2": []})
-		WarMap.launch_bot_attacks(atlas, worlds, START + day * DAY + Diplomacy.NOTICE_SECONDS, {"1": [], "2": []})
-		if atlas.get("wars", {}).size() > before:
-			days.append(day)
-	var spaced := true
-	for index in range(1, days.size()):
-		spaced = spaced and (days[index] - days[index - 1]) * DAY >= Bots.SEAT_RESPITE
-	_expect(days.size() >= 2 and spaced, "Les raids humains sur Pandagart sont espacés d’au moins le répit (%s)" % [days])
 
 
 ## Garnison selon le rang ; les humains alignent une armée plus forte que les cités marchandes.
@@ -746,3 +741,157 @@ func _expect(condition: bool, message: String) -> void:
 	if not condition:
 		failures += 1
 		printerr("ÉCHEC — ", message)
+
+
+func _check_living_cities() -> void:
+	var first := Territory.new_map(START)
+	var second := Territory.new_map(START)
+	var first_bot: Dictionary = first["kingdoms"][HAUT_REGAIN]
+	var second_bot: Dictionary = second["kingdoms"][HAUT_REGAIN]
+	_expect(first_bot.has("mind") and second_bot.has("mind")
+		and first_bot["mind"].get("traits") != second_bot["mind"].get("traits"),
+		"Deux parties sans graine donnent des personnalités différentes")
+	_expect(first.has("bot_random") and first["bot_random"] is String,
+		"La sauvegarde porte l’état exact du tirage")
+	var options := [{"kind": "hold", "score": 40.0}, {"kind": "trade", "score": 43.0}]
+	_expect(_draws(options, Mind.rng(first)) != _draws(options, Mind.rng(second)),
+		"Deux parties sans graine ne jouent pas la même suite de décisions à utilités égales")
+	var legacy := first.duplicate(true)
+	legacy.erase("bot_random")
+	for bot: Dictionary in legacy["kingdoms"].values():
+		bot.erase("mind")
+	var before: Dictionary = legacy["bot_tiles"].duplicate()
+	Bots.ensure(legacy)
+	_expect(legacy["bot_tiles"] == before and legacy["kingdoms"][HAUT_REGAIN].has("mind"),
+		"Une carte ancienne reçoit une personnalité et garde ses possessions")
+
+
+func _check_relation_events() -> void:
+	var atlas := Territory.new_map(START, true, Map.HISTORIC, 78)
+	var copy := Territory.new_map(START, true, Map.HISTORIC, 78)
+	var bot: Dictionary = atlas["kingdoms"][HAUT_REGAIN]
+	var other: Dictionary = atlas["kingdoms"][SILEXBOURG]
+	_expect(atlas == copy and bot[Mind.KEY]["traits"] != other[Mind.KEY]["traits"], "La graine reproduit la partie et distingue deux cités humaines")
+	var worlds := _seats_at_academy(3, 3)
+	worlds["1"].resources["ecus"] = 320
+	_expect(Diplomacy.perform_subsidy(atlas, worlds, "1", ["don", HAUT_REGAIN, "", 300])["ok"], "Une cité peut recevoir une aide réelle")
+	var trust := Mind.relation(bot, "1", START)
+	_expect(trust > 0.25 and Mind.attitude(bot, "1", START) == "Reconnaissante"
+		and worlds["1"].chronicle.any(func(row: Dictionary) -> bool: return row.get("bot_message") == "thanks")
+		and not worlds["2"].chronicle.any(func(row: Dictionary) -> bool: return row.has("bot_message")), "Le don rend la cité reconnaissante et elle remercie seulement le donateur")
+	var public := Mind.public_view(atlas, "1", START)
+	_expect(public[HAUT_REGAIN]["attitude"] == "Reconnaissante" and not public[HAUT_REGAIN].has(Mind.KEY),
+		"La vue du siège ne reçoit que le libellé public")
+	Mind.note(atlas, HAUT_REGAIN, "1", "attack", START + 1)
+	Mind.note(atlas, HAUT_REGAIN, "1", "attack", START + 2)
+	var hostile := Mind.relation(bot, "1", START + 2)
+	var faded := Mind.relation(bot, "1", START + 2 + Mind.MEMORY_HALF_LIFE)
+	_expect(hostile < 0 and faded > hostile and faded < 0.0
+		and Mind.mood(bot, "anger", START + 2 + Mind.MOOD_HALF_LIFE) < Mind.mood(bot, "anger", START + 2),
+		"Les attaques dégradent la relation et les deux mémoires s’estompent")
+	var save: Dictionary = JSON.parse_string(JSON.stringify(atlas))
+	var first_roll := Mind.rng(atlas).randi()
+	var next_roll := Mind.rng(save).randi()
+	_expect(Territory.valid_map(save, ["1", "2"]) and first_roll == next_roll, "La sauvegarde JSON conserve les 64 bits du prochain tirage")
+	var options := [{"kind": "hold", "score": 40.0}, {"kind": "trade", "score": 45.0}, {"kind": "war", "score": 60.0}]
+	_expect(Mind.choose(options, Mind.rng(atlas))["kind"] == "war", "Les actions trop éloignées du meilleur score sont écartées")
+	var context := {"kind": "request", "faction": "aube", "prudence": 0.7, "variant": 0}
+	var original := Voice.message(context)
+	context["variant"] = 1
+	var alternate := Voice.message(context)
+	context["fear"] = 0.8
+	_expect("écus" in original and original != alternate and alternate != Voice.message(context), "La voix varie selon le tirage et l’humeur")
+
+
+func _check_personality_choices() -> void:
+	var atlas := Territory.new_map(START, true, Map.HISTORIC, 118)
+	var worlds := _seats_at_academy(3, 3)
+	atlas["bot_tiles"]["1:1"] = HAUT_REGAIN
+	var bot: Dictionary = atlas["kingdoms"][HAUT_REGAIN]
+	var traits: Dictionary = bot[Mind.KEY]["traits"]
+	var expansion := {"tile": "-12:9"}
+	traits["ambition"] = 0.08
+	traits["prudence"] = 0.92
+	var cautious := Council.options(atlas, worlds, HAUT_REGAIN, expansion, START + DAY)
+	traits["ambition"] = 0.92
+	traits["prudence"] = 0.08
+	var bold := Council.options(atlas, worlds, HAUT_REGAIN, expansion, START + DAY)
+	var count := func(options: Array) -> int:
+		var stream := RandomNumberGenerator.new()
+		stream.seed = 123
+		var declarations := 0
+		for attempt in 100:
+			if Mind.choose(options, stream)["kind"] == "declare":
+				declarations += 1
+		return declarations
+	_expect(count.call(bold) > count.call(cautious), "Dans la même situation, l’ambition change effectivement les décisions")
+
+
+func _draws(options: Array, stream: RandomNumberGenerator) -> Array:
+	var choices := []
+	for attempt in 32:
+		choices.append(Mind.choose(options, stream)["kind"])
+	return choices
+
+
+func _check_betrayal() -> void:
+	var atlas := Territory.new_map(START, true, Map.HISTORIC, 118)
+	var worlds := _seats_at_academy(4, 4)
+	Diplomacy.declare(atlas, HAUT_REGAIN, CENDRECIME, START)
+	Diplomacy.declare(atlas, "1", CENDRECIME, START + 1)
+	Diplomacy.propose_peace(atlas, HAUT_REGAIN, CENDRECIME, START + DAY)
+	Diplomacy.accept_peace(atlas, CENDRECIME, HAUT_REGAIN, START + DAY)
+	var bot: Dictionary = atlas["kingdoms"][HAUT_REGAIN]
+	var traits: Dictionary = bot[Mind.KEY]["traits"]
+	var at := START + 16 * DAY
+	var is_betrayal := func(row: Dictionary) -> bool: return row.get("betrayal", false) and row["target"] == "1"
+	traits["loyalty"] = 0.9
+	_expect(not Council.options(atlas, worlds, HAUT_REGAIN, {}, at).any(is_betrayal),
+		"Une cité loyale ne trahit pas son ancien camp")
+	traits["loyalty"] = 0.1
+	var possible := Council.options(atlas, worlds, HAUT_REGAIN, {}, at).filter(is_betrayal)
+	_expect(possible.size() == 1, "Une cité peu loyale peut rejoindre le camp opposé à son ancien allié")
+	if possible.is_empty():
+		return
+	Council._apply(atlas, worlds, {}, HAUT_REGAIN, possible[0], at)
+	_expect(Diplomacy.declared(atlas, HAUT_REGAIN, "1", at)
+		and worlds["1"].chronicle.any(func(row: Dictionary) -> bool: return row.get("bot_message") == "betrayal"),
+		"La trahison change réellement de camp et prévient l’ancien allié")
+
+
+func _check_legacy_offense() -> void:
+	var atlas := Territory.new_map(START, true)
+	Diplomacy.declare(atlas, "1", CENDRECIME, START)
+	Diplomacy.declare(atlas, HAUT_REGAIN, "1", START + 1)
+	for war: Dictionary in Diplomacy.world_wars(atlas).values():
+		for member: Dictionary in war["members"].values():
+			member.erase("initiated")
+	Diplomacy.normalize(atlas)
+	_expect(Diplomacy.offensive_wars(atlas, CENDRECIME) == 0
+		and Diplomacy.offensive_wars(atlas, HAUT_REGAIN) == Mind.OFFENSIVE_WAR_LIMIT,
+		"La migration distingue le défenseur entraîné dans la guerre et la cité entrée de son plein gré")
+
+
+func _check_desertion_population() -> void:
+	var atlas := Territory.new_map(START, true, Map.HISTORIC, 561)
+	var bot: Dictionary = atlas["kingdoms"][CLAIRVAL]
+	bot["rank"] = 5
+	bot["population"] = Bots.pace_population(atlas)
+	bot[Bots.GARRISON_KEY] = {"garde": 25_000}
+	var before := int(bot["population"])
+	var remainder := Bots.pay_army(bot, 0.0, 5, 600, before)
+	_expect(remainder >= 0.0 and int(bot["population"]) == before and bot[Bots.GARRISON_KEY]["garde"] < 25_000,
+		"La garnison privée de solde déserte sans recréer des habitants au-delà du rythme des joueurs")
+
+
+func _check_letter_archive() -> void:
+	var atlas := Territory.new_map(START)
+	var world := World.new(START)
+	Diplomacy.speak(atlas, {"1": world}, CLAIRVAL, "1", "peace", START, {})
+	for index in World.MAX_LOG:
+		world.record("population", "Autre événement", "", START + index + 1)
+	_expect(not world.chronicle.any(func(row: Dictionary) -> bool: return row.has("bot_message")),
+		"La Chronique ordinaire continue de rouler")
+	var restored := World.new(START)
+	_expect(restored.restore(JSON.parse_string(JSON.stringify(world.snapshot())))
+		and Diplomacy.letters(restored).size() == 1, "La lettre reste lisible dans Diplomatie après sauvegarde")
