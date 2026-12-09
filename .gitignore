@@ -4,5 +4,6 @@ build/*
 *.tmp
 /version_build.json
 /version_build.json.tmp.*
+/assets/audio/musique-privee/
 # Plugins iOS compilés sur le Mac (tools/macos/plugins-ios.sh) : jamais suivis.
 /ios/plugins/*/*.xcframework/

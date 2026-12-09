@@ -76,6 +76,15 @@ cat > "$HOME/Applications/Godot.app/Contents/MacOS/Godot" <<'GODOT'
 set -euo pipefail
 if [[ "$4" == --import ]]; then
     [[ "$#" == 4 && "$1" == --headless && "$2" == --path && -f "$3/project.godot" ]]
+    if [[ "$3" == */projet ]]; then
+        private_music=assets/audio/musique-privee
+        if [[ -f "$fixture_project/$private_music/theme.ogg" ]]; then
+            cmp "$fixture_project/$private_music/theme.ogg" "$3/$private_music/theme.ogg"
+            [[ ! -e "$3/$private_music/theme.ogg.import" && ! -e "$3/$private_music/notes.txt" ]]
+        else
+            [[ ! -e "$3/$private_music" ]]
+        fi
+    fi
     printf 'import Godot\n' >> "$trace"
     exit "${IMPORT_STATUS:-0}"
 fi
@@ -85,7 +94,7 @@ if [[ "$4" == --export-debug ]]; then
     grep -Fxq 'application/bundle_identifier="com.exemple.pandagart"' "$3/export_presets.cfg"
     grep -Fxq 'application/short_version="0.10.0"' "$3/export_presets.cfg"
     grep -Fxq 'application/version="412"' "$3/export_presets.cfg"
-    grep -Fq 'include_filter="assets/*-OFL.txt,version_build.json"' "$3/export_presets.cfg"
+    grep -Fxq 'include_filter="assets/*-OFL.txt,version_build.json,assets/audio/musique-privee/theme.ogg"' "$3/export_presets.cfg"
     grep -Eq '^\{"build":412,"commit":"0123456","date":"[^"]+Z"\}$' "$3/version_build.json"
     mkdir "$6"
     touch "$6/project.pbxproj"
@@ -106,9 +115,13 @@ git() {
         diff)
             if [[ "$2" == --cached ]]; then
                 [[ "$*" == 'diff --cached --quiet -- export_presets.cfg' ]]
+            elif [[ "$2" == --quiet ]]; then
+                [[ "$*" == 'diff --quiet HEAD 0123456789abcdef -- :(top,icase,literal)assets/audio/musique-privee' ]] || return 2
+                [[ "${PULL_PRIVATE_COLLISION:-0}" == 0 ]]
             else
                 printf 'assets/arrivee.png.import\0assets/script arrive.gd.uid\0'
                 if [[ "${PULL_LOCAL_COLLISION:-0}" == 1 ]]; then printf 'assets/notes.txt\0'; fi
+                if [[ "${PULL_PRIVATE_COLLISION:-0}" == 1 ]]; then printf 'assets/audio/musique-privee/theme.ogg.import\0'; fi
             fi ;;
         fetch) [[ "$*" == fetch ]] ;;
         config) [[ "$*" == 'config --type=bool --get core.ignorecase' ]] && printf 'true\n' ;;
@@ -329,7 +342,7 @@ JSON
                " $* " == *' --destination Documents/liaison-vallee.cfg'* ]] || return 1
             local device=$6
             while [[ "$1" != --source ]]; do shift; done
-            mkdir -p "$fixture_project/depots"
+            [[ -d "$fixture_project/depots" ]] || mkdir "$fixture_project/depots" || return 1
             cp -- "$2" "$fixture_project/depots/$device.cfg" ;;
         *) return 1 ;;
     esac
@@ -468,6 +481,23 @@ if PULL_LOCAL_COLLISION=1 bash "$deployer" --sans-ios --sans-serveur; then
 fi
 cmp "$fixture_project/metadata-attendue" "$fixture_project/assets/arrivee.png.import"
 grep -Fxq 'Notes locales à conserver.' "$fixture_project/assets/notes.txt"
+! grep -Fxq pull "$trace"
+
+# Le fichier privé reste en place, même si Git annonce un fichier dans ce dossier.
+private_music="$fixture_project/assets/audio/musique-privee"
+mkdir "$fixture_project/assets/audio" "$private_music"
+printf 'Piste de test\n' > "$private_music/theme.ogg"
+printf '[remap]\n[deps]\nsource_file="res://assets/audio/musique-privee/theme.ogg"\n' > "$private_music/theme.ogg.import"
+printf 'Notes privées\n' > "$private_music/notes.txt"
+cp "$private_music/theme.ogg.import" "$fixture/metadata-privee-attendue"
+: > "$trace"
+if PULL_PRIVATE_COLLISION=1 bash "$deployer" --sans-ios --sans-serveur; then
+    printf 'Une modification Git du dossier de musique privée doit arrêter la mise à jour.\n' >&2
+    exit 1
+fi
+verifier "$(tail -n 16 "$log")" 'dossier de musique privée'
+grep -Fxq 'Piste de test' "$private_music/theme.ogg"
+cmp "$fixture/metadata-privee-attendue" "$private_music/theme.ogg.import"
 ! grep -Fxq pull "$trace"
 
 # Un seul monde : chaque iPhone est lié à sa cité par son UDID ; les capitales portent les noms choisis.

@@ -10,6 +10,12 @@ Le morceau est fourni sous la licence Pixabay Content License. Le fichier `asset
 
 L’autoload `scripts/audio/audio_director.gd` démarre un seul lecteur sur le bus **Musique** dès le lancement du jeu. Le lecteur garde sa position entre l’écran titre, la cité, la carte, les combats et leurs résultats. Les verdicts conservent leurs signaux courts sur le bus **Effets**. Le serveur de vallée démarre sans lecteurs.
 
+### Thème privé
+
+Sur le PC ou le Mac mini, dépose un fichier Ogg Vorbis nommé `theme.ogg` dans `assets/audio/musique-privee/`, puis lance l’éditeur Godot pour l’importer. Le jeu le joue en boucle. Si le fichier est absent, le jeu utilise le thème fourni.
+
+Git ignore tout ce dossier, y compris les fichiers d’import. Le déploiement iOS copie la piste dans son projet temporaire et l’importe avant de l’inclure dans l’app. Garde le fichier et les exports qui le contiennent pour ton usage privé.
+
 ## Bruitages
 
 | Événement | WAV dans `assets/audio/effets/` |

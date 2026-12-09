@@ -2,6 +2,8 @@
 
 ## Prochaine version
 
+- Le jeu peut utiliser un thème musical privé installé localement.
+
 - **Les cités du jeu se souviennent.** Chaque cité a sa personnalité. Elle se rappelle vos dons, vos échanges et vos attaques. Ouvrez sa fiche dans Diplomatie pour voir son humeur envers vous et lire ses lettres. Les parties en cours gardent leur carte. Mettez à jour le Mac mini et les deux iPhone ensemble (protocole 22).
 
 - Un poste de blocus coûte désormais 2 000 écus par jour, en plus de la solde de sa garnison.

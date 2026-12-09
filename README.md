@@ -8,6 +8,8 @@ Depuis un clone du dépôt, ouvrez `project.godot` dans Godot 4.7.2 standard, at
 
 Pour identifier un export Windows, lancez `bash tools/version.sh` depuis Git Bash avant l’export. Le script génère `version_build.json` avec le numéro de build et le commit. Les nouveautés de chaque version sont dans le [journal des nouveautés](CHANGELOG.md).
 
+Pour remplacer la musique du jeu à titre privé, déposez `theme.ogg` dans `assets/audio/musique-privee/`, un dossier ignoré par Git. [Import et déploiement iOS](docs/audio.md#thème-privé)
+
 ### Première partie
 
 1. Sur l’écran de titre, choisissez **Entrer à l’Académie**.

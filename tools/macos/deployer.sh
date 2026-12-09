@@ -347,10 +347,16 @@ sign_ios_app() {
 
 build_ios() {
     local ios_project="$work/projet" xcode_project products
+    local private_theme=assets/audio/musique-privee/theme.ogg
     mkdir -p "$ios_project/build/ios"
-    # Copier seulement les fichiers suivis, avec leur contenu local, dans un dossier hors Git.
+    # Copier les fichiers suivis, avec leur contenu local, dans un dossier hors Git.
     git -C "$project_dir" ls-files -z |
         tar -C "$project_dir" -cf - --null -T - | tar -C "$ios_project" -xf -
+    if [[ -f "$project_dir/$private_theme" ]]; then
+        # Godot régénère l’import depuis la piste déposée sur le Mac.
+        mkdir -p -- "$ios_project/${private_theme%/*}"
+        cp -- "$project_dir/$private_theme" "$ios_project/$private_theme"
+    fi
     write_ios_settings "$presets" "$team_id" "$bundle_id" "$version_marketing" "$version_build" \
         > "$ios_project/export_presets.cfg" ||
         fail "Impossible de préparer le préréglage iOS."
