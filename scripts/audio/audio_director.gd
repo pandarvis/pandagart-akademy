@@ -2,6 +2,7 @@ extends Node
 ## Le lecteur musical de l’autoload accompagne toute la navigation.
 
 const THEME_PATH := "res://assets/audio/musique/theme.ogg"
+const PRIVATE_THEME_PATH := "res://assets/audio/musique-privee/theme.ogg"
 const Motion = preload("res://scripts/ui_motion.gd")
 const EFFECTS := ["bouton", "ouverture", "fermeture", "chantier_lance", "chantier_termine", "ressources",
 	"habitant", "recherche_terminee", "forge", "caravane", "frappe", "sort", "alerte", "victoire", "defaite", "carillon"]
@@ -36,7 +37,10 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	load_settings()
 	_music_player = AudioStreamPlayer.new()
-	_music_player.stream = load(THEME_PATH)
+	var music := load(_music_path(ResourceLoader.exists)) as AudioStreamOggVorbis
+	if music != null:
+		music.loop = true
+	_music_player.stream = music
 	_music_player.bus = &"Musique"
 	add_child(_music_player)
 	_music_player.play()
@@ -49,6 +53,10 @@ func _ready() -> void:
 		add_child(voice)
 		_effects.append(voice)
 	get_tree().node_added.connect(_attach_button)
+
+
+static func _music_path(resource_exists: Callable) -> String:
+	return PRIVATE_THEME_PATH if resource_exists.call(PRIVATE_THEME_PATH) else THEME_PATH
 
 
 func effect_path(id: String) -> String:

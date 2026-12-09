@@ -5,6 +5,7 @@ const Game = preload("res://main.tscn")
 const Title = preload("res://titre.tscn")
 const MUSIC_DIR := "res://assets/audio/musique/"
 const THEME := MUSIC_DIR + "theme.ogg"
+const PRIVATE_THEME := "res://assets/audio/musique-privee/theme.ogg"
 
 var audio: Director
 
@@ -20,6 +21,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(_test_folder)
 	audio.settings_path = _test_folder.path_join("son.cfg")
 	_verify_assets()
+	_verify_music_path()
 	_verify_effect_assets()
 	_verify_settings()
 	await _verify_playback()
@@ -48,6 +50,13 @@ func _verify_assets() -> void:
 	_expect(stream != null and stream.get_length() > 0.0, "Le flux Vorbis est lisible")
 	if stream != null:
 		_expect(stream.loop and is_zero_approx(stream.loop_offset), "Le thème boucle depuis le début du flux")
+
+
+func _verify_music_path() -> void:
+	_expect(Director._music_path(func(path: String) -> bool: return path == PRIVATE_THEME) == PRIVATE_THEME,
+		"Le thème privé est prioritaire quand il est disponible")
+	_expect(Director._music_path(func(_path: String) -> bool: return false) == THEME,
+		"Le thème livré est choisi en l’absence du thème privé")
 
 
 func _verify_effect_assets() -> void:
@@ -205,16 +214,18 @@ func _verify_playback() -> void:
 	var voice: AudioStreamPlayer = title_players[0] if title_players.size() == 1 else null
 	var before := 0.0
 	if voice != null:
-		var plays_theme := voice.bus == &"Musique" and voice.playing and voice.stream != null and voice.stream.resource_path == THEME
+		var expected_theme := PRIVATE_THEME if ResourceLoader.exists(PRIVATE_THEME) else THEME
+		var plays_theme := voice.bus == &"Musique" and voice.playing and voice.stream != null and voice.stream.resource_path == expected_theme
 		_expect(plays_theme,
-			"Le thème joue sur le bus Musique")
+			"Le thème disponible joue sur le bus Musique · " + expected_theme)
 		if not plays_theme:
 			voice = null
 	if voice != null:
-		voice.seek(25.0)
+		var seek_position := minf(25.0, voice.stream.get_length() / 4.0)
+		voice.seek(seek_position)
 		await create_timer(0.15).timeout
 		before = voice.get_playback_position()
-		_expect(before >= 25.0, "Le thème avance sur l’écran titre")
+		_expect(before >= seek_position, "Le thème avance sur l’écran titre")
 	title.free()
 
 	var game = Game.instantiate()

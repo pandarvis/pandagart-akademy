@@ -93,6 +93,9 @@ pull_deployment() {
         git -C "$project_dir" merge-base --is-ancestor "$target" HEAD && return 0
         fail "Le dépôt a divergé de sa branche distante. La mise à jour exige une avance rapide."
     fi
+    # Git peut écraser des fichiers ignorés lors d’une avance rapide.
+    git -C "$project_dir" diff --quiet HEAD "$target" -- ':(top,icase,literal)assets/audio/musique-privee' ||
+        fail "Impossible de mettre à jour le dépôt sans protéger le dossier de musique privée."
     if [[ $(git -C "$project_dir" config --type=bool --get core.ignorecase) == true ]]; then
         metadata_prefix=icase,literal
     fi
