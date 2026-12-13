@@ -5,7 +5,11 @@
   "drive": "parallel",
   "routing": [
     {
-      "scope": "Tout (plus de quota Claude, demande de Kévin le 2026-12-08)",
+      "scope": "Graphique et créatif : rendus, animations, écrans, textes (gpt-6.3-astra)",
+      "provider": "codex"
+    },
+    {
+      "scope": "Règles, tests, équilibrage, infra (gpt-6.2-sol)",
       "provider": "codex"
     }
   ],
